@@ -1,0 +1,26 @@
+[package]
+name = "pg-parser"
+description = "PostgreSQL raw parser in safe Rust: Bison's LALR(1) tables, an exact lexer port and ported gram.y actions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["pg18"]
+pg18 = ["pg-grammar-tables/pg18", "pg-lexer/pg18", "pg-ast/pg18"]
+# Per-rule and per-ereport-site hit counters for the coverage gate
+# (pg-difftest `coverage`). Off in normal builds: it costs a counter
+# increment per reduction.
+coverage = []
+
+[dependencies]
+pg-grammar-tables = { workspace = true }
+pg-lexer = { workspace = true }
+pg-ast = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+alloc-count = { workspace = true }

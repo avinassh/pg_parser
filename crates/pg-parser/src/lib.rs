@@ -1,0 +1,221 @@
+//! # pg-parser
+//!
+//! PostgreSQL's `raw_parser` in safe Rust: GNU Bison's LALR(1) tables for the
+//! unmodified `gram.y` ([`pg_grammar_tables`]), driven by a port of Bison's
+//! `yyparse` loop ([`driver`]), fed by an exact port of the scanner and
+//! lookahead filter ([`pg_lexer`]), building the flat AST of [`pg_ast`] with
+//! ported `gram.y` actions ([`actions`]).
+//!
+//! ```ignore
+//! let out = pg_parser::parse("SELECT 1; SELECT 2", &ParseOptions::default())?;
+//! for stmt in out.ast.lists().items(out.stmts) { /* RawStmt nodes */ }
+//! ```
+//!
+//! ## Exactness contract
+//!
+//! For every input, [`parse`] must agree with vanilla PostgreSQL at the pin in
+//! `/pins.tsv` on the four levels of `docs/design.md` ("The oracle"):
+//!
+//! | Level | On | Compared |
+//! |---|---|---|
+//! | L0 | every input | accept / reject |
+//! | L1 | reject | SQLSTATE, message, cursor, then detail and hint |
+//! | L2 | accept | `nodeToStringWithLocations` text, byte-equal (via `pg-node-text`) |
+//! | L3 | accept | `stmt_location` / `stmt_len` of every RawStmt |
+//!
+//! plus NOTICEs and WARNINGs in order. `pg-difftest` enforces this against
+//! `pg-oracle`; `tests/` holds the cases verified so far.
+//!
+//! ## Milestones (see `AGENT.md` for the task list)
+//!
+//! * **M1** recognizer: [`driver`] + generated tables accept/reject exactly
+//!   like PostgreSQL, using tokens replayed from the C lexer
+//!   ([`Parser::recognize`]).
+//! * **M2** the Rust lexer replaces the replayed tokens.
+//! * **M3** actions and the tree, class by class (L2/L3).
+//! * **M4** errors and notices (L1).
+//! * **M5** performance; **M6** turso integration; **M7** PostgreSQL 19.
+//!
+//! ## Status
+//!
+//! | Part | Milestone | State |
+//! |---|---|---|
+//! | Value-stack slot ([`slot`]) | M1 | done, unit-tested; the debug tag is M3 |
+//! | LR driver ([`driver`]), [`Parser::recognize`] | M1 | stub |
+//! | Errors ([`errors`]) | M1, M4 | stub |
+//! | Actions ([`actions`]), runtime helpers ([`runtime`]), context ([`context`]), [`parse`] | M3 | stub |
+//! | Coverage counters ([`coverage`]) | M3 | stub |
+//!
+//! ## Invariants
+//!
+//! * No recursion anywhere: the parser stack is a heap `Vec` capped at
+//!   [`driver::YYMAXDEPTH`], and every tree walk is iterative.
+//! * Per-token and per-reduction code returns [`PgResult`], whose error is
+//!   boxed; the public entry points return a plain [`PgError`] (decision
+//!   D26).
+//! * No `unsafe` (workspace lint `unsafe_code = "forbid"`).
+//! * Generated code (`pg-grammar-tables/generated`, `actions/generated`) is
+//!   never edited by hand.
+
+// Skeleton allowance: stubs ignore their parameters and some items are not
+// used yet. TODO(M3): remove once actions are wired up (AGENT.md, "Skeleton
+// lint allowances").
+#![allow(unused_variables, dead_code)]
+
+pub mod actions;
+pub mod context;
+pub mod coverage;
+pub mod driver;
+pub mod errors;
+pub mod runtime;
+pub mod slot;
+
+use pg_ast::{Ast, AstBuffers, ListId};
+use pg_grammar_tables::TokenCode;
+
+pub use pg_lexer::{
+    BackslashQuote, LexConfig, Notice, PgError, PgResult, Severity, SqlState, TokenSource,
+};
+
+/// `RawParseMode` (parser.h): what kind of text is being parsed.
+///
+/// Every mode but `Default` makes the filter inject a mode token before the
+/// first real token, which selects a different `parse_toplevel` alternative.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum RawParseMode {
+    /// A semicolon-separated list of SQL statements.
+    #[default]
+    Default,
+    /// A type name (`MODE_TYPE_NAME`), as used by `typeStringToTypeName`.
+    TypeName,
+    /// A PL/pgSQL expression (`MODE_PLPGSQL_EXPR`).
+    PlpgsqlExpr,
+    /// PL/pgSQL assignment targets (`MODE_PLPGSQL_ASSIGN1..3`).
+    PlpgsqlAssign1,
+    PlpgsqlAssign2,
+    PlpgsqlAssign3,
+}
+
+impl RawParseMode {
+    /// The token `raw_parser` injects (parser.c L42-L90), or `None` for
+    /// [`RawParseMode::Default`].
+    pub fn mode_token(self) -> Option<TokenCode> {
+        // TODO(M1): map to `pg_grammar_tables::active::tok::MODE_TYPE_NAME`
+        // etc. once tokens are generated.
+        unimplemented!("M1: RawParseMode::mode_token")
+    }
+}
+
+/// Options for one parse.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ParseOptions {
+    pub mode: RawParseMode,
+    /// The scanner GUCs (`standard_conforming_strings`, ...).
+    pub lex: LexConfig,
+}
+
+/// A successful parse. It owns everything, including a copy of the source
+/// text (decision D19), so it can outlive the input string.
+pub struct ParseOutput {
+    /// All nodes, lists and strings of the parse, and the source text.
+    pub ast: Ast,
+    /// The result list (C's `List *` returned by `raw_parser`): `RawStmt`
+    /// nodes in `Default` mode, a single `TypeName` or other node otherwise.
+    /// `NIL` for empty input (`""` and `";"` both give `[]`).
+    pub stmts: ListId,
+    /// NOTICEs and WARNINGs, in the order PostgreSQL emits them.
+    pub notices: Vec<Notice>,
+}
+
+impl ParseOutput {
+    /// `(stmt_location, stmt_len)` of every `RawStmt` in [`ParseOutput::stmts`]
+    /// (level L3). `stmt_len == 0` means "to the end of the string", as in
+    /// PostgreSQL. turso can split multi-statement input with these spans
+    /// from this one parse, instead of parsing every piece again (decision
+    /// D20).
+    pub fn stmt_spans(&self) -> Vec<(i32, i32)> {
+        // TODO(M3): read the RawStmt nodes once pg-ast generates them.
+        unimplemented!("M3: ParseOutput::stmt_spans")
+    }
+
+    /// The depth of the deepest tree in [`ParseOutput::stmts`], counting
+    /// nodes and lists on the way down, computed without recursion.
+    ///
+    /// Tree depth grows with the input length (decision D21), and
+    /// PostgreSQL's raw parser does not limit it. A caller whose own passes
+    /// recurse, as turso's translator does today, checks this first and
+    /// rejects deep trees itself, for example with 54001 "stack depth limit
+    /// exceeded". That check is outside the exactness contract.
+    ///
+    /// TODO(M3): iterate with an explicit stack over `pg_ast::walk`.
+    pub fn max_depth(&self) -> usize {
+        unimplemented!("M3: ParseOutput::max_depth")
+    }
+}
+
+/// A failed parse: the error, plus any notices emitted before it (PostgreSQL
+/// sends those to the client before the ERROR).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseFailure {
+    pub error: PgError,
+    pub notices: Vec<Notice>,
+}
+
+/// A reusable parser. It keeps its stacks between statements, and the
+/// arena buffers of every output handed back with [`Parser::recycle`], so a
+/// batch of small statements stops allocating once the buffers have grown
+/// (decision D19). The median statement is under 100 bytes, so fixed cost
+/// per parse matters: the prototype measured arena reuse at about a quarter
+/// of parse time.
+#[derive(Default)]
+pub struct Parser {
+    stacks: driver::Stacks,
+    /// Buffers from the last recycled output, for the next parse.
+    spare: AstBuffers,
+}
+
+impl Parser {
+    /// A parser with empty stacks and no spare buffers.
+    pub fn new() -> Self {
+        Parser::default()
+    }
+
+    /// `raw_parser(str, mode)`.
+    ///
+    /// TODO(M3): take `self.spare` (`std::mem::take`) into
+    /// `Ast::with_buffers(sql, ..)` (after NUL truncation, decision D6), wrap
+    /// it in a `Cx`, build `Lexer` + `Filter` (with the mode token) over
+    /// `sql`, run `driver::parse::<active::Pg18, _, _>` with the action
+    /// reducer, then `seal` the AST and return the stashed `parsetree`. On
+    /// failure, keep the arena's buffers in `self.spare`.
+    pub fn parse(&mut self, sql: &str, opts: &ParseOptions) -> Result<ParseOutput, ParseFailure> {
+        unimplemented!("M3: Parser::parse")
+    }
+
+    /// Give an output's allocations back for the next [`Parser::parse`].
+    pub fn recycle(&mut self, out: ParseOutput) {
+        self.spare = out.ast.into_buffers();
+    }
+
+    /// Recognizer mode (milestone M1): run the automaton over `tokens` with
+    /// no actions, and report only accept or the first error.
+    ///
+    /// `tokens` is any [`TokenSource`]: the real [`pg_lexer::Filter`], or the
+    /// replay of C-lexer tokens `pg-difftest recognizer-check` gets from
+    /// `pg-oracle`, which isolates driver bugs from lexer bugs.
+    ///
+    /// Caveat: without actions, errors raised *by actions* (e.g. "multiple
+    /// ORDER BY clauses not allowed") cannot occur, so compare recognizer
+    /// verdicts with the oracle's yacc-noact build (`pg-oracle`, recognizer
+    /// mode), not with real PostgreSQL.
+    pub fn recognize(&mut self, tokens: &mut dyn TokenSource) -> Result<(), PgError> {
+        // TODO(M1): `driver::parse` with `driver::Recognizer`.
+        unimplemented!("M1: Parser::recognize")
+    }
+}
+
+/// Parse with a fresh [`Parser`]. In loops, reuse one `Parser` and hand each
+/// output back with [`Parser::recycle`].
+pub fn parse(sql: &str, opts: &ParseOptions) -> Result<ParseOutput, ParseFailure> {
+    Parser::new().parse(sql, opts)
+}
