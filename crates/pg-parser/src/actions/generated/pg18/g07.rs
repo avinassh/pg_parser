@@ -16,6 +16,7 @@ use crate::actions::support::*;
 // gram.y L5972: RowSecurityDefaultForCmd: FOR row_security_cmd
 //
 //     { «$$:str» = «$2:str»; }
+#[inline(never)]
 pub(crate) fn row_security_default_for_cmd_774(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(rhs.str(2));
     Ok(yyval)
@@ -24,6 +25,7 @@ pub(crate) fn row_security_default_for_cmd_774(_cx: &mut Cx, rhs: Rhs<'_>) -> Pg
 // gram.y L5973: RowSecurityDefaultForCmd: %empty
 //
 //     { «$$:str» = "all"; }
+#[inline(never)]
 pub(crate) fn row_security_default_for_cmd_775(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("all");
     let yyval = Slot::str(Some(tmp1));
@@ -36,6 +38,7 @@ pub(crate) fn row_security_default_for_cmd_775(cx: &mut Cx, _rhs: Rhs<'_>) -> Pg
 // gram.y L5977: row_security_cmd: ALL
 //
 //     { «$$:str» = "all"; }
+#[inline(never)]
 pub(crate) fn row_security_cmd_776(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("all");
     let yyval = Slot::str(Some(tmp1));
@@ -45,6 +48,7 @@ pub(crate) fn row_security_cmd_776(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot>
 // gram.y L5978: row_security_cmd: SELECT
 //
 //     { «$$:str» = "select"; }
+#[inline(never)]
 pub(crate) fn row_security_cmd_777(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("select");
     let yyval = Slot::str(Some(tmp1));
@@ -54,6 +58,7 @@ pub(crate) fn row_security_cmd_777(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot>
 // gram.y L5979: row_security_cmd: INSERT
 //
 //     { «$$:str» = "insert"; }
+#[inline(never)]
 pub(crate) fn row_security_cmd_778(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("insert");
     let yyval = Slot::str(Some(tmp1));
@@ -63,6 +68,7 @@ pub(crate) fn row_security_cmd_778(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot>
 // gram.y L5980: row_security_cmd: UPDATE
 //
 //     { «$$:str» = "update"; }
+#[inline(never)]
 pub(crate) fn row_security_cmd_779(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("update");
     let yyval = Slot::str(Some(tmp1));
@@ -72,6 +78,7 @@ pub(crate) fn row_security_cmd_779(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot>
 // gram.y L5981: row_security_cmd: DELETE_P
 //
 //     { «$$:str» = "delete"; }
+#[inline(never)]
 pub(crate) fn row_security_cmd_780(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("delete");
     let yyval = Slot::str(Some(tmp1));
@@ -91,6 +98,7 @@ pub(crate) fn row_security_cmd_780(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->amtype = «$6:chr»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn create_am_stmt_781(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CreateAmStmt> = cx.ast.alloc(CreateAmStmt::default());
     cx.ast.get_mut(n).amname = rhs.str(4);
@@ -106,6 +114,7 @@ pub(crate) fn create_am_stmt_781(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6003: am_type: INDEX
 //
 //     { «$$:chr» = AMTYPE_INDEX; }
+#[inline(never)]
 pub(crate) fn am_type_782(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::chr(AMTYPE_INDEX);
     Ok(yyval)
@@ -114,6 +123,7 @@ pub(crate) fn am_type_782(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6004: am_type: TABLE
 //
 //     { «$$:chr» = AMTYPE_TABLE; }
+#[inline(never)]
 pub(crate) fn am_type_783(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::chr(AMTYPE_TABLE);
     Ok(yyval)
@@ -144,6 +154,7 @@ pub(crate) fn am_type_783(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->constrrel = NULL;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn create_trig_stmt_784(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CreateTrigStmt> = cx.ast.alloc(CreateTrigStmt::default());
     cx.ast.get_mut(n).replace = rhs.boolean(2);
@@ -193,6 +204,7 @@ pub(crate) fn create_trig_stmt_784(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->constrrel = «$10:range»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn create_trig_stmt_785(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CreateTrigStmt> = cx.ast.alloc(CreateTrigStmt::default());
     cx.ast.get_mut(n).replace = rhs.boolean(2);
@@ -227,6 +239,7 @@ pub(crate) fn create_trig_stmt_785(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L6071: TriggerActionTime: BEFORE
 //
 //     { «$$:ival» = TRIGGER_TYPE_BEFORE; }
+#[inline(never)]
 pub(crate) fn trigger_action_time_786(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(TRIGGER_TYPE_BEFORE);
     Ok(yyval)
@@ -235,6 +248,7 @@ pub(crate) fn trigger_action_time_786(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<S
 // gram.y L6072: TriggerActionTime: AFTER
 //
 //     { «$$:ival» = TRIGGER_TYPE_AFTER; }
+#[inline(never)]
 pub(crate) fn trigger_action_time_787(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(TRIGGER_TYPE_AFTER);
     Ok(yyval)
@@ -243,6 +257,7 @@ pub(crate) fn trigger_action_time_787(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<S
 // gram.y L6073: TriggerActionTime: INSTEAD OF
 //
 //     { «$$:ival» = TRIGGER_TYPE_INSTEAD; }
+#[inline(never)]
 pub(crate) fn trigger_action_time_788(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(TRIGGER_TYPE_INSTEAD);
     Ok(yyval)
@@ -254,6 +269,7 @@ pub(crate) fn trigger_action_time_788(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<S
 // gram.y L6077: TriggerEvents: TriggerOneEvent
 //
 //     { «$$:list» = «$1:list»; }
+#[inline(never)]
 pub(crate) fn trigger_events_789(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(rhs.list(1));
     Ok(yyval)
@@ -279,6 +295,7 @@ pub(crate) fn trigger_events_789(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:list» = list_make2(makeInteger(events1 | events2),
 //                         list_concat(columns1, columns2));
 //     }
+#[inline(never)]
 pub(crate) fn trigger_events_790(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let events1: i32 = int_val(cx, linitial(cx, rhs.list(1))?);
     let events2: i32 = int_val(cx, linitial(cx, rhs.list(3))?);
@@ -301,6 +318,7 @@ pub(crate) fn trigger_events_790(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6101: TriggerOneEvent: INSERT
 //
 //     { «$$:list» = list_make2(makeInteger(TRIGGER_TYPE_INSERT), NIL); }
+#[inline(never)]
 pub(crate) fn trigger_one_event_791(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_integer(cx, TRIGGER_TYPE_INSERT);
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1.node()), None]));
@@ -310,6 +328,7 @@ pub(crate) fn trigger_one_event_791(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L6103: TriggerOneEvent: DELETE_P
 //
 //     { «$$:list» = list_make2(makeInteger(TRIGGER_TYPE_DELETE), NIL); }
+#[inline(never)]
 pub(crate) fn trigger_one_event_792(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_integer(cx, TRIGGER_TYPE_DELETE);
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1.node()), None]));
@@ -319,6 +338,7 @@ pub(crate) fn trigger_one_event_792(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L6105: TriggerOneEvent: UPDATE
 //
 //     { «$$:list» = list_make2(makeInteger(TRIGGER_TYPE_UPDATE), NIL); }
+#[inline(never)]
 pub(crate) fn trigger_one_event_793(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_integer(cx, TRIGGER_TYPE_UPDATE);
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1.node()), None]));
@@ -328,6 +348,7 @@ pub(crate) fn trigger_one_event_793(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L6107: TriggerOneEvent: UPDATE OF columnList
 //
 //     { «$$:list» = list_make2(makeInteger(TRIGGER_TYPE_UPDATE), «$3:list»); }
+#[inline(never)]
 pub(crate) fn trigger_one_event_794(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_integer(cx, TRIGGER_TYPE_UPDATE);
     let tmp2 = cx.ast.list_node(rhs.list(3));
@@ -338,6 +359,7 @@ pub(crate) fn trigger_one_event_794(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 // gram.y L6109: TriggerOneEvent: TRUNCATE
 //
 //     { «$$:list» = list_make2(makeInteger(TRIGGER_TYPE_TRUNCATE), NIL); }
+#[inline(never)]
 pub(crate) fn trigger_one_event_795(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_integer(cx, TRIGGER_TYPE_TRUNCATE);
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1.node()), None]));
@@ -350,6 +372,7 @@ pub(crate) fn trigger_one_event_795(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L6114: TriggerReferencing: REFERENCING TriggerTransitions
 //
 //     { «$$:list» = «$2:list»; }
+#[inline(never)]
 pub(crate) fn trigger_referencing_796(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(rhs.list(2));
     Ok(yyval)
@@ -358,6 +381,7 @@ pub(crate) fn trigger_referencing_796(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 // gram.y L6115: TriggerReferencing: %empty
 //
 //     { «$$:list» = NIL; }
+#[inline(never)]
 pub(crate) fn trigger_referencing_797(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
@@ -369,6 +393,7 @@ pub(crate) fn trigger_referencing_797(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<S
 // gram.y L6119: TriggerTransitions: TriggerTransition
 //
 //     { «$$:list» = list_make1(«$1:node»); }
+#[inline(never)]
 pub(crate) fn trigger_transitions_798(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1)]));
     Ok(yyval)
@@ -377,6 +402,7 @@ pub(crate) fn trigger_transitions_798(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L6120: TriggerTransitions: TriggerTransitions TriggerTransition
 //
 //     { «$$:list» = lappend(«$1:list», «$2:node»); }
+#[inline(never)]
 pub(crate) fn trigger_transitions_799(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(2)));
     Ok(yyval)
@@ -395,6 +421,7 @@ pub(crate) fn trigger_transitions_799(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //         n->isTable = «$2:boolean»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn trigger_transition_800(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TriggerTransition> = cx.ast.alloc(TriggerTransition::default());
     cx.ast.get_mut(n).name = rhs.str(4);
@@ -410,6 +437,7 @@ pub(crate) fn trigger_transition_800(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L6136: TransitionOldOrNew: NEW
 //
 //     { «$$:boolean» = true; }
+#[inline(never)]
 pub(crate) fn transition_old_or_new_801(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(true);
     Ok(yyval)
@@ -418,6 +446,7 @@ pub(crate) fn transition_old_or_new_801(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult
 // gram.y L6137: TransitionOldOrNew: OLD
 //
 //     { «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn transition_old_or_new_802(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -429,6 +458,7 @@ pub(crate) fn transition_old_or_new_802(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult
 // gram.y L6141: TransitionRowOrTable: TABLE
 //
 //     { «$$:boolean» = true; }
+#[inline(never)]
 pub(crate) fn transition_row_or_table_803(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(true);
     Ok(yyval)
@@ -437,6 +467,7 @@ pub(crate) fn transition_row_or_table_803(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResu
 // gram.y L6150: TransitionRowOrTable: ROW
 //
 //     { «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn transition_row_or_table_804(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -448,6 +479,7 @@ pub(crate) fn transition_row_or_table_804(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResu
 // gram.y L6154: TransitionRelName: ColId
 //
 //     { «$$:str» = «$1:str»; }
+#[inline(never)]
 pub(crate) fn transition_rel_name_805(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(rhs.str(1));
     Ok(yyval)
@@ -461,6 +493,7 @@ pub(crate) fn transition_rel_name_805(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 //                     {
 //         «$$:boolean» = «$3:boolean»;
 //     }
+#[inline(never)]
 pub(crate) fn trigger_for_spec_806(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(rhs.boolean(3));
     Ok(yyval)
@@ -475,6 +508,7 @@ pub(crate) fn trigger_for_spec_806(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //          */
 //         «$$:boolean» = false;
 //     }
+#[inline(never)]
 pub(crate) fn trigger_for_spec_807(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -486,6 +520,7 @@ pub(crate) fn trigger_for_spec_807(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L6178: TriggerForType: ROW
 //
 //     { «$$:boolean» = true; }
+#[inline(never)]
 pub(crate) fn trigger_for_type_810(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(true);
     Ok(yyval)
@@ -494,6 +529,7 @@ pub(crate) fn trigger_for_type_810(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L6179: TriggerForType: STATEMENT
 //
 //     { «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn trigger_for_type_811(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -505,6 +541,7 @@ pub(crate) fn trigger_for_type_811(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L6183: TriggerWhen: WHEN '(' a_expr ')'
 //
 //     { «$$:node» = «$3:node»; }
+#[inline(never)]
 pub(crate) fn trigger_when_812(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(3));
     Ok(yyval)
@@ -513,6 +550,7 @@ pub(crate) fn trigger_when_812(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6184: TriggerWhen: %empty
 //
 //     { «$$:node» = NULL; }
+#[inline(never)]
 pub(crate) fn trigger_when_813(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(None);
     Ok(yyval)
@@ -524,6 +562,7 @@ pub(crate) fn trigger_when_813(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6193: TriggerFuncArgs: TriggerFuncArg
 //
 //     { «$$:list» = list_make1(«$1:node»); }
+#[inline(never)]
 pub(crate) fn trigger_func_args_816(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1)]));
     Ok(yyval)
@@ -532,6 +571,7 @@ pub(crate) fn trigger_func_args_816(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 // gram.y L6194: TriggerFuncArgs: TriggerFuncArgs ',' TriggerFuncArg
 //
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
+#[inline(never)]
 pub(crate) fn trigger_func_args_817(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
     Ok(yyval)
@@ -540,6 +580,7 @@ pub(crate) fn trigger_func_args_817(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 // gram.y L6195: TriggerFuncArgs: %empty
 //
 //     { «$$:list» = NIL; }
+#[inline(never)]
 pub(crate) fn trigger_func_args_818(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
@@ -553,6 +594,7 @@ pub(crate) fn trigger_func_args_818(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 //                     {
 //         «$$:node» = (Node *) makeString(psprintf("%d", «$1:ival»));
 //     }
+#[inline(never)]
 pub(crate) fn trigger_func_arg_819(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.push_fmt(format_args!("{}", rhs.ival(1)))?;
     let yyval = Slot::node(Some(make_string(cx, Some(tmp1)).node()));
@@ -562,6 +604,7 @@ pub(crate) fn trigger_func_arg_819(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L6203: TriggerFuncArg: FCONST
 //
 //     { «$$:node» = (Node *) makeString(«$1:str»); }
+#[inline(never)]
 pub(crate) fn trigger_func_arg_820(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_string(cx, rhs.str(1)).node()));
     Ok(yyval)
@@ -570,6 +613,7 @@ pub(crate) fn trigger_func_arg_820(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L6204: TriggerFuncArg: Sconst
 //
 //     { «$$:node» = (Node *) makeString(«$1:str»); }
+#[inline(never)]
 pub(crate) fn trigger_func_arg_821(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_string(cx, rhs.str(1)).node()));
     Ok(yyval)
@@ -578,6 +622,7 @@ pub(crate) fn trigger_func_arg_821(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L6205: TriggerFuncArg: ColLabel
 //
 //     { «$$:node» = (Node *) makeString(«$1:str»); }
+#[inline(never)]
 pub(crate) fn trigger_func_arg_822(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_string(cx, rhs.str(1)).node()));
     Ok(yyval)
@@ -589,6 +634,7 @@ pub(crate) fn trigger_func_arg_822(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L6209: OptConstrFromTable: FROM qualified_name
 //
 //     { «$$:range» = «$2:range»; }
+#[inline(never)]
 pub(crate) fn opt_constr_from_table_823(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::range(rhs.range(2));
     Ok(yyval)
@@ -597,6 +643,7 @@ pub(crate) fn opt_constr_from_table_823(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 // gram.y L6210: OptConstrFromTable: %empty
 //
 //     { «$$:range» = NULL; }
+#[inline(never)]
 pub(crate) fn opt_constr_from_table_824(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::range(None);
     Ok(yyval)
@@ -608,6 +655,7 @@ pub(crate) fn opt_constr_from_table_824(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult
 // gram.y L6215: ConstraintAttributeSpec: %empty
 //
 //     { «$$:ival» = 0; }
+#[inline(never)]
 pub(crate) fn constraint_attribute_spec_825(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(0);
     Ok(yyval)
@@ -639,6 +687,7 @@ pub(crate) fn constraint_attribute_spec_825(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 //                      parser_errposition(«@2»)));
 //         «$$:ival» = newspec;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_attribute_spec_826(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let newspec: i32 = rhs.ival(1) | rhs.ival(2);
     if (newspec & (CAS_NOT_DEFERRABLE | CAS_INITIALLY_DEFERRED)) == (CAS_NOT_DEFERRABLE | CAS_INITIALLY_DEFERRED) {
@@ -659,6 +708,7 @@ pub(crate) fn constraint_attribute_spec_826(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 // gram.y L6244: ConstraintAttributeElem: NOT DEFERRABLE
 //
 //     { «$$:ival» = CAS_NOT_DEFERRABLE; }
+#[inline(never)]
 pub(crate) fn constraint_attribute_elem_827(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(CAS_NOT_DEFERRABLE);
     Ok(yyval)
@@ -667,6 +717,7 @@ pub(crate) fn constraint_attribute_elem_827(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 // gram.y L6245: ConstraintAttributeElem: DEFERRABLE
 //
 //     { «$$:ival» = CAS_DEFERRABLE; }
+#[inline(never)]
 pub(crate) fn constraint_attribute_elem_828(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(CAS_DEFERRABLE);
     Ok(yyval)
@@ -675,6 +726,7 @@ pub(crate) fn constraint_attribute_elem_828(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 // gram.y L6246: ConstraintAttributeElem: INITIALLY IMMEDIATE
 //
 //     { «$$:ival» = CAS_INITIALLY_IMMEDIATE; }
+#[inline(never)]
 pub(crate) fn constraint_attribute_elem_829(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(CAS_INITIALLY_IMMEDIATE);
     Ok(yyval)
@@ -683,6 +735,7 @@ pub(crate) fn constraint_attribute_elem_829(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 // gram.y L6247: ConstraintAttributeElem: INITIALLY DEFERRED
 //
 //     { «$$:ival» = CAS_INITIALLY_DEFERRED; }
+#[inline(never)]
 pub(crate) fn constraint_attribute_elem_830(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(CAS_INITIALLY_DEFERRED);
     Ok(yyval)
@@ -691,6 +744,7 @@ pub(crate) fn constraint_attribute_elem_830(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 // gram.y L6248: ConstraintAttributeElem: NOT VALID
 //
 //     { «$$:ival» = CAS_NOT_VALID; }
+#[inline(never)]
 pub(crate) fn constraint_attribute_elem_831(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(CAS_NOT_VALID);
     Ok(yyval)
@@ -699,6 +753,7 @@ pub(crate) fn constraint_attribute_elem_831(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 // gram.y L6249: ConstraintAttributeElem: NO INHERIT
 //
 //     { «$$:ival» = CAS_NO_INHERIT; }
+#[inline(never)]
 pub(crate) fn constraint_attribute_elem_832(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(CAS_NO_INHERIT);
     Ok(yyval)
@@ -707,6 +762,7 @@ pub(crate) fn constraint_attribute_elem_832(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 // gram.y L6250: ConstraintAttributeElem: NOT ENFORCED
 //
 //     { «$$:ival» = CAS_NOT_ENFORCED; }
+#[inline(never)]
 pub(crate) fn constraint_attribute_elem_833(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(CAS_NOT_ENFORCED);
     Ok(yyval)
@@ -715,6 +771,7 @@ pub(crate) fn constraint_attribute_elem_833(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 // gram.y L6251: ConstraintAttributeElem: ENFORCED
 //
 //     { «$$:ival» = CAS_ENFORCED; }
+#[inline(never)]
 pub(crate) fn constraint_attribute_elem_834(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(CAS_ENFORCED);
     Ok(yyval)
@@ -734,6 +791,7 @@ pub(crate) fn constraint_attribute_elem_834(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 //         n->funcname = «$9:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn create_event_trig_stmt_835(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CreateEventTrigStmt> = cx.ast.alloc(CreateEventTrigStmt::default());
     cx.ast.get_mut(n).trigname = rhs.str(4);
@@ -755,6 +813,7 @@ pub(crate) fn create_event_trig_stmt_835(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 //         n->funcname = «$11:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn create_event_trig_stmt_836(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CreateEventTrigStmt> = cx.ast.alloc(CreateEventTrigStmt::default());
     cx.ast.get_mut(n).trigname = rhs.str(4);
@@ -771,6 +830,7 @@ pub(crate) fn create_event_trig_stmt_836(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 // gram.y L6290: event_trigger_when_list: event_trigger_when_item
 //
 //     { «$$:list» = list_make1(«$1:defelt»); }
+#[inline(never)]
 pub(crate) fn event_trigger_when_list_837(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.defelt(1)]));
     Ok(yyval)
@@ -779,6 +839,7 @@ pub(crate) fn event_trigger_when_list_837(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult
 // gram.y L6292: event_trigger_when_list: event_trigger_when_list AND event_trigger_when_item
 //
 //     { «$$:list» = lappend(«$1:list», «$3:defelt»); }
+#[inline(never)]
 pub(crate) fn event_trigger_when_list_838(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
     Ok(yyval)
@@ -790,6 +851,7 @@ pub(crate) fn event_trigger_when_list_838(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult
 // gram.y L6297: event_trigger_when_item: ColId IN_P '(' event_trigger_value_list ')'
 //
 //     { «$$:defelt» = makeDefElem(«$1:str», (Node *) «$4:list», «@1»); }
+#[inline(never)]
 pub(crate) fn event_trigger_when_item_839(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.list_node(rhs.list(4));
     let yyval = Slot::defelt(Some(make_def_elem(cx, rhs.str(1), tmp1, rhs.loc(1)).node()));
@@ -802,6 +864,7 @@ pub(crate) fn event_trigger_when_item_839(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult
 // gram.y L6302: event_trigger_value_list: SCONST
 //
 //     { «$$:list» = list_make1(makeString(«$1:str»)); }
+#[inline(never)]
 pub(crate) fn event_trigger_value_list_840(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(1));
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1.node())]));
@@ -811,6 +874,7 @@ pub(crate) fn event_trigger_value_list_840(cx: &mut Cx, rhs: Rhs<'_>) -> PgResul
 // gram.y L6304: event_trigger_value_list: event_trigger_value_list ',' SCONST
 //
 //     { «$$:list» = lappend(«$1:list», makeString(«$3:str»)); }
+#[inline(never)]
 pub(crate) fn event_trigger_value_list_841(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(3));
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), Some(tmp1.node())));
@@ -829,6 +893,7 @@ pub(crate) fn event_trigger_value_list_841(cx: &mut Cx, rhs: Rhs<'_>) -> PgResul
 //         n->tgenabled = «$5:chr»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_event_trig_stmt_842(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterEventTrigStmt> = cx.ast.alloc(AlterEventTrigStmt::default());
     cx.ast.get_mut(n).trigname = rhs.str(4);
@@ -843,6 +908,7 @@ pub(crate) fn alter_event_trig_stmt_842(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<S
 // gram.y L6320: enable_trigger: ENABLE_P
 //
 //     { «$$:chr» = TRIGGER_FIRES_ON_ORIGIN; }
+#[inline(never)]
 pub(crate) fn enable_trigger_843(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::chr(TRIGGER_FIRES_ON_ORIGIN);
     Ok(yyval)
@@ -851,6 +917,7 @@ pub(crate) fn enable_trigger_843(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L6321: enable_trigger: ENABLE_P REPLICA
 //
 //     { «$$:chr» = TRIGGER_FIRES_ON_REPLICA; }
+#[inline(never)]
 pub(crate) fn enable_trigger_844(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::chr(TRIGGER_FIRES_ON_REPLICA);
     Ok(yyval)
@@ -859,6 +926,7 @@ pub(crate) fn enable_trigger_844(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L6322: enable_trigger: ENABLE_P ALWAYS
 //
 //     { «$$:chr» = TRIGGER_FIRES_ALWAYS; }
+#[inline(never)]
 pub(crate) fn enable_trigger_845(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::chr(TRIGGER_FIRES_ALWAYS);
     Ok(yyval)
@@ -867,6 +935,7 @@ pub(crate) fn enable_trigger_845(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L6323: enable_trigger: DISABLE_P
 //
 //     { «$$:chr» = TRIGGER_DISABLED; }
+#[inline(never)]
 pub(crate) fn enable_trigger_846(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::chr(TRIGGER_DISABLED);
     Ok(yyval)
@@ -885,6 +954,7 @@ pub(crate) fn enable_trigger_846(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //
 //         «$$:node» = NULL;
 //     }
+#[inline(never)]
 pub(crate) fn create_assertion_stmt_847(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     // gram.y L6336
     Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "CREATE ASSERTION is not yet implemented", None, None, rhs.loc(1)).into())
@@ -906,6 +976,7 @@ pub(crate) fn create_assertion_stmt_847(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<S
 //         n->definition = «$6:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_848(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DefineStmt> = cx.ast.alloc(DefineStmt::default());
     cx.ast.get_mut(n).kind = ObjectType::ObjectAggregate;
@@ -932,6 +1003,7 @@ pub(crate) fn define_stmt_848(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->definition = «$5:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_849(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DefineStmt> = cx.ast.alloc(DefineStmt::default());
     cx.ast.get_mut(n).kind = ObjectType::ObjectAggregate;
@@ -956,6 +1028,7 @@ pub(crate) fn define_stmt_849(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->definition = «$4:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_850(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DefineStmt> = cx.ast.alloc(DefineStmt::default());
     cx.ast.get_mut(n).kind = ObjectType::ObjectOperator;
@@ -979,6 +1052,7 @@ pub(crate) fn define_stmt_850(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->definition = «$4:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_851(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DefineStmt> = cx.ast.alloc(DefineStmt::default());
     cx.ast.get_mut(n).kind = ObjectType::ObjectType;
@@ -1003,6 +1077,7 @@ pub(crate) fn define_stmt_851(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->definition = NIL;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_852(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DefineStmt> = cx.ast.alloc(DefineStmt::default());
     cx.ast.get_mut(n).kind = ObjectType::ObjectType;
@@ -1024,6 +1099,7 @@ pub(crate) fn define_stmt_852(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->coldeflist = «$6:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_853(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CompositeTypeStmt> = cx.ast.alloc(CompositeTypeStmt::default());
     cx.ast.get_mut(n).typevar = Some(make_range_var_from_any_name(cx, rhs.list(3), rhs.loc(3))?);
@@ -1041,6 +1117,7 @@ pub(crate) fn define_stmt_853(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->vals = «$7:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_854(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CreateEnumStmt> = cx.ast.alloc(CreateEnumStmt::default());
     cx.ast.get_mut(n).type_name = rhs.list(3);
@@ -1058,6 +1135,7 @@ pub(crate) fn define_stmt_854(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->params = «$6:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_855(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CreateRangeStmt> = cx.ast.alloc(CreateRangeStmt::default());
     cx.ast.get_mut(n).type_name = rhs.list(3);
@@ -1077,6 +1155,7 @@ pub(crate) fn define_stmt_855(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->definition = «$6:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_856(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DefineStmt> = cx.ast.alloc(DefineStmt::default());
     cx.ast.get_mut(n).kind = ObjectType::ObjectTsparser;
@@ -1098,6 +1177,7 @@ pub(crate) fn define_stmt_856(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->definition = «$6:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_857(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DefineStmt> = cx.ast.alloc(DefineStmt::default());
     cx.ast.get_mut(n).kind = ObjectType::ObjectTsdictionary;
@@ -1119,6 +1199,7 @@ pub(crate) fn define_stmt_857(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->definition = «$6:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_858(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DefineStmt> = cx.ast.alloc(DefineStmt::default());
     cx.ast.get_mut(n).kind = ObjectType::ObjectTstemplate;
@@ -1140,6 +1221,7 @@ pub(crate) fn define_stmt_858(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->definition = «$6:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_859(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DefineStmt> = cx.ast.alloc(DefineStmt::default());
     cx.ast.get_mut(n).kind = ObjectType::ObjectTsconfiguration;
@@ -1161,6 +1243,7 @@ pub(crate) fn define_stmt_859(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->definition = «$4:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_860(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DefineStmt> = cx.ast.alloc(DefineStmt::default());
     cx.ast.get_mut(n).kind = ObjectType::ObjectCollation;
@@ -1183,6 +1266,7 @@ pub(crate) fn define_stmt_860(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->if_not_exists = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_861(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DefineStmt> = cx.ast.alloc(DefineStmt::default());
     cx.ast.get_mut(n).kind = ObjectType::ObjectCollation;
@@ -1205,6 +1289,7 @@ pub(crate) fn define_stmt_861(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->definition = list_make1(makeDefElem("from", (Node *) «$5:list», «@5»));
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_862(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DefineStmt> = cx.ast.alloc(DefineStmt::default());
     cx.ast.get_mut(n).kind = ObjectType::ObjectCollation;
@@ -1230,6 +1315,7 @@ pub(crate) fn define_stmt_862(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->if_not_exists = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn define_stmt_863(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DefineStmt> = cx.ast.alloc(DefineStmt::default());
     cx.ast.get_mut(n).kind = ObjectType::ObjectCollation;
@@ -1250,6 +1336,7 @@ pub(crate) fn define_stmt_863(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6522: definition: '(' def_list ')'
 //
 //     { «$$:list» = «$2:list»; }
+#[inline(never)]
 pub(crate) fn definition_864(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(rhs.list(2));
     Ok(yyval)
@@ -1261,6 +1348,7 @@ pub(crate) fn definition_864(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6525: def_list: def_elem
 //
 //     { «$$:list» = list_make1(«$1:defelt»); }
+#[inline(never)]
 pub(crate) fn def_list_865(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.defelt(1)]));
     Ok(yyval)
@@ -1269,6 +1357,7 @@ pub(crate) fn def_list_865(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6526: def_list: def_list ',' def_elem
 //
 //     { «$$:list» = lappend(«$1:list», «$3:defelt»); }
+#[inline(never)]
 pub(crate) fn def_list_866(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
     Ok(yyval)
@@ -1282,6 +1371,7 @@ pub(crate) fn def_list_866(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                     {
 //         «$$:defelt» = makeDefElem(«$1:str», (Node *) «$3:node», «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn def_elem_867(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::defelt(Some(make_def_elem(cx, rhs.str(1), rhs.node(3), rhs.loc(1)).node()));
     Ok(yyval)
@@ -1292,6 +1382,7 @@ pub(crate) fn def_elem_867(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                     {
 //         «$$:defelt» = makeDefElem(«$1:str», NULL, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn def_elem_868(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::defelt(Some(make_def_elem(cx, rhs.str(1), None, rhs.loc(1)).node()));
     Ok(yyval)
@@ -1303,6 +1394,7 @@ pub(crate) fn def_elem_868(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6540: def_arg: func_type
 //
 //     { «$$:node» = (Node *) «$1:typnam»; }
+#[inline(never)]
 pub(crate) fn def_arg_869(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.typnam(1));
     Ok(yyval)
@@ -1311,6 +1403,7 @@ pub(crate) fn def_arg_869(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6541: def_arg: reserved_keyword
 //
 //     { «$$:node» = (Node *) makeString(pstrdup(«$1:keyword»)); }
+#[inline(never)]
 pub(crate) fn def_arg_870(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = keyword_str(cx, rhs.keyword(1));
     let yyval = Slot::node(Some(make_string(cx, Some(tmp1)).node()));
@@ -1320,6 +1413,7 @@ pub(crate) fn def_arg_870(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6542: def_arg: qual_all_Op
 //
 //     { «$$:node» = (Node *) «$1:list»; }
+#[inline(never)]
 pub(crate) fn def_arg_871(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.list_node(rhs.list(1));
     let yyval = Slot::node(tmp1);
@@ -1329,6 +1423,7 @@ pub(crate) fn def_arg_871(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6543: def_arg: NumericOnly
 //
 //     { «$$:node» = (Node *) «$1:node»; }
+#[inline(never)]
 pub(crate) fn def_arg_872(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -1337,6 +1432,7 @@ pub(crate) fn def_arg_872(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6544: def_arg: Sconst
 //
 //     { «$$:node» = (Node *) makeString(«$1:str»); }
+#[inline(never)]
 pub(crate) fn def_arg_873(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_string(cx, rhs.str(1)).node()));
     Ok(yyval)
@@ -1345,6 +1441,7 @@ pub(crate) fn def_arg_873(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6545: def_arg: NONE
 //
 //     { «$$:node» = (Node *) makeString(pstrdup(«$1:keyword»)); }
+#[inline(never)]
 pub(crate) fn def_arg_874(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = keyword_str(cx, rhs.keyword(1));
     let yyval = Slot::node(Some(make_string(cx, Some(tmp1)).node()));
@@ -1357,6 +1454,7 @@ pub(crate) fn def_arg_874(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6548: old_aggr_definition: '(' old_aggr_list ')'
 //
 //     { «$$:list» = «$2:list»; }
+#[inline(never)]
 pub(crate) fn old_aggr_definition_875(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(rhs.list(2));
     Ok(yyval)
@@ -1368,6 +1466,7 @@ pub(crate) fn old_aggr_definition_875(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 // gram.y L6551: old_aggr_list: old_aggr_elem
 //
 //     { «$$:list» = list_make1(«$1:defelt»); }
+#[inline(never)]
 pub(crate) fn old_aggr_list_876(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.defelt(1)]));
     Ok(yyval)
@@ -1376,6 +1475,7 @@ pub(crate) fn old_aggr_list_876(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L6552: old_aggr_list: old_aggr_list ',' old_aggr_elem
 //
 //     { «$$:list» = lappend(«$1:list», «$3:defelt»); }
+#[inline(never)]
 pub(crate) fn old_aggr_list_877(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
     Ok(yyval)

@@ -23,6 +23,7 @@ use crate::actions::support::*;
 //         «$$:typnam»->typmods = «$4:list»;
 //         «$$:typnam»->location = «@1»;
 //     }
+#[inline(never)]
 pub(crate) fn bit_with_length_1979(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut typname: Option<StrId> = None;
     let tmp1 = cx.const_str(if rhs.boolean(2) { "varbit" } else { "bit" });
@@ -53,6 +54,7 @@ pub(crate) fn bit_with_length_1979(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         }
 //         «$$:typnam»->location = «@1»;
 //     }
+#[inline(never)]
 pub(crate) fn bit_without_length_1980(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     if rhs.boolean(2) {
@@ -78,6 +80,7 @@ pub(crate) fn bit_without_length_1980(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //                     {
 //         «$$:typnam» = «$1:typnam»;
 //     }
+#[inline(never)]
 pub(crate) fn character_1981(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::typnam(rhs.typnam(1));
     Ok(yyval)
@@ -88,6 +91,7 @@ pub(crate) fn character_1981(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                     {
 //         «$$:typnam» = «$1:typnam»;
 //     }
+#[inline(never)]
 pub(crate) fn character_1982(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::typnam(rhs.typnam(1));
     Ok(yyval)
@@ -101,6 +105,7 @@ pub(crate) fn character_1982(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                     {
 //         «$$:typnam» = «$1:typnam»;
 //     }
+#[inline(never)]
 pub(crate) fn const_character_1983(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::typnam(rhs.typnam(1));
     Ok(yyval)
@@ -118,6 +123,7 @@ pub(crate) fn const_character_1983(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         «$$:typnam» = «$1:typnam»;
 //         «$$:typnam»->typmods = NIL;
 //     }
+#[inline(never)]
 pub(crate) fn const_character_1984(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::typnam(rhs.typnam(1));
     let tmp1 = cast::<TypeName>(cx, yyval.as_typnam())?;
@@ -135,6 +141,7 @@ pub(crate) fn const_character_1984(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         «$$:typnam»->typmods = list_make1(makeIntConst(«$3:ival», «@3»));
 //         «$$:typnam»->location = «@1»;
 //     }
+#[inline(never)]
 pub(crate) fn character_with_length_1985(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::typnam(Some(system_type_name(cx, rhs.str(1)).node()));
     let tmp1 = cast::<TypeName>(cx, yyval.as_typnam())?;
@@ -157,6 +164,7 @@ pub(crate) fn character_with_length_1985(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 //             «$$:typnam»->typmods = list_make1(makeIntConst(1, -1));
 //         «$$:typnam»->location = «@1»;
 //     }
+#[inline(never)]
 pub(crate) fn character_without_length_1986(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::typnam(Some(system_type_name(cx, rhs.str(1)).node()));
     if strcmp(cx, CStr::Heap(rhs.str(1)), CStr::Lit("bpchar"))? == 0 {
@@ -175,6 +183,7 @@ pub(crate) fn character_without_length_1986(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 // gram.y L14765: character: CHARACTER opt_varying
 //
 //     { «$$:str» = «$2:boolean» ? "varchar": "bpchar"; }
+#[inline(never)]
 pub(crate) fn character_1987(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str(if rhs.boolean(2) { "varchar" } else { "bpchar" });
     let yyval = Slot::str(Some(tmp1));
@@ -184,6 +193,7 @@ pub(crate) fn character_1987(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14767: character: CHAR_P opt_varying
 //
 //     { «$$:str» = «$2:boolean» ? "varchar": "bpchar"; }
+#[inline(never)]
 pub(crate) fn character_1988(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str(if rhs.boolean(2) { "varchar" } else { "bpchar" });
     let yyval = Slot::str(Some(tmp1));
@@ -193,6 +203,7 @@ pub(crate) fn character_1988(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14769: character: VARCHAR
 //
 //     { «$$:str» = "varchar"; }
+#[inline(never)]
 pub(crate) fn character_1989(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("varchar");
     let yyval = Slot::str(Some(tmp1));
@@ -202,6 +213,7 @@ pub(crate) fn character_1989(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14771: character: NATIONAL CHARACTER opt_varying
 //
 //     { «$$:str» = «$3:boolean» ? "varchar": "bpchar"; }
+#[inline(never)]
 pub(crate) fn character_1990(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str(if rhs.boolean(3) { "varchar" } else { "bpchar" });
     let yyval = Slot::str(Some(tmp1));
@@ -211,6 +223,7 @@ pub(crate) fn character_1990(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14773: character: NATIONAL CHAR_P opt_varying
 //
 //     { «$$:str» = «$3:boolean» ? "varchar": "bpchar"; }
+#[inline(never)]
 pub(crate) fn character_1991(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str(if rhs.boolean(3) { "varchar" } else { "bpchar" });
     let yyval = Slot::str(Some(tmp1));
@@ -220,6 +233,7 @@ pub(crate) fn character_1991(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14775: character: NCHAR opt_varying
 //
 //     { «$$:str» = «$2:boolean» ? "varchar": "bpchar"; }
+#[inline(never)]
 pub(crate) fn character_1992(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str(if rhs.boolean(2) { "varchar" } else { "bpchar" });
     let yyval = Slot::str(Some(tmp1));
@@ -232,6 +246,7 @@ pub(crate) fn character_1992(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14780: opt_varying: VARYING
 //
 //     { «$$:boolean» = true; }
+#[inline(never)]
 pub(crate) fn opt_varying_1993(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(true);
     Ok(yyval)
@@ -240,6 +255,7 @@ pub(crate) fn opt_varying_1993(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14781: opt_varying: %empty
 //
 //     { «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn opt_varying_1994(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -258,6 +274,7 @@ pub(crate) fn opt_varying_1994(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:typnam»->typmods = list_make1(makeIntConst(«$3:ival», «@3»));
 //         «$$:typnam»->location = «@1»;
 //     }
+#[inline(never)]
 pub(crate) fn const_datetime_1995(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     if rhs.boolean(5) {
@@ -284,6 +301,7 @@ pub(crate) fn const_datetime_1995(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //             «$$:typnam» = SystemTypeName("timestamp");
 //         «$$:typnam»->location = «@1»;
 //     }
+#[inline(never)]
 pub(crate) fn const_datetime_1996(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     if rhs.boolean(2) {
@@ -308,6 +326,7 @@ pub(crate) fn const_datetime_1996(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:typnam»->typmods = list_make1(makeIntConst(«$3:ival», «@3»));
 //         «$$:typnam»->location = «@1»;
 //     }
+#[inline(never)]
 pub(crate) fn const_datetime_1997(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     if rhs.boolean(5) {
@@ -334,6 +353,7 @@ pub(crate) fn const_datetime_1997(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //             «$$:typnam» = SystemTypeName("time");
 //         «$$:typnam»->location = «@1»;
 //     }
+#[inline(never)]
 pub(crate) fn const_datetime_1998(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     if rhs.boolean(2) {
@@ -357,6 +377,7 @@ pub(crate) fn const_datetime_1998(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:typnam» = SystemTypeName("interval");
 //         «$$:typnam»->location = «@1»;
 //     }
+#[inline(never)]
 pub(crate) fn const_interval_1999(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("interval");
     let yyval = Slot::typnam(Some(system_type_name(cx, Some(tmp1)).node()));
@@ -371,6 +392,7 @@ pub(crate) fn const_interval_1999(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14833: opt_timezone: WITH_LA TIME ZONE
 //
 //     { «$$:boolean» = true; }
+#[inline(never)]
 pub(crate) fn opt_timezone_2000(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(true);
     Ok(yyval)
@@ -379,6 +401,7 @@ pub(crate) fn opt_timezone_2000(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14834: opt_timezone: WITHOUT_LA TIME ZONE
 //
 //     { «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn opt_timezone_2001(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -387,6 +410,7 @@ pub(crate) fn opt_timezone_2001(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14835: opt_timezone: %empty
 //
 //     { «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn opt_timezone_2002(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -398,6 +422,7 @@ pub(crate) fn opt_timezone_2002(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14839: opt_interval: YEAR_P
 //
 //     { «$$:list» = list_make1(makeIntConst(INTERVAL_MASK(YEAR), «@1»)); }
+#[inline(never)]
 pub(crate) fn opt_interval_2003(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_int_const(cx, interval_mask(YEAR), rhs.loc(1));
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1)]));
@@ -407,6 +432,7 @@ pub(crate) fn opt_interval_2003(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14841: opt_interval: MONTH_P
 //
 //     { «$$:list» = list_make1(makeIntConst(INTERVAL_MASK(MONTH), «@1»)); }
+#[inline(never)]
 pub(crate) fn opt_interval_2004(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_int_const(cx, interval_mask(MONTH), rhs.loc(1));
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1)]));
@@ -416,6 +442,7 @@ pub(crate) fn opt_interval_2004(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14843: opt_interval: DAY_P
 //
 //     { «$$:list» = list_make1(makeIntConst(INTERVAL_MASK(DAY), «@1»)); }
+#[inline(never)]
 pub(crate) fn opt_interval_2005(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_int_const(cx, interval_mask(DAY), rhs.loc(1));
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1)]));
@@ -425,6 +452,7 @@ pub(crate) fn opt_interval_2005(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14845: opt_interval: HOUR_P
 //
 //     { «$$:list» = list_make1(makeIntConst(INTERVAL_MASK(HOUR), «@1»)); }
+#[inline(never)]
 pub(crate) fn opt_interval_2006(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_int_const(cx, interval_mask(HOUR), rhs.loc(1));
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1)]));
@@ -434,6 +462,7 @@ pub(crate) fn opt_interval_2006(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14847: opt_interval: MINUTE_P
 //
 //     { «$$:list» = list_make1(makeIntConst(INTERVAL_MASK(MINUTE), «@1»)); }
+#[inline(never)]
 pub(crate) fn opt_interval_2007(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_int_const(cx, interval_mask(MINUTE), rhs.loc(1));
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1)]));
@@ -443,6 +472,7 @@ pub(crate) fn opt_interval_2007(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14849: opt_interval: interval_second
 //
 //     { «$$:list» = «$1:list»; }
+#[inline(never)]
 pub(crate) fn opt_interval_2008(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(rhs.list(1));
     Ok(yyval)
@@ -454,6 +484,7 @@ pub(crate) fn opt_interval_2008(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:list» = list_make1(makeIntConst(INTERVAL_MASK(YEAR) |
 //                                      INTERVAL_MASK(MONTH), «@1»));
 //     }
+#[inline(never)]
 pub(crate) fn opt_interval_2009(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_int_const(cx, interval_mask(YEAR) | interval_mask(MONTH), rhs.loc(1));
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1)]));
@@ -466,6 +497,7 @@ pub(crate) fn opt_interval_2009(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:list» = list_make1(makeIntConst(INTERVAL_MASK(DAY) |
 //                                      INTERVAL_MASK(HOUR), «@1»));
 //     }
+#[inline(never)]
 pub(crate) fn opt_interval_2010(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_int_const(cx, interval_mask(DAY) | interval_mask(HOUR), rhs.loc(1));
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1)]));
@@ -479,6 +511,7 @@ pub(crate) fn opt_interval_2010(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                      INTERVAL_MASK(HOUR) |
 //                                      INTERVAL_MASK(MINUTE), «@1»));
 //     }
+#[inline(never)]
 pub(crate) fn opt_interval_2011(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_int_const(cx, (interval_mask(DAY) | interval_mask(HOUR)) | interval_mask(MINUTE), rhs.loc(1));
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1)]));
@@ -491,6 +524,7 @@ pub(crate) fn opt_interval_2011(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:list» = list_make1(makeIntConst(INTERVAL_MASK(HOUR) |
 //                                      INTERVAL_MASK(MINUTE), «@1»));
 //     }
+#[inline(never)]
 pub(crate) fn opt_interval_2013(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_int_const(cx, interval_mask(HOUR) | interval_mask(MINUTE), rhs.loc(1));
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1)]));
@@ -500,6 +534,7 @@ pub(crate) fn opt_interval_2013(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14894: opt_interval: %empty
 //
 //     { «$$:list» = NIL; }
+#[inline(never)]
 pub(crate) fn opt_interval_2016(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
@@ -513,6 +548,7 @@ pub(crate) fn opt_interval_2016(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //                     {
 //         «$$:list» = list_make1(makeIntConst(INTERVAL_MASK(SECOND), «@1»));
 //     }
+#[inline(never)]
 pub(crate) fn interval_second_2017(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_int_const(cx, interval_mask(SECOND), rhs.loc(1));
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1)]));
@@ -525,6 +561,7 @@ pub(crate) fn interval_second_2017(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         «$$:list» = list_make2(makeIntConst(INTERVAL_MASK(SECOND), «@1»),
 //                         makeIntConst(«$3:ival», «@3»));
 //     }
+#[inline(never)]
 pub(crate) fn interval_second_2018(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_int_const(cx, interval_mask(SECOND), rhs.loc(1));
     let tmp2 = make_int_const(cx, rhs.ival(3), rhs.loc(3));
@@ -541,6 +578,7 @@ pub(crate) fn interval_second_2018(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         «$$:typnam» = SystemTypeName("json");
 //         «$$:typnam»->location = «@1»;
 //     }
+#[inline(never)]
 pub(crate) fn json_type_2019(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("json");
     let yyval = Slot::typnam(Some(system_type_name(cx, Some(tmp1)).node()));
@@ -555,6 +593,7 @@ pub(crate) fn json_type_2019(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14945: a_expr: c_expr
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn a_expr_2020(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -563,6 +602,7 @@ pub(crate) fn a_expr_2020(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14946: a_expr: a_expr TYPECAST Typename
 //
 //     { «$$:node» = makeTypeCast(«$1:node», «$3:typnam», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2021(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_type_cast(cx, rhs.node(1), cast_opt::<TypeName>(cx, rhs.typnam(3))?, rhs.loc(2))));
     Ok(yyval)
@@ -578,6 +618,7 @@ pub(crate) fn a_expr_2021(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@2»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2022(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CollateClause> = cx.ast.alloc(CollateClause::default());
     cx.ast.get_mut(n).arg = rhs.node(1);
@@ -595,6 +636,7 @@ pub(crate) fn a_expr_2022(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2023(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("timezone");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -611,6 +653,7 @@ pub(crate) fn a_expr_2023(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                    COERCE_SQL_SYNTAX,
 //                                    -1);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2024(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("timezone");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -622,6 +665,7 @@ pub(crate) fn a_expr_2024(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14980: a_expr: '+' a_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "+", NULL, «$2:node», «@1»); }
+#[inline(never)]
 pub(crate) fn a_expr_2025(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("+");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), None, rhs.node(2), rhs.loc(1)).node()));
@@ -631,6 +675,7 @@ pub(crate) fn a_expr_2025(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14982: a_expr: '-' a_expr
 //
 //     { «$$:node» = doNegate(«$2:node», «@1»); }
+#[inline(never)]
 pub(crate) fn a_expr_2026(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(do_negate(cx, rhs.node(2), rhs.loc(1))?));
     Ok(yyval)
@@ -639,6 +684,7 @@ pub(crate) fn a_expr_2026(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14984: a_expr: a_expr '+' a_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "+", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2027(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("+");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -648,6 +694,7 @@ pub(crate) fn a_expr_2027(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14986: a_expr: a_expr '-' a_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "-", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2028(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("-");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -657,6 +704,7 @@ pub(crate) fn a_expr_2028(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14988: a_expr: a_expr '*' a_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "*", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2029(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("*");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -666,6 +714,7 @@ pub(crate) fn a_expr_2029(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14990: a_expr: a_expr '/' a_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "/", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2030(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("/");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -675,6 +724,7 @@ pub(crate) fn a_expr_2030(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14992: a_expr: a_expr '%' a_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "%", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2031(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("%");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -684,6 +734,7 @@ pub(crate) fn a_expr_2031(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14994: a_expr: a_expr '^' a_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "^", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2032(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("^");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -693,6 +744,7 @@ pub(crate) fn a_expr_2032(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14996: a_expr: a_expr '<' a_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "<", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2033(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("<");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -702,6 +754,7 @@ pub(crate) fn a_expr_2033(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L14998: a_expr: a_expr '>' a_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, ">", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2034(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str(">");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -711,6 +764,7 @@ pub(crate) fn a_expr_2034(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15000: a_expr: a_expr '=' a_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "=", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2035(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("=");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -720,6 +774,7 @@ pub(crate) fn a_expr_2035(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15002: a_expr: a_expr LESS_EQUALS a_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "<=", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2036(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("<=");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -729,6 +784,7 @@ pub(crate) fn a_expr_2036(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15004: a_expr: a_expr GREATER_EQUALS a_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, ">=", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2037(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str(">=");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -738,6 +794,7 @@ pub(crate) fn a_expr_2037(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15006: a_expr: a_expr NOT_EQUALS a_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "<>", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2038(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("<>");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -747,6 +804,7 @@ pub(crate) fn a_expr_2038(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15009: a_expr: a_expr qual_Op a_expr
 //
 //     { «$$:node» = (Node *) makeA_Expr(AEXPR_OP, «$2:list», «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2039(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_a_expr(cx, AExprKind::AexprOp, rhs.list(2), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
     Ok(yyval)
@@ -755,6 +813,7 @@ pub(crate) fn a_expr_2039(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15011: a_expr: qual_Op a_expr
 //
 //     { «$$:node» = (Node *) makeA_Expr(AEXPR_OP, «$1:list», NULL, «$2:node», «@1»); }
+#[inline(never)]
 pub(crate) fn a_expr_2040(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_a_expr(cx, AExprKind::AexprOp, rhs.list(1), None, rhs.node(2), rhs.loc(1)).node()));
     Ok(yyval)
@@ -763,6 +822,7 @@ pub(crate) fn a_expr_2040(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15014: a_expr: a_expr AND a_expr
 //
 //     { «$$:node» = makeAndExpr(«$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2041(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_and_expr(cx, rhs.node(1), rhs.node(3), rhs.loc(2))));
     Ok(yyval)
@@ -771,6 +831,7 @@ pub(crate) fn a_expr_2041(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15016: a_expr: a_expr OR a_expr
 //
 //     { «$$:node» = makeOrExpr(«$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn a_expr_2042(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_or_expr(cx, rhs.node(1), rhs.node(3), rhs.loc(2))));
     Ok(yyval)
@@ -779,6 +840,7 @@ pub(crate) fn a_expr_2042(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15018: a_expr: NOT a_expr
 //
 //     { «$$:node» = makeNotExpr(«$2:node», «@1»); }
+#[inline(never)]
 pub(crate) fn a_expr_2043(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_not_expr(cx, rhs.node(2), rhs.loc(1))));
     Ok(yyval)
@@ -787,6 +849,7 @@ pub(crate) fn a_expr_2043(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15020: a_expr: NOT_LA a_expr
 //
 //     { «$$:node» = makeNotExpr(«$2:node», «@1»); }
+#[inline(never)]
 pub(crate) fn a_expr_2044(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_not_expr(cx, rhs.node(2), rhs.loc(1))));
     Ok(yyval)
@@ -798,6 +861,7 @@ pub(crate) fn a_expr_2044(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_LIKE, "~~",
 //                                        «$1:node», «$3:node», «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2045(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("~~");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprLike, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -814,6 +878,7 @@ pub(crate) fn a_expr_2045(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_LIKE, "~~",
 //                                        «$1:node», (Node *) n, «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2046(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("like_escape");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -830,6 +895,7 @@ pub(crate) fn a_expr_2046(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_LIKE, "!~~",
 //                                        «$1:node», «$4:node», «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2047(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("!~~");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprLike, Some(tmp1), rhs.node(1), rhs.node(4), rhs.loc(2)).node()));
@@ -846,6 +912,7 @@ pub(crate) fn a_expr_2047(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_LIKE, "!~~",
 //                                        «$1:node», (Node *) n, «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2048(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("like_escape");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -862,6 +929,7 @@ pub(crate) fn a_expr_2048(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_ILIKE, "~~*",
 //                                        «$1:node», «$3:node», «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2049(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("~~*");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprIlike, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -878,6 +946,7 @@ pub(crate) fn a_expr_2049(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_ILIKE, "~~*",
 //                                        «$1:node», (Node *) n, «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2050(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("like_escape");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -894,6 +963,7 @@ pub(crate) fn a_expr_2050(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_ILIKE, "!~~*",
 //                                        «$1:node», «$4:node», «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2051(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("!~~*");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprIlike, Some(tmp1), rhs.node(1), rhs.node(4), rhs.loc(2)).node()));
@@ -910,6 +980,7 @@ pub(crate) fn a_expr_2051(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_ILIKE, "!~~*",
 //                                        «$1:node», (Node *) n, «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2052(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("like_escape");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -930,6 +1001,7 @@ pub(crate) fn a_expr_2052(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_SIMILAR, "~",
 //                                        «$1:node», (Node *) n, «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2053(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("similar_to_escape");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -950,6 +1022,7 @@ pub(crate) fn a_expr_2053(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_SIMILAR, "~",
 //                                        «$1:node», (Node *) n, «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2054(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("similar_to_escape");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -970,6 +1043,7 @@ pub(crate) fn a_expr_2054(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_SIMILAR, "!~",
 //                                        «$1:node», (Node *) n, «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2055(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("similar_to_escape");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -990,6 +1064,7 @@ pub(crate) fn a_expr_2055(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_SIMILAR, "!~",
 //                                        «$1:node», (Node *) n, «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2056(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("similar_to_escape");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1010,6 +1085,7 @@ pub(crate) fn a_expr_2056(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@2»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2057(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<NullTest> = cx.ast.alloc(NullTest::default());
     cx.ast.get_mut(n).arg = rhs.node(1);
@@ -1029,6 +1105,7 @@ pub(crate) fn a_expr_2057(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@2»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2058(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<NullTest> = cx.ast.alloc(NullTest::default());
     cx.ast.get_mut(n).arg = rhs.node(1);
@@ -1048,6 +1125,7 @@ pub(crate) fn a_expr_2058(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@2»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2059(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<NullTest> = cx.ast.alloc(NullTest::default());
     cx.ast.get_mut(n).arg = rhs.node(1);
@@ -1067,6 +1145,7 @@ pub(crate) fn a_expr_2059(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@2»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2060(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<NullTest> = cx.ast.alloc(NullTest::default());
     cx.ast.get_mut(n).arg = rhs.node(1);
@@ -1094,6 +1173,7 @@ pub(crate) fn a_expr_2060(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2061(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     if list_length(cx, rhs.list(1)) != 2 {
         // gram.y L15165
@@ -1120,6 +1200,7 @@ pub(crate) fn a_expr_2061(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         b->location = «@2»;
 //         «$$:node» = (Node *) b;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2062(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let b: Id<BooleanTest> = cx.ast.alloc(BooleanTest::default());
     cx.ast.get_mut(b).arg = rhs.node(1);
@@ -1139,6 +1220,7 @@ pub(crate) fn a_expr_2062(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         b->location = «@2»;
 //         «$$:node» = (Node *) b;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2063(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let b: Id<BooleanTest> = cx.ast.alloc(BooleanTest::default());
     cx.ast.get_mut(b).arg = rhs.node(1);
@@ -1158,6 +1240,7 @@ pub(crate) fn a_expr_2063(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         b->location = «@2»;
 //         «$$:node» = (Node *) b;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2064(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let b: Id<BooleanTest> = cx.ast.alloc(BooleanTest::default());
     cx.ast.get_mut(b).arg = rhs.node(1);
@@ -1177,6 +1260,7 @@ pub(crate) fn a_expr_2064(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         b->location = «@2»;
 //         «$$:node» = (Node *) b;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2065(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let b: Id<BooleanTest> = cx.ast.alloc(BooleanTest::default());
     cx.ast.get_mut(b).arg = rhs.node(1);
@@ -1196,6 +1280,7 @@ pub(crate) fn a_expr_2065(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         b->location = «@2»;
 //         «$$:node» = (Node *) b;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2066(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let b: Id<BooleanTest> = cx.ast.alloc(BooleanTest::default());
     cx.ast.get_mut(b).arg = rhs.node(1);
@@ -1215,6 +1300,7 @@ pub(crate) fn a_expr_2066(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         b->location = «@2»;
 //         «$$:node» = (Node *) b;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2067(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let b: Id<BooleanTest> = cx.ast.alloc(BooleanTest::default());
     cx.ast.get_mut(b).arg = rhs.node(1);
@@ -1229,6 +1315,7 @@ pub(crate) fn a_expr_2067(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                     {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_DISTINCT, "=", «$1:node», «$5:node», «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2068(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("=");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprDistinct, Some(tmp1), rhs.node(1), rhs.node(5), rhs.loc(2)).node()));
@@ -1240,6 +1327,7 @@ pub(crate) fn a_expr_2068(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                     {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_NOT_DISTINCT, "=", «$1:node», «$6:node», «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2069(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("=");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprNotDistinct, Some(tmp1), rhs.node(1), rhs.node(6), rhs.loc(2)).node()));
@@ -1255,6 +1343,7 @@ pub(crate) fn a_expr_2069(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                        (Node *) list_make2(«$4:node», «$6:node»),
 //                                        «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2070(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("BETWEEN");
     let tmp2 = cx.ast.lists_mut().list_make(&[rhs.node(4), rhs.node(6)]);
@@ -1272,6 +1361,7 @@ pub(crate) fn a_expr_2070(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                        (Node *) list_make2(«$5:node», «$7:node»),
 //                                        «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2071(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("NOT BETWEEN");
     let tmp2 = cx.ast.lists_mut().list_make(&[rhs.node(5), rhs.node(7)]);
@@ -1289,6 +1379,7 @@ pub(crate) fn a_expr_2071(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                        (Node *) list_make2(«$4:node», «$6:node»),
 //                                        «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2072(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("BETWEEN SYMMETRIC");
     let tmp2 = cx.ast.lists_mut().list_make(&[rhs.node(4), rhs.node(6)]);
@@ -1306,6 +1397,7 @@ pub(crate) fn a_expr_2072(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                        (Node *) list_make2(«$5:node», «$7:node»),
 //                                        «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2073(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("NOT BETWEEN SYMMETRIC");
     let tmp2 = cx.ast.lists_mut().list_make(&[rhs.node(5), rhs.node(7)]);
@@ -1328,6 +1420,7 @@ pub(crate) fn a_expr_2073(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@2»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2074(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<SubLink> = cx.ast.alloc(SubLink::default());
     cx.ast.get_mut(n).subselect = rhs.node(3);
@@ -1350,6 +1443,7 @@ pub(crate) fn a_expr_2074(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->rexpr_list_end = «@5»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2075(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("=");
     let tmp2 = cx.ast.list_node(rhs.list(4));
@@ -1375,6 +1469,7 @@ pub(crate) fn a_expr_2075(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         /* Stick a NOT on top; must have same parse location */
 //         «$$:node» = makeNotExpr((Node *) n, «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2076(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<SubLink> = cx.ast.alloc(SubLink::default());
     cx.ast.get_mut(n).subselect = rhs.node(4);
@@ -1397,6 +1492,7 @@ pub(crate) fn a_expr_2076(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->rexpr_list_end = «@6»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2077(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("<>");
     let tmp2 = cx.ast.list_node(rhs.list(5));
@@ -1420,6 +1516,7 @@ pub(crate) fn a_expr_2077(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@2»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2078(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<SubLink> = cx.ast.alloc(SubLink::default());
     cx.ast.get_mut(n).sub_link_type = enum_value(SubLinkType::from_c(rhs.ival(3)))?;
@@ -1440,6 +1537,7 @@ pub(crate) fn a_expr_2078(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         else
 //             «$$:node» = (Node *) makeA_Expr(AEXPR_OP_ALL, «$2:list», «$1:node», «$5:node», «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2079(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     if rhs.ival(3) == (SubLinkType::AnySublink as i32) {
@@ -1467,6 +1565,7 @@ pub(crate) fn a_expr_2079(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                  errmsg("UNIQUE predicate is not yet implemented"),
 //                  parser_errposition(«@1»)));
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2080(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     // gram.y L15348
     Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "UNIQUE predicate is not yet implemented", None, None, rhs.loc(1)).into())
@@ -1478,6 +1577,7 @@ pub(crate) fn a_expr_2080(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = makeXmlExpr(IS_DOCUMENT, NULL, NIL,
 //                          list_make1(«$1:node»), «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2081(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.lists_mut().list_make(&[rhs.node(1)]);
     let yyval = Slot::node(Some(make_xml_expr(cx, XmlExprOp::IsDocument, None, ListId::NIL, tmp1, rhs.loc(2))));
@@ -1491,6 +1591,7 @@ pub(crate) fn a_expr_2081(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                      list_make1(«$1:node»), «@2»),
 //                          «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2082(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.lists_mut().list_make(&[rhs.node(1)]);
     let tmp2 = make_xml_expr(cx, XmlExprOp::IsDocument, None, ListId::NIL, tmp1, rhs.loc(2));
@@ -1506,6 +1607,7 @@ pub(crate) fn a_expr_2082(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2083(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("is_normalized");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1522,6 +1624,7 @@ pub(crate) fn a_expr_2083(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2084(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("is_normalized");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1540,6 +1643,7 @@ pub(crate) fn a_expr_2084(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                                «@2»),
 //                          «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2085(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("is_normalized");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1558,6 +1662,7 @@ pub(crate) fn a_expr_2085(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                                «@2»),
 //                          «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2086(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("is_normalized");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1575,6 +1680,7 @@ pub(crate) fn a_expr_2086(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //
 //         «$$:node» = makeJsonIsPredicate(«$1:node», format, «$3:ival», «$4:boolean», «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2087(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let format: Id<JsonFormat> = make_json_format(cx, JsonFormatType::JsFormatDefault, JsonEncoding::JsEncDefault, Loc(-1));
     let yyval = Slot::node(Some(make_json_is_predicate(cx, rhs.node(1), Some(format), enum_value(JsonValueType::from_c(rhs.ival(3)))?, rhs.boolean(4), rhs.loc(1))));
@@ -1588,6 +1694,7 @@ pub(crate) fn a_expr_2087(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //
 //         «$$:node» = makeNotExpr(makeJsonIsPredicate(«$1:node», format, «$4:ival», «$5:boolean», «@1»), «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2088(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let format: Id<JsonFormat> = make_json_format(cx, JsonFormatType::JsFormatDefault, JsonEncoding::JsEncDefault, Loc(-1));
     let tmp1 = make_json_is_predicate(cx, rhs.node(1), Some(format), enum_value(JsonValueType::from_c(rhs.ival(4)))?, rhs.boolean(5), rhs.loc(1));
@@ -1611,6 +1718,7 @@ pub(crate) fn a_expr_2088(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn a_expr_2089(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<SetToDefault> = cx.ast.alloc(SetToDefault::default());
     cx.ast.get_mut(n).location = rhs.loc(1);

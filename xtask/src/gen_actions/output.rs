@@ -225,9 +225,12 @@ fn render_action(text: &mut String, r: &Record, code: &emit::ActionCode) {
     let all = format!("{decl}{body}\n{tail}");
     let cx = if uses(&all, "cx") { "cx" } else { "_cx" };
     let rhs = if uses(&all, "rhs") { "rhs" } else { "_rhs" };
+    // Out of line, as decision D24 measured the dispatch: LLVM would
+    // otherwise inline every action that has one call site, about 700 of
+    // them, into `dispatch`, and a release build takes about 0.8 s longer.
     let _ = writeln!(
         text,
-        "pub(crate) fn {}({cx}: &mut Cx, {rhs}: Rhs<'_>) -> PgResult<Slot> {{",
+        "#[inline(never)]\npub(crate) fn {}({cx}: &mut Cx, {rhs}: Rhs<'_>) -> PgResult<Slot> {{",
         function_name(r)
     );
     text.push_str(decl);

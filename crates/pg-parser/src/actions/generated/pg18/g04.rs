@@ -16,6 +16,7 @@ use crate::actions::support::*;
 // gram.y L3772: OptTableElementList: TableElementList
 //
 //     { «$$:list» = «$1:list»; }
+#[inline(never)]
 pub(crate) fn opt_table_element_list_469(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(rhs.list(1));
     Ok(yyval)
@@ -24,6 +25,7 @@ pub(crate) fn opt_table_element_list_469(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult
 // gram.y L3773: OptTableElementList: %empty
 //
 //     { «$$:list» = NIL; }
+#[inline(never)]
 pub(crate) fn opt_table_element_list_470(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
@@ -35,6 +37,7 @@ pub(crate) fn opt_table_element_list_470(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResul
 // gram.y L3777: OptTypedTableElementList: '(' TypedTableElementList ')'
 //
 //     { «$$:list» = «$2:list»; }
+#[inline(never)]
 pub(crate) fn opt_typed_table_element_list_471(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(rhs.list(2));
     Ok(yyval)
@@ -43,6 +46,7 @@ pub(crate) fn opt_typed_table_element_list_471(_cx: &mut Cx, rhs: Rhs<'_>) -> Pg
 // gram.y L3778: OptTypedTableElementList: %empty
 //
 //     { «$$:list» = NIL; }
+#[inline(never)]
 pub(crate) fn opt_typed_table_element_list_472(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
@@ -56,6 +60,7 @@ pub(crate) fn opt_typed_table_element_list_472(_cx: &mut Cx, _rhs: Rhs<'_>) -> P
 //                     {
 //         «$$:list» = list_make1(«$1:node»);
 //     }
+#[inline(never)]
 pub(crate) fn table_element_list_473(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1)]));
     Ok(yyval)
@@ -66,6 +71,7 @@ pub(crate) fn table_element_list_473(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //                     {
 //         «$$:list» = lappend(«$1:list», «$3:node»);
 //     }
+#[inline(never)]
 pub(crate) fn table_element_list_474(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
     Ok(yyval)
@@ -79,6 +85,7 @@ pub(crate) fn table_element_list_474(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //                     {
 //         «$$:list» = list_make1(«$1:node»);
 //     }
+#[inline(never)]
 pub(crate) fn typed_table_element_list_475(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1)]));
     Ok(yyval)
@@ -89,6 +96,7 @@ pub(crate) fn typed_table_element_list_475(cx: &mut Cx, rhs: Rhs<'_>) -> PgResul
 //                     {
 //         «$$:list» = lappend(«$1:list», «$3:node»);
 //     }
+#[inline(never)]
 pub(crate) fn typed_table_element_list_476(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
     Ok(yyval)
@@ -100,6 +108,7 @@ pub(crate) fn typed_table_element_list_476(cx: &mut Cx, rhs: Rhs<'_>) -> PgResul
 // gram.y L3804: TableElement: columnDef
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn table_element_477(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -108,6 +117,7 @@ pub(crate) fn table_element_477(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L3805: TableElement: TableLikeClause
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn table_element_478(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -116,6 +126,7 @@ pub(crate) fn table_element_478(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L3806: TableElement: TableConstraint
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn table_element_479(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -127,6 +138,7 @@ pub(crate) fn table_element_479(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L3810: TypedTableElement: columnOptions
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn typed_table_element_480(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -135,6 +147,7 @@ pub(crate) fn typed_table_element_480(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 // gram.y L3811: TypedTableElement: TableConstraint
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn typed_table_element_481(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -166,6 +179,7 @@ pub(crate) fn typed_table_element_481(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn column_def_482(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<ColumnDef> = cx.ast.alloc(ColumnDef::default());
     cx.ast.get_mut(n).colname = rhs.str(1);
@@ -214,6 +228,7 @@ pub(crate) fn column_def_482(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn column_options_483(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<ColumnDef> = cx.ast.alloc(ColumnDef::default());
     cx.ast.get_mut(n).colname = rhs.str(1);
@@ -256,6 +271,7 @@ pub(crate) fn column_options_483(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn column_options_484(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<ColumnDef> = cx.ast.alloc(ColumnDef::default());
     cx.ast.get_mut(n).colname = rhs.str(1);
@@ -284,6 +300,7 @@ pub(crate) fn column_options_484(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L3879: column_compression: COMPRESSION ColId
 //
 //     { «$$:str» = «$2:str»; }
+#[inline(never)]
 pub(crate) fn column_compression_485(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(rhs.str(2));
     Ok(yyval)
@@ -292,6 +309,7 @@ pub(crate) fn column_compression_485(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L3880: column_compression: COMPRESSION DEFAULT
 //
 //     { «$$:str» = pstrdup("default"); }
+#[inline(never)]
 pub(crate) fn column_compression_486(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("default");
     let yyval = Slot::str(Some(tmp1));
@@ -304,6 +322,7 @@ pub(crate) fn column_compression_486(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L3884: opt_column_compression: column_compression
 //
 //     { «$$:str» = «$1:str»; }
+#[inline(never)]
 pub(crate) fn opt_column_compression_487(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(rhs.str(1));
     Ok(yyval)
@@ -312,6 +331,7 @@ pub(crate) fn opt_column_compression_487(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult
 // gram.y L3885: opt_column_compression: %empty
 //
 //     { «$$:str» = NULL; }
+#[inline(never)]
 pub(crate) fn opt_column_compression_488(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(None);
     Ok(yyval)
@@ -323,6 +343,7 @@ pub(crate) fn opt_column_compression_488(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResul
 // gram.y L3889: column_storage: STORAGE ColId
 //
 //     { «$$:str» = «$2:str»; }
+#[inline(never)]
 pub(crate) fn column_storage_489(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(rhs.str(2));
     Ok(yyval)
@@ -331,6 +352,7 @@ pub(crate) fn column_storage_489(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L3890: column_storage: STORAGE DEFAULT
 //
 //     { «$$:str» = pstrdup("default"); }
+#[inline(never)]
 pub(crate) fn column_storage_490(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("default");
     let yyval = Slot::str(Some(tmp1));
@@ -343,6 +365,7 @@ pub(crate) fn column_storage_490(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L3894: opt_column_storage: column_storage
 //
 //     { «$$:str» = «$1:str»; }
+#[inline(never)]
 pub(crate) fn opt_column_storage_491(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(rhs.str(1));
     Ok(yyval)
@@ -351,6 +374,7 @@ pub(crate) fn opt_column_storage_491(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L3895: opt_column_storage: %empty
 //
 //     { «$$:str» = NULL; }
+#[inline(never)]
 pub(crate) fn opt_column_storage_492(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(None);
     Ok(yyval)
@@ -362,6 +386,7 @@ pub(crate) fn opt_column_storage_492(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Sl
 // gram.y L3899: ColQualList: ColQualList ColConstraint
 //
 //     { «$$:list» = lappend(«$1:list», «$2:node»); }
+#[inline(never)]
 pub(crate) fn col_qual_list_493(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(2)));
     Ok(yyval)
@@ -370,6 +395,7 @@ pub(crate) fn col_qual_list_493(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L3900: ColQualList: %empty
 //
 //     { «$$:list» = NIL; }
+#[inline(never)]
 pub(crate) fn col_qual_list_494(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
@@ -387,6 +413,7 @@ pub(crate) fn col_qual_list_494(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn col_constraint_495(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Option<Id<Constraint>> = cast_opt::<Constraint>(cx, rhs.node(3))?;
     let tmp1 = nn(n)?;
@@ -400,6 +427,7 @@ pub(crate) fn col_constraint_495(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L3912: ColConstraint: ColConstraintElem
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn col_constraint_496(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -408,6 +436,7 @@ pub(crate) fn col_constraint_496(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L3913: ColConstraint: ConstraintAttr
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn col_constraint_497(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -428,6 +457,7 @@ pub(crate) fn col_constraint_497(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn col_constraint_498(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CollateClause> = cx.ast.alloc(CollateClause::default());
     cx.ast.get_mut(n).arg = None;
@@ -453,6 +483,7 @@ pub(crate) fn col_constraint_498(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->initially_valid = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn col_constraint_elem_499(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrNotnull;
@@ -474,6 +505,7 @@ pub(crate) fn col_constraint_elem_499(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn col_constraint_elem_500(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrNull;
@@ -496,6 +528,7 @@ pub(crate) fn col_constraint_elem_500(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //         n->indexspace = «$4:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn col_constraint_elem_501(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrUnique;
@@ -522,6 +555,7 @@ pub(crate) fn col_constraint_elem_501(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //         n->indexspace = «$4:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn col_constraint_elem_502(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrPrimary;
@@ -549,6 +583,7 @@ pub(crate) fn col_constraint_elem_502(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //         n->initially_valid = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn col_constraint_elem_503(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrCheck;
@@ -574,6 +609,7 @@ pub(crate) fn col_constraint_elem_503(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //         n->cooked_expr = NULL;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn col_constraint_elem_504(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrDefault;
@@ -595,6 +631,7 @@ pub(crate) fn col_constraint_elem_504(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn col_constraint_elem_505(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrIdentity;
@@ -631,6 +668,7 @@ pub(crate) fn col_constraint_elem_505(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn col_constraint_elem_506(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrGenerated;
@@ -666,6 +704,7 @@ pub(crate) fn col_constraint_elem_506(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //         n->initially_valid = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn col_constraint_elem_507(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrForeign;
@@ -690,6 +729,7 @@ pub(crate) fn col_constraint_elem_507(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L4071: opt_unique_null_treatment: NULLS_P DISTINCT
 //
 //     { «$$:boolean» = true; }
+#[inline(never)]
 pub(crate) fn opt_unique_null_treatment_508(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(true);
     Ok(yyval)
@@ -698,6 +738,7 @@ pub(crate) fn opt_unique_null_treatment_508(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 // gram.y L4072: opt_unique_null_treatment: NULLS_P NOT DISTINCT
 //
 //     { «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn opt_unique_null_treatment_509(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -706,6 +747,7 @@ pub(crate) fn opt_unique_null_treatment_509(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 // gram.y L4073: opt_unique_null_treatment: %empty
 //
 //     { «$$:boolean» = true; }
+#[inline(never)]
 pub(crate) fn opt_unique_null_treatment_510(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(true);
     Ok(yyval)
@@ -717,6 +759,7 @@ pub(crate) fn opt_unique_null_treatment_510(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 // gram.y L4077: generated_when: ALWAYS
 //
 //     { «$$:ival» = ATTRIBUTE_IDENTITY_ALWAYS; }
+#[inline(never)]
 pub(crate) fn generated_when_511(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(ATTRIBUTE_IDENTITY_ALWAYS as i32);
     Ok(yyval)
@@ -725,6 +768,7 @@ pub(crate) fn generated_when_511(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L4078: generated_when: BY DEFAULT
 //
 //     { «$$:ival» = ATTRIBUTE_IDENTITY_BY_DEFAULT; }
+#[inline(never)]
 pub(crate) fn generated_when_512(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(ATTRIBUTE_IDENTITY_BY_DEFAULT as i32);
     Ok(yyval)
@@ -736,6 +780,7 @@ pub(crate) fn generated_when_512(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L4082: opt_virtual_or_stored: STORED
 //
 //     { «$$:ival» = ATTRIBUTE_GENERATED_STORED; }
+#[inline(never)]
 pub(crate) fn opt_virtual_or_stored_513(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(ATTRIBUTE_GENERATED_STORED as i32);
     Ok(yyval)
@@ -744,6 +789,7 @@ pub(crate) fn opt_virtual_or_stored_513(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult
 // gram.y L4083: opt_virtual_or_stored: VIRTUAL
 //
 //     { «$$:ival» = ATTRIBUTE_GENERATED_VIRTUAL; }
+#[inline(never)]
 pub(crate) fn opt_virtual_or_stored_514(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(ATTRIBUTE_GENERATED_VIRTUAL as i32);
     Ok(yyval)
@@ -752,6 +798,7 @@ pub(crate) fn opt_virtual_or_stored_514(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult
 // gram.y L4084: opt_virtual_or_stored: %empty
 //
 //     { «$$:ival» = ATTRIBUTE_GENERATED_VIRTUAL; }
+#[inline(never)]
 pub(crate) fn opt_virtual_or_stored_515(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(ATTRIBUTE_GENERATED_VIRTUAL as i32);
     Ok(yyval)
@@ -769,6 +816,7 @@ pub(crate) fn opt_virtual_or_stored_515(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_attr_516(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrAttrDeferrable;
@@ -786,6 +834,7 @@ pub(crate) fn constraint_attr_516(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_attr_517(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrAttrNotDeferrable;
@@ -803,6 +852,7 @@ pub(crate) fn constraint_attr_517(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_attr_518(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrAttrDeferred;
@@ -820,6 +870,7 @@ pub(crate) fn constraint_attr_518(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_attr_519(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrAttrImmediate;
@@ -837,6 +888,7 @@ pub(crate) fn constraint_attr_519(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_attr_520(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrAttrEnforced;
@@ -854,6 +906,7 @@ pub(crate) fn constraint_attr_520(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_attr_521(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrAttrNotEnforced;
@@ -875,6 +928,7 @@ pub(crate) fn constraint_attr_521(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->relationOid = InvalidOid;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn table_like_clause_522(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TableLikeClause> = cx.ast.alloc(TableLikeClause::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(2))?;
@@ -890,6 +944,7 @@ pub(crate) fn table_like_clause_522(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 // gram.y L4167: TableLikeOptionList: TableLikeOptionList INCLUDING TableLikeOption
 //
 //     { «$$:ival» = «$1:ival» | «$3:ival»; }
+#[inline(never)]
 pub(crate) fn table_like_option_list_523(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(rhs.ival(1) | rhs.ival(3));
     Ok(yyval)
@@ -898,6 +953,7 @@ pub(crate) fn table_like_option_list_523(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult
 // gram.y L4168: TableLikeOptionList: TableLikeOptionList EXCLUDING TableLikeOption
 //
 //     { «$$:ival» = «$1:ival» & ~«$3:ival»; }
+#[inline(never)]
 pub(crate) fn table_like_option_list_524(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(rhs.ival(1) & !rhs.ival(3));
     Ok(yyval)
@@ -906,6 +962,7 @@ pub(crate) fn table_like_option_list_524(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult
 // gram.y L4169: TableLikeOptionList: %empty
 //
 //     { «$$:ival» = 0; }
+#[inline(never)]
 pub(crate) fn table_like_option_list_525(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(0);
     Ok(yyval)
@@ -917,6 +974,7 @@ pub(crate) fn table_like_option_list_525(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResul
 // gram.y L4173: TableLikeOption: COMMENTS
 //
 //     { «$$:ival» = CREATE_TABLE_LIKE_COMMENTS; }
+#[inline(never)]
 pub(crate) fn table_like_option_526(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(TableLikeOption::CreateTableLikeComments as i32);
     Ok(yyval)
@@ -925,6 +983,7 @@ pub(crate) fn table_like_option_526(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L4174: TableLikeOption: COMPRESSION
 //
 //     { «$$:ival» = CREATE_TABLE_LIKE_COMPRESSION; }
+#[inline(never)]
 pub(crate) fn table_like_option_527(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(TableLikeOption::CreateTableLikeCompression as i32);
     Ok(yyval)
@@ -933,6 +992,7 @@ pub(crate) fn table_like_option_527(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L4175: TableLikeOption: CONSTRAINTS
 //
 //     { «$$:ival» = CREATE_TABLE_LIKE_CONSTRAINTS; }
+#[inline(never)]
 pub(crate) fn table_like_option_528(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(TableLikeOption::CreateTableLikeConstraints as i32);
     Ok(yyval)
@@ -941,6 +1001,7 @@ pub(crate) fn table_like_option_528(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L4176: TableLikeOption: DEFAULTS
 //
 //     { «$$:ival» = CREATE_TABLE_LIKE_DEFAULTS; }
+#[inline(never)]
 pub(crate) fn table_like_option_529(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(TableLikeOption::CreateTableLikeDefaults as i32);
     Ok(yyval)
@@ -949,6 +1010,7 @@ pub(crate) fn table_like_option_529(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L4177: TableLikeOption: IDENTITY_P
 //
 //     { «$$:ival» = CREATE_TABLE_LIKE_IDENTITY; }
+#[inline(never)]
 pub(crate) fn table_like_option_530(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(TableLikeOption::CreateTableLikeIdentity as i32);
     Ok(yyval)
@@ -957,6 +1019,7 @@ pub(crate) fn table_like_option_530(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L4178: TableLikeOption: GENERATED
 //
 //     { «$$:ival» = CREATE_TABLE_LIKE_GENERATED; }
+#[inline(never)]
 pub(crate) fn table_like_option_531(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(TableLikeOption::CreateTableLikeGenerated as i32);
     Ok(yyval)
@@ -965,6 +1028,7 @@ pub(crate) fn table_like_option_531(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L4179: TableLikeOption: INDEXES
 //
 //     { «$$:ival» = CREATE_TABLE_LIKE_INDEXES; }
+#[inline(never)]
 pub(crate) fn table_like_option_532(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(TableLikeOption::CreateTableLikeIndexes as i32);
     Ok(yyval)
@@ -973,6 +1037,7 @@ pub(crate) fn table_like_option_532(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L4180: TableLikeOption: STATISTICS
 //
 //     { «$$:ival» = CREATE_TABLE_LIKE_STATISTICS; }
+#[inline(never)]
 pub(crate) fn table_like_option_533(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(TableLikeOption::CreateTableLikeStatistics as i32);
     Ok(yyval)
@@ -981,6 +1046,7 @@ pub(crate) fn table_like_option_533(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L4181: TableLikeOption: STORAGE
 //
 //     { «$$:ival» = CREATE_TABLE_LIKE_STORAGE; }
+#[inline(never)]
 pub(crate) fn table_like_option_534(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(TableLikeOption::CreateTableLikeStorage as i32);
     Ok(yyval)
@@ -989,6 +1055,7 @@ pub(crate) fn table_like_option_534(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L4182: TableLikeOption: ALL
 //
 //     { «$$:ival» = CREATE_TABLE_LIKE_ALL; }
+#[inline(never)]
 pub(crate) fn table_like_option_535(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(TableLikeOption::CreateTableLikeAll as i32);
     Ok(yyval)
@@ -1006,6 +1073,7 @@ pub(crate) fn table_like_option_535(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn table_constraint_536(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Option<Id<Constraint>> = cast_opt::<Constraint>(cx, rhs.node(3))?;
     let tmp1 = nn(n)?;
@@ -1019,6 +1087,7 @@ pub(crate) fn table_constraint_536(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L4199: TableConstraint: ConstraintElem
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn table_constraint_537(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -1042,6 +1111,7 @@ pub(crate) fn table_constraint_537(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->initially_valid = !n->skip_validation;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_elem_538(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrCheck;
@@ -1074,6 +1144,7 @@ pub(crate) fn constraint_elem_538(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->initially_valid = !n->skip_validation;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_elem_539(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrNotnull;
@@ -1109,6 +1180,7 @@ pub(crate) fn constraint_elem_539(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                        NULL, NULL, yyscanner);
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_elem_540(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrUnique;
@@ -1146,6 +1218,7 @@ pub(crate) fn constraint_elem_540(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                        NULL, NULL, yyscanner);
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_elem_541(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrUnique;
@@ -1182,6 +1255,7 @@ pub(crate) fn constraint_elem_541(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                        NULL, NULL, yyscanner);
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_elem_542(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrPrimary;
@@ -1218,6 +1292,7 @@ pub(crate) fn constraint_elem_542(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                        NULL, NULL, yyscanner);
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_elem_543(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrPrimary;
@@ -1255,6 +1330,7 @@ pub(crate) fn constraint_elem_543(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                        NULL, NULL, yyscanner);
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_elem_544(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrExclusion;
@@ -1306,6 +1382,7 @@ pub(crate) fn constraint_elem_544(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->initially_valid = !n->skip_validation;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraint_elem_545(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrForeign;
@@ -1354,6 +1431,7 @@ pub(crate) fn constraint_elem_545(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn domain_constraint_546(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Option<Id<Constraint>> = cast_opt::<Constraint>(cx, rhs.node(3))?;
     let tmp1 = nn(n)?;
@@ -1367,6 +1445,7 @@ pub(crate) fn domain_constraint_546(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 // gram.y L4372: DomainConstraint: DomainConstraintElem
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn domain_constraint_547(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -1391,6 +1470,7 @@ pub(crate) fn domain_constraint_547(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //         n->initially_valid = !n->skip_validation;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn domain_constraint_elem_548(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrCheck;
@@ -1423,6 +1503,7 @@ pub(crate) fn domain_constraint_elem_548(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 //         n->initially_valid = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn domain_constraint_elem_549(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrNotnull;
@@ -1442,6 +1523,7 @@ pub(crate) fn domain_constraint_elem_549(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 // gram.y L4407: opt_no_inherit: NO INHERIT
 //
 //     {  «$$:boolean» = true; }
+#[inline(never)]
 pub(crate) fn opt_no_inherit_550(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(true);
     Ok(yyval)
@@ -1450,6 +1532,7 @@ pub(crate) fn opt_no_inherit_550(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L4408: opt_no_inherit: %empty
 //
 //     {  «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn opt_no_inherit_551(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -1461,6 +1544,7 @@ pub(crate) fn opt_no_inherit_551(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L4412: opt_without_overlaps: WITHOUT OVERLAPS
 //
 //     { «$$:boolean» = true; }
+#[inline(never)]
 pub(crate) fn opt_without_overlaps_552(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(true);
     Ok(yyval)
@@ -1469,6 +1553,7 @@ pub(crate) fn opt_without_overlaps_552(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<
 // gram.y L4413: opt_without_overlaps: %empty
 //
 //     { «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn opt_without_overlaps_553(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -1480,6 +1565,7 @@ pub(crate) fn opt_without_overlaps_553(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<
 // gram.y L4417: opt_column_list: '(' columnList ')'
 //
 //     { «$$:list» = «$2:list»; }
+#[inline(never)]
 pub(crate) fn opt_column_list_554(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(rhs.list(2));
     Ok(yyval)
@@ -1488,6 +1574,7 @@ pub(crate) fn opt_column_list_554(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L4418: opt_column_list: %empty
 //
 //     { «$$:list» = NIL; }
+#[inline(never)]
 pub(crate) fn opt_column_list_555(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
@@ -1499,6 +1586,7 @@ pub(crate) fn opt_column_list_555(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot>
 // gram.y L4422: columnList: columnElem
 //
 //     { «$$:list» = list_make1(«$1:node»); }
+#[inline(never)]
 pub(crate) fn column_list_556(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1)]));
     Ok(yyval)
@@ -1507,6 +1595,7 @@ pub(crate) fn column_list_556(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L4423: columnList: columnList ',' columnElem
 //
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
+#[inline(never)]
 pub(crate) fn column_list_557(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
     Ok(yyval)
@@ -1518,6 +1607,7 @@ pub(crate) fn column_list_557(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L4427: optionalPeriodName: ',' PERIOD columnElem
 //
 //     { «$$:node» = «$3:node»; }
+#[inline(never)]
 pub(crate) fn optional_period_name_558(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(3));
     Ok(yyval)
@@ -1526,6 +1616,7 @@ pub(crate) fn optional_period_name_558(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<S
 // gram.y L4428: optionalPeriodName: %empty
 //
 //     { «$$:node» = NULL; }
+#[inline(never)]
 pub(crate) fn optional_period_name_559(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(None);
     Ok(yyval)
@@ -1537,6 +1628,7 @@ pub(crate) fn optional_period_name_559(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<
 // gram.y L4432: opt_column_and_period_list: '(' columnList optionalPeriodName ')'
 //
 //     { «$$:list» = list_make2(«$2:list», «$3:node»); }
+#[inline(never)]
 pub(crate) fn opt_column_and_period_list_560(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.list_node(rhs.list(2));
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[tmp1, rhs.node(3)]));
@@ -1546,6 +1638,7 @@ pub(crate) fn opt_column_and_period_list_560(cx: &mut Cx, rhs: Rhs<'_>) -> PgRes
 // gram.y L4433: opt_column_and_period_list: %empty
 //
 //     { «$$:list» = list_make2(NIL, NULL); }
+#[inline(never)]
 pub(crate) fn opt_column_and_period_list_561(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[None, None]));
     Ok(yyval)
@@ -1559,6 +1652,7 @@ pub(crate) fn opt_column_and_period_list_561(cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 //                     {
 //         «$$:node» = (Node *) makeString(«$1:str»);
 //     }
+#[inline(never)]
 pub(crate) fn column_elem_562(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_string(cx, rhs.str(1)).node()));
     Ok(yyval)
@@ -1570,6 +1664,7 @@ pub(crate) fn column_elem_562(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L4442: opt_c_include: INCLUDE '(' columnList ')'
 //
 //     { «$$:list» = «$3:list»; }
+#[inline(never)]
 pub(crate) fn opt_c_include_563(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(rhs.list(3));
     Ok(yyval)
@@ -1578,6 +1673,7 @@ pub(crate) fn opt_c_include_563(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L4443: opt_c_include: %empty
 //
 //     { «$$:list» = NIL; }
+#[inline(never)]
 pub(crate) fn opt_c_include_564(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
@@ -1591,6 +1687,7 @@ pub(crate) fn opt_c_include_564(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //                 {
 //         «$$:ival» = FKCONSTR_MATCH_FULL;
 //     }
+#[inline(never)]
 pub(crate) fn key_match_565(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(FKCONSTR_MATCH_FULL as i32);
     Ok(yyval)
@@ -1605,6 +1702,7 @@ pub(crate) fn key_match_565(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //                  parser_errposition(«@1»)));
 //         «$$:ival» = FKCONSTR_MATCH_PARTIAL;
 //     }
+#[inline(never)]
 pub(crate) fn key_match_566(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     // gram.y L4452
     Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "MATCH PARTIAL not yet implemented", None, None, rhs.loc(1)).into())
@@ -1615,6 +1713,7 @@ pub(crate) fn key_match_566(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                 {
 //         «$$:ival» = FKCONSTR_MATCH_SIMPLE;
 //     }
+#[inline(never)]
 pub(crate) fn key_match_567(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(FKCONSTR_MATCH_SIMPLE as i32);
     Ok(yyval)
@@ -1625,6 +1724,7 @@ pub(crate) fn key_match_567(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //                 {
 //         «$$:ival» = FKCONSTR_MATCH_SIMPLE;
 //     }
+#[inline(never)]
 pub(crate) fn key_match_568(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(FKCONSTR_MATCH_SIMPLE as i32);
     Ok(yyval)

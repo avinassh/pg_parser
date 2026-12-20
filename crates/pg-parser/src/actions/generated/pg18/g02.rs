@@ -16,6 +16,7 @@ use crate::actions::support::*;
 // gram.y L1888: opt_encoding: Sconst
 //
 //     { «$$:str» = «$1:str»; }
+#[inline(never)]
 pub(crate) fn opt_encoding_243(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(rhs.str(1));
     Ok(yyval)
@@ -24,6 +25,7 @@ pub(crate) fn opt_encoding_243(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L1889: opt_encoding: DEFAULT
 //
 //     { «$$:str» = NULL; }
+#[inline(never)]
 pub(crate) fn opt_encoding_244(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(None);
     Ok(yyval)
@@ -32,6 +34,7 @@ pub(crate) fn opt_encoding_244(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L1890: opt_encoding: %empty
 //
 //     { «$$:str» = NULL; }
+#[inline(never)]
 pub(crate) fn opt_encoding_245(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(None);
     Ok(yyval)
@@ -43,6 +46,7 @@ pub(crate) fn opt_encoding_245(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L1894: NonReservedWord_or_Sconst: NonReservedWord
 //
 //     { «$$:str» = «$1:str»; }
+#[inline(never)]
 pub(crate) fn non_reserved_word_or_sconst_246(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(rhs.str(1));
     Ok(yyval)
@@ -51,6 +55,7 @@ pub(crate) fn non_reserved_word_or_sconst_246(_cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 // gram.y L1895: NonReservedWord_or_Sconst: Sconst
 //
 //     { «$$:str» = «$1:str»; }
+#[inline(never)]
 pub(crate) fn non_reserved_word_or_sconst_247(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(rhs.str(1));
     Ok(yyval)
@@ -62,6 +67,7 @@ pub(crate) fn non_reserved_word_or_sconst_247(_cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 // gram.y L1899: VariableResetStmt: RESET reset_rest
 //
 //     { «$$:node» = (Node *) «$2:vsetstmt»; }
+#[inline(never)]
 pub(crate) fn variable_reset_stmt_248(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.vsetstmt(2));
     Ok(yyval)
@@ -73,6 +79,7 @@ pub(crate) fn variable_reset_stmt_248(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 // gram.y L1903: reset_rest: generic_reset
 //
 //     { «$$:vsetstmt» = «$1:vsetstmt»; }
+#[inline(never)]
 pub(crate) fn reset_rest_249(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::vsetstmt(rhs.vsetstmt(1));
     Ok(yyval)
@@ -88,6 +95,7 @@ pub(crate) fn reset_rest_249(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = -1;
 //         «$$:vsetstmt» = n;
 //     }
+#[inline(never)]
 pub(crate) fn reset_rest_250(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<VariableSetStmt> = cx.ast.alloc(VariableSetStmt::default());
     cx.ast.get_mut(n).kind = VariableSetKind::VarReset;
@@ -108,6 +116,7 @@ pub(crate) fn reset_rest_250(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = -1;
 //         «$$:vsetstmt» = n;
 //     }
+#[inline(never)]
 pub(crate) fn reset_rest_251(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<VariableSetStmt> = cx.ast.alloc(VariableSetStmt::default());
     cx.ast.get_mut(n).kind = VariableSetKind::VarReset;
@@ -128,6 +137,7 @@ pub(crate) fn reset_rest_251(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = -1;
 //         «$$:vsetstmt» = n;
 //     }
+#[inline(never)]
 pub(crate) fn reset_rest_252(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<VariableSetStmt> = cx.ast.alloc(VariableSetStmt::default());
     cx.ast.get_mut(n).kind = VariableSetKind::VarReset;
@@ -151,6 +161,7 @@ pub(crate) fn reset_rest_252(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = -1;
 //         «$$:vsetstmt» = n;
 //     }
+#[inline(never)]
 pub(crate) fn generic_reset_253(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<VariableSetStmt> = cx.ast.alloc(VariableSetStmt::default());
     cx.ast.get_mut(n).kind = VariableSetKind::VarReset;
@@ -169,6 +180,7 @@ pub(crate) fn generic_reset_253(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = -1;
 //         «$$:vsetstmt» = n;
 //     }
+#[inline(never)]
 pub(crate) fn generic_reset_254(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<VariableSetStmt> = cx.ast.alloc(VariableSetStmt::default());
     cx.ast.get_mut(n).kind = VariableSetKind::VarResetAll;
@@ -183,6 +195,7 @@ pub(crate) fn generic_reset_254(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L1955: SetResetClause: SET set_rest
 //
 //     { «$$:vsetstmt» = «$2:vsetstmt»; }
+#[inline(never)]
 pub(crate) fn set_reset_clause_255(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::vsetstmt(rhs.vsetstmt(2));
     Ok(yyval)
@@ -191,6 +204,7 @@ pub(crate) fn set_reset_clause_255(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 // gram.y L1956: SetResetClause: VariableResetStmt
 //
 //     { «$$:vsetstmt» = (VariableSetStmt *) «$1:node»; }
+#[inline(never)]
 pub(crate) fn set_reset_clause_256(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::vsetstmt(cast_opt::<VariableSetStmt>(cx, rhs.node(1))?.map(Id::node));
     Ok(yyval)
@@ -202,6 +216,7 @@ pub(crate) fn set_reset_clause_256(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L1961: FunctionSetResetClause: SET set_rest_more
 //
 //     { «$$:vsetstmt» = «$2:vsetstmt»; }
+#[inline(never)]
 pub(crate) fn function_set_reset_clause_257(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::vsetstmt(rhs.vsetstmt(2));
     Ok(yyval)
@@ -210,6 +225,7 @@ pub(crate) fn function_set_reset_clause_257(_cx: &mut Cx, rhs: Rhs<'_>) -> PgRes
 // gram.y L1962: FunctionSetResetClause: VariableResetStmt
 //
 //     { «$$:vsetstmt» = (VariableSetStmt *) «$1:node»; }
+#[inline(never)]
 pub(crate) fn function_set_reset_clause_258(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::vsetstmt(cast_opt::<VariableSetStmt>(cx, rhs.node(1))?.map(Id::node));
     Ok(yyval)
@@ -226,6 +242,7 @@ pub(crate) fn function_set_reset_clause_258(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->name = «$2:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn variable_show_stmt_259(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<VariableShowStmt> = cx.ast.alloc(VariableShowStmt::default());
     cx.ast.get_mut(n).name = rhs.str(2);
@@ -241,6 +258,7 @@ pub(crate) fn variable_show_stmt_259(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //         n->name = "timezone";
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn variable_show_stmt_260(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<VariableShowStmt> = cx.ast.alloc(VariableShowStmt::default());
     let tmp1 = cx.const_str("timezone");
@@ -257,6 +275,7 @@ pub(crate) fn variable_show_stmt_260(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 //         n->name = "transaction_isolation";
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn variable_show_stmt_261(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<VariableShowStmt> = cx.ast.alloc(VariableShowStmt::default());
     let tmp1 = cx.const_str("transaction_isolation");
@@ -273,6 +292,7 @@ pub(crate) fn variable_show_stmt_261(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 //         n->name = "session_authorization";
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn variable_show_stmt_262(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<VariableShowStmt> = cx.ast.alloc(VariableShowStmt::default());
     let tmp1 = cx.const_str("session_authorization");
@@ -289,6 +309,7 @@ pub(crate) fn variable_show_stmt_262(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 //         n->name = "all";
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn variable_show_stmt_263(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<VariableShowStmt> = cx.ast.alloc(VariableShowStmt::default());
     let tmp1 = cx.const_str("all");
@@ -309,6 +330,7 @@ pub(crate) fn variable_show_stmt_263(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 //         n->deferred = «$4:boolean»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn constraints_set_stmt_264(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<ConstraintsSetStmt> = cx.ast.alloc(ConstraintsSetStmt::default());
     cx.ast.get_mut(n).constraints = rhs.list(3);
@@ -323,6 +345,7 @@ pub(crate) fn constraints_set_stmt_264(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 // gram.y L2017: constraints_set_list: ALL
 //
 //     { «$$:list» = NIL; }
+#[inline(never)]
 pub(crate) fn constraints_set_list_265(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
@@ -331,6 +354,7 @@ pub(crate) fn constraints_set_list_265(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<
 // gram.y L2018: constraints_set_list: qualified_name_list
 //
 //     { «$$:list» = «$1:list»; }
+#[inline(never)]
 pub(crate) fn constraints_set_list_266(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(rhs.list(1));
     Ok(yyval)
@@ -342,6 +366,7 @@ pub(crate) fn constraints_set_list_266(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<S
 // gram.y L2022: constraints_set_mode: DEFERRED
 //
 //     { «$$:boolean» = true; }
+#[inline(never)]
 pub(crate) fn constraints_set_mode_267(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(true);
     Ok(yyval)
@@ -350,6 +375,7 @@ pub(crate) fn constraints_set_mode_267(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<
 // gram.y L2023: constraints_set_mode: IMMEDIATE
 //
 //     { «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn constraints_set_mode_268(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -365,6 +391,7 @@ pub(crate) fn constraints_set_mode_268(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<
 //
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn check_point_stmt_269(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CheckPointStmt> = cx.ast.alloc(CheckPointStmt::default());
     let yyval = Slot::node(Some(n.node()));
@@ -382,6 +409,7 @@ pub(crate) fn check_point_stmt_269(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->target = DISCARD_ALL;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn discard_stmt_270(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DiscardStmt> = cx.ast.alloc(DiscardStmt::default());
     cx.ast.get_mut(n).target = DiscardMode::DiscardAll;
@@ -397,6 +425,7 @@ pub(crate) fn discard_stmt_270(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->target = DISCARD_TEMP;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn discard_stmt_271(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DiscardStmt> = cx.ast.alloc(DiscardStmt::default());
     cx.ast.get_mut(n).target = DiscardMode::DiscardTemp;
@@ -412,6 +441,7 @@ pub(crate) fn discard_stmt_271(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->target = DISCARD_TEMP;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn discard_stmt_272(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DiscardStmt> = cx.ast.alloc(DiscardStmt::default());
     cx.ast.get_mut(n).target = DiscardMode::DiscardTemp;
@@ -427,6 +457,7 @@ pub(crate) fn discard_stmt_272(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->target = DISCARD_PLANS;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn discard_stmt_273(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DiscardStmt> = cx.ast.alloc(DiscardStmt::default());
     cx.ast.get_mut(n).target = DiscardMode::DiscardPlans;
@@ -442,6 +473,7 @@ pub(crate) fn discard_stmt_273(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->target = DISCARD_SEQUENCES;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn discard_stmt_274(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DiscardStmt> = cx.ast.alloc(DiscardStmt::default());
     cx.ast.get_mut(n).target = DiscardMode::DiscardSequences;
@@ -463,6 +495,7 @@ pub(crate) fn discard_stmt_274(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_275(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(3))?;
@@ -484,6 +517,7 @@ pub(crate) fn alter_table_stmt_275(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_276(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(5))?;
@@ -505,6 +539,7 @@ pub(crate) fn alter_table_stmt_276(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_277(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(3))?;
@@ -526,6 +561,7 @@ pub(crate) fn alter_table_stmt_277(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_278(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(5))?;
@@ -549,6 +585,7 @@ pub(crate) fn alter_table_stmt_278(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->nowait = «$10:boolean»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_279(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableMoveAllStmt> = cx.ast.alloc(AlterTableMoveAllStmt::default());
     cx.ast.get_mut(n).orig_tablespacename = rhs.str(6);
@@ -573,6 +610,7 @@ pub(crate) fn alter_table_stmt_279(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->nowait = «$13:boolean»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_280(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableMoveAllStmt> = cx.ast.alloc(AlterTableMoveAllStmt::default());
     cx.ast.get_mut(n).orig_tablespacename = rhs.str(6);
@@ -595,6 +633,7 @@ pub(crate) fn alter_table_stmt_280(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_281(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(3))?;
@@ -616,6 +655,7 @@ pub(crate) fn alter_table_stmt_281(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_282(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(5))?;
@@ -637,6 +677,7 @@ pub(crate) fn alter_table_stmt_282(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_283(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(3))?;
@@ -660,6 +701,7 @@ pub(crate) fn alter_table_stmt_283(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->nowait = «$10:boolean»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_284(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableMoveAllStmt> = cx.ast.alloc(AlterTableMoveAllStmt::default());
     cx.ast.get_mut(n).orig_tablespacename = rhs.str(6);
@@ -684,6 +726,7 @@ pub(crate) fn alter_table_stmt_284(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->nowait = «$13:boolean»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_285(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableMoveAllStmt> = cx.ast.alloc(AlterTableMoveAllStmt::default());
     cx.ast.get_mut(n).orig_tablespacename = rhs.str(6);
@@ -706,6 +749,7 @@ pub(crate) fn alter_table_stmt_285(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_286(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(3))?;
@@ -727,6 +771,7 @@ pub(crate) fn alter_table_stmt_286(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_287(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(5))?;
@@ -748,6 +793,7 @@ pub(crate) fn alter_table_stmt_287(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_288(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(3))?;
@@ -769,6 +815,7 @@ pub(crate) fn alter_table_stmt_288(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_289(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(5))?;
@@ -790,6 +837,7 @@ pub(crate) fn alter_table_stmt_289(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_290(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(4))?;
@@ -811,6 +859,7 @@ pub(crate) fn alter_table_stmt_290(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_291(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(6))?;
@@ -834,6 +883,7 @@ pub(crate) fn alter_table_stmt_291(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->nowait = «$11:boolean»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_292(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableMoveAllStmt> = cx.ast.alloc(AlterTableMoveAllStmt::default());
     cx.ast.get_mut(n).orig_tablespacename = rhs.str(7);
@@ -858,6 +908,7 @@ pub(crate) fn alter_table_stmt_292(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->nowait = «$14:boolean»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_293(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableMoveAllStmt> = cx.ast.alloc(AlterTableMoveAllStmt::default());
     cx.ast.get_mut(n).orig_tablespacename = rhs.str(7);
@@ -880,6 +931,7 @@ pub(crate) fn alter_table_stmt_293(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_294(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(4))?;
@@ -901,6 +953,7 @@ pub(crate) fn alter_table_stmt_294(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_stmt_295(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableStmt> = cx.ast.alloc(AlterTableStmt::default());
     cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(6))?;
@@ -917,6 +970,7 @@ pub(crate) fn alter_table_stmt_295(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L2320: alter_table_cmds: alter_table_cmd
 //
 //     { «$$:list» = list_make1(«$1:node»); }
+#[inline(never)]
 pub(crate) fn alter_table_cmds_296(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1)]));
     Ok(yyval)
@@ -925,6 +979,7 @@ pub(crate) fn alter_table_cmds_296(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L2321: alter_table_cmds: alter_table_cmds ',' alter_table_cmd
 //
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
+#[inline(never)]
 pub(crate) fn alter_table_cmds_297(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
     Ok(yyval)
@@ -947,6 +1002,7 @@ pub(crate) fn alter_table_cmds_297(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn partition_cmd_298(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     let cmd: Id<PartitionCmd> = cx.ast.alloc(PartitionCmd::default());
@@ -973,6 +1029,7 @@ pub(crate) fn partition_cmd_298(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn partition_cmd_299(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     let cmd: Id<PartitionCmd> = cx.ast.alloc(PartitionCmd::default());
@@ -998,6 +1055,7 @@ pub(crate) fn partition_cmd_299(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = (Node *) cmd;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn partition_cmd_300(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     let cmd: Id<PartitionCmd> = cx.ast.alloc(PartitionCmd::default());
@@ -1027,6 +1085,7 @@ pub(crate) fn partition_cmd_300(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn index_partition_cmd_301(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     let cmd: Id<PartitionCmd> = cx.ast.alloc(PartitionCmd::default());
@@ -1052,6 +1111,7 @@ pub(crate) fn index_partition_cmd_301(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_302(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtAddColumn;
@@ -1071,6 +1131,7 @@ pub(crate) fn alter_table_cmd_302(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_303(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtAddColumn;
@@ -1090,6 +1151,7 @@ pub(crate) fn alter_table_cmd_303(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_304(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtAddColumn;
@@ -1109,6 +1171,7 @@ pub(crate) fn alter_table_cmd_304(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_305(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtAddColumn;
@@ -1128,6 +1191,7 @@ pub(crate) fn alter_table_cmd_305(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = «$4:node»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_306(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtColumnDefault;
@@ -1146,6 +1210,7 @@ pub(crate) fn alter_table_cmd_306(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->name = «$3:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_307(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDropNotNull;
@@ -1163,6 +1228,7 @@ pub(crate) fn alter_table_cmd_307(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->name = «$3:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_308(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtSetNotNull;
@@ -1181,6 +1247,7 @@ pub(crate) fn alter_table_cmd_308(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = «$8:node»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_309(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtSetExpression;
@@ -1199,6 +1266,7 @@ pub(crate) fn alter_table_cmd_309(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->name = «$3:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_310(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDropExpression;
@@ -1217,6 +1285,7 @@ pub(crate) fn alter_table_cmd_310(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_311(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDropExpression;
@@ -1236,6 +1305,7 @@ pub(crate) fn alter_table_cmd_311(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = «$6:node»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_312(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtSetStatistics;
@@ -1261,6 +1331,7 @@ pub(crate) fn alter_table_cmd_312(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = «$6:node»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_313(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     if (rhs.ival(3) <= 0) || (rhs.ival(3) > PG_INT16_MAX) {
@@ -1285,6 +1356,7 @@ pub(crate) fn alter_table_cmd_313(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = (Node *) «$5:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_314(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtSetOptions;
@@ -1305,6 +1377,7 @@ pub(crate) fn alter_table_cmd_314(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = (Node *) «$5:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_315(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtResetOptions;
@@ -1325,6 +1398,7 @@ pub(crate) fn alter_table_cmd_315(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = (Node *) makeString(«$5:str»);
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_316(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtSetStorage;
@@ -1344,6 +1418,7 @@ pub(crate) fn alter_table_cmd_316(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = (Node *) makeString(«$5:str»);
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_317(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtSetCompression;
@@ -1370,6 +1445,7 @@ pub(crate) fn alter_table_cmd_317(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_318(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     let c: Id<Constraint> = cx.ast.alloc(Constraint::default());
@@ -1394,6 +1470,7 @@ pub(crate) fn alter_table_cmd_318(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = (Node *) «$4:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_319(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtSetIdentity;
@@ -1414,6 +1491,7 @@ pub(crate) fn alter_table_cmd_319(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_320(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDropIdentity;
@@ -1433,6 +1511,7 @@ pub(crate) fn alter_table_cmd_320(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_321(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDropIdentity;
@@ -1453,6 +1532,7 @@ pub(crate) fn alter_table_cmd_321(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_322(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDropColumn;
@@ -1474,6 +1554,7 @@ pub(crate) fn alter_table_cmd_322(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_323(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDropColumn;
@@ -1500,6 +1581,7 @@ pub(crate) fn alter_table_cmd_323(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         def->location = «@3»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_324(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     let def: Id<ColumnDef> = cx.ast.alloc(ColumnDef::default());
@@ -1524,6 +1606,7 @@ pub(crate) fn alter_table_cmd_324(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = (Node *) «$4:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_325(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtAlterColumnGenericOptions;
@@ -1543,6 +1626,7 @@ pub(crate) fn alter_table_cmd_325(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = «$2:node»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_326(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtAddConstraint;
@@ -1582,6 +1666,7 @@ pub(crate) fn alter_table_cmd_326(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                         yyscanner);
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_327(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     let c: Id<AtAlterConstraint> = cx.ast.alloc(AtAlterConstraint::default());
@@ -1628,6 +1713,7 @@ pub(crate) fn alter_table_cmd_327(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_328(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     let c: Id<AtAlterConstraint> = cx.ast.alloc(AtAlterConstraint::default());
@@ -1649,6 +1735,7 @@ pub(crate) fn alter_table_cmd_328(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->name = «$3:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_329(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtValidateConstraint;
@@ -1668,6 +1755,7 @@ pub(crate) fn alter_table_cmd_329(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_330(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDropConstraint;
@@ -1689,6 +1777,7 @@ pub(crate) fn alter_table_cmd_330(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_331(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDropConstraint;
@@ -1707,6 +1796,7 @@ pub(crate) fn alter_table_cmd_331(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->subtype = AT_DropOids;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_332(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDropOids;
@@ -1723,6 +1813,7 @@ pub(crate) fn alter_table_cmd_332(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->name = «$3:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_333(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtClusterOn;
@@ -1740,6 +1831,7 @@ pub(crate) fn alter_table_cmd_333(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->name = NULL;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_334(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDropCluster;
@@ -1756,6 +1848,7 @@ pub(crate) fn alter_table_cmd_334(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->subtype = AT_SetLogged;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_335(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtSetLogged;
@@ -1771,6 +1864,7 @@ pub(crate) fn alter_table_cmd_335(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->subtype = AT_SetUnLogged;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_336(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtSetUnLogged;
@@ -1787,6 +1881,7 @@ pub(crate) fn alter_table_cmd_336(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->name = «$3:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_337(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtEnableTrig;
@@ -1804,6 +1899,7 @@ pub(crate) fn alter_table_cmd_337(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->name = «$4:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_338(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtEnableAlwaysTrig;
@@ -1821,6 +1917,7 @@ pub(crate) fn alter_table_cmd_338(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->name = «$4:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_339(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtEnableReplicaTrig;
@@ -1837,6 +1934,7 @@ pub(crate) fn alter_table_cmd_339(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->subtype = AT_EnableTrigAll;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_340(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtEnableTrigAll;
@@ -1852,6 +1950,7 @@ pub(crate) fn alter_table_cmd_340(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->subtype = AT_EnableTrigUser;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_341(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtEnableTrigUser;
@@ -1868,6 +1967,7 @@ pub(crate) fn alter_table_cmd_341(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->name = «$3:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_342(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDisableTrig;
@@ -1884,6 +1984,7 @@ pub(crate) fn alter_table_cmd_342(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->subtype = AT_DisableTrigAll;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_343(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDisableTrigAll;
@@ -1899,6 +2000,7 @@ pub(crate) fn alter_table_cmd_343(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->subtype = AT_DisableTrigUser;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_344(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDisableTrigUser;
@@ -1915,6 +2017,7 @@ pub(crate) fn alter_table_cmd_344(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->name = «$3:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_345(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtEnableRule;
@@ -1932,6 +2035,7 @@ pub(crate) fn alter_table_cmd_345(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->name = «$4:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_346(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtEnableAlwaysRule;
@@ -1949,6 +2053,7 @@ pub(crate) fn alter_table_cmd_346(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->name = «$4:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_347(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtEnableReplicaRule;
@@ -1966,6 +2071,7 @@ pub(crate) fn alter_table_cmd_347(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->name = «$3:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_348(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDisableRule;
@@ -1983,6 +2089,7 @@ pub(crate) fn alter_table_cmd_348(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = (Node *) «$2:range»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_349(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtAddInherit;
@@ -2000,6 +2107,7 @@ pub(crate) fn alter_table_cmd_349(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = (Node *) «$3:range»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_350(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDropInherit;
@@ -2019,6 +2127,7 @@ pub(crate) fn alter_table_cmd_350(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = (Node *) def;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_351(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     let def: Id<TypeName> = make_type_name_from_name_list(cx, rhs.list(2));
@@ -2037,6 +2146,7 @@ pub(crate) fn alter_table_cmd_351(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->subtype = AT_DropOf;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_352(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDropOf;
@@ -2053,6 +2163,7 @@ pub(crate) fn alter_table_cmd_352(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->newowner = «$3:rolespec»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_353(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtChangeOwner;
@@ -2070,6 +2181,7 @@ pub(crate) fn alter_table_cmd_353(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->name = «$4:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_354(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtSetAccessMethod;
@@ -2087,6 +2199,7 @@ pub(crate) fn alter_table_cmd_354(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->name = «$3:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_355(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtSetTableSpace;
@@ -2104,6 +2217,7 @@ pub(crate) fn alter_table_cmd_355(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = (Node *) «$2:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_356(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtSetRelOptions;
@@ -2122,6 +2236,7 @@ pub(crate) fn alter_table_cmd_356(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = (Node *) «$2:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_357(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtResetRelOptions;
@@ -2140,6 +2255,7 @@ pub(crate) fn alter_table_cmd_357(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->def = «$3:node»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_358(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtReplicaIdentity;
@@ -2156,6 +2272,7 @@ pub(crate) fn alter_table_cmd_358(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->subtype = AT_EnableRowSecurity;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_359(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtEnableRowSecurity;
@@ -2171,6 +2288,7 @@ pub(crate) fn alter_table_cmd_359(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->subtype = AT_DisableRowSecurity;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_360(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtDisableRowSecurity;
@@ -2186,6 +2304,7 @@ pub(crate) fn alter_table_cmd_360(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->subtype = AT_ForceRowSecurity;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_361(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtForceRowSecurity;
@@ -2201,6 +2320,7 @@ pub(crate) fn alter_table_cmd_361(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->subtype = AT_NoForceRowSecurity;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_362(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtNoForceRowSecurity;
@@ -2217,6 +2337,7 @@ pub(crate) fn alter_table_cmd_362(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //         n->def = (Node *) «$1:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_table_cmd_363(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     cx.ast.get_mut(n).subtype = AlterTableType::AtGenericOptions;
