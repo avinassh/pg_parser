@@ -1211,6 +1211,564 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
+/// `nodes.rs`: the structs.
+fn render_nodes(m: &Model) -> String {
+    let mut out = String::new();
+    out.push_str(
+        "//! One struct per node type gram.y can construct, fields in C order and\n\
+         //! mapped as `src/lib.rs` describes. `Default` is `makeNode`.\n\n",
+    );
+    let uses_values = m.nodes.iter().filter(|n| !n.hand_written).any(|n| {
+        n.fields.iter().any(|f| {
+            matches!(&f.kind, FieldKind::NodeOf(t) if m.node(t).is_some_and(|x| x.hand_written))
+        })
+    });
+    out.push_str("#[allow(unused_imports)]\nuse super::enums::*;\n");
+    out.push_str("use crate::ids::{Id, ListId, Loc, NodeId, StrId};\n");
+    if uses_values {
+        let names: BTreeSet<&str> = m
+            .nodes
+            .iter()
+            .filter(|n| !n.hand_written)
+            .flat_map(|n| &n.fields)
+            .filter_map(|f| match &f.kind {
+                FieldKind::NodeOf(t) => m.node(t).filter(|x| x.hand_written),
+                _ => None,
+            })
+            .map(|n| n.rust_name.as_str())
+            .collect();
+        let names: Vec<&str> = names.into_iter().collect();
+        if let [one] = names[..] {
+            let _ = writeln!(out, "use crate::values::{one};");
+        } else {
+            let _ = writeln!(out, "use crate::values::{{{}}};", names.join(", "));
+        }
+    }
+    for n in m.nodes.iter().filter(|n| !n.hand_written) {
+        out.push('\n');
+        let first = format!(
+            "`{}` ({}, `{}` L{}).",
+            n.c_name,
+            if n.big {
+                "in [`BigNodes`](crate::BigNodes)"
+            } else {
+                "inline"
+            },
+            n.file,
+            n.line
+        );
+        doc(&mut out, "", &first, n.comment.as_deref());
+        let eq = if n.fields.iter().any(|f| {
+            f.kind.layout() == (8, 8) && matches!(&f.kind, FieldKind::Scalar(s) if s.rust == "f64")
+        }) {
+            ""
+        } else {
+            ", Eq"
+        };
+        let _ = writeln!(
+            out,
+            "#[derive(Clone, Copy, Debug, Default, PartialEq{eq})]\npub struct {} {{",
+            n.rust_name
+        );
+        for mem in &n.members {
+            let _ = writeln!(out, "    /// {}", mem.doc);
+            let _ = writeln!(out, "    pub {}: {},", mem.rust_name, mem.rust_type);
+        }
+        out.push_str("}\n");
+    }
+    // Inline types must stay small (decision D19).
+    out.push('\n');
+    for n in m.nodes.iter().filter(|n| !n.hand_written && !n.big) {
+        let _ = writeln!(
+            out,
+            "const _: () = assert!(std::mem::size_of::<{}>() <= {INLINE_MAX});",
+            n.rust_name
+        );
+    }
+    out
+}
+
+/// `enums.rs`: the enums and constants.
+fn render_enums(m: &Model) -> String {
+    let mut out = String::new();
+    out.push_str(
+        "//! The C enums the node types use or gram.y names, with C's\n\
+         //! discriminants, and the integer `#define`s gram.y uses.\n",
+    );
+    for e in &m.enums {
+        out.push('\n');
+        let first = format!("`{}` (`{}` L{}).", e.c_name, e.file, e.line);
+        doc(&mut out, "", &first, e.comment.as_deref());
+        out.push_str(
+            "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]\n",
+        );
+        out.push_str("#[repr(i32)]\n");
+        let _ = writeln!(out, "pub enum {} {{", e.rust_name);
+        for v in &e.variants {
+            if v.c_name.is_empty() {
+                out.push_str(
+                    "    /// Not a C enumerator: what `makeNode` leaves here before an\n\
+                     \x20   /// action assigns one.\n",
+                );
+            } else {
+                match &v.comment {
+                    Some(c) => {
+                        let _ = writeln!(out, "    /// `{}`: {}", v.c_name, inline_doc(c));
+                    }
+                    None => {
+                        let _ = writeln!(out, "    /// `{}`", v.c_name);
+                    }
+                }
+            }
+            if v.value == 0 {
+                out.push_str("    #[default]\n");
+            }
+            let _ = writeln!(
+                out,
+                "    {} = {},",
+                v.rust_name,
+                render_value(
+                    v.value,
+                    e.c_name == "PartitionStrategy" || e.c_name == "FunctionParameterMode"
+                )
+            );
+        }
+        out.push_str("}\n\n");
+        let _ = writeln!(out, "impl {} {{", e.rust_name);
+        out.push_str("    /// The enumerator whose C value is `v`.\n");
+        out.push_str("    pub fn from_c(v: i32) -> Option<Self> {\n        Some(match v {\n");
+        for v in &e.variants {
+            let _ = writeln!(out, "            {} => Self::{},", v.value, v.rust_name);
+        }
+        out.push_str("            _ => return None,\n        })\n    }\n}\n");
+    }
+    out.push('\n');
+    for c in &m.consts {
+        if c.line == 0 {
+            let _ = writeln!(
+                out,
+                "/// `{}`, from `{}`, which is not vendored (its LP64 value; `xtask/src/c_header.rs`).",
+                c.name, c.file
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "/// `#define {} {}` (`{}` L{}).",
+                c.name, c.c_text, c.file, c.line
+            );
+        }
+        let value = if c.rust_type == "u8" {
+            match u8::try_from(c.value) {
+                Ok(b) if b.is_ascii_graphic() && b != b'\'' && b != b'\\' => {
+                    format!("b'{}'", b as char)
+                }
+                _ => c.value.to_string(),
+            }
+        } else if c.c_text.starts_with("0x") || c.c_text.starts_with("(0x") {
+            format!("{:#x}", c.value)
+        } else {
+            c.value.to_string()
+        };
+        let _ = writeln!(out, "pub const {}: {} = {value};", c.name, c.rust_type);
+    }
+    out
+}
+
+/// A discriminant; character codes as `b'l' as i32` where C writes `'l'`.
+fn render_value(v: i64, chars: bool) -> String {
+    match u8::try_from(v) {
+        Ok(b) if chars && b.is_ascii_alphabetic() => format!("b'{}' as i32", b as char),
+        _ => v.to_string(),
+    }
+}
+
+/// `node_enum.rs`: `Node`, `NodeTag`, `BigNodes` and the `NodeKind` impls.
+fn render_node_enum(m: &Model) -> String {
+    let mut out = String::new();
+    out.push_str(
+        "//! `Node`, `NodeTag` and `BigNodes`, and every node type's `NodeKind`\n\
+         //! impl (through the macros of `src/pg18.rs`).\n\n",
+    );
+    out.push_str("use super::nodes::*;\nuse crate::values::*;\n\n");
+    out.push_str(
+        "/// Every node type of a raw parse tree, in gen_node_support.pl's order.\n\
+         ///\n\
+         /// A type over 32 bytes holds an index into [`BigNodes`] instead of its\n\
+         /// fields (decision D19), so read fields with `Ast::get`, not by matching.\n",
+    );
+    out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Node {\n");
+    for n in &m.nodes {
+        if n.big {
+            let _ = writeln!(out, "    /// `{}`, in [`BigNodes`].", n.c_name);
+            let _ = writeln!(out, "    {}(u32),", n.variant);
+        } else {
+            let _ = writeln!(out, "    /// `{}`.", n.c_name);
+            let _ = writeln!(out, "    {}({}),", n.variant, n.rust_name);
+        }
+    }
+    out.push_str("}\n\n");
+    out.push_str(
+        "/// `NodeTag` without payload, for `IsA` checks and dispatch. The numbering\n\
+         /// is ours (dense, in [`Node`]'s order), not C's `nodetags.h`: nothing\n\
+         /// observable depends on it.\n",
+    );
+    out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]\n#[repr(u16)]\npub enum NodeTag {\n");
+    for (i, n) in m.nodes.iter().enumerate() {
+        let _ = writeln!(out, "    {} = {i},", n.variant);
+    }
+    out.push_str("}\n\n");
+    let _ = writeln!(
+        out,
+        "impl NodeTag {{\n    /// Every tag, in order: `ALL[t as usize] == t`.\n    pub const ALL: [NodeTag; {}] = [",
+        m.nodes.len()
+    );
+    for n in &m.nodes {
+        let _ = writeln!(out, "        NodeTag::{},", n.variant);
+    }
+    out.push_str("    ];\n}\n\n");
+    out.push_str("impl Node {\n    /// `nodeTag(node)`.\n    pub fn tag(&self) -> NodeTag {\n        match self {\n");
+    for n in &m.nodes {
+        let _ = writeln!(
+            out,
+            "            Node::{v}(_) => NodeTag::{v},",
+            v = n.variant
+        );
+    }
+    out.push_str("        }\n    }\n}\n\n");
+    out.push_str("inline_nodes! {\n");
+    for n in m.nodes.iter().filter(|n| !n.big) {
+        let _ = writeln!(out, "    {} => {},", n.rust_name, n.variant);
+    }
+    out.push_str("}\n\nbig_nodes! {\n");
+    for n in m.nodes.iter().filter(|n| n.big) {
+        let _ = writeln!(
+            out,
+            "    {} => {} in {},",
+            n.rust_name,
+            n.variant,
+            n.big_vec()
+        );
+    }
+    out.push_str("}\n");
+    out
+}
+
+/// How a generated function reaches a node's fields: `n` is bound by the
+/// match arm, or looked up in `BigNodes`.
+fn bind(n: &NodeModel, big: &str, mutable: bool) -> (String, String) {
+    if n.big {
+        let pat = format!("Node::{}(i)", n.variant);
+        let get = if mutable {
+            format!("let mut n = {big}.{}[i as usize];", n.big_vec())
+        } else {
+            format!("let n = &{big}.{}[*i as usize];", n.big_vec())
+        };
+        (pat, get)
+    } else if mutable {
+        (format!("Node::{}(mut n)", n.variant), String::new())
+    } else {
+        (format!("Node::{}(n)", n.variant), String::new())
+    }
+}
+
+/// The child fields of a node, in C order: node pointers and lists.
+fn child_fields(n: &NodeModel) -> impl Iterator<Item = &FieldModel> {
+    n.fields.iter().filter(|f| {
+        matches!(
+            f.kind,
+            FieldKind::Node | FieldKind::NodeOf(_) | FieldKind::List
+        )
+    })
+}
+
+/// `children.rs`: child enumeration and the copy step of `copyObject`.
+fn render_children(m: &Model) -> String {
+    let mut out = String::new();
+    out.push_str(
+        "//! Child enumeration (`children_of`) and the per-node step of\n\
+         //! `copyObject` (`copy_node`), both in C field order. Lists in `Node *`\n\
+         //! fields are `List` nodes; value nodes and `A_Const` have no children.\n\n",
+    );
+    out.push_str("use super::node_enum::{BigNodes, Node};\nuse crate::walk::{Child, ChildMap};\n");
+    out.push_str("#[allow(unused_imports)]\nuse crate::ids::Id;\n\n");
+    out.push_str(
+        "/// Call `f` with every child of `node`: a `Node *` or `T *` field that is\n\
+         /// not NULL, or a `List *` field (NIL included), in C field order.\n",
+    );
+    out.push_str(
+        "pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child)) {\n",
+    );
+    out.push_str("    match node {\n");
+    out.push_str("        Node::List(n) => f(Child::List(n.items)),\n");
+    for n in m.nodes.iter().filter(|n| !n.hand_written) {
+        if child_fields(n).next().is_none() {
+            continue;
+        }
+        let (pat, get) = bind(n, "big", false);
+        let _ = writeln!(out, "        {pat} => {{");
+        if !get.is_empty() {
+            let _ = writeln!(out, "            {get}");
+        }
+        for f in child_fields(n) {
+            let p = &f.rust_path;
+            match f.kind {
+                FieldKind::Node => {
+                    let _ = writeln!(
+                        out,
+                        "            if let Some(c) = n.{p} {{ f(Child::Node(c)); }}"
+                    );
+                }
+                FieldKind::NodeOf(_) => {
+                    let _ = writeln!(
+                        out,
+                        "            if let Some(c) = n.{p} {{ f(Child::Node(c.node())); }}"
+                    );
+                }
+                _ => {
+                    let _ = writeln!(out, "            f(Child::List(n.{p}));");
+                }
+            }
+        }
+        out.push_str("        }\n");
+    }
+    out.push_str("        _ => {}\n    }\n}\n\n");
+    out.push_str(
+        "/// A copy of `node` whose children are replaced through `map`, called in\n\
+         /// the order of [`children_of`]. A big node gets a new slot in `big`.\n",
+    );
+    out.push_str("pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap) -> Node {\n");
+    out.push_str("    match *node {\n");
+    out.push_str("        Node::List(mut n) => {\n            n.items = map.list(n.items);\n            Node::List(n)\n        }\n");
+    for n in m.nodes.iter().filter(|n| !n.hand_written) {
+        if child_fields(n).next().is_none() {
+            continue;
+        }
+        let (pat, get) = bind(n, "big", true);
+        let _ = writeln!(out, "        {pat} => {{");
+        if !get.is_empty() {
+            let _ = writeln!(out, "            {get}");
+        }
+        for f in child_fields(n) {
+            let p = &f.rust_path;
+            match f.kind {
+                FieldKind::Node => {
+                    let _ = writeln!(out, "            n.{p} = n.{p}.map(|c| map.node(c));");
+                }
+                FieldKind::NodeOf(_) => {
+                    let _ = writeln!(
+                        out,
+                        "            n.{p} = n.{p}.map(|c| Id::new_unchecked(map.node(c.node())));"
+                    );
+                }
+                _ => {
+                    let _ = writeln!(out, "            n.{p} = map.list(n.{p});");
+                }
+            }
+        }
+        if n.big {
+            let _ = writeln!(
+                out,
+                "            Node::{}(push(&mut big.{}, n))",
+                n.variant,
+                n.big_vec()
+            );
+        } else {
+            let _ = writeln!(out, "            Node::{}(n)", n.variant);
+        }
+        out.push_str("        }\n");
+    }
+    // A big node without children still needs a slot of its own.
+    for n in m
+        .nodes
+        .iter()
+        .filter(|n| n.big && child_fields(n).next().is_none())
+    {
+        let _ = writeln!(
+            out,
+            "        Node::{v}(i) => {{\n            let n = big.{b}[i as usize];\n            Node::{v}(push(&mut big.{b}, n))\n        }}",
+            v = n.variant,
+            b = n.big_vec()
+        );
+    }
+    out.push_str("        other => other,\n    }\n}\n\n");
+    out.push_str(
+        "/// Store `n` at the end of `v` and return its index.\n\
+         fn push<T>(v: &mut Vec<T>, n: T) -> u32 {\n\
+         \x20   let index = u32::try_from(v.len()).expect(\"too many nodes\");\n\
+         \x20   v.push(n);\n\
+         \x20   index\n\
+         }\n",
+    );
+    out
+}
+
+/// `equal.rs`: the per-node step of `equal()`.
+fn render_equal(m: &Model) -> String {
+    let mut out = String::new();
+    out.push_str(
+        "//! The per-node step of `equal()` (equalfuncs.c): `_equalX` for every\n\
+         //! node type, with the children left to the iterative driver in\n\
+         //! `crate::walk`.\n\n",
+    );
+    out.push_str("use super::node_enum::Node;\nuse crate::ast::Ast;\nuse crate::walk::{Pair, a_const_eq, str_eq};\n\n");
+    out.push_str(
+        "/// Compare two nodes' fields: scalars and strings here, children pushed\n\
+         /// onto `pairs`. With `exact` false this is `equal()`: locations,\n\
+         /// `CoercionForm` fields and `equal_ignore` fields are not compared, and\n\
+         /// `equal_ignore_if_zero` fields only when both are non-zero. With `exact`\n\
+         /// true every field is compared.\n",
+    );
+    out.push_str("pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pairs: &mut Vec<Pair>) -> bool {\n");
+    out.push_str("    match (x, y) {\n");
+    out.push_str("        (Node::List(p), Node::List(q)) => {\n            pairs.push(Pair::Lists(p.items, q.items));\n            true\n        }\n");
+    out.push_str("        (Node::AConst(p), Node::AConst(q)) => a_const_eq(a, p, b, q, exact),\n");
+    out.push_str("        (Node::Integer(p), Node::Integer(q)) => p.ival == q.ival,\n");
+    out.push_str(
+        "        (Node::Float(p), Node::Float(q)) => str_eq(a, Some(p.fval), b, Some(q.fval)),\n",
+    );
+    out.push_str("        (Node::Boolean(p), Node::Boolean(q)) => p.boolval == q.boolval,\n");
+    out.push_str(
+        "        (Node::String(p), Node::String(q)) => str_eq(a, Some(p.sval), b, Some(q.sval)),\n",
+    );
+    out.push_str("        (Node::BitString(p), Node::BitString(q)) => str_eq(a, Some(p.bsval), b, Some(q.bsval)),\n");
+    for n in m.nodes.iter().filter(|n| !n.hand_written) {
+        let (px, gx, py, gy) = if n.big {
+            (
+                format!("Node::{}(i)", n.variant),
+                format!("let p = &a.big().{}[*i as usize];", n.big_vec()),
+                format!("Node::{}(j)", n.variant),
+                format!("let q = &b.big().{}[*j as usize];", n.big_vec()),
+            )
+        } else {
+            (
+                format!("Node::{}(p)", n.variant),
+                String::new(),
+                format!("Node::{}(q)", n.variant),
+                String::new(),
+            )
+        };
+        let mut checks = Vec::new();
+        let mut pushes = Vec::new();
+        for f in &n.fields {
+            let p = &f.rust_path;
+            let rule = f.equal_rule();
+            match f.kind {
+                FieldKind::Node => pushes.push(format!("pairs.push(Pair::Nodes(p.{p}, q.{p}));")),
+                FieldKind::NodeOf(_) => pushes.push(format!(
+                    "pairs.push(Pair::Nodes(p.{p}.map(|c| c.node()), q.{p}.map(|c| c.node())));"
+                )),
+                FieldKind::List => pushes.push(format!("pairs.push(Pair::Lists(p.{p}, q.{p}));")),
+                FieldKind::Str => checks.push(match rule {
+                    EqualRule::Ignore => format!("(!exact || str_eq(a, p.{p}, b, q.{p}))"),
+                    _ => format!("str_eq(a, p.{p}, b, q.{p})"),
+                }),
+                _ => checks.push(match rule {
+                    EqualRule::Compare => format!("p.{p} == q.{p}"),
+                    EqualRule::Ignore => format!("(!exact || p.{p} == q.{p})"),
+                    EqualRule::IgnoreIfZero => format!(
+                        "(p.{p} == q.{p} || (!exact && (p.{p} == Default::default() || q.{p} == Default::default())))"
+                    ),
+                }),
+            }
+        }
+        let _ = writeln!(out, "        ({px}, {py}) => {{");
+        if !gx.is_empty() {
+            let _ = writeln!(out, "            {gx}\n            {gy}");
+        }
+        if pushes.is_empty() && checks.is_empty() {
+            out.push_str("            let _ = (p, q, exact);\n            true\n");
+        } else if pushes.is_empty() {
+            let _ = writeln!(out, "            {}", checks.join("\n                && "));
+        } else {
+            if checks.is_empty() {
+                out.push_str("            let _ = exact;\n");
+            } else {
+                // A lone check is already parenthesized when it has `||`.
+                let cond = checks.join("\n                && ");
+                let cond = if checks.len() == 1 && cond.starts_with('(') {
+                    cond
+                } else {
+                    format!("({cond})")
+                };
+                let _ = writeln!(
+                    out,
+                    "            if !{cond} {{\n                return false;\n            }}"
+                );
+            }
+            for push in &pushes {
+                let _ = writeln!(out, "            {push}");
+            }
+            out.push_str("            true\n");
+        }
+        out.push_str("        }\n");
+    }
+    out.push_str("        _ => false,\n    }\n}\n");
+    out
+}
+
+/// `meta.rs`: what the C says about each node type and field.
+fn render_meta(m: &Model) -> String {
+    let mut out = String::new();
+    out.push_str(
+        "//! What the headers say about every node type and field, for tools\n\
+         //! that work from metadata (and for gen-node-text's checks).\n\n",
+    );
+    out.push_str("use super::node_enum::NodeTag;\nuse crate::meta::{EqualRule, FieldKind, FieldMeta, NodeMeta, WriteKind};\n\n");
+    out.push_str("/// Every node type, indexed by `NodeTag as usize`.\n");
+    let _ = writeln!(out, "pub static NODES: [NodeMeta; {}] = [", m.nodes.len());
+    for n in &m.nodes {
+        let _ = writeln!(out, "    NodeMeta {{");
+        let _ = writeln!(out, "        tag: NodeTag::{},", n.variant);
+        let _ = writeln!(out, "        c_name: {:?},", n.c_name);
+        let _ = writeln!(out, "        rust_name: {:?},", n.rust_name);
+        let _ = writeln!(out, "        label: {:?},", n.label());
+        let _ = writeln!(out, "        write: WriteKind::{},", n.write_kind());
+        let _ = writeln!(out, "        big: {},", n.big);
+        let _ = writeln!(out, "        file: {:?},", n.file);
+        let _ = writeln!(out, "        line: {},", n.line);
+        if n.fields.is_empty() {
+            out.push_str("        fields: &[],\n");
+        } else {
+            out.push_str("        fields: &[\n");
+            for f in &n.fields {
+                let kind = match &f.kind {
+                    FieldKind::Node => "Node".to_owned(),
+                    FieldKind::NodeOf(t) => format!(
+                        "NodeOf(NodeTag::{})",
+                        m.node(t).map_or(t.as_str(), |x| x.variant.as_str())
+                    ),
+                    FieldKind::List => "List".into(),
+                    FieldKind::Str => "Str".into(),
+                    FieldKind::Loc => "Loc".into(),
+                    FieldKind::Bool => "Bool".into(),
+                    FieldKind::Scalar(s) => s.meta.into(),
+                    FieldKind::Enum(e) => format!("Enum({:?})", m.rust_name_of(e)),
+                };
+                let write = match f.write_macro() {
+                    Some(w) => format!("Some({w:?})"),
+                    None => "None".into(),
+                };
+                let rule = match f.equal_rule() {
+                    EqualRule::Compare => "Compare",
+                    EqualRule::Ignore => "Ignore",
+                    EqualRule::IgnoreIfZero => "IgnoreIfZero",
+                };
+                let _ = writeln!(
+                    out,
+                    "            FieldMeta {{ c_name: {:?}, rust_name: {:?}, c_type: {:?}, kind: FieldKind::{kind}, write: {write}, equal: EqualRule::{rule} }},",
+                    f.c_name,
+                    f.rust_path.replace("r#", ""),
+                    f.c_type
+                );
+            }
+            out.push_str("        ],\n");
+        }
+        out.push_str("    },\n");
+    }
+    out.push_str("];\n");
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
