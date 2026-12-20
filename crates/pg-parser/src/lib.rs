@@ -32,10 +32,10 @@
 //!
 //! * **M1** recognizer: [`driver`] + generated tables accept/reject exactly
 //!   like PostgreSQL, using tokens replayed from the C lexer
-//!   ([`Parser::recognize`]). The driver is done and agrees with Bison's own
-//!   C parser; the check against PostgreSQL on the corpus
-//!   (`pg-difftest recognizer-check`) waits for the oracle.
-//! * **M2** the Rust lexer replaces the replayed tokens.
+//!   ([`Parser::recognize`]). Done: the driver agrees with Bison's own C
+//!   parser, and `pg-difftest recognizer-check` with PostgreSQL's
+//!   recognizer on the corpus.
+//! * **M2** the Rust lexer replaces the replayed tokens (done).
 //! * **M3** actions and the tree, class by class (L2/L3).
 //! * **M4** errors and notices (L1).
 //! * **M5** performance; **M6** turso integration; **M7** PostgreSQL 19.
@@ -44,13 +44,13 @@
 //!
 //! | Part | Milestone | State |
 //! |---|---|---|
-//! | Value-stack slot ([`slot`]) | M1 | done, unit-tested; the debug tag is M3 |
+//! | Value-stack slot ([`slot`]) | M1, M3 | done, unit-tested; debug builds check the `%union` member of every slot an action reads (D7) |
 //! | LR driver ([`driver`]), [`Parser::recognize`], [`RawParseMode::mode_token`] | M1 | done; `tests/driver.rs`, and `tests/driver_vs_yacc.rs` against Bison's C parser |
 //! | Errors ([`errors`]): `syntax_error`, `memory_exhausted` | M1 | done |
 //! | Errors ([`errors`]): `action_error`, `action_notice`, `parser_yyerror`, `out_of_memory` | M3, M4 | done, unit-tested; the coverage gate over the `// gram.y L<line>` tags is M4 |
 //! | Runtime helpers ([`runtime`]: makefuncs, gram.y's epilogue, `exprLocation`, backend helpers) and the services of [`context::Cx`] | M3 | done; unit tests on hand-built trees, and `tests/runtime_oracle.rs` (feature `oracle`) checks every error reachable from SQL against PostgreSQL. `runtime::gram_private`'s slot packing is the actions' |
-//! | Actions ([`actions`]), [`parse`] | M3 | stub |
-//! | Coverage counters ([`coverage`]) | M3 | stub |
+//! | Actions ([`actions`]), [`Parser::parse`] and [`parse`] | M3 | done: `cargo xtask gen-actions` translates 2,273 of the 2,279 actions, and `actions/hand/` ports 6 (`tests/action_hashes.rs` ties each to its C). `tests/parse_oracle.rs` (feature `oracle`) finds no difference from PostgreSQL at L0-L3 or in the notices on 52,050 inputs: the golden inputs, the regression scripts and chosen statements. The corpus run is `pg-difftest check` |
+//! | Coverage counters ([`coverage`]) | M3, M4 | reductions per rule are counted; the table of `ereport` sites is M4 |
 //! | [`ParseOutput::stmt_spans`], [`ParseOutput::max_depth`] | M3 | done, unit-tested on hand-built trees |
 //!
 //! ## Invariants
