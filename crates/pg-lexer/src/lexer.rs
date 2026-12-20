@@ -29,7 +29,9 @@ impl<'src> Lexer<'src> {
     /// Allocate nothing here; the prototype's zero-allocation `new` is part of
     /// why it beat C's `scanner_init` (which pallocs a copy and a 1 KB buffer).
     pub fn new(src: &'src str, cfg: LexConfig) -> Self {
-        // TODO(M2): truncate at NUL (memchr), store fields, pos = 0.
+        // TODO(M2): truncate at NUL (memchr), store fields, pos = 0. After
+        // truncation, an input longer than `crate::MAX_INPUT_LEN` makes the
+        // first `next_token` return `diag::input_too_long` (decision D25).
         unimplemented!("M2: Lexer::new")
     }
 
