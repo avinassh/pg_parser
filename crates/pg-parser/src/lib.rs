@@ -157,7 +157,9 @@ impl ParseOutput {
     /// (level L3). `stmt_len == 0` means "to the end of the string", as in
     /// PostgreSQL. turso can split multi-statement input with these spans
     /// from this one parse, instead of parsing every piece again (decision
-    /// D20).
+    /// D20). The location is -1 only for an empty PL/pgSQL expression
+    /// ([`RawParseMode::PlpgsqlExpr`]), whose `makeRawStmt` gets the
+    /// location of an empty rule (gram.y L924-L928).
     pub fn stmt_spans(&self) -> Vec<(i32, i32)> {
         self.ast
             .lists()
