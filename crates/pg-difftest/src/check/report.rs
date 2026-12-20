@@ -328,6 +328,27 @@ pub fn report(
     summary
 }
 
+/// What fails in one statement, as [`report`] prints it: the panic, and
+/// every difference at a failing level that no entry explains; empty when
+/// nothing fails. The `diff` fuzz target reports its findings with it.
+pub fn failing_text(
+    input: &Input,
+    outcome: &Outcome,
+    explained: &Explained,
+    options: &Options,
+) -> String {
+    let mut out = String::new();
+    if let Some(panic) = &outcome.panic {
+        block(&mut out, "PANIC", input, outcome);
+        side(&mut out, "oracle", &panic.oracle);
+        side(&mut out, "ours", &format!("panicked: {}", panic.message));
+    }
+    for (level, d) in failing_levels(outcome, explained, options) {
+        difference(&mut out, level, input, outcome, d);
+    }
+    out
+}
+
 /// A difference: its heading and `INPUT` line, then where the node texts
 /// first differ, or else both sides.
 fn difference(out: &mut String, level: Level, input: &Input, outcome: &Outcome, d: &Difference) {
@@ -729,6 +750,34 @@ INPUT \"SELECT 'a' 'b'\"
             "{}",
             s.text
         );
+    }
+
+    #[test]
+    fn one_statement_fails_as_the_report_shows_it() {
+        let (inputs, outcomes, entries) = run();
+        let (explained, _) = known::explain(&entries, &inputs, &outcomes);
+        let every_level = Options {
+            failing: [true; 5],
+            ..options()
+        };
+        let text = |i: usize| failing_text(&inputs[i], &outcomes[i], &explained[i], &every_level);
+        // Equal; a crash, which is not comparable rather than failing.
+        assert_eq!(text(0), "");
+        assert_eq!(text(4), "");
+        assert!(
+            text(1).starts_with("L1 golden GRANT x label: class utility"),
+            "{}",
+            text(1)
+        );
+        // The L2 difference, the panic and the notices, as the report has them.
+        let s = summary(&options());
+        for i in [2, 3, 5] {
+            assert!(
+                !text(i).is_empty() && s.text.contains(&text(i)),
+                "{}",
+                text(i)
+            );
+        }
     }
 
     #[test]

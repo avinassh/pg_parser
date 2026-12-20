@@ -36,12 +36,15 @@
 //! statement, both outcomes, and the first differing byte of node text.
 //!
 //! The commands live in this library, and `src/main.rs` only calls
-//! [`run`]. Nothing else is public.
+//! [`run`], so that the `diff` fuzz target (`fuzz/fuzz_targets/diff.rs`)
+//! can compare one input at a time as `check` does, with the oracle in a
+//! worker process of this binary ([`fuzz`]). Nothing else is public.
 
 mod bench;
 mod check;
 mod corpus;
 mod coverage;
+pub mod fuzz;
 mod golden;
 mod hash;
 mod json;

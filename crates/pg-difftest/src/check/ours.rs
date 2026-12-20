@@ -1,10 +1,12 @@
 //! Our side of the comparison: `Parser::parse` on one input, in this
 //! process, with the input's parse mode and scanner settings.
 //!
-//! A panic is caught ([`catching`]) and becomes the statement's result, so
-//! the run goes on. Library code must not panic on any input (AGENT.md
-//! rule 6), so every panic is a bug. A fresh [`Parser`] parses each
-//! statement, so one that panicked leaves nothing behind.
+//! In `check`, a panic is caught ([`catching`]) and becomes the
+//! statement's result, so the run goes on. Library code must not panic on
+//! any input (AGENT.md rule 6), so every panic is a bug. A fresh
+//! [`Parser`] parses each statement, so one that panicked leaves nothing
+//! behind. The `diff` fuzz target calls [`render`] instead, so that a
+//! panic reaches libFuzzer, which saves the input.
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};

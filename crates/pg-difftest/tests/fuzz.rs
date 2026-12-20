@@ -1,0 +1,80 @@
+//! The `diff` fuzz target's comparison (`pg_difftest::fuzz`), with the
+//! oracle in a worker process of this crate's binary, as
+//! `fuzz/fuzz_targets/diff.rs` runs it.
+//!
+//! `cargo test -p pg-difftest --features oracle --test fuzz`
+
+#![cfg(feature = "oracle")]
+
+use std::path::Path;
+
+use pg_difftest::fuzz::{Comparison, Diff};
+use pg_parser::{BackslashQuote, LexConfig, RawParseMode};
+
+fn diff() -> Diff {
+    Diff::new(Path::new(env!("CARGO_BIN_EXE_pg-difftest"))).expect("start the worker")
+}
+
+#[test]
+fn both_sides_agree_in_every_mode_and_under_other_settings() {
+    let mut diff = diff();
+    assert!(diff.pin().starts_with("REL_18_7 "), "{}", diff.pin());
+    let pg = LexConfig::default();
+    let off = LexConfig {
+        standard_conforming_strings: false,
+        backslash_quote: BackslashQuote::Off,
+        escape_string_warning: true,
+    };
+    let cases = [
+        // Accepted: L0, L2 and L3 compared.
+        (
+            "SELECT a FROM t WHERE b = 1; UPDATE t SET a = 2",
+            RawParseMode::Default,
+            pg,
+        ),
+        // Rejected: L0 and L1, the error with its position.
+        ("SELECT FROM WHERE", RawParseMode::Default, pg),
+        ("int[3]", RawParseMode::TypeName, pg),
+        ("a + 1", RawParseMode::PlpgsqlExpr, pg),
+        ("a.b := 1", RawParseMode::PlpgsqlAssign2, pg),
+        // A WARNING from the scanner, and its settings.
+        ("SELECT 'a\\nb'", RawParseMode::Default, off),
+        // Both stop at the NUL (decision D6).
+        ("SELECT 1\0 FROM FROM", RawParseMode::Default, pg),
+        ("", RawParseMode::Default, pg),
+    ];
+    for (sql, mode, config) in cases {
+        assert_eq!(
+            diff.compare(sql, mode, config),
+            Comparison::Agree,
+            "{sql:?} in {mode:?}"
+        );
+    }
+    assert_eq!(diff.crashes(), 0);
+}
+
+/// A tree too deep for the oracle to print (54001 from `outNode`) is not
+/// comparable at L2 (decision D35), and the other levels still agree.
+#[test]
+fn a_tree_too_deep_for_the_oracle_to_print_agrees() {
+    let mut diff = diff();
+    let sql = format!("SELECT 1{}", "+1".repeat(999_999));
+    let comparison = diff.compare(&sql, RawParseMode::Default, LexConfig::default());
+    assert_eq!(comparison, Comparison::Agree);
+}
+
+/// Decision D27's crash (`tests/pool.rs`): the oracle's process dies, the
+/// input is not comparable, and the next one starts a new worker.
+#[test]
+fn a_crash_of_the_oracle_is_not_comparable_and_the_next_input_is() {
+    let mut diff = diff();
+    let deep = format!("(SELECT 1 ORDER BY 1) ORDER BY 1{}", "+1".repeat(2_499_999));
+    match diff.compare(&deep, RawParseMode::Default, LexConfig::default()) {
+        Comparison::NotComparable(why) => assert!(why.contains("killed by signal"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(diff.crashes(), 1);
+    let next = diff.compare("SELECT 2", RawParseMode::Default, LexConfig::default());
+    assert_eq!(next, Comparison::Agree);
+    assert_eq!(diff.crashes(), 1);
+}

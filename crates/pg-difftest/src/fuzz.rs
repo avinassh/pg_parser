@@ -1,0 +1,200 @@
+//! The `diff` fuzz target's comparison (`fuzz/fuzz_targets/diff.rs`): one
+//! input at a time, compared as `check` compares a statement, at levels
+//! L0-L3 and in the notices (decision D48).
+//!
+//! The fuzzer must not run PostgreSQL in its own address space: the oracle
+//! longjmps out of its errors, keeps its state in process globals, and can
+//! crash on deep input (decision D27), and such a crash is no finding about
+//! our parser. So [`Diff`] sends each input to `pg-difftest
+//! oracle-worker`, a `pg-difftest` built with `--features oracle`, over
+//! the oracle pool's protocol (decisions D22, D38), and starts a new
+//! worker when one dies. Our parser runs in the fuzzer's process, and a
+//! panic in it, or in the comparison, is not caught: it reaches libFuzzer,
+//! which saves the input.
+
+use std::path::Path;
+
+use pg_lexer::LexConfig;
+use pg_lexer::dump::write_input;
+use pg_parser::RawParseMode;
+
+use crate::check::compare;
+use crate::check::inputs::Input;
+use crate::check::known::{self, Entry};
+use crate::check::ours;
+use crate::check::report::{self, Options};
+use crate::golden;
+use crate::paths;
+use crate::pool::Oracle;
+use crate::sentences::Mode;
+
+/// What [`Diff::compare`] found for one input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Comparison {
+    /// Equal at every level that could be compared, or every difference is
+    /// one that `crates/pg-difftest/known-differences.tsv` explains.
+    Agree,
+    /// The oracle's process died on the input, so nothing could be compared
+    /// (decision D22): how it died.
+    NotComparable(String),
+    /// A difference that no entry of `known-differences.tsv` explains, as
+    /// `check` prints it, with the input as a golden `INPUT` line.
+    Differs(String),
+}
+
+/// The oracle in its worker process, and the known differences.
+pub struct Diff {
+    oracle: Oracle,
+    entries: Vec<Entry>,
+    pin: String,
+}
+
+impl Diff {
+    /// Start `worker`, which must be `pg-difftest` built with `--features
+    /// oracle` for the pin in `pins.tsv`, and read `known-differences.tsv`.
+    pub fn new(worker: &Path) -> Result<Diff, String> {
+        let entries = known::read()?;
+        let mut oracle = Oracle::new(worker);
+        let pin = oracle.pin().map_err(|crash| {
+            format!(
+                "{} oracle-worker gave no answer ({crash}); it has to be pg-difftest built with \
+                 `cargo build --release -p pg-difftest --features oracle`",
+                worker.display()
+            )
+        })?;
+        let (_, tag, commit) = paths::pin()?;
+        if pin != format!("{tag} {commit}") {
+            return Err(format!(
+                "{}: its oracle is {pin}, and pins.tsv says {tag} {commit}",
+                worker.display()
+            ));
+        }
+        Ok(Diff {
+            oracle,
+            entries,
+            pin,
+        })
+    }
+
+    /// The tag and commit of the worker's PostgreSQL.
+    pub fn pin(&self) -> &str {
+        &self.pin
+    }
+
+    /// How many worker processes have died.
+    pub fn crashes(&self) -> usize {
+        self.oracle.crashes
+    }
+
+    /// Parse `sql` on both sides, in `mode` and under the scanner settings
+    /// `config`, and compare them. Every level fails: L1 too, which
+    /// `check` only counts unless `--level` names it.
+    pub fn compare(&mut self, sql: &str, mode: RawParseMode, config: LexConfig) -> Comparison {
+        // Both sides stop at the first NUL (decision D6), so the text up to
+        // it is what is compared, matched against known differences and
+        // printed.
+        let input = Input {
+            set: "fuzz",
+            label: "input".into(),
+            sql: sql.split('\0').next().unwrap_or("").into(),
+            gucs: golden::gucs(config),
+            mode: mode_of(mode),
+        };
+        let verdict = self
+            .oracle
+            .parse(&input.sql, input.mode.oracle(), input.gucs);
+        // Ours runs even when the oracle died: a panic is still a finding.
+        let ours = ours::render(&input, compare::wants_text(&verdict));
+        if let Err(crash) = verdict {
+            return Comparison::NotComparable(crash.to_string());
+        }
+        let outcome = compare::outcome(&input, &verdict, Ok(ours));
+        let inputs = std::slice::from_ref(&input);
+        let (explained, _) = known::explain(&self.entries, inputs, std::slice::from_ref(&outcome));
+        let options = Options {
+            failing: [true; 5],
+            class: None,
+            limit: usize::MAX,
+            full: false,
+        };
+        let text = explained
+            .first()
+            .map(|explained| report::failing_text(&input, &outcome, explained, &options))
+            .unwrap_or_default();
+        if text.is_empty() {
+            Comparison::Agree
+        } else {
+            Comparison::Differs(with_whole_input(text, &input.sql, config))
+        }
+    }
+}
+
+/// `text`, and the whole `INPUT` line if the report cut it short (it shows
+/// 2,000 characters): a finding is kept as a golden case from that line.
+fn with_whole_input(mut text: String, sql: &str, config: LexConfig) -> String {
+    let mut line = String::from("INPUT ");
+    write_input(&mut line, sql, config);
+    line.push('\n');
+    if !text.contains(&line) {
+        text.push_str("the whole input:\n");
+        text.push_str(&line);
+    }
+    text
+}
+
+fn mode_of(mode: RawParseMode) -> Mode {
+    match mode {
+        RawParseMode::Default => Mode::Default,
+        RawParseMode::TypeName => Mode::TypeName,
+        RawParseMode::PlpgsqlExpr => Mode::PlpgsqlExpr,
+        RawParseMode::PlpgsqlAssign1 => Mode::PlpgsqlAssign1,
+        RawParseMode::PlpgsqlAssign2 => Mode::PlpgsqlAssign2,
+        RawParseMode::PlpgsqlAssign3 => Mode::PlpgsqlAssign3,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_parse_mode_maps_to_the_mode_of_the_same_name() {
+        use RawParseMode::*;
+        let modes = [
+            Default,
+            TypeName,
+            PlpgsqlExpr,
+            PlpgsqlAssign1,
+            PlpgsqlAssign2,
+            PlpgsqlAssign3,
+        ];
+        for mode in modes {
+            assert_eq!(format!("{:?}", mode_of(mode)), format!("{mode:?}"));
+        }
+        assert_eq!(modes.len(), Mode::ALL.len());
+    }
+
+    #[test]
+    fn a_finding_has_its_whole_input() {
+        let pg = LexConfig::default();
+        let whole = "L0 fuzz input: class select (keywords)\nINPUT \"SELECT 1\"\n  oracle: OK\n";
+        assert_eq!(with_whole_input(whole.into(), "SELECT 1", pg), whole);
+        let cut = "L0 fuzz input: class select (keywords)\nINPUT \"SEL ... (8 bytes)\n";
+        let off = LexConfig {
+            standard_conforming_strings: false,
+            ..pg
+        };
+        assert_eq!(
+            with_whole_input(cut.into(), "SELECT 1", off),
+            format!("{cut}the whole input:\nINPUT \"SELECT 1\" standard_conforming_strings=off\n")
+        );
+    }
+
+    #[test]
+    fn a_worker_that_is_not_one_is_named() {
+        let error = Diff::new(Path::new("/nonexistent/pg-difftest")).err();
+        let error = error.expect("no worker");
+        assert!(error.contains("/nonexistent/pg-difftest oracle-worker gave no answer"));
+        assert!(error.contains("--features oracle"), "{error}");
+    }
+}
