@@ -87,7 +87,13 @@ pub fn aexpr_const_2445(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     if !rhs.list(4).is_nil() {
         // gram.y L17410
         return Err(cx
-            .error(ERRCODE_SYNTAX_ERROR, "type modifier cannot have ORDER BY", None, None, rhs.loc(4))
+            .error(
+                ERRCODE_SYNTAX_ERROR,
+                "type modifier cannot have ORDER BY",
+                None,
+                None,
+                rhs.loc(4),
+            )
             .into());
     }
     let tn = cx.ast.get_mut(t);
