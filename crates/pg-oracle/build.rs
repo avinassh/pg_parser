@@ -365,10 +365,10 @@ fn link_check(flags: &Flags, csrc: &Path, out: &Path) {
          * link fails on any unresolved reference in what they pull in. */\n\
          #include <stdio.h>\n#include \"oracle.h\"\n\n\
          int\nmain(void)\n{\n\
-         \tprintf(\"%p %p %p %p %p %p %p %p %p\\n\", (void *) pgo_init, (void *) pgo_parse,\n\
+         \tprintf(\"%p %p %p %p %p %p %p %p %p %p\\n\", (void *) pgo_init, (void *) pgo_parse,\n\
          \t\t   (void *) pgo_free_parse, (void *) pgo_lex, (void *) pgo_free_lex,\n\
-         \t\t   (void *) pgo_recognize, (void *) pgo_free_message, (void *) pgo_pin,\n\
-         \t\t   (void *) pgo_max_stack_depth);\n\
+         \t\t   (void *) pgo_recognize, (void *) pgo_free_message, (void *) pgo_bench,\n\
+         \t\t   (void *) pgo_pin, (void *) pgo_max_stack_depth);\n\
          \treturn 0;\n}\n",
     );
     let mut cc = Command::new(&flags.cc);

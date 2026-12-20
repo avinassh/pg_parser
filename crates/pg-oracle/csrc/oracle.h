@@ -119,6 +119,51 @@ int			pgo_recognize(const char *sql, const PgoGucs *gucs,
 						  PgoMessage *error);
 void		pgo_free_message(PgoMessage *msg);
 
+/*
+ * Timing, for `pg-difftest bench` (milestone M5). The loop runs in C
+ * between two readings of CLOCK_MONOTONIC and keeps nothing it produces,
+ * so the time is PostgreSQL's work alone, without the copying of tokens,
+ * trees and messages that the entry points above do.
+ *
+ * The batch is n statements stored one after another in texts[0..len),
+ * each ending in a NUL; gucs[i] holds the scanner settings of statement i.
+ * The statements' addresses are found, and the settings checked, before
+ * the clock starts. Each statement runs in a memory context that lives for
+ * the whole call and is reset after it, as a backend resets MessageContext
+ * once per query (postgres.c L4356-L4362 and L4544-L4547 at the pin); the
+ * resets are timed. The targets:
+ *
+ *  PGO_BENCH_RAW_PARSER: raw_parser(stmt, RAW_PARSE_DEFAULT);
+ *  PGO_BENCH_RAW_PARSER_NEW_CONTEXT: the same in a context created for the
+ *    statement and deleted after it, instead of the reset;
+ *  PGO_BENCH_CORE_YYLEX: raw_parser's scanner setup (scanner_init,
+ *    parser_init), core_yylex until end of input, scanner_finish;
+ *  PGO_BENCH_BASE_YYLEX: the same with base_yylex, the lookahead filter.
+ *
+ * checksum adds up list_length of every raw_parser result, or
+ * (code << 32) + location of every token before end of input, so that the
+ * caller can check that the loop did the work it meant to time. An ERROR
+ * ends the loop: failed is set, failed_at is the statement's index, error
+ * holds the ERROR (release it with pgo_free_message) and elapsed_ns is 0.
+ * Notices are not captured.
+ */
+#define PGO_BENCH_RAW_PARSER				0
+#define PGO_BENCH_RAW_PARSER_NEW_CONTEXT	1
+#define PGO_BENCH_CORE_YYLEX				2
+#define PGO_BENCH_BASE_YYLEX				3
+
+typedef struct PgoBenchResult
+{
+	int64_t		elapsed_ns;
+	uint64_t	checksum;
+	int			failed;
+	size_t		failed_at;
+	PgoMessage	error;			/* if failed */
+} PgoBenchResult;
+
+void		pgo_bench(int target, const char *texts, size_t len, size_t n,
+					  const PgoGucs *gucs, PgoBenchResult *out);
+
 /* "<tag> <commit>" of the PostgreSQL this library was built from. */
 const char *pgo_pin(void);
 

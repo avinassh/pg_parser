@@ -14,12 +14,16 @@
  *   delete the memory context
  *   pgo_leave: hand over the captured notices
  *
+ * pgo_bench, the timing loop, has the same shape without the capturing
+ * and the copying: it keeps nothing PostgreSQL returns.
+ *
  * Locals assigned inside a PG_TRY block and read after it are volatile, or
  * live behind a pointer, as setjmp requires.
  */
 #include "postgres.h"
 
 #include <pthread.h>
+#include <time.h>
 
 #include "common/keywords.h"
 #include "gramparse.h"
@@ -226,21 +230,38 @@ pgo_init(void)
 }
 
 static void
-pgo_enter(const char *where, const PgoGucs *gucs)
+pgo_check_thread(const char *where)
 {
 	if (!pgo_initialized)
 		pgo_fatal(where, "pgo_init has not run");
 	if (!pthread_equal(pthread_self(), pgo_thread))
 		pgo_fatal(where, "called from a thread other than pgo_init's");
+}
+
+static void
+pgo_check_gucs(const char *where, const PgoGucs *gucs)
+{
 	if (gucs->backslash_quote != BACKSLASH_QUOTE_OFF &&
 		gucs->backslash_quote != BACKSLASH_QUOTE_ON &&
 		gucs->backslash_quote != BACKSLASH_QUOTE_SAFE_ENCODING)
 		pgo_fatal(where, "backslash_quote must be 0, 1 or 2");
+}
 
-	/* scanner_init copies these into the scanner (scan.l) */
+/* scanner_init copies these into the scanner (scan.l L1265-L1267) */
+static inline void
+pgo_set_gucs(const PgoGucs *gucs)
+{
 	standard_conforming_strings = gucs->standard_conforming_strings != 0;
 	backslash_quote = gucs->backslash_quote;
 	escape_string_warning = gucs->escape_string_warning != 0;
+}
+
+static void
+pgo_enter(const char *where, const PgoGucs *gucs)
+{
+	pgo_check_thread(where);
+	pgo_check_gucs(where, gucs);
+	pgo_set_gucs(gucs);
 
 	pgo_capturing = true;
 	pgo_notices = NULL;
@@ -539,6 +560,127 @@ pgo_recognize(const char *sql, const PgoGucs *gucs, PgoMessage *error)
 	pgo_leave(&notices, &n_notices);
 	pgo_free_messages(notices, n_notices);
 	return accepted;
+}
+
+/* The clock Rust's std::time::Instant reads on Linux. */
+static int64_t
+pgo_now_ns(void)
+{
+	struct timespec ts;
+
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
+		pgo_fatal("pgo_bench", "clock_gettime(CLOCK_MONOTONIC) failed");
+	return (int64_t) ts.tv_sec * 1000000000 + ts.tv_nsec;
+}
+
+/* raw_parser's scanner setup and teardown (parser.c L41-L86) around a loop
+ * that fetches every token, where raw_parser runs the grammar. */
+static uint64_t
+pgo_bench_lex(const char *sql, bool filtered)
+{
+	base_yy_extra_type yyextra;
+	core_yyscan_t yyscanner;
+	YYSTYPE		lval;
+	YYLTYPE		lloc;
+	int			code;
+	uint64_t	sum = 0;
+
+	yyscanner = scanner_init(sql, &yyextra.core_yy_extra,
+							 &ScanKeywords, ScanKeywordTokens);
+	yyextra.have_lookahead = false;
+	parser_init(&yyextra);
+	if (filtered)
+	{
+		while ((code = base_yylex(&lval, &lloc, yyscanner)) != 0)
+			sum += ((uint64_t) code << 32) + (uint32_t) lloc;
+	}
+	else
+	{
+		while ((code = core_yylex(&lval.core_yystype, &lloc, yyscanner)) != 0)
+			sum += ((uint64_t) code << 32) + (uint32_t) lloc;
+	}
+	scanner_finish(yyscanner);
+	return sum;
+}
+
+void
+pgo_bench(int target, const char *texts, size_t len, size_t n,
+		  const PgoGucs *gucs, PgoBenchResult *out)
+{
+	const char **stmts;
+	const char *p = texts;
+	MemoryContext cxt;
+	MemoryContext oldcxt;
+	volatile size_t i = 0;
+
+	memset(out, 0, sizeof(*out));
+	pgo_check_thread("pgo_bench");
+	if (target < PGO_BENCH_RAW_PARSER || target > PGO_BENCH_BASE_YYLEX)
+		pgo_fatal("pgo_bench", "unknown target");
+	stmts = pgo_malloc(n * sizeof(char *));
+	for (size_t k = 0; k < n; k++)
+	{
+		const char *nul = memchr(p, '\0', texts + len - p);
+
+		if (nul == NULL)
+			pgo_fatal("pgo_bench", "texts holds fewer than n statements");
+		pgo_check_gucs("pgo_bench", &gucs[k]);
+		stmts[k] = p;
+		p = nul + 1;
+	}
+	if (p != texts + len)
+		pgo_fatal("pgo_bench", "texts holds more than n statements");
+
+	/* MessageContext's settings (postgres.c L4359-L4361) */
+	cxt = AllocSetContextCreate(TopMemoryContext, "pgo_bench", ALLOCSET_DEFAULT_SIZES);
+	oldcxt = MemoryContextSwitchTo(cxt);
+	PG_TRY();
+	{
+		uint64_t	sum = 0;
+		int64_t		start = pgo_now_ns();
+
+		for (i = 0; i < n; i++)
+		{
+			pgo_set_gucs(&gucs[i]);
+			switch (target)
+			{
+				case PGO_BENCH_RAW_PARSER:
+					sum += list_length(raw_parser(stmts[i], RAW_PARSE_DEFAULT));
+					break;
+				case PGO_BENCH_RAW_PARSER_NEW_CONTEXT:
+					{
+						/* a child, so that an ERROR's cleanup deletes it */
+						MemoryContext stmt_cxt = AllocSetContextCreate(cxt, "pgo_bench statement",
+																	   ALLOCSET_DEFAULT_SIZES);
+
+						MemoryContextSwitchTo(stmt_cxt);
+						sum += list_length(raw_parser(stmts[i], RAW_PARSE_DEFAULT));
+						MemoryContextSwitchTo(cxt);
+						MemoryContextDelete(stmt_cxt);
+					}
+					break;
+				case PGO_BENCH_CORE_YYLEX:
+					sum += pgo_bench_lex(stmts[i], false);
+					break;
+				case PGO_BENCH_BASE_YYLEX:
+					sum += pgo_bench_lex(stmts[i], true);
+					break;
+			}
+			MemoryContextReset(cxt);
+		}
+		out->elapsed_ns = pgo_now_ns() - start;
+		out->checksum = sum;
+	}
+	PG_CATCH();
+	{
+		out->failed = 1;
+		out->failed_at = i;
+		pgo_catch(cxt, &out->error);
+	}
+	PG_END_TRY();
+	MemoryContextSwitchTo(oldcxt);
+	MemoryContextDelete(cxt);
+	free(stmts);
 }
 
 const char *

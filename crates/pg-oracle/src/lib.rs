@@ -32,6 +32,16 @@
 //! copied verbatim from the pinned source at build time. `csrc/oracle.c`
 //! holds the entry points.
 //!
+//! ## Timing (milestone M5)
+//!
+//! [`parse`] and [`lex`] copy every tree, token and message into Rust
+//! values, which would swamp the parser's own time. [`bench`] instead runs
+//! `raw_parser` or a scanner over a whole [`BenchBatch`] inside C, between
+//! two readings of `CLOCK_MONOTONIC`, and keeps nothing: each statement
+//! runs in a memory context that is reset after it, as a backend resets
+//! `MessageContext` once per query. [`on_oracle_thread`] lets a benchmark
+//! time Rust code on the same thread (`pg-difftest bench`).
+//!
 //! ## One thread, a known stack, and subprocesses (decision D22)
 //!
 //! PostgreSQL keeps its error state, memory contexts and stack check in
@@ -59,6 +69,7 @@
 //! | `scripts/build-pg.sh`, `build.rs`, `csrc/` | M1 | done |
 //! | `scripts/install-pg.sh`: the same build, installed for `pg-difftest server-check` | M4 | done |
 //! | [`parse`], [`lex`], [`recognize`], [`pin`], [`max_stack_depth_kb`] | M1 | done |
+//! | [`bench`] (`raw_parser`, `core_yylex` and `base_yylex` timed inside C), [`on_oracle_thread`] | M5 | done; `pg-difftest bench` uses them (`tests/bench.rs`) |
 //! | `tests/` | M1 | done: soft errors; the thread and stack contract (`contract.rs`); depth limits (`depth.rs`); messages and their order (`messages.rs`); both scanner entry points and the scanner behaviours that `pg-lexer`'s golden files now hold, notices and settings included (`lex.rs`) |
 //!
 //! `pg-difftest golden` checks the golden files of `pg-lexer` and
@@ -239,6 +250,140 @@ pub fn recognize(sql: &str, gucs: Gucs) -> Result<(), Message> {
     }
     #[cfg(not(feature = "oracle"))]
     no_oracle(sql, (), gucs)
+}
+
+/// What [`bench`] times, per statement of a [`BenchBatch`]. Each statement
+/// runs in a memory context that lives for the whole loop and is reset
+/// after it, as a backend resets `MessageContext` once per query
+/// (postgres.c L4356-L4362 and L4544-L4547 at the pin, not vendored); the
+/// resets are part of the time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BenchTarget {
+    /// `raw_parser(stmt, RAW_PARSE_DEFAULT)`.
+    RawParser,
+    /// `raw_parser` in a memory context created for the statement and
+    /// deleted after it. AllocSet keeps deleted contexts on a free list
+    /// (aset.c, `context_freelists`), so this differs little from
+    /// [`BenchTarget::RawParser`].
+    RawParserNewContext,
+    /// `raw_parser`'s scanner setup (`scanner_init`, `parser_init`),
+    /// `core_yylex` until end of input, and `scanner_finish` (parser.c
+    /// L41-L86).
+    CoreYylex,
+    /// The same with `base_yylex`, the lookahead filter.
+    BaseYylex,
+}
+
+/// Statements prepared for [`bench`]: copied once, before any timing, into
+/// one buffer of NUL-terminated texts, each with its scanner settings.
+/// Cloning shares the buffer.
+#[derive(Clone, Debug, Default)]
+pub struct BenchBatch {
+    data: std::sync::Arc<BatchData>,
+}
+
+#[derive(Debug, Default)]
+struct BatchData {
+    texts: Vec<u8>,
+    gucs: Vec<Gucs>,
+}
+
+impl BenchBatch {
+    /// A batch of `statements`, in order. As in PostgreSQL, each text ends
+    /// at its first NUL (decision D6).
+    pub fn new<S: AsRef<str>>(statements: impl IntoIterator<Item = (S, Gucs)>) -> BenchBatch {
+        let mut data = BatchData::default();
+        for (sql, gucs) in statements {
+            let sql = sql.as_ref().as_bytes();
+            let end = sql.iter().position(|&b| b == 0).unwrap_or(sql.len());
+            data.texts.extend_from_slice(&sql[..end]);
+            data.texts.push(0);
+            data.gucs.push(gucs);
+        }
+        BenchBatch {
+            data: std::sync::Arc::new(data),
+        }
+    }
+
+    /// The number of statements.
+    pub fn len(&self) -> usize {
+        self.data.gucs.len()
+    }
+
+    /// No statements.
+    pub fn is_empty(&self) -> bool {
+        self.data.gucs.is_empty()
+    }
+}
+
+/// One loop of [`bench`] over a whole batch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BenchRun {
+    /// `CLOCK_MONOTONIC`, the clock of [`std::time::Instant`], read in C
+    /// before the first statement and after the last.
+    pub elapsed: std::time::Duration,
+    /// What the loop computed, so a caller can check that it did the work
+    /// it meant to time: for [`BenchTarget::RawParser`] and
+    /// [`BenchTarget::RawParserNewContext`], the sum of `list_length` of
+    /// the results; for the scanners, the wrapping sum of
+    /// `(code << 32) + location` over every token before end of input.
+    pub checksum: u64,
+}
+
+/// The ERROR that ended a [`bench`] loop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BenchError {
+    /// The statement's index in the batch.
+    pub statement: usize,
+    pub error: Message,
+}
+
+/// Runs `target` over every statement of `batch` inside C, timed there, and
+/// keeps nothing it produces, so the time is PostgreSQL's work alone: none
+/// of the copying of tokens, trees and messages that [`parse`] and [`lex`]
+/// do. Notices are built, as a server builds them, but not captured. An
+/// ERROR ends the loop.
+///
+/// This is milestone M5's yardstick (`pg-difftest bench`). PostgreSQL's
+/// objects are its own `-O2` build (decision D27).
+pub fn bench(batch: &BenchBatch, target: BenchTarget) -> Result<BenchRun, Box<BenchError>> {
+    #[cfg(feature = "oracle")]
+    {
+        let batch = batch.clone();
+        let target = match target {
+            BenchTarget::RawParser => ffi::PGO_BENCH_RAW_PARSER,
+            BenchTarget::RawParserNewContext => ffi::PGO_BENCH_RAW_PARSER_NEW_CONTEXT,
+            BenchTarget::CoreYylex => ffi::PGO_BENCH_CORE_YYLEX,
+            BenchTarget::BaseYylex => ffi::PGO_BENCH_BASE_YYLEX,
+        };
+        let result = worker::run(move || ffi::bench(target, &batch.data.texts, &batch.data.gucs));
+        match result {
+            Ok((ns, checksum)) => Ok(BenchRun {
+                elapsed: std::time::Duration::from_nanos(u64::try_from(ns).unwrap_or(0)),
+                checksum,
+            }),
+            Err(failed) => {
+                let (statement, error) = *failed;
+                Err(Box::new(BenchError { statement, error }))
+            }
+        }
+    }
+    #[cfg(not(feature = "oracle"))]
+    no_oracle("", (batch, target), Gucs::default())
+}
+
+/// Runs `f` on the oracle thread and returns what it returns; a panic in
+/// `f` is raised again here. [`bench`] called inside `f` runs at once,
+/// without changing threads, so a benchmark that times Rust code inside `f`
+/// times both parsers on one thread, with the same caches and the same CPU
+/// whenever the scheduler leaves the thread where it is.
+pub fn on_oracle_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
+    #[cfg(feature = "oracle")]
+    {
+        worker::run(f)
+    }
+    #[cfg(not(feature = "oracle"))]
+    no_oracle("", f, Gucs::default())
 }
 
 /// `"<tag> <commit>"` the linked library was built from; it equals the
