@@ -30,12 +30,30 @@
 //! | 2 lex | level `u8` (0 `core_yylex`, 1 `base_yylex`), gucs, sql | [`LexRun`] |
 //! | 3 recognize | gucs, sql | `Result<(), Message>` |
 //! | 4 pin | | the pin |
+//! | 5 lex each | `u32` count, then per call: level, gucs, `u32` length, sql | `u32` count, then a [`LexRun`] per call |
 //!
 //! `gucs` is three bytes: `standard_conforming_strings`, `backslash_quote`
 //! (0 off, 1 on, 2 safe_encoding) and `escape_string_warning`; `sql` is the
 //! rest of the request. A reply is `PGO1`, a `u32` length and the payload,
 //! whose encoding [`Encoder`] and [`Decoder`] define. The magic catches
 //! anything else that writes to the worker's stdout.
+//!
+//! ## Many calls in one request
+//!
+//! A round trip to a worker costs more than lexing a short input, and
+//! `lexcheck` lexes millions of them. [`Oracle::lex_each`] sends many
+//! `lex` calls in one request (op 5). If the worker dies on one of them,
+//! the reply for all of them is lost, so each call is then sent again on
+//! its own: the crash is reported for the call that causes it, and the
+//! others still get their answers.
+//!
+//! ```text
+//!  lex_each([a, b, c])  --- op 5 [a b c] --->  worker dies on b
+//!                       --- op 2 a ---------->  new worker: run(a)
+//!                       --- op 2 b ---------->  dies again: Crash for b
+//!                       --- op 2 c ---------->  new worker: run(c)
+//!  = [Ok(run(a)), Err(Crash), Ok(run(c))]
+//! ```
 
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -56,6 +74,7 @@ const OP_PARSE: u8 = 1;
 const OP_LEX: u8 = 2;
 const OP_RECOGNIZE: u8 = 3;
 const OP_PIN: u8 = 4;
+const OP_LEX_EACH: u8 = 5;
 
 /// How much of a worker's stderr is kept for the crash report.
 const STDERR_TAIL: usize = 16 * 1024;
@@ -188,13 +207,27 @@ impl Oracle {
     pub fn lex(&mut self, sql: &str, level: LexLevel, gucs: Gucs) -> Result<LexRun, Crash> {
         let mut request = Encoder::default();
         request.u8(OP_LEX);
-        request.u8(match level {
-            LexLevel::Core => 0,
-            LexLevel::Filtered => 1,
-        });
+        request.level(level);
         request.gucs(gucs);
         request.raw(sql.as_bytes());
         self.call(&request.0, |d| d.lex_run())
+    }
+
+    /// [`Oracle::lex`] for each call, in one request and one reply. If the
+    /// process dies, each call is sent again on its own, so a crash is
+    /// reported for the call that causes it (module docs, "Many calls in
+    /// one request").
+    pub fn lex_each(&mut self, calls: &[(&str, LexLevel, Gucs)]) -> Vec<Result<LexRun, Crash>> {
+        let mut request = Encoder::default();
+        request.lex_each(calls);
+        let runs = self.call(&request.0, |d| d.lex_runs(calls.len()));
+        match runs {
+            Ok(runs) => runs.into_iter().map(Ok).collect(),
+            Err(_) => calls
+                .iter()
+                .map(|&(sql, level, gucs)| self.lex(sql, level, gucs))
+                .collect(),
+        }
     }
 
     /// `pg_oracle::recognize`.
@@ -447,14 +480,22 @@ fn serve(request: &[u8]) -> Result<Vec<u8>, String> {
             out.parse_verdict(&pg_oracle::parse(sql, mode, gucs));
         }
         OP_LEX => {
-            let level = match r.u8()? {
-                0 => LexLevel::Core,
-                1 => LexLevel::Filtered,
-                other => return Err(format!("unknown lex level {other}")),
-            };
+            let level = r.level()?;
             let gucs = r.gucs()?;
             let sql = r.rest_str()?;
             out.lex_run(&pg_oracle::lex(sql, level, gucs));
+        }
+        OP_LEX_EACH => {
+            let n = r.len()?;
+            out.len(n);
+            for _ in 0..n {
+                let level = r.level()?;
+                let gucs = r.gucs()?;
+                let sql = std::str::from_utf8(r.bytes()?)
+                    .map_err(|e| format!("SQL is not UTF-8: {e}"))?;
+                out.lex_run(&pg_oracle::lex(sql, level, gucs));
+            }
+            r.end()?;
         }
         OP_RECOGNIZE => {
             let gucs = r.gucs()?;
@@ -522,6 +563,13 @@ impl Encoder {
         }
     }
 
+    fn level(&mut self, level: LexLevel) {
+        self.u8(match level {
+            LexLevel::Core => 0,
+            LexLevel::Filtered => 1,
+        });
+    }
+
     fn gucs(&mut self, gucs: Gucs) {
         self.u8(u8::from(gucs.standard_conforming_strings));
         self.u8(match gucs.backslash_quote {
@@ -578,6 +626,17 @@ impl Encoder {
                 self.message(error);
                 self.messages(notices);
             }
+        }
+    }
+
+    /// An op 5 request: `lex` for each call.
+    pub fn lex_each(&mut self, calls: &[(&str, LexLevel, Gucs)]) {
+        self.u8(OP_LEX_EACH);
+        self.len(calls.len());
+        for &(sql, level, gucs) in calls {
+            self.level(level);
+            self.gucs(gucs);
+            self.bytes(sql.as_bytes());
         }
     }
 
@@ -681,6 +740,14 @@ impl<'a> Decoder<'a> {
             Ok(())
         } else {
             Err(format!("{} bytes too many", self.bytes.len() - self.at))
+        }
+    }
+
+    fn level(&mut self) -> Result<LexLevel, String> {
+        match self.u8()? {
+            0 => Ok(LexLevel::Core),
+            1 => Ok(LexLevel::Filtered),
+            other => Err(format!("unknown lex level {other}")),
         }
     }
 
@@ -798,6 +865,15 @@ impl<'a> Decoder<'a> {
         })
     }
 
+    /// The reply to an op 5 request of `calls` calls.
+    pub fn lex_runs(&mut self, calls: usize) -> Result<Vec<LexRun>, String> {
+        let n = self.len()?;
+        if n != calls {
+            return Err(format!("{n} runs for {calls} calls"));
+        }
+        (0..n).map(|_| self.lex_run()).collect()
+    }
+
     fn recognized(&mut self) -> Result<Result<(), Message>, String> {
         match self.u8()? {
             0 => Ok(Ok(())),
@@ -900,6 +976,70 @@ mod tests {
         assert_eq!(d.gucs(), Ok(gucs));
         assert_eq!(d.rest_str(), Ok("SELECT 'é'"));
         assert_eq!(d.end(), Ok(()));
+    }
+
+    #[test]
+    fn many_lex_calls_go_in_one_request() {
+        let off = Gucs {
+            standard_conforming_strings: false,
+            ..Gucs::default()
+        };
+        let calls = [
+            ("SELECT 1", LexLevel::Core, Gucs::default()),
+            ("SELECT 'é'", LexLevel::Filtered, off),
+            ("", LexLevel::Core, off),
+        ];
+        let mut e = Encoder::default();
+        e.lex_each(&calls);
+        let mut d = Decoder::new(&e.0);
+        assert_eq!(d.u8(), Ok(OP_LEX_EACH));
+        assert_eq!(d.len(), Ok(calls.len()));
+        for (sql, level, gucs) in calls {
+            assert_eq!(d.level(), Ok(level));
+            assert_eq!(d.gucs(), Ok(gucs));
+            assert_eq!(d.bytes(), Ok(sql.as_bytes()));
+        }
+        assert_eq!(d.end(), Ok(()));
+
+        let run = |error| LexRun {
+            tokens: vec![Token {
+                code: 0,
+                start: 0,
+                end: 0,
+                value: TokenValue::None,
+            }],
+            error,
+            notices: vec![],
+        };
+        let runs = vec![run(None), run(Some(message("ERROR", 1))), run(None)];
+        let mut e = Encoder::default();
+        e.len(runs.len());
+        for r in &runs {
+            e.lex_run(r);
+        }
+        assert_eq!(Decoder::new(&e.0).lex_runs(3), Ok(runs));
+        // A reply for another number of calls is not one.
+        assert!(Decoder::new(&e.0).lex_runs(2).is_err());
+    }
+
+    /// The worker answers op 5 as it answers op 2, call by call.
+    #[cfg(feature = "oracle")]
+    #[test]
+    fn the_worker_lexes_each_call() {
+        let calls = [
+            ("SELECT 'a' || x", LexLevel::Core, Gucs::default()),
+            ("not between", LexLevel::Filtered, Gucs::default()),
+            ("'unterminated", LexLevel::Filtered, Gucs::default()),
+        ];
+        let mut request = Encoder::default();
+        request.lex_each(&calls);
+        let reply = serve(&request.0).expect("a reply");
+        let runs = Decoder::new(&reply).lex_runs(calls.len());
+        let expected: Vec<LexRun> = calls
+            .iter()
+            .map(|&(sql, level, gucs)| pg_oracle::lex(sql, level, gucs))
+            .collect();
+        assert_eq!(runs, Ok(expected));
     }
 
     #[test]
