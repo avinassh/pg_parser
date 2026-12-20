@@ -9,7 +9,10 @@
 //! `crates/pg-lexer/tests/golden/` and `crates/pg-parser/tests/golden/parse.txt`.
 //! The file name says what runs: `core_yylex*` runs `pg_oracle::lex` at
 //! [`LexLevel::Core`], `base_yylex*` at [`LexLevel::Filtered`], and `parse*`
-//! runs `pg_oracle::parse`, all with PostgreSQL's default settings.
+//! runs `pg_oracle::parse`. A case runs with PostgreSQL's default settings
+//! unless its `INPUT` line names others (`pg_lexer::dump::read_input`);
+//! only the token-stream files may, since `pg-parser`'s golden test does not
+//! read them yet.
 //!
 //! Without `--write` it prints every case whose expected line differs from
 //! the oracle's, and fails if there is one. With `--write` it replaces each
@@ -18,15 +21,16 @@
 //! lines are kept as they are; the provenance they state is the writer's to
 //! keep true.
 //!
-//! The rendering is the canonical format of `pg_lexer::dump` and, for
-//! `parse.txt`, the format in `crates/pg-parser/tests/golden/README.md`.
-//! Neither has NOTICEs yet (TODO(M2), `pg_lexer::dump`).
+//! The rendering is the canonical format of `pg_lexer::dump`, NOTICEs and
+//! WARNINGs included, and, for `parse.txt`, the format in
+//! `crates/pg-parser/tests/golden/README.md`, which has no notices.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use pg_lexer::dump::{read_quoted, token_name, write_quoted};
-use pg_oracle::{Gucs, LexLevel, LexRun, Message, ParseVerdict, RawParseMode, TokenValue};
+use pg_lexer::dump::{read_input, token_name, write_message, write_quoted};
+use pg_lexer::{BackslashQuote, LexConfig};
+use pg_oracle::{Gucs, LexLevel, LexRun, Message, ParseVerdict, RawParseMode, Token, TokenValue};
 
 pub fn run(args: &[String]) -> super::CmdResult {
     let mut write = false;
@@ -125,19 +129,11 @@ fn golden_file(file: &Path, write: bool) -> Result<usize, String> {
         let Some(quoted) = line.strip_prefix("INPUT ") else {
             continue;
         };
-        let (input, rest) =
-            read_quoted(quoted).map_err(|e| format!("{}:{}: {e}", file.display(), n + 1))?;
-        if !rest.is_empty() {
-            return Err(format!(
-                "{}:{}: trailing text {rest:?}",
-                file.display(),
-                n + 1
-            ));
-        }
-        let input = String::from_utf8(input)
-            .map_err(|e| format!("{}:{}: input is not UTF-8: {e}", file.display(), n + 1))?;
+        let (input, config) =
+            read_input(quoted).map_err(|e| format!("{}:{}: {e}", file.display(), n + 1))?;
         cases += 1;
-        let oracle = render(kind, &input);
+        let oracle = render(kind, &input, config)
+            .map_err(|e| format!("{}:{}: {e}", file.display(), n + 1))?;
         let expected = match lines.peek() {
             Some((_, next)) if next.starts_with("  ") => {
                 let expected = &next[2..];
@@ -176,53 +172,76 @@ fn golden_file(file: &Path, write: bool) -> Result<usize, String> {
     Ok(differences)
 }
 
-fn render(kind: Kind, input: &str) -> String {
+fn render(kind: Kind, input: &str, config: LexConfig) -> Result<String, String> {
     match kind {
-        Kind::Lex(level) => render_lex(&pg_oracle::lex(input, level, Gucs::default())),
-        Kind::Parse => render_parse(&pg_oracle::parse(
+        Kind::Lex(level) => Ok(render_lex(&pg_oracle::lex(input, level, gucs(config)))),
+        Kind::Parse if config != LexConfig::default() => {
+            Err("settings are only supported in the token-stream golden files".into())
+        }
+        Kind::Parse => Ok(render_parse(&pg_oracle::parse(
             input,
             RawParseMode::Default,
             Gucs::default(),
-        )),
+        ))),
     }
 }
 
-/// One line in the canonical token-dump format (`pg_lexer::dump`).
+/// The same settings as the oracle's GUC values.
+pub fn gucs(config: LexConfig) -> Gucs {
+    Gucs {
+        standard_conforming_strings: config.standard_conforming_strings,
+        backslash_quote: match config.backslash_quote {
+            BackslashQuote::Off => pg_oracle::BackslashQuote::Off,
+            BackslashQuote::On => pg_oracle::BackslashQuote::On,
+            BackslashQuote::SafeEncoding => pg_oracle::BackslashQuote::SafeEncoding,
+        },
+        escape_string_warning: config.escape_string_warning,
+    }
+}
+
+/// One line in the canonical token-dump format (`pg_lexer::dump`): the
+/// tokens, the error if any, then the NOTICEs and WARNINGs.
 fn render_lex(run: &LexRun) -> String {
     let mut out = String::new();
     for token in &run.tokens {
         if !out.is_empty() {
             out.push(' ');
         }
-        let _ = write!(
-            out,
-            "{}@{}..{}",
-            token_name(token.code),
-            token.start,
-            token.end
-        );
-        match &token.value {
-            TokenValue::None => {}
-            TokenValue::Int(i) => {
-                let _ = write!(out, " i={i}");
-            }
-            TokenValue::Str(bytes) => {
-                out.push_str(" s=");
-                write_quoted(&mut out, bytes);
-            }
-            TokenValue::Keyword(keyword) => {
-                out.push_str(" k=");
-                write_quoted(&mut out, keyword.as_bytes());
-            }
-        }
+        render_token(&mut out, token);
     }
-    if let Some(error) = &run.error {
+    for message in run.error.iter().chain(&run.notices) {
         if !out.is_empty() {
             out.push(' ');
         }
-        render_error(&mut out, error);
+        render_message(&mut out, message);
     }
     out
+}
+
+/// `NAME@start..end` and the value, as `pg_lexer::dump::write_token` writes
+/// our own tokens.
+pub fn render_token(out: &mut String, token: &Token) {
+    let _ = write!(
+        out,
+        "{}@{}..{}",
+        token_name(token.code),
+        token.start,
+        token.end
+    );
+    match &token.value {
+        TokenValue::None => {}
+        TokenValue::Int(i) => {
+            let _ = write!(out, " i={i}");
+        }
+        TokenValue::Str(bytes) => {
+            out.push_str(" s=");
+            write_quoted(out, bytes);
+        }
+        TokenValue::Keyword(keyword) => {
+            out.push_str(" k=");
+            write_quoted(out, keyword.as_bytes());
+        }
+    }
 }
 
 /// `OK stmts=[loc:len ...]` or the error, as in `parse.txt`.
@@ -239,23 +258,21 @@ fn render_parse(verdict: &ParseVerdict) -> String {
             }
             out.push(']');
         }
-        ParseVerdict::Reject { error, .. } => render_error(&mut out, error),
+        ParseVerdict::Reject { error, .. } => render_message(&mut out, error),
     }
     out
 }
 
-/// `ERROR <sqlstate> "<message>" cursor=<n>[ detail="..."][ hint="..."]`, as
-/// `pg_lexer::dump::write_error` writes our own errors.
-fn render_error(out: &mut String, error: &Message) {
-    let _ = write!(out, "ERROR {} ", error.sqlstate);
-    write_quoted(out, error.message.as_bytes());
-    let _ = write!(out, " cursor={}", error.cursor);
-    if let Some(detail) = &error.detail {
-        out.push_str(" detail=");
-        write_quoted(out, detail.as_bytes());
-    }
-    if let Some(hint) = &error.hint {
-        out.push_str(" hint=");
-        write_quoted(out, hint.as_bytes());
-    }
+/// `<LEVEL> <sqlstate> "<message>" cursor=<n>[ detail="..."][ hint="..."]`,
+/// as `pg_lexer::dump` writes our own errors and notices.
+pub fn render_message(out: &mut String, message: &Message) {
+    write_message(
+        out,
+        message.severity,
+        &message.sqlstate,
+        &message.message,
+        message.cursor,
+        message.detail.as_deref(),
+        message.hint.as_deref(),
+    );
 }
