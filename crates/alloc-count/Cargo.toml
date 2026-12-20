@@ -1,0 +1,13 @@
+[package]
+name = "alloc-count"
+description = "A counting global allocator for tests that bound allocations (dev-only)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Implementing `GlobalAlloc` needs `unsafe`, so this crate does not inherit the
+# workspace lints (AGENT.md rule 7). Only a dev-dependency, never a dependency
+# of a library crate. Every method forwards to `System`.
+[lints.rust]
+unsafe_code = "deny"
