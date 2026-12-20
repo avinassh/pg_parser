@@ -38,9 +38,12 @@
 //! [`read_list`] and [`read_node`] read node text back into an [`Ast`]: a
 //! strict port of read.c's `nodeRead` and readfuncs.c for raw trees. The
 //! `oracle` feature's test (`tests/oracle_roundtrip.rs`) has the oracle
-//! parse the golden inputs and PostgreSQL's regression scripts, reads each
-//! tree it prints and writes it again, which must give the same bytes. It
-//! needs no grammar action.
+//! parse the golden inputs, inputs for `raw_parser`'s other modes and
+//! PostgreSQL's regression scripts, reads each tree it prints and writes
+//! it again, which must give the same bytes. It needs no grammar action.
+//! `tests/golden/node_text.txt` keeps 69 of those texts for runs without
+//! the oracle, and `tests/depth.rs` runs the writer, the reader and
+//! [`first_difference`] on trees a million levels deep.
 //!
 //! [`first_difference`] says where two texts part, as a path through the
 //! tree (`[0] {RAWSTMT :stmt {SELECTSTMT :targetList[0] ...`), for L2
@@ -52,7 +55,7 @@
 //! |---|---|---|
 //! | [`out_token`], [`out_char`], `pg_strtok` | M3 | done, unit-tested |
 //! | Hand-written writers (`special.rs`, lists) | M3 | done |
-//! | [`node_to_string`], [`list_to_string`], generated field access | M3 | done; equal to the oracle on every tree it prints for the golden inputs and the regression scripts |
+//! | [`node_to_string`], [`list_to_string`], generated field access | M3 | done; byte-equal to the oracle's text for all 51,286 trees it prints for the golden inputs, other parse modes and the regression scripts (`tests/oracle_roundtrip.rs`) |
 //! | [`read_list`], [`read_node`] | M3 | done |
 //! | [`first_difference`] | M3 | done |
 
