@@ -1,0 +1,22 @@
+//! `sentences`: generate test statements from the automaton itself.
+//!
+//! Because the parser *is* Bison's automaton, the best generator is the
+//! automaton: for every rule, every (state, lookahead) action and every
+//! precedence-resolved conflict, derive a shortest token sentence that
+//! reaches it, then render each token class canonically (IDENT as `x`,
+//! ICONST as `1`, SCONST as `'s'`, keywords as themselves). That gives a few
+//! tens of thousands of short statements that exercise every action and every
+//! filter rewrite; compare them at L0-L3 like any corpus.
+//!
+//! No published tool does this; budget about 1-2 kLOC (docs/design.md,
+//! "Corpora, generators and coverage counters").
+//!
+//! TODO(M3): shortest derivations per nonterminal (fixpoint over rules),
+//! shortest paths from state 0 to each state over shifts and gotos, then a
+//! completion from each (state, lookahead) to accept. Also token-level
+//! mutation of corpus statements (swap keywords across the four keyword
+//! categories).
+
+pub fn run(args: &[String]) -> super::CmdResult {
+    unimplemented!("M3: sentences")
+}
