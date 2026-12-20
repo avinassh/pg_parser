@@ -85,6 +85,11 @@ pub use pg_lexer::{
     BackslashQuote, LexConfig, Notice, PgError, PgResult, Severity, SqlState, TokenSource,
 };
 
+// Every input `parse` accepts fits the string heap's `u32` offsets, with the
+// room the lexer and the interned constants need kept free
+// (`pg_ast::StrHeap`, "Bound").
+const _: () = assert!(pg_lexer::MAX_INPUT_LEN <= pg_ast::StrHeap::MAX_SOURCE_LEN);
+
 /// `RawParseMode` (parser.h): what kind of text is being parsed.
 ///
 /// Every mode but `Default` makes the filter inject a mode token before the
