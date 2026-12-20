@@ -874,6 +874,8 @@ fn number_arg(args: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<usi
         .ok_or_else(|| format!("{flag} needs a number"))
 }
 
+mod classes;
+
 /// `check --level L0|L1|L2|L3`: full comparison against a baseline.
 // Skeleton allowance. TODO(M3): remove once `check` is written.
 #[allow(unused_variables)]
