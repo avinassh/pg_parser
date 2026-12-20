@@ -21,16 +21,17 @@
 //!
 //! | Part | Milestone | State |
 //! |---|---|---|
-//! | Golden-file format: `dump::{write_quoted, read_quoted, read_golden}` | M2 | done, unit-tested |
-//! | `dump::write_error` | M2 | done, tested against the golden files |
-//! | `dump::token_name` | M2 | done (delegates to the generated grammar), tested against the golden files |
-//! | `dump::{dump, write_token}` | M2 | stub |
+//! | [`Lexer`] (`core_yylex`): every INITIAL rule and start condition of scan.l | M2 | done; golden files, `pg-difftest lexcheck` |
+//! | [`Filter`] (`base_yylex`): `_LA` rewrites, `UESCAPE`, mode tokens | M2 | done; golden files, `pg-difftest lexcheck` |
+//! | [`keywords`]: `ScanKeywordLookup` over the table `gen-keywords` generates (PostgreSQL's perfect hash) | M2 | done; tested against kwlist.h and kwlist_d.h |
+//! | Helpers: character classes, identifier folding and truncation, `pg_strtoint32_safe`, `str_udeescape` | M2 | done, unit-tested |
+//! | Golden-file format: `dump::{dump, write_token, write_error, token_name, write_quoted, read_quoted, read_golden}` | M2 | done, tested against the golden files |
 //! | [`LexConfig`] defaults | M2 | done |
 //! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25) | M2 | done, unit-tested |
-//! | Encoding ([`encoding`]): `utf8_mblen`, `char_count`, `invalid_byte_sequence` | M2 | done, unit-tested |
-//! | Encoding: `verify_literal`, `mbcliplen`, `is_valid_codepoint`, `push_utf8` | M2 | stub |
+//! | Encoding ([`encoding`]): `utf8_mblen`, `char_count`, `invalid_byte_sequence`, `verify_literal`, `mbcliplen`, `is_valid_codepoint`, `push_utf8` | M2 | done, unit-tested |
+//! | NOTICEs and non-default settings in the golden format (`dump`) | M2 | not yet: `tests/spec_lexer.rs` holds those cases |
 //! | [`diag::SqlState`]: the full table from errcodes.txt | M4 | partial |
-//! | Everything else: core lexer, filter, keywords, Unicode escapes, identifiers, numbers | M2 | stub |
+//! | Token layout and filter cost | M5 | unmeasured (TODOs on [`Token`] and [`Filter::next_token`]) |
 //! | Golden files in `tests/golden/` | M1 | done: every line is the oracle's (`pg-difftest golden`) |
 //!
 //! ## Exactness contract
@@ -92,14 +93,10 @@
 //! | [`diag`] | SQLSTATEs, `scanner_yyerror`, `scanner_errposition`, notices |
 //! | [`dump`] | canonical token dump format shared with the oracle and golden files |
 //!
-//! The production port starts from `spike/bisonrust2/rec/src/lex.rs`, which
-//! already matches `base_yylex` on 747,629 tokens; see `spike/README.md` for
-//! what it does not do yet.
-
-// Skeleton allowance: stubs ignore their parameters and some items are not
-// used yet. TODO(M2): remove once the lexer is implemented (AGENT.md,
-// "Skeleton lint allowances").
-#![allow(unused_variables, dead_code, clippy::ptr_arg)]
+//! The port follows scan.l and parser.c rule by rule; each module cites the
+//! lines it ports and says how flex's longest match resolves among the rules
+//! it covers. `pg-difftest lexcheck` compares both stages with the oracle,
+//! token by token.
 
 pub mod config;
 pub mod diag;

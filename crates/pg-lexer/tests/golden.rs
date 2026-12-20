@@ -1,9 +1,9 @@
 //! Golden token streams verified against PostgreSQL 18 (see
 //! `tests/golden/README.md` for provenance and how to add cases).
 //!
-//! The well-formedness and token-name tests run today. The comparison tests
-//! are ignored until the lexer exists (milestone M2); run them with
-//! `cargo test -p pg-lexer --test golden -- --include-ignored`.
+//! Besides checking that the files are well formed and name real tokens,
+//! each case is lexed with [`dump`] at the file's level and compared with
+//! its expected line.
 
 use std::collections::HashSet;
 
@@ -141,19 +141,16 @@ fn golden_token_names_are_grammar_token_names() {
 }
 
 #[test]
-#[ignore = "M2: core_yylex not implemented"]
 fn core_yylex_cases() {
     check("core_yylex_cases.txt", CORE, DumpLevel::Core);
 }
 
 #[test]
-#[ignore = "M2: base_yylex not implemented"]
 fn base_yylex_core_cases() {
     check("base_yylex_core_cases.txt", BASE_CORE, DumpLevel::Filtered);
 }
 
 #[test]
-#[ignore = "M2: base_yylex not implemented"]
 fn base_yylex_filter_cases() {
     check(
         "base_yylex_filter_cases.txt",

@@ -12,7 +12,6 @@ pg18 = ["pg-grammar-tables/pg18"]
 
 [dependencies]
 pg-grammar-tables = { workspace = true }
-# TODO(M2): add `memchr = { workspace = true }` for string/comment body skipping.
 
 [lints]
 workspace = true

@@ -6,8 +6,6 @@
 //! same inputs in `crates/pg-oracle/tests/lex.rs` (`mod spec_lexer`); keep
 //! the two in step. TODO(M2): move these into golden files once the format
 //! has NOTICEs and settings (`pg_lexer::dump`), then delete them here.
-//!
-//! All are ignored until the lexer exists (milestone M2).
 
 use pg_lexer::dump::{DumpLevel, dump};
 use pg_lexer::{BackslashQuote, LexConfig, Lexer, Severity, Sink, SqlState};
@@ -34,7 +32,6 @@ fn lex_all(src: &str, cfg: LexConfig) -> (String, Vec<pg_lexer::Notice>) {
 /// (64) bytes or more are clipped to 63 bytes at a character boundary and a
 /// NOTICE without position is raised.
 #[test]
-#[ignore = "M2: lexer not implemented"]
 fn long_identifier_is_truncated_with_notice() {
     let long = "a".repeat(70);
     let (stream, notices) = lex_all(&long, LexConfig::default());
@@ -68,7 +65,6 @@ fn long_identifier_is_truncated_with_notice() {
 /// `'...'` is lexed as an escape string and the first escape raises one
 /// WARNING 22P06 positioned at the string start.
 #[test]
-#[ignore = "M2: lexer not implemented"]
 fn scs_off_escapes_warn_once() {
     let cfg = LexConfig {
         standard_conforming_strings: false,
@@ -117,7 +113,6 @@ fn scs_off_escapes_warn_once() {
 /// `backslash_quote = off`. With `safe_encoding` (the default) it is allowed
 /// because UTF-8 is not a client-only encoding.
 #[test]
-#[ignore = "M2: lexer not implemented"]
 fn backslash_quote_off_rejects_backslash_quote() {
     let cfg = LexConfig {
         backslash_quote: BackslashQuote::Off,
@@ -135,7 +130,6 @@ fn backslash_quote_off_rejects_backslash_quote() {
 
 /// scan.l L545-L572 `{xusstart}`: U&'' needs standard_conforming_strings.
 #[test]
-#[ignore = "M2: lexer not implemented"]
 fn unicode_string_requires_scs() {
     let cfg = LexConfig {
         standard_conforming_strings: false,
@@ -149,7 +143,6 @@ fn unicode_string_requires_scs() {
 
 /// Decision D6: input stops at the first NUL, as `scanner_init` uses strlen.
 #[test]
-#[ignore = "M2: lexer not implemented"]
 fn input_stops_at_nul() {
     assert_eq!(
         dump("a\0b", DumpLevel::Filtered, LexConfig::default()),
