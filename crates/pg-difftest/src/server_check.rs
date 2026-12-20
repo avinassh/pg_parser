@@ -101,9 +101,9 @@
 //!   question 4);
 //! * `--corpus` (or `--corpus-file FILE`): the regression corpus. A server
 //!   answers its 51,936 statements in under a second, so all of them go;
-//!   `--count N` sends every statement the oracle rejects, warns on or
-//!   cannot answer and a sample of the others, `N` in all, drawn with
-//!   `--seed` (0);
+//!   `--count N` sends every statement that the oracle rejects, reports
+//!   a notice for or cannot answer, and a sample of the others, `N` in
+//!   all, drawn with `--seed` (0);
 //! * `--sentences rules|actions|depth|mutations|all`: the automaton-derived
 //!   statements and the corpus mutations (decisions D41 and D46);
 //! * psql scripts given as arguments, split as the corpus is.
@@ -126,9 +126,9 @@
 //! the oracle cannot answer (its process dies), or that the server does
 //! not answer in time, is "not comparable" and printed the same way, with
 //! what the server did. Then a table by set: inputs, how many the oracle
-//! rejects and warns on, compared, equal, different, not comparable. The
-//! command fails on any difference, in the settings or in the sample; it
-//! never writes expected results.
+//! rejects, how many it reports a NOTICE or WARNING for, compared, equal,
+//! different, not comparable. The command fails on any difference, in the
+//! settings or in the sample; it never writes expected results.
 
 mod protocol;
 mod server;
@@ -443,8 +443,9 @@ fn oracle_sides(pool: &Pool, opts: &Options) -> Result<Sample, String> {
 
 /// Which inputs to send: all of them without `--count`. With it, every
 /// one outside set `corpus`, and of the corpus every statement the oracle
-/// rejects, warns on or cannot answer, then a sample of the others drawn
-/// with `seed`, `count` in all. Also returns a line that says so.
+/// rejects, reports a notice for or cannot answer, then a sample of the
+/// others drawn with `seed`, `count` in all. Also returns a line that says
+/// so.
 fn sample(
     list: &[Input],
     verdicts: &[(Result<Oracled, Crash>, Option<Message>)],
@@ -471,8 +472,8 @@ fn sample(
         keep[i] = false;
     }
     let line = format!(
-        "corpus: {} of {} statements: the {others} the oracle rejects, warns on or cannot \
-         answer, and {k} of the {all} it accepts without a notice (seed {seed})",
+        "corpus: {} of {} statements: the {others} the oracle rejects, reports a notice for \
+         or cannot answer, and {k} of the {all} it accepts without a notice (seed {seed})",
         others + k,
         corpus.len(),
     );
@@ -1106,7 +1107,7 @@ fn print_table(inputs: &[Input], sides: &[Side], results: &[Compared]) {
     let header = [
         "inputs",
         "rejected",
-        "warnings",
+        "notices",
         "compared",
         "equal",
         "different",
@@ -1309,7 +1310,7 @@ mod tests {
     }
 
     #[test]
-    fn the_sample_keeps_what_the_oracle_rejects_or_warns_on() {
+    fn the_sample_keeps_what_the_oracle_rejects_or_reports_notices_for() {
         let input = |set: &'static str, n: usize| Input {
             set,
             label: n.to_string(),
