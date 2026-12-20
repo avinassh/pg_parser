@@ -27,7 +27,7 @@ what the generator wrote.
 |---|---|
 | `mod.rs` | the module tree |
 | `dispatch.rs` | `dispatch(rule, cx, rhs)`: one `match` arm per action rule, calling a translated function or a hand port; unported rules fail with an error naming the rule; other rules return Bison's default, `$1` (decision D24) |
-| `gNN.rs` | the translated actions, about 100 per file, grouped by left-hand side; each function is named `<lhs>_<rule>` and preceded by its gram.y line, signature and C text |
+| `gNN.rs` | the translated actions, about 100 per file, grouped by left-hand side; each function is named `<lhs>_<rule>`, preceded by its gram.y line, signature and C text, and `#[inline(never)]`, so that the dispatch stays one call per action (decision D24) |
 | `slots.rs` | `SlotTag` and the accessors of every `%union` member: `Slot::<member>(v)`, `slot.as_<member>()`, `rhs.<member>(k)` |
 | `registry.rs` | `ACTIONS`: rule, signature, hash, gram.y line and source of every action |
 | `UNPORTED.txt` | the actions with neither a translation nor a hand port, each with the translator's reason |

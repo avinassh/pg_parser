@@ -27,6 +27,7 @@ use crate::actions::support::*;
 //         n->actions = «$13:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn rule_stmt_1432(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<RuleStmt> = cx.ast.alloc(RuleStmt::default());
     cx.ast.get_mut(n).replace = rhs.boolean(2);
@@ -46,6 +47,7 @@ pub(crate) fn rule_stmt_1432(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L10990: RuleActionList: NOTHING
 //
 //     { «$$:list» = NIL; }
+#[inline(never)]
 pub(crate) fn rule_action_list_1433(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
@@ -54,6 +56,7 @@ pub(crate) fn rule_action_list_1433(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L10991: RuleActionList: RuleActionStmt
 //
 //     { «$$:list» = list_make1(«$1:node»); }
+#[inline(never)]
 pub(crate) fn rule_action_list_1434(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1)]));
     Ok(yyval)
@@ -62,6 +65,7 @@ pub(crate) fn rule_action_list_1434(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 // gram.y L10992: RuleActionList: '(' RuleActionMulti ')'
 //
 //     { «$$:list» = «$2:list»; }
+#[inline(never)]
 pub(crate) fn rule_action_list_1435(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(rhs.list(2));
     Ok(yyval)
@@ -77,6 +81,7 @@ pub(crate) fn rule_action_list_1435(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //       else
 //         «$$:list» = «$1:list»;
 //     }
+#[inline(never)]
 pub(crate) fn rule_action_multi_1436(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     if rhs.node(3).is_some() {
@@ -94,6 +99,7 @@ pub(crate) fn rule_action_multi_1436(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //       else
 //         «$$:list» = NIL;
 //     }
+#[inline(never)]
 pub(crate) fn rule_action_multi_1437(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     if rhs.node(1).is_some() {
@@ -110,6 +116,7 @@ pub(crate) fn rule_action_multi_1437(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L11020: RuleActionStmtOrEmpty: RuleActionStmt
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn rule_action_stmt_or_empty_1443(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -118,6 +125,7 @@ pub(crate) fn rule_action_stmt_or_empty_1443(_cx: &mut Cx, rhs: Rhs<'_>) -> PgRe
 // gram.y L11021: RuleActionStmtOrEmpty: %empty
 //
 //     { «$$:node» = NULL; }
+#[inline(never)]
 pub(crate) fn rule_action_stmt_or_empty_1444(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(None);
     Ok(yyval)
@@ -129,6 +137,7 @@ pub(crate) fn rule_action_stmt_or_empty_1444(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgR
 // gram.y L11024: event: SELECT
 //
 //     { «$$:ival» = CMD_SELECT; }
+#[inline(never)]
 pub(crate) fn event_1445(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(CmdType::CmdSelect as i32);
     Ok(yyval)
@@ -137,6 +146,7 @@ pub(crate) fn event_1445(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L11025: event: UPDATE
 //
 //     { «$$:ival» = CMD_UPDATE; }
+#[inline(never)]
 pub(crate) fn event_1446(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(CmdType::CmdUpdate as i32);
     Ok(yyval)
@@ -145,6 +155,7 @@ pub(crate) fn event_1446(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L11026: event: DELETE_P
 //
 //     { «$$:ival» = CMD_DELETE; }
+#[inline(never)]
 pub(crate) fn event_1447(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(CmdType::CmdDelete as i32);
     Ok(yyval)
@@ -153,6 +164,7 @@ pub(crate) fn event_1447(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L11027: event: INSERT
 //
 //     { «$$:ival» = CMD_INSERT; }
+#[inline(never)]
 pub(crate) fn event_1448(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(CmdType::CmdInsert as i32);
     Ok(yyval)
@@ -164,6 +176,7 @@ pub(crate) fn event_1448(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L11031: opt_instead: INSTEAD
 //
 //     { «$$:boolean» = true; }
+#[inline(never)]
 pub(crate) fn opt_instead_1449(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(true);
     Ok(yyval)
@@ -172,6 +185,7 @@ pub(crate) fn opt_instead_1449(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L11032: opt_instead: ALSO
 //
 //     { «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn opt_instead_1450(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -180,6 +194,7 @@ pub(crate) fn opt_instead_1450(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L11033: opt_instead: %empty
 //
 //     { «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn opt_instead_1451(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -197,6 +212,7 @@ pub(crate) fn opt_instead_1451(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->payload = «$3:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn notify_stmt_1452(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<NotifyStmt> = cx.ast.alloc(NotifyStmt::default());
     cx.ast.get_mut(n).conditionname = rhs.str(2);
@@ -211,6 +227,7 @@ pub(crate) fn notify_stmt_1452(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L11056: notify_payload: ',' Sconst
 //
 //     { «$$:str» = «$2:str»; }
+#[inline(never)]
 pub(crate) fn notify_payload_1453(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(rhs.str(2));
     Ok(yyval)
@@ -219,6 +236,7 @@ pub(crate) fn notify_payload_1453(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 // gram.y L11057: notify_payload: %empty
 //
 //     { «$$:str» = NULL; }
+#[inline(never)]
 pub(crate) fn notify_payload_1454(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(None);
     Ok(yyval)
@@ -235,6 +253,7 @@ pub(crate) fn notify_payload_1454(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->conditionname = «$2:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn listen_stmt_1455(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<ListenStmt> = cx.ast.alloc(ListenStmt::default());
     cx.ast.get_mut(n).conditionname = rhs.str(2);
@@ -253,6 +272,7 @@ pub(crate) fn listen_stmt_1455(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->conditionname = «$2:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn unlisten_stmt_1456(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<UnlistenStmt> = cx.ast.alloc(UnlistenStmt::default());
     cx.ast.get_mut(n).conditionname = rhs.str(2);
@@ -268,6 +288,7 @@ pub(crate) fn unlisten_stmt_1456(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->conditionname = NULL;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn unlisten_stmt_1457(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<UnlistenStmt> = cx.ast.alloc(UnlistenStmt::default());
     cx.ast.get_mut(n).conditionname = None;
@@ -289,6 +310,7 @@ pub(crate) fn unlisten_stmt_1457(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = -1;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_1458(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtRollback;
@@ -309,6 +331,7 @@ pub(crate) fn transaction_stmt_1458(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->location = -1;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_1459(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtStart;
@@ -329,6 +352,7 @@ pub(crate) fn transaction_stmt_1459(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->location = -1;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_1460(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtCommit;
@@ -350,6 +374,7 @@ pub(crate) fn transaction_stmt_1460(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->location = -1;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_1461(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtRollback;
@@ -370,6 +395,7 @@ pub(crate) fn transaction_stmt_1461(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->location = «@2»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_1462(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtSavepoint;
@@ -389,6 +415,7 @@ pub(crate) fn transaction_stmt_1462(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->location = «@3»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_1463(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtRelease;
@@ -408,6 +435,7 @@ pub(crate) fn transaction_stmt_1463(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->location = «@2»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_1464(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtRelease;
@@ -427,6 +455,7 @@ pub(crate) fn transaction_stmt_1464(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->location = «@5»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_1465(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtRollbackTo;
@@ -446,6 +475,7 @@ pub(crate) fn transaction_stmt_1465(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->location = «@4»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_1466(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtRollbackTo;
@@ -465,6 +495,7 @@ pub(crate) fn transaction_stmt_1466(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->location = «@3»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_1467(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtPrepare;
@@ -484,6 +515,7 @@ pub(crate) fn transaction_stmt_1467(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->location = «@3»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_1468(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtCommitPrepared;
@@ -503,6 +535,7 @@ pub(crate) fn transaction_stmt_1468(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->location = «@3»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_1469(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtRollbackPrepared;
@@ -525,6 +558,7 @@ pub(crate) fn transaction_stmt_1469(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->location = -1;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_legacy_1470(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtBegin;
@@ -545,6 +579,7 @@ pub(crate) fn transaction_stmt_legacy_1470(cx: &mut Cx, rhs: Rhs<'_>) -> PgResul
 //         n->location = -1;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn transaction_stmt_legacy_1471(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<TransactionStmt> = cx.ast.alloc(TransactionStmt::default());
     cx.ast.get_mut(n).kind = TransactionStmtKind::TransStmtCommit;
@@ -562,6 +597,7 @@ pub(crate) fn transaction_stmt_legacy_1471(cx: &mut Cx, rhs: Rhs<'_>) -> PgResul
 //
 //      { «$$:defelt» = makeDefElem("transaction_isolation",
 //     makeStringConst(«$3:str», «@3»), «@1»); }
+#[inline(never)]
 pub(crate) fn transaction_mode_item_1475(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("transaction_isolation");
     let tmp2 = make_string_const(cx, rhs.str(3), rhs.loc(3));
@@ -573,6 +609,7 @@ pub(crate) fn transaction_mode_item_1475(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 //
 //      { «$$:defelt» = makeDefElem("transaction_read_only",
 //     makeIntConst(true, «@1»), «@1»); }
+#[inline(never)]
 pub(crate) fn transaction_mode_item_1476(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("transaction_read_only");
     let tmp2 = make_int_const(cx, true as i32, rhs.loc(1));
@@ -584,6 +621,7 @@ pub(crate) fn transaction_mode_item_1476(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 //
 //      { «$$:defelt» = makeDefElem("transaction_read_only",
 //     makeIntConst(false, «@1»), «@1»); }
+#[inline(never)]
 pub(crate) fn transaction_mode_item_1477(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("transaction_read_only");
     let tmp2 = make_int_const(cx, false as i32, rhs.loc(1));
@@ -595,6 +633,7 @@ pub(crate) fn transaction_mode_item_1477(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 //
 //      { «$$:defelt» = makeDefElem("transaction_deferrable",
 //     makeIntConst(true, «@1»), «@1»); }
+#[inline(never)]
 pub(crate) fn transaction_mode_item_1478(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("transaction_deferrable");
     let tmp2 = make_int_const(cx, true as i32, rhs.loc(1));
@@ -606,6 +645,7 @@ pub(crate) fn transaction_mode_item_1478(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 //
 //      { «$$:defelt» = makeDefElem("transaction_deferrable",
 //     makeIntConst(false, «@1»), «@1»); }
+#[inline(never)]
 pub(crate) fn transaction_mode_item_1479(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("transaction_deferrable");
     let tmp2 = make_int_const(cx, false as i32, rhs.loc(1));
@@ -619,6 +659,7 @@ pub(crate) fn transaction_mode_item_1479(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 // gram.y L11257: transaction_mode_list: transaction_mode_item
 //
 //     { «$$:list» = list_make1(«$1:defelt»); }
+#[inline(never)]
 pub(crate) fn transaction_mode_list_1480(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.defelt(1)]));
     Ok(yyval)
@@ -627,6 +668,7 @@ pub(crate) fn transaction_mode_list_1480(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 // gram.y L11259: transaction_mode_list: transaction_mode_list ',' transaction_mode_item
 //
 //     { «$$:list» = lappend(«$1:list», «$3:defelt»); }
+#[inline(never)]
 pub(crate) fn transaction_mode_list_1481(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
     Ok(yyval)
@@ -635,6 +677,7 @@ pub(crate) fn transaction_mode_list_1481(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 // gram.y L11261: transaction_mode_list: transaction_mode_list transaction_mode_item
 //
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
+#[inline(never)]
 pub(crate) fn transaction_mode_list_1482(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
     Ok(yyval)
@@ -646,6 +689,7 @@ pub(crate) fn transaction_mode_list_1482(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 // gram.y L11268: transaction_mode_list_or_empty: %empty
 //
 //     { «$$:list» = NIL; }
+#[inline(never)]
 pub(crate) fn transaction_mode_list_or_empty_1484(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
@@ -657,6 +701,7 @@ pub(crate) fn transaction_mode_list_or_empty_1484(_cx: &mut Cx, _rhs: Rhs<'_>) -
 // gram.y L11272: opt_transaction_chain: AND CHAIN
 //
 //     { «$$:boolean» = true; }
+#[inline(never)]
 pub(crate) fn opt_transaction_chain_1485(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(true);
     Ok(yyval)
@@ -665,6 +710,7 @@ pub(crate) fn opt_transaction_chain_1485(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResul
 // gram.y L11273: opt_transaction_chain: AND NO CHAIN
 //
 //     { «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn opt_transaction_chain_1486(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -673,6 +719,7 @@ pub(crate) fn opt_transaction_chain_1486(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResul
 // gram.y L11274: opt_transaction_chain: %empty
 //
 //     { «$$:boolean» = false; }
+#[inline(never)]
 pub(crate) fn opt_transaction_chain_1487(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
     Ok(yyval)
@@ -695,6 +742,7 @@ pub(crate) fn opt_transaction_chain_1487(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResul
 //         n->withCheckOption = «$9:ival»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn view_stmt_1488(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<ViewStmt> = cx.ast.alloc(ViewStmt::default());
     cx.ast.get_mut(n).view = cast_opt::<RangeVar>(cx, rhs.range(4))?;
@@ -723,6 +771,7 @@ pub(crate) fn view_stmt_1488(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->withCheckOption = «$11:ival»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn view_stmt_1489(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<ViewStmt> = cx.ast.alloc(ViewStmt::default());
     cx.ast.get_mut(n).view = cast_opt::<RangeVar>(cx, rhs.range(6))?;
@@ -756,6 +805,7 @@ pub(crate) fn view_stmt_1489(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                      parser_errposition(«@12»)));
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn view_stmt_1490(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<ViewStmt> = cx.ast.alloc(ViewStmt::default());
     cx.ast.get_mut(n).view = cast_opt::<RangeVar>(cx, rhs.range(5))?;
@@ -794,6 +844,7 @@ pub(crate) fn view_stmt_1490(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                      parser_errposition(«@14»)));
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn view_stmt_1491(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<ViewStmt> = cx.ast.alloc(ViewStmt::default());
     cx.ast.get_mut(n).view = cast_opt::<RangeVar>(cx, rhs.range(7))?;
@@ -819,6 +870,7 @@ pub(crate) fn view_stmt_1491(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L11355: opt_check_option: WITH CHECK OPTION
 //
 //     { «$$:ival» = CASCADED_CHECK_OPTION; }
+#[inline(never)]
 pub(crate) fn opt_check_option_1492(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(ViewCheckOption::CascadedCheckOption as i32);
     Ok(yyval)
@@ -827,6 +879,7 @@ pub(crate) fn opt_check_option_1492(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L11356: opt_check_option: WITH CASCADED CHECK OPTION
 //
 //     { «$$:ival» = CASCADED_CHECK_OPTION; }
+#[inline(never)]
 pub(crate) fn opt_check_option_1493(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(ViewCheckOption::CascadedCheckOption as i32);
     Ok(yyval)
@@ -835,6 +888,7 @@ pub(crate) fn opt_check_option_1493(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L11357: opt_check_option: WITH LOCAL CHECK OPTION
 //
 //     { «$$:ival» = LOCAL_CHECK_OPTION; }
+#[inline(never)]
 pub(crate) fn opt_check_option_1494(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(ViewCheckOption::LocalCheckOption as i32);
     Ok(yyval)
@@ -843,6 +897,7 @@ pub(crate) fn opt_check_option_1494(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L11358: opt_check_option: %empty
 //
 //     { «$$:ival» = NO_CHECK_OPTION; }
+#[inline(never)]
 pub(crate) fn opt_check_option_1495(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(ViewCheckOption::NoCheckOption as i32);
     Ok(yyval)
@@ -859,6 +914,7 @@ pub(crate) fn opt_check_option_1495(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 //         n->filename = «$2:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn load_stmt_1496(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<LoadStmt> = cx.ast.alloc(LoadStmt::default());
     cx.ast.get_mut(n).filename = rhs.str(2);
@@ -878,6 +934,7 @@ pub(crate) fn load_stmt_1496(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->options = «$5:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn createdb_stmt_1497(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CreatedbStmt> = cx.ast.alloc(CreatedbStmt::default());
     cx.ast.get_mut(n).dbname = rhs.str(3);
@@ -892,6 +949,7 @@ pub(crate) fn createdb_stmt_1497(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L11396: createdb_opt_list: createdb_opt_items
 //
 //     { «$$:list» = «$1:list»; }
+#[inline(never)]
 pub(crate) fn createdb_opt_list_1498(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(rhs.list(1));
     Ok(yyval)
@@ -900,6 +958,7 @@ pub(crate) fn createdb_opt_list_1498(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L11397: createdb_opt_list: %empty
 //
 //     { «$$:list» = NIL; }
+#[inline(never)]
 pub(crate) fn createdb_opt_list_1499(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
@@ -911,6 +970,7 @@ pub(crate) fn createdb_opt_list_1499(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Sl
 // gram.y L11401: createdb_opt_items: createdb_opt_item
 //
 //     { «$$:list» = list_make1(«$1:defelt»); }
+#[inline(never)]
 pub(crate) fn createdb_opt_items_1500(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.defelt(1)]));
     Ok(yyval)
@@ -919,6 +979,7 @@ pub(crate) fn createdb_opt_items_1500(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L11402: createdb_opt_items: createdb_opt_items createdb_opt_item
 //
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
+#[inline(never)]
 pub(crate) fn createdb_opt_items_1501(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
     Ok(yyval)
@@ -932,6 +993,7 @@ pub(crate) fn createdb_opt_items_1501(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //                     {
 //         «$$:defelt» = makeDefElem(«$1:str», «$3:node», «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn createdb_opt_item_1502(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::defelt(Some(make_def_elem(cx, rhs.str(1), rhs.node(3), rhs.loc(1)).node()));
     Ok(yyval)
@@ -942,6 +1004,7 @@ pub(crate) fn createdb_opt_item_1502(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //                     {
 //         «$$:defelt» = makeDefElem(«$1:str», (Node *) makeString(«$3:str»), «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn createdb_opt_item_1503(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(3));
     let yyval = Slot::defelt(Some(make_def_elem(cx, rhs.str(1), Some(tmp1.node()), rhs.loc(1)).node()));
@@ -953,6 +1016,7 @@ pub(crate) fn createdb_opt_item_1503(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //                     {
 //         «$$:defelt» = makeDefElem(«$1:str», NULL, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn createdb_opt_item_1504(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::defelt(Some(make_def_elem(cx, rhs.str(1), None, rhs.loc(1)).node()));
     Ok(yyval)
@@ -964,6 +1028,7 @@ pub(crate) fn createdb_opt_item_1504(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L11432: createdb_opt_name: IDENT
 //
 //     { «$$:str» = «$1:str»; }
+#[inline(never)]
 pub(crate) fn createdb_opt_name_1505(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::str(rhs.str(1));
     Ok(yyval)
@@ -972,6 +1037,7 @@ pub(crate) fn createdb_opt_name_1505(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L11433: createdb_opt_name: CONNECTION LIMIT
 //
 //     { «$$:str» = pstrdup("connection_limit"); }
+#[inline(never)]
 pub(crate) fn createdb_opt_name_1506(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("connection_limit");
     let yyval = Slot::str(Some(tmp1));
@@ -981,6 +1047,7 @@ pub(crate) fn createdb_opt_name_1506(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 // gram.y L11434: createdb_opt_name: ENCODING
 //
 //     { «$$:str» = pstrdup(«$1:keyword»); }
+#[inline(never)]
 pub(crate) fn createdb_opt_name_1507(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = keyword_str(cx, rhs.keyword(1));
     let yyval = Slot::str(Some(tmp1));
@@ -990,6 +1057,7 @@ pub(crate) fn createdb_opt_name_1507(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L11435: createdb_opt_name: LOCATION
 //
 //     { «$$:str» = pstrdup(«$1:keyword»); }
+#[inline(never)]
 pub(crate) fn createdb_opt_name_1508(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = keyword_str(cx, rhs.keyword(1));
     let yyval = Slot::str(Some(tmp1));
@@ -999,6 +1067,7 @@ pub(crate) fn createdb_opt_name_1508(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L11436: createdb_opt_name: OWNER
 //
 //     { «$$:str» = pstrdup(«$1:keyword»); }
+#[inline(never)]
 pub(crate) fn createdb_opt_name_1509(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = keyword_str(cx, rhs.keyword(1));
     let yyval = Slot::str(Some(tmp1));
@@ -1008,6 +1077,7 @@ pub(crate) fn createdb_opt_name_1509(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L11437: createdb_opt_name: TABLESPACE
 //
 //     { «$$:str» = pstrdup(«$1:keyword»); }
+#[inline(never)]
 pub(crate) fn createdb_opt_name_1510(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = keyword_str(cx, rhs.keyword(1));
     let yyval = Slot::str(Some(tmp1));
@@ -1017,6 +1087,7 @@ pub(crate) fn createdb_opt_name_1510(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 // gram.y L11438: createdb_opt_name: TEMPLATE
 //
 //     { «$$:str» = pstrdup(«$1:keyword»); }
+#[inline(never)]
 pub(crate) fn createdb_opt_name_1511(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = keyword_str(cx, rhs.keyword(1));
     let yyval = Slot::str(Some(tmp1));
@@ -1035,6 +1106,7 @@ pub(crate) fn createdb_opt_name_1511(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //        n->options = «$5:list»;
 //        «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_database_stmt_1514(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterDatabaseStmt> = cx.ast.alloc(AlterDatabaseStmt::default());
     cx.ast.get_mut(n).dbname = rhs.str(3);
@@ -1052,6 +1124,7 @@ pub(crate) fn alter_database_stmt_1514(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 //        n->options = «$4:list»;
 //        «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_database_stmt_1515(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterDatabaseStmt> = cx.ast.alloc(AlterDatabaseStmt::default());
     cx.ast.get_mut(n).dbname = rhs.str(3);
@@ -1070,6 +1143,7 @@ pub(crate) fn alter_database_stmt_1515(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 //                                            (Node *) makeString(«$6:str»), «@6»));
 //        «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_database_stmt_1516(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterDatabaseStmt> = cx.ast.alloc(AlterDatabaseStmt::default());
     cx.ast.get_mut(n).dbname = rhs.str(3);
@@ -1089,6 +1163,7 @@ pub(crate) fn alter_database_stmt_1516(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 //        n->dbname = «$3:str»;
 //        «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_database_stmt_1517(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterDatabaseRefreshCollStmt> = cx.ast.alloc(AlterDatabaseRefreshCollStmt::default());
     cx.ast.get_mut(n).dbname = rhs.str(3);
@@ -1108,6 +1183,7 @@ pub(crate) fn alter_database_stmt_1517(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 //         n->setstmt = «$4:vsetstmt»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_database_set_stmt_1518(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterDatabaseSetStmt> = cx.ast.alloc(AlterDatabaseSetStmt::default());
     cx.ast.get_mut(n).dbname = rhs.str(3);
@@ -1129,6 +1205,7 @@ pub(crate) fn alter_database_set_stmt_1518(cx: &mut Cx, rhs: Rhs<'_>) -> PgResul
 //         n->options = NULL;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn dropdb_stmt_1519(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DropdbStmt> = cx.ast.alloc(DropdbStmt::default());
     cx.ast.get_mut(n).dbname = rhs.str(3);
@@ -1148,6 +1225,7 @@ pub(crate) fn dropdb_stmt_1519(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->options = NULL;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn dropdb_stmt_1520(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DropdbStmt> = cx.ast.alloc(DropdbStmt::default());
     cx.ast.get_mut(n).dbname = rhs.str(5);
@@ -1167,6 +1245,7 @@ pub(crate) fn dropdb_stmt_1520(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->options = «$6:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn dropdb_stmt_1521(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DropdbStmt> = cx.ast.alloc(DropdbStmt::default());
     cx.ast.get_mut(n).dbname = rhs.str(3);
@@ -1186,6 +1265,7 @@ pub(crate) fn dropdb_stmt_1521(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->options = «$8:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn dropdb_stmt_1522(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DropdbStmt> = cx.ast.alloc(DropdbStmt::default());
     cx.ast.get_mut(n).dbname = rhs.str(5);
@@ -1203,6 +1283,7 @@ pub(crate) fn dropdb_stmt_1522(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                     {
 //         «$$:list» = list_make1((Node *) «$1:defelt»);
 //     }
+#[inline(never)]
 pub(crate) fn drop_option_list_1523(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.defelt(1)]));
     Ok(yyval)
@@ -1213,6 +1294,7 @@ pub(crate) fn drop_option_list_1523(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //                     {
 //         «$$:list» = lappend(«$1:list», (Node *) «$3:defelt»);
 //     }
+#[inline(never)]
 pub(crate) fn drop_option_list_1524(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
     Ok(yyval)
@@ -1226,6 +1308,7 @@ pub(crate) fn drop_option_list_1524(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //                     {
 //         «$$:defelt» = makeDefElem("force", NULL, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn drop_option_1525(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("force");
     let yyval = Slot::defelt(Some(make_def_elem(cx, Some(tmp1), None, rhs.loc(1)).node()));
@@ -1243,6 +1326,7 @@ pub(crate) fn drop_option_1525(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->collname = «$3:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_collation_stmt_1526(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterCollationStmt> = cx.ast.alloc(AlterCollationStmt::default());
     cx.ast.get_mut(n).collname = rhs.list(3);
@@ -1261,6 +1345,7 @@ pub(crate) fn alter_collation_stmt_1526(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<S
 //         n->setstmt = «$4:vsetstmt»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_system_stmt_1527(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterSystemStmt> = cx.ast.alloc(AlterSystemStmt::default());
     cx.ast.get_mut(n).setstmt = cast_opt::<VariableSetStmt>(cx, rhs.vsetstmt(4))?;
@@ -1276,6 +1361,7 @@ pub(crate) fn alter_system_stmt_1527(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //         n->setstmt = «$4:vsetstmt»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_system_stmt_1528(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterSystemStmt> = cx.ast.alloc(AlterSystemStmt::default());
     cx.ast.get_mut(n).setstmt = cast_opt::<VariableSetStmt>(cx, rhs.vsetstmt(4))?;
@@ -1297,6 +1383,7 @@ pub(crate) fn alter_system_stmt_1528(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //                          yyscanner);
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn create_domain_stmt_1529(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CreateDomainStmt> = cx.ast.alloc(CreateDomainStmt::default());
     cx.ast.get_mut(n).domainname = rhs.list(3);
@@ -1323,6 +1410,7 @@ pub(crate) fn create_domain_stmt_1529(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //         n->def = «$4:node»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_domain_stmt_1530(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterDomainStmt> = cx.ast.alloc(AlterDomainStmt::default());
     cx.ast.get_mut(n).subtype = b'T';
@@ -1341,6 +1429,7 @@ pub(crate) fn alter_domain_stmt_1530(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //         n->typeName = «$3:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_domain_stmt_1531(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterDomainStmt> = cx.ast.alloc(AlterDomainStmt::default());
     cx.ast.get_mut(n).subtype = b'N';
@@ -1358,6 +1447,7 @@ pub(crate) fn alter_domain_stmt_1531(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //         n->typeName = «$3:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_domain_stmt_1532(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterDomainStmt> = cx.ast.alloc(AlterDomainStmt::default());
     cx.ast.get_mut(n).subtype = b'O';
@@ -1376,6 +1466,7 @@ pub(crate) fn alter_domain_stmt_1532(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //         n->def = «$5:node»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_domain_stmt_1533(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterDomainStmt> = cx.ast.alloc(AlterDomainStmt::default());
     cx.ast.get_mut(n).subtype = b'C';
@@ -1397,6 +1488,7 @@ pub(crate) fn alter_domain_stmt_1533(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_domain_stmt_1534(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterDomainStmt> = cx.ast.alloc(AlterDomainStmt::default());
     cx.ast.get_mut(n).subtype = b'X';
@@ -1420,6 +1512,7 @@ pub(crate) fn alter_domain_stmt_1534(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_domain_stmt_1535(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterDomainStmt> = cx.ast.alloc(AlterDomainStmt::default());
     cx.ast.get_mut(n).subtype = b'X';
@@ -1441,6 +1534,7 @@ pub(crate) fn alter_domain_stmt_1535(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //         n->name = «$6:str»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_domain_stmt_1536(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterDomainStmt> = cx.ast.alloc(AlterDomainStmt::default());
     cx.ast.get_mut(n).subtype = b'V';
@@ -1462,6 +1556,7 @@ pub(crate) fn alter_domain_stmt_1536(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //         n->options = «$6:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_ts_dictionary_stmt_1539(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTsDictionaryStmt> = cx.ast.alloc(AlterTsDictionaryStmt::default());
     cx.ast.get_mut(n).dictname = rhs.list(5);
@@ -1486,6 +1581,7 @@ pub(crate) fn alter_ts_dictionary_stmt_1539(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->replace = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_ts_configuration_stmt_1540(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTsConfigurationStmt> = cx.ast.alloc(AlterTsConfigurationStmt::default());
     cx.ast.get_mut(n).kind = AlterTsConfigType::AlterTsconfigAddMapping;
@@ -1511,6 +1607,7 @@ pub(crate) fn alter_ts_configuration_stmt_1540(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 //         n->replace = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_ts_configuration_stmt_1541(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTsConfigurationStmt> = cx.ast.alloc(AlterTsConfigurationStmt::default());
     cx.ast.get_mut(n).kind = AlterTsConfigType::AlterTsconfigAlterMappingForToken;
@@ -1536,6 +1633,7 @@ pub(crate) fn alter_ts_configuration_stmt_1541(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 //         n->replace = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_ts_configuration_stmt_1542(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTsConfigurationStmt> = cx.ast.alloc(AlterTsConfigurationStmt::default());
     cx.ast.get_mut(n).kind = AlterTsConfigType::AlterTsconfigReplaceDict;
@@ -1563,6 +1661,7 @@ pub(crate) fn alter_ts_configuration_stmt_1542(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 //         n->replace = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_ts_configuration_stmt_1543(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTsConfigurationStmt> = cx.ast.alloc(AlterTsConfigurationStmt::default());
     cx.ast.get_mut(n).kind = AlterTsConfigType::AlterTsconfigReplaceDictForToken;
@@ -1588,6 +1687,7 @@ pub(crate) fn alter_ts_configuration_stmt_1543(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 //         n->missing_ok = false;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_ts_configuration_stmt_1544(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTsConfigurationStmt> = cx.ast.alloc(AlterTsConfigurationStmt::default());
     cx.ast.get_mut(n).kind = AlterTsConfigType::AlterTsconfigDropMapping;
@@ -1609,6 +1709,7 @@ pub(crate) fn alter_ts_configuration_stmt_1544(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 //         n->missing_ok = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn alter_ts_configuration_stmt_1545(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTsConfigurationStmt> = cx.ast.alloc(AlterTsConfigurationStmt::default());
     cx.ast.get_mut(n).kind = AlterTsConfigType::AlterTsconfigDropMapping;

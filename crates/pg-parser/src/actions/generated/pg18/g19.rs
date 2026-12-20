@@ -16,6 +16,7 @@ use crate::actions::support::*;
 // gram.y L15456: b_expr: c_expr
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn b_expr_2090(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -24,6 +25,7 @@ pub(crate) fn b_expr_2090(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15458: b_expr: b_expr TYPECAST Typename
 //
 //     { «$$:node» = makeTypeCast(«$1:node», «$3:typnam», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2091(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_type_cast(cx, rhs.node(1), cast_opt::<TypeName>(cx, rhs.typnam(3))?, rhs.loc(2))));
     Ok(yyval)
@@ -32,6 +34,7 @@ pub(crate) fn b_expr_2091(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15460: b_expr: '+' b_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "+", NULL, «$2:node», «@1»); }
+#[inline(never)]
 pub(crate) fn b_expr_2092(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("+");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), None, rhs.node(2), rhs.loc(1)).node()));
@@ -41,6 +44,7 @@ pub(crate) fn b_expr_2092(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15462: b_expr: '-' b_expr
 //
 //     { «$$:node» = doNegate(«$2:node», «@1»); }
+#[inline(never)]
 pub(crate) fn b_expr_2093(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(do_negate(cx, rhs.node(2), rhs.loc(1))?));
     Ok(yyval)
@@ -49,6 +53,7 @@ pub(crate) fn b_expr_2093(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15464: b_expr: b_expr '+' b_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "+", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2094(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("+");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -58,6 +63,7 @@ pub(crate) fn b_expr_2094(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15466: b_expr: b_expr '-' b_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "-", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2095(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("-");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -67,6 +73,7 @@ pub(crate) fn b_expr_2095(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15468: b_expr: b_expr '*' b_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "*", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2096(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("*");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -76,6 +83,7 @@ pub(crate) fn b_expr_2096(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15470: b_expr: b_expr '/' b_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "/", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2097(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("/");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -85,6 +93,7 @@ pub(crate) fn b_expr_2097(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15472: b_expr: b_expr '%' b_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "%", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2098(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("%");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -94,6 +103,7 @@ pub(crate) fn b_expr_2098(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15474: b_expr: b_expr '^' b_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "^", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2099(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("^");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -103,6 +113,7 @@ pub(crate) fn b_expr_2099(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15476: b_expr: b_expr '<' b_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "<", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2100(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("<");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -112,6 +123,7 @@ pub(crate) fn b_expr_2100(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15478: b_expr: b_expr '>' b_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, ">", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2101(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str(">");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -121,6 +133,7 @@ pub(crate) fn b_expr_2101(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15480: b_expr: b_expr '=' b_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "=", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2102(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("=");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -130,6 +143,7 @@ pub(crate) fn b_expr_2102(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15482: b_expr: b_expr LESS_EQUALS b_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "<=", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2103(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("<=");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -139,6 +153,7 @@ pub(crate) fn b_expr_2103(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15484: b_expr: b_expr GREATER_EQUALS b_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, ">=", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2104(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str(">=");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -148,6 +163,7 @@ pub(crate) fn b_expr_2104(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15486: b_expr: b_expr NOT_EQUALS b_expr
 //
 //     { «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_OP, "<>", «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2105(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("<>");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprOp, Some(tmp1), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
@@ -157,6 +173,7 @@ pub(crate) fn b_expr_2105(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15488: b_expr: b_expr qual_Op b_expr
 //
 //     { «$$:node» = (Node *) makeA_Expr(AEXPR_OP, «$2:list», «$1:node», «$3:node», «@2»); }
+#[inline(never)]
 pub(crate) fn b_expr_2106(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_a_expr(cx, AExprKind::AexprOp, rhs.list(2), rhs.node(1), rhs.node(3), rhs.loc(2)).node()));
     Ok(yyval)
@@ -165,6 +182,7 @@ pub(crate) fn b_expr_2106(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15490: b_expr: qual_Op b_expr
 //
 //     { «$$:node» = (Node *) makeA_Expr(AEXPR_OP, «$1:list», NULL, «$2:node», «@1»); }
+#[inline(never)]
 pub(crate) fn b_expr_2107(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_a_expr(cx, AExprKind::AexprOp, rhs.list(1), None, rhs.node(2), rhs.loc(1)).node()));
     Ok(yyval)
@@ -175,6 +193,7 @@ pub(crate) fn b_expr_2107(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                     {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_DISTINCT, "=", «$1:node», «$5:node», «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn b_expr_2108(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("=");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprDistinct, Some(tmp1), rhs.node(1), rhs.node(5), rhs.loc(2)).node()));
@@ -186,6 +205,7 @@ pub(crate) fn b_expr_2108(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                     {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_NOT_DISTINCT, "=", «$1:node», «$6:node», «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn b_expr_2109(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("=");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprNotDistinct, Some(tmp1), rhs.node(1), rhs.node(6), rhs.loc(2)).node()));
@@ -198,6 +218,7 @@ pub(crate) fn b_expr_2109(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:node» = makeXmlExpr(IS_DOCUMENT, NULL, NIL,
 //                          list_make1(«$1:node»), «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn b_expr_2110(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.lists_mut().list_make(&[rhs.node(1)]);
     let yyval = Slot::node(Some(make_xml_expr(cx, XmlExprOp::IsDocument, None, ListId::NIL, tmp1, rhs.loc(2))));
@@ -211,6 +232,7 @@ pub(crate) fn b_expr_2110(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                      list_make1(«$1:node»), «@2»),
 //                          «@2»);
 //     }
+#[inline(never)]
 pub(crate) fn b_expr_2111(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.lists_mut().list_make(&[rhs.node(1)]);
     let tmp2 = make_xml_expr(cx, XmlExprOp::IsDocument, None, ListId::NIL, tmp1, rhs.loc(2));
@@ -224,6 +246,7 @@ pub(crate) fn b_expr_2111(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15521: c_expr: columnref
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn c_expr_2112(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -232,6 +255,7 @@ pub(crate) fn c_expr_2112(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15522: c_expr: AexprConst
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn c_expr_2113(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -255,6 +279,7 @@ pub(crate) fn c_expr_2113(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         else
 //             «$$:node» = (Node *) p;
 //     }
+#[inline(never)]
 pub(crate) fn c_expr_2114(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     let p: Id<ParamRef> = cx.ast.alloc(ParamRef::default());
@@ -285,6 +310,7 @@ pub(crate) fn c_expr_2114(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         else
 //             «$$:node» = «$2:node»;
 //     }
+#[inline(never)]
 pub(crate) fn c_expr_2115(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     if !rhs.list(4).is_nil() {
@@ -301,6 +327,7 @@ pub(crate) fn c_expr_2115(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15553: c_expr: case_expr
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn c_expr_2116(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -309,6 +336,7 @@ pub(crate) fn c_expr_2116(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15555: c_expr: func_expr
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn c_expr_2117(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -327,6 +355,7 @@ pub(crate) fn c_expr_2117(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn c_expr_2118(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<SubLink> = cx.ast.alloc(SubLink::default());
     cx.ast.get_mut(n).sub_link_type = SubLinkType::ExprSublink;
@@ -365,6 +394,7 @@ pub(crate) fn c_expr_2118(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         a->indirection = check_indirection(«$2:list», yyscanner);
 //         «$$:node» = (Node *) a;
 //     }
+#[inline(never)]
 pub(crate) fn c_expr_2119(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<SubLink> = cx.ast.alloc(SubLink::default());
     let a: Id<AIndirection> = cx.ast.alloc(AIndirection::default());
@@ -393,6 +423,7 @@ pub(crate) fn c_expr_2119(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn c_expr_2120(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<SubLink> = cx.ast.alloc(SubLink::default());
     cx.ast.get_mut(n).sub_link_type = SubLinkType::ExistsSublink;
@@ -418,6 +449,7 @@ pub(crate) fn c_expr_2120(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn c_expr_2121(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<SubLink> = cx.ast.alloc(SubLink::default());
     cx.ast.get_mut(n).sub_link_type = SubLinkType::ArraySublink;
@@ -439,6 +471,7 @@ pub(crate) fn c_expr_2121(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn c_expr_2122(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Option<Id<AArrayExpr>> = cast_opt::<AArrayExpr>(cx, rhs.node(2))?;
     let tmp1 = nn(n)?;
@@ -459,6 +492,7 @@ pub(crate) fn c_expr_2122(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         r->location = «@1»;
 //         «$$:node» = (Node *) r;
 //     }
+#[inline(never)]
 pub(crate) fn c_expr_2123(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let r: Id<RowExpr> = cx.ast.alloc(RowExpr::default());
     cx.ast.get_mut(r).args = rhs.list(1);
@@ -482,6 +516,7 @@ pub(crate) fn c_expr_2123(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         r->location = «@1»;
 //         «$$:node» = (Node *) r;
 //     }
+#[inline(never)]
 pub(crate) fn c_expr_2124(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let r: Id<RowExpr> = cx.ast.alloc(RowExpr::default());
     cx.ast.get_mut(r).args = rhs.list(1);
@@ -502,6 +537,7 @@ pub(crate) fn c_expr_2124(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         g->location = «@1»;
 //         «$$:node» = (Node *) g;
 //     }
+#[inline(never)]
 pub(crate) fn c_expr_2125(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let g: Id<GroupingFunc> = cx.ast.alloc(GroupingFunc::default());
     cx.ast.get_mut(g).args = rhs.list(3);
@@ -520,6 +556,7 @@ pub(crate) fn c_expr_2125(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                                    COERCE_EXPLICIT_CALL,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_application_2126(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_func_call(cx, rhs.list(1), ListId::NIL, CoercionForm::CoerceExplicitCall, rhs.loc(1)).node()));
     Ok(yyval)
@@ -535,6 +572,7 @@ pub(crate) fn func_application_2126(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->agg_order = «$4:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_application_2127(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<FuncCall> = make_func_call(cx, rhs.list(1), rhs.list(3), CoercionForm::CoerceExplicitCall, rhs.loc(1));
     cx.ast.get_mut(n).agg_order = rhs.list(4);
@@ -553,6 +591,7 @@ pub(crate) fn func_application_2127(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->agg_order = «$5:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_application_2128(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.lists_mut().list_make(&[rhs.node(4)]);
     let n: Id<FuncCall> = make_func_call(cx, rhs.list(1), tmp1, CoercionForm::CoerceExplicitCall, rhs.loc(1));
@@ -573,6 +612,7 @@ pub(crate) fn func_application_2128(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->agg_order = «$7:list»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_application_2129(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.lists_mut().lappend(rhs.list(3), rhs.node(6));
     let n: Id<FuncCall> = make_func_call(cx, rhs.list(1), tmp1, CoercionForm::CoerceExplicitCall, rhs.loc(1));
@@ -596,6 +636,7 @@ pub(crate) fn func_application_2129(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //          */
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_application_2130(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<FuncCall> = make_func_call(cx, rhs.list(1), rhs.list(4), CoercionForm::CoerceExplicitCall, rhs.loc(1));
     cx.ast.get_mut(n).agg_order = rhs.list(5);
@@ -614,6 +655,7 @@ pub(crate) fn func_application_2130(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->agg_distinct = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_application_2131(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<FuncCall> = make_func_call(cx, rhs.list(1), rhs.list(4), CoercionForm::CoerceExplicitCall, rhs.loc(1));
     cx.ast.get_mut(n).agg_order = rhs.list(5);
@@ -642,6 +684,7 @@ pub(crate) fn func_application_2131(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->agg_star = true;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_application_2132(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<FuncCall> = make_func_call(cx, rhs.list(1), ListId::NIL, CoercionForm::CoerceExplicitCall, rhs.loc(1));
     cx.ast.get_mut(n).agg_star = true;
@@ -689,6 +732,7 @@ pub(crate) fn func_application_2132(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //         n->over = «$4:windef»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_2133(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Option<Id<FuncCall>> = cast_opt::<FuncCall>(cx, rhs.node(1))?;
     if !rhs.list(2).is_nil() {
@@ -731,6 +775,7 @@ pub(crate) fn func_expr_2133(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         n->over = «$3:windef»;
 //         «$$:node» = (Node *) «$1:node»;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_2134(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp3: Option<Id<JsonAggConstructor>> = if is_a::<JsonObjectAgg>(cx, rhs.node(1))? { let tmp1 = nn(cast_opt::<JsonObjectAgg>(cx, rhs.node(1))?)?; cx.ast.get(tmp1).constructor } else { let tmp2 = nn(cast_opt::<JsonArrayAgg>(cx, rhs.node(1))?)?; cx.ast.get(tmp2).constructor };
     let n: Option<Id<JsonAggConstructor>> = tmp3;
@@ -745,6 +790,7 @@ pub(crate) fn func_expr_2134(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15793: func_expr: func_expr_common_subexpr
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn func_expr_2135(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -756,6 +802,7 @@ pub(crate) fn func_expr_2135(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 // gram.y L15804: func_expr_windowless: func_application
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn func_expr_windowless_2136(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -764,6 +811,7 @@ pub(crate) fn func_expr_windowless_2136(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 // gram.y L15805: func_expr_windowless: func_expr_common_subexpr
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn func_expr_windowless_2137(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -772,6 +820,7 @@ pub(crate) fn func_expr_windowless_2137(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 // gram.y L15806: func_expr_windowless: json_aggregate_func
 //
 //     { «$$:node» = «$1:node»; }
+#[inline(never)]
 pub(crate) fn func_expr_windowless_2138(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
     Ok(yyval)
@@ -788,6 +837,7 @@ pub(crate) fn func_expr_windowless_2138(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2139(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("pg_collation_for");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -801,6 +851,7 @@ pub(crate) fn func_expr_common_subexpr_2139(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_CURRENT_DATE, -1, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2140(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopCurrentDate, -1, rhs.loc(1))));
     Ok(yyval)
@@ -811,6 +862,7 @@ pub(crate) fn func_expr_common_subexpr_2140(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_CURRENT_TIME, -1, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2141(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopCurrentTime, -1, rhs.loc(1))));
     Ok(yyval)
@@ -821,6 +873,7 @@ pub(crate) fn func_expr_common_subexpr_2141(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_CURRENT_TIME_N, «$3:ival», «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2142(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopCurrentTimeN, rhs.ival(3), rhs.loc(1))));
     Ok(yyval)
@@ -831,6 +884,7 @@ pub(crate) fn func_expr_common_subexpr_2142(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_CURRENT_TIMESTAMP, -1, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2143(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopCurrentTimestamp, -1, rhs.loc(1))));
     Ok(yyval)
@@ -841,6 +895,7 @@ pub(crate) fn func_expr_common_subexpr_2143(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_CURRENT_TIMESTAMP_N, «$3:ival», «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2144(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopCurrentTimestampN, rhs.ival(3), rhs.loc(1))));
     Ok(yyval)
@@ -851,6 +906,7 @@ pub(crate) fn func_expr_common_subexpr_2144(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_LOCALTIME, -1, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2145(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopLocaltime, -1, rhs.loc(1))));
     Ok(yyval)
@@ -861,6 +917,7 @@ pub(crate) fn func_expr_common_subexpr_2145(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_LOCALTIME_N, «$3:ival», «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2146(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopLocaltimeN, rhs.ival(3), rhs.loc(1))));
     Ok(yyval)
@@ -871,6 +928,7 @@ pub(crate) fn func_expr_common_subexpr_2146(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_LOCALTIMESTAMP, -1, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2147(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopLocaltimestamp, -1, rhs.loc(1))));
     Ok(yyval)
@@ -881,6 +939,7 @@ pub(crate) fn func_expr_common_subexpr_2147(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_LOCALTIMESTAMP_N, «$3:ival», «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2148(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopLocaltimestampN, rhs.ival(3), rhs.loc(1))));
     Ok(yyval)
@@ -891,6 +950,7 @@ pub(crate) fn func_expr_common_subexpr_2148(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_CURRENT_ROLE, -1, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2149(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopCurrentRole, -1, rhs.loc(1))));
     Ok(yyval)
@@ -901,6 +961,7 @@ pub(crate) fn func_expr_common_subexpr_2149(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_CURRENT_USER, -1, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2150(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopCurrentUser, -1, rhs.loc(1))));
     Ok(yyval)
@@ -911,6 +972,7 @@ pub(crate) fn func_expr_common_subexpr_2150(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_SESSION_USER, -1, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2151(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopSessionUser, -1, rhs.loc(1))));
     Ok(yyval)
@@ -924,6 +986,7 @@ pub(crate) fn func_expr_common_subexpr_2151(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2152(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("system_user");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -936,6 +999,7 @@ pub(crate) fn func_expr_common_subexpr_2152(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_USER, -1, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2153(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopUser, -1, rhs.loc(1))));
     Ok(yyval)
@@ -946,6 +1010,7 @@ pub(crate) fn func_expr_common_subexpr_2153(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_CURRENT_CATALOG, -1, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2154(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopCurrentCatalog, -1, rhs.loc(1))));
     Ok(yyval)
@@ -956,6 +1021,7 @@ pub(crate) fn func_expr_common_subexpr_2154(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeSQLValueFunction(SVFOP_CURRENT_SCHEMA, -1, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2155(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_sql_value_function(cx, SqlValueFunctionOp::SvfopCurrentSchema, -1, rhs.loc(1))));
     Ok(yyval)
@@ -964,6 +1030,7 @@ pub(crate) fn func_expr_common_subexpr_2155(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 // gram.y L15887: func_expr_common_subexpr: CAST '(' a_expr AS Typename ')'
 //
 //     { «$$:node» = makeTypeCast(«$3:node», «$5:typnam», «@1»); }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2156(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_type_cast(cx, rhs.node(3), cast_opt::<TypeName>(cx, rhs.typnam(5))?, rhs.loc(1))));
     Ok(yyval)
@@ -977,6 +1044,7 @@ pub(crate) fn func_expr_common_subexpr_2156(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2157(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("extract");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -992,6 +1060,7 @@ pub(crate) fn func_expr_common_subexpr_2157(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2158(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("normalize");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1008,6 +1077,7 @@ pub(crate) fn func_expr_common_subexpr_2158(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2159(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("normalize");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1025,6 +1095,7 @@ pub(crate) fn func_expr_common_subexpr_2159(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2160(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("overlay");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1044,6 +1115,7 @@ pub(crate) fn func_expr_common_subexpr_2160(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_EXPLICIT_CALL,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2161(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("overlay");
     let tmp2 = make_string(cx, Some(tmp1));
@@ -1067,6 +1139,7 @@ pub(crate) fn func_expr_common_subexpr_2161(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2162(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("position");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1085,6 +1158,7 @@ pub(crate) fn func_expr_common_subexpr_2162(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2163(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("substring");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1104,6 +1178,7 @@ pub(crate) fn func_expr_common_subexpr_2163(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_EXPLICIT_CALL,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2164(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("substring");
     let tmp2 = make_string(cx, Some(tmp1));
@@ -1129,6 +1204,7 @@ pub(crate) fn func_expr_common_subexpr_2164(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_EXPLICIT_CALL,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2165(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cast::<TypeName>(cx, rhs.typnam(5))?;
     let tmp2 = system_func_name(cx, str_val(cx, llast(cx, cx.ast.get(tmp1).names)?));
@@ -1148,6 +1224,7 @@ pub(crate) fn func_expr_common_subexpr_2165(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2166(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("btrim");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1163,6 +1240,7 @@ pub(crate) fn func_expr_common_subexpr_2166(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2167(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("ltrim");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1178,6 +1256,7 @@ pub(crate) fn func_expr_common_subexpr_2167(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2168(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("rtrim");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1193,6 +1272,7 @@ pub(crate) fn func_expr_common_subexpr_2168(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2169(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("btrim");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1205,6 +1285,7 @@ pub(crate) fn func_expr_common_subexpr_2169(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = (Node *) makeSimpleA_Expr(AEXPR_NULLIF, "=", «$3:node», «$5:node», «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2170(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("=");
     let yyval = Slot::node(Some(make_simple_a_expr(cx, AExprKind::AexprNullif, Some(tmp1), rhs.node(3), rhs.node(5), rhs.loc(1)).node()));
@@ -1220,6 +1301,7 @@ pub(crate) fn func_expr_common_subexpr_2170(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         c->location = «@1»;
 //         «$$:node» = (Node *) c;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2171(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let c: Id<CoalesceExpr> = cx.ast.alloc(CoalesceExpr::default());
     cx.ast.get_mut(c).args = rhs.list(3);
@@ -1238,6 +1320,7 @@ pub(crate) fn func_expr_common_subexpr_2171(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         v->location = «@1»;
 //         «$$:node» = (Node *) v;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2172(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let v: Id<MinMaxExpr> = cx.ast.alloc(MinMaxExpr::default());
     cx.ast.get_mut(v).args = rhs.list(3);
@@ -1257,6 +1340,7 @@ pub(crate) fn func_expr_common_subexpr_2172(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         v->location = «@1»;
 //         «$$:node» = (Node *) v;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2173(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let v: Id<MinMaxExpr> = cx.ast.alloc(MinMaxExpr::default());
     cx.ast.get_mut(v).args = rhs.list(3);
@@ -1271,6 +1355,7 @@ pub(crate) fn func_expr_common_subexpr_2173(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeXmlExpr(IS_XMLCONCAT, NULL, NIL, «$3:list», «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2174(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_xml_expr(cx, XmlExprOp::IsXmlconcat, None, ListId::NIL, rhs.list(3), rhs.loc(1))));
     Ok(yyval)
@@ -1281,6 +1366,7 @@ pub(crate) fn func_expr_common_subexpr_2174(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeXmlExpr(IS_XMLELEMENT, «$4:str», NIL, NIL, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2175(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_xml_expr(cx, XmlExprOp::IsXmlelement, rhs.str(4), ListId::NIL, ListId::NIL, rhs.loc(1))));
     Ok(yyval)
@@ -1291,6 +1377,7 @@ pub(crate) fn func_expr_common_subexpr_2175(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeXmlExpr(IS_XMLELEMENT, «$4:str», «$6:list», NIL, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2176(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_xml_expr(cx, XmlExprOp::IsXmlelement, rhs.str(4), rhs.list(6), ListId::NIL, rhs.loc(1))));
     Ok(yyval)
@@ -1301,6 +1388,7 @@ pub(crate) fn func_expr_common_subexpr_2176(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeXmlExpr(IS_XMLELEMENT, «$4:str», NIL, «$6:list», «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2177(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_xml_expr(cx, XmlExprOp::IsXmlelement, rhs.str(4), ListId::NIL, rhs.list(6), rhs.loc(1))));
     Ok(yyval)
@@ -1311,6 +1399,7 @@ pub(crate) fn func_expr_common_subexpr_2177(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeXmlExpr(IS_XMLELEMENT, «$4:str», «$6:list», «$8:list», «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2178(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_xml_expr(cx, XmlExprOp::IsXmlelement, rhs.str(4), rhs.list(6), rhs.list(8), rhs.loc(1))));
     Ok(yyval)
@@ -1326,6 +1415,7 @@ pub(crate) fn func_expr_common_subexpr_2178(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                                    COERCE_SQL_SYNTAX,
 //                                    «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2179(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("xmlexists");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1339,6 +1429,7 @@ pub(crate) fn func_expr_common_subexpr_2179(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeXmlExpr(IS_XMLFOREST, NULL, «$3:list», NIL, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2180(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_xml_expr(cx, XmlExprOp::IsXmlforest, None, rhs.list(3), ListId::NIL, rhs.loc(1))));
     Ok(yyval)
@@ -1355,6 +1446,7 @@ pub(crate) fn func_expr_common_subexpr_2180(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         x->xmloption = «$3:ival»;
 //         «$$:node» = (Node *) x;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2181(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_bool_a_const(cx, rhs.boolean(5), Loc(-1));
     let tmp2 = cx.ast.lists_mut().list_make(&[rhs.node(4), Some(tmp1)]);
@@ -1370,6 +1462,7 @@ pub(crate) fn func_expr_common_subexpr_2181(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeXmlExpr(IS_XMLPI, «$4:str», NULL, NIL, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2182(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(Some(make_xml_expr(cx, XmlExprOp::IsXmlpi, rhs.str(4), ListId::NIL, ListId::NIL, rhs.loc(1))));
     Ok(yyval)
@@ -1380,6 +1473,7 @@ pub(crate) fn func_expr_common_subexpr_2182(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //                     {
 //         «$$:node» = makeXmlExpr(IS_XMLPI, «$4:str», NULL, list_make1(«$6:node»), «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2183(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.lists_mut().list_make(&[rhs.node(6)]);
     let yyval = Slot::node(Some(make_xml_expr(cx, XmlExprOp::IsXmlpi, rhs.str(4), ListId::NIL, tmp1, rhs.loc(1))));
@@ -1392,6 +1486,7 @@ pub(crate) fn func_expr_common_subexpr_2183(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         «$$:node» = makeXmlExpr(IS_XMLROOT, NULL, NIL,
 //                          list_make3(«$3:node», «$5:node», «$6:node»), «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2184(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.lists_mut().list_make(&[rhs.node(3), rhs.node(5), rhs.node(6)]);
     let yyval = Slot::node(Some(make_xml_expr(cx, XmlExprOp::IsXmlroot, None, ListId::NIL, tmp1, rhs.loc(1))));
@@ -1410,6 +1505,7 @@ pub(crate) fn func_expr_common_subexpr_2184(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2185(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<XmlSerialize> = cx.ast.alloc(XmlSerialize::default());
     cx.ast.get_mut(n).xmloption = enum_value(XmlOptionType::from_c(rhs.ival(3)))?;
@@ -1428,6 +1524,7 @@ pub(crate) fn func_expr_common_subexpr_2185(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         «$$:node» = (Node *) makeFuncCall(SystemFuncName("json_object"),
 //                                    «$3:list», COERCE_EXPLICIT_CALL, «@1»);
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2186(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.const_str("json_object");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1447,6 +1544,7 @@ pub(crate) fn func_expr_common_subexpr_2186(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2187(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<JsonObjectConstructor> = cx.ast.alloc(JsonObjectConstructor::default());
     cx.ast.get_mut(n).exprs = rhs.list(3);
@@ -1470,6 +1568,7 @@ pub(crate) fn func_expr_common_subexpr_2187(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2188(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<JsonObjectConstructor> = cx.ast.alloc(JsonObjectConstructor::default());
     cx.ast.get_mut(n).exprs = ListId::NIL;
@@ -1492,6 +1591,7 @@ pub(crate) fn func_expr_common_subexpr_2188(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2189(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<JsonArrayConstructor> = cx.ast.alloc(JsonArrayConstructor::default());
     cx.ast.get_mut(n).exprs = rhs.list(3);
@@ -1514,6 +1614,7 @@ pub(crate) fn func_expr_common_subexpr_2189(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2190(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<JsonArrayQueryConstructor> = cx.ast.alloc(JsonArrayQueryConstructor::default());
     cx.ast.get_mut(n).query = rhs.node(3);
@@ -1536,6 +1637,7 @@ pub(crate) fn func_expr_common_subexpr_2190(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2191(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<JsonArrayConstructor> = cx.ast.alloc(JsonArrayConstructor::default());
     cx.ast.get_mut(n).exprs = ListId::NIL;
@@ -1557,6 +1659,7 @@ pub(crate) fn func_expr_common_subexpr_2191(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2192(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<JsonParseExpr> = cx.ast.alloc(JsonParseExpr::default());
     cx.ast.get_mut(n).expr = cast_opt::<JsonValueExpr>(cx, rhs.node(3))?;
@@ -1577,6 +1680,7 @@ pub(crate) fn func_expr_common_subexpr_2192(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2193(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<JsonScalarExpr> = cx.ast.alloc(JsonScalarExpr::default());
     cx.ast.get_mut(n).expr = rhs.node(3);
@@ -1596,6 +1700,7 @@ pub(crate) fn func_expr_common_subexpr_2193(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2194(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<JsonSerializeExpr> = cx.ast.alloc(JsonSerializeExpr::default());
     cx.ast.get_mut(n).expr = cast_opt::<JsonValueExpr>(cx, rhs.node(3))?;
@@ -1614,6 +1719,7 @@ pub(crate) fn func_expr_common_subexpr_2194(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         m->location = «@1»;
 //         «$$:node» = (Node *) m;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2195(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let m: Id<MergeSupportFunc> = cx.ast.alloc(MergeSupportFunc::default());
     cx.ast.get_mut(m).msftype = TEXTOID;
@@ -1639,6 +1745,7 @@ pub(crate) fn func_expr_common_subexpr_2195(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2196(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<JsonFuncExpr> = cx.ast.alloc(JsonFuncExpr::default());
     cx.ast.get_mut(n).op = JsonExprOp::JsonQueryOp;
@@ -1669,6 +1776,7 @@ pub(crate) fn func_expr_common_subexpr_2196(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2197(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<JsonFuncExpr> = cx.ast.alloc(JsonFuncExpr::default());
     cx.ast.get_mut(n).op = JsonExprOp::JsonExistsOp;
@@ -1697,6 +1805,7 @@ pub(crate) fn func_expr_common_subexpr_2197(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //         n->location = «@1»;
 //         «$$:node» = (Node *) n;
 //     }
+#[inline(never)]
 pub(crate) fn func_expr_common_subexpr_2198(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<JsonFuncExpr> = cx.ast.alloc(JsonFuncExpr::default());
     cx.ast.get_mut(n).op = JsonExprOp::JsonValueOp;
