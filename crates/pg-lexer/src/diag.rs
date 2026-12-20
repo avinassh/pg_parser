@@ -94,14 +94,19 @@ impl PgError {
     /// Assumes `position` is on a character boundary, which [`errposition`]
     /// guarantees for every position attached to an error.
     pub fn cursor(&self, source: &str) -> i32 {
-        let Some(position) = self.position else {
-            return 0;
-        };
-        // Bytes, not `&str` slicing, which panics off a character boundary.
-        let bytes = source.as_bytes();
-        let limit = usize::try_from(position).map_or(bytes.len(), |p| p.min(bytes.len()));
-        i32::try_from(char_count(&bytes[..limit]) + 1).unwrap_or(i32::MAX)
+        cursor(self.position, source)
     }
+}
+
+/// `pg_mbstrlen_with_len(scanbuf, position) + 1`, or 0 without a position.
+fn cursor(position: Option<u32>, source: &str) -> i32 {
+    let Some(position) = position else {
+        return 0;
+    };
+    // Bytes, not `&str` slicing, which panics off a character boundary.
+    let bytes = source.as_bytes();
+    let limit = usize::try_from(position).map_or(bytes.len(), |p| p.min(bytes.len()));
+    i32::try_from(char_count(&bytes[..limit]) + 1).unwrap_or(i32::MAX)
 }
 
 /// `scanner_errposition(location)` (scan.l L1140-L1152), including the way it
@@ -185,7 +190,26 @@ pub struct Notice {
     pub message: String,
     pub detail: Option<String>,
     pub hint: Option<String>,
+    /// A byte offset into the source, as for [`PgError::position`]. The
+    /// scanner's warnings point at the string they are about; identifier
+    /// truncation has none.
     pub position: Option<u32>,
+}
+
+impl Notice {
+    /// The 1-based character cursor PostgreSQL reports, or 0 for none,
+    /// computed as for [`PgError::cursor`].
+    pub fn cursor(&self, source: &str) -> i32 {
+        cursor(self.position, source)
+    }
+
+    /// The level as elog.c names it: `"NOTICE"` or `"WARNING"`.
+    pub fn severity_name(&self) -> &'static str {
+        match self.severity {
+            Severity::Notice => "NOTICE",
+            Severity::Warning => "WARNING",
+        }
+    }
 }
 
 /// `scanner_yyerror(message, yyscanner)` (scan.l L1222-L1243): an ERROR with

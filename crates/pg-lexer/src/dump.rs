@@ -7,6 +7,7 @@
 //! IDENT@0..1 s="a" '='@1..2 '-'@2..3 IDENT@3..4 s="b" EOF@4..4
 //! NOT_LA@0..3 k="not" LIKE@4..8 k="like" EOF@8..8
 //! SELECT@0..6 k="select" ERROR 42601 "unterminated quoted string at or near \"'abc\"" cursor=8
+//! SCONST@0..6 s="a\nb" EOF@6..6 WARNING 22P06 "nonstandard use of escape in a string literal" cursor=1 hint="Use the escape string syntax for escapes, e.g., E'\\r\\n'."
 //! ```
 //!
 //! * A token is `NAME@start..end` (byte offsets; see the crate docs, "Spans")
@@ -20,23 +21,34 @@
 //!   `ERROR <sqlstate> "<message>" cursor=<n>` plus optional ` detail="..."`
 //!   and ` hint="..."`. `cursor` is the 1-based character position, 0 for
 //!   none. Tokens returned before the error are listed first.
+//! * The NOTICEs and WARNINGs raised during the run follow, in the order they
+//!   were raised, written like the error but with their own level:
+//!   `NOTICE <sqlstate> "<message>" cursor=<n>...` or `WARNING ...`. The
+//!   oracle reports them per run, not per token (`pg_oracle::LexRun`), so
+//!   the format does not say which token raised them. The fourth example
+//!   above is `'a\nb'` with `standard_conforming_strings` off.
 //! * Quoted text escapes `"` and `\` with a backslash, writes newline and tab
 //!   as `\n` and `\t`, other bytes below 0x20 and 0x7f as `\xNN`, and any byte
 //!   that is not part of valid UTF-8 as `\xNN`; everything else is literal.
 //!
+//! Golden files pair each input with its expected line ([`read_golden`]). An
+//! input runs with PostgreSQL's default settings unless its `INPUT` line
+//! names others after the quoted text ([`read_input`]):
+//!
+//! ```text
+//! INPUT "'a\\nb'" standard_conforming_strings=off
+//!   SCONST@0..6 s="a\nb" EOF@6..6 WARNING 22P06 "nonstandard use of escape in a string literal" cursor=1 hint="Use the escape string syntax for escapes, e.g., E'\\r\\n'."
+//! ```
+//!
 //! The format was fixed by the probe that first produced `tests/golden/`;
 //! `pg-difftest golden` writes it from the oracle (`src/golden.rs` there), so
-//! change the two together. NOTICEs are not part of the format yet:
-//! TODO(M2) add ` NOTICE <sqlstate> "<message>"` items in lex order
-//! (`pg_oracle::LexRun::notices` has them), and a way to state settings
-//! other than the defaults, then move `tests/spec_lexer.rs` into golden
-//! files.
+//! change the two together.
 
 use std::borrow::Cow;
 use std::fmt::Write as _;
 
-use crate::config::LexConfig;
-use crate::diag::PgError;
+use crate::config::{BackslashQuote, LexConfig};
+use crate::diag::{Notice, PgError};
 use crate::keywords;
 use crate::token::{Sink, Token, TokenValue};
 use crate::{Filter, Lexer, TokenSource};
@@ -54,7 +66,8 @@ pub enum DumpLevel {
 
 /// Lex `src` completely and render it in the canonical format (one line,
 /// without the two-space indent used in golden files): every token up to
-/// and including `EOF@n..n`, or up to the first error, which ends the line.
+/// and including `EOF@n..n`, or up to the first error, then the NOTICEs and
+/// WARNINGs raised along the way.
 pub fn dump(src: &str, level: DumpLevel, cfg: LexConfig) -> String {
     let mut buf = Vec::new();
     let mut notices = Vec::new();
@@ -78,15 +91,20 @@ pub fn dump(src: &str, level: DumpLevel, cfg: LexConfig) -> String {
             Ok(token) => {
                 write_token(&mut out, &token, source, &buf);
                 if token.code == 0 {
-                    return out;
+                    break;
                 }
             }
             Err(err) => {
                 write_error(&mut out, &err, source);
-                return out;
+                break;
             }
         }
     }
+    for notice in &notices {
+        out.push(' ');
+        write_notice(&mut out, notice, source);
+    }
+    out
 }
 
 /// Append `NAME@start..end` and the token's value.
@@ -111,14 +129,49 @@ pub fn write_token(out: &mut String, tok: &Token, source: &str, buf: &[u8]) {
 
 /// Append `ERROR <sqlstate> "<message>" cursor=<n>[ detail="..."][ hint="..."]`.
 pub fn write_error(out: &mut String, err: &PgError, source: &str) {
-    let _ = write!(out, "ERROR {} ", err.sqlstate);
-    write_quoted(out, err.message.as_bytes());
-    let _ = write!(out, " cursor={}", err.cursor(source));
-    if let Some(detail) = &err.detail {
+    write_message(
+        out,
+        "ERROR",
+        err.sqlstate.as_str(),
+        &err.message,
+        err.cursor(source),
+        err.detail.as_deref(),
+        err.hint.as_deref(),
+    );
+}
+
+/// Append `NOTICE ...` or `WARNING ...`, in the shape of [`write_error`].
+pub fn write_notice(out: &mut String, notice: &Notice, source: &str) {
+    write_message(
+        out,
+        notice.severity_name(),
+        notice.sqlstate.as_str(),
+        &notice.message,
+        notice.cursor(source),
+        notice.detail.as_deref(),
+        notice.hint.as_deref(),
+    );
+}
+
+/// Append `<LEVEL> <sqlstate> "<message>" cursor=<n>[ detail="..."][ hint="..."]`,
+/// the rendering of every message: ours here, the oracle's in `pg-difftest`.
+pub fn write_message(
+    out: &mut String,
+    level: &str,
+    sqlstate: &str,
+    message: &str,
+    cursor: i32,
+    detail: Option<&str>,
+    hint: Option<&str>,
+) {
+    let _ = write!(out, "{level} {sqlstate} ");
+    write_quoted(out, message.as_bytes());
+    let _ = write!(out, " cursor={cursor}");
+    if let Some(detail) = detail {
         out.push_str(" detail=");
         write_quoted(out, detail.as_bytes());
     }
-    if let Some(hint) = &err.hint {
+    if let Some(hint) = hint {
         out.push_str(" hint=");
         write_quoted(out, hint.as_bytes());
     }
@@ -198,15 +251,20 @@ pub fn read_quoted(s: &str) -> Result<(Vec<u8>, &str), String> {
 pub struct GoldenCase {
     /// 1-based line number of the `INPUT` line, for failure messages.
     pub line: usize,
-    /// The decoded input. Never contains NUL (the C probe takes C strings).
+    /// The decoded input. It may contain a NUL (`\x00`), where PostgreSQL
+    /// and [`Lexer`] stop reading (decision D6).
     pub input: String,
+    /// The settings to run with: PostgreSQL's defaults, except those the
+    /// `INPUT` line names ([`read_input`]).
+    pub config: LexConfig,
     /// The expected result line, without its two-space indent.
     pub expected: String,
 }
 
 /// Parse a golden file: `#` comment lines, then pairs of
-/// `INPUT "<quoted>"` and `  <expected>` lines. Shared by the golden tests of
-/// `pg-lexer` and `pg-parser`; see `tests/golden/README.md` in either crate.
+/// `INPUT "<quoted>"[ <setting>=<value>...]` and `  <expected>` lines.
+/// Shared by the golden tests of `pg-lexer` and `pg-parser`; see
+/// `tests/golden/README.md` in either crate.
 pub fn read_golden(text: &str) -> Result<Vec<GoldenCase>, String> {
     let mut cases = Vec::new();
     let mut lines = text
@@ -217,12 +275,7 @@ pub fn read_golden(text: &str) -> Result<Vec<GoldenCase>, String> {
         let quoted = line
             .strip_prefix("INPUT ")
             .ok_or_else(|| format!("line {}: expected INPUT, got {line:?}", n + 1))?;
-        let (input, rest) = read_quoted(quoted).map_err(|e| format!("line {}: {e}", n + 1))?;
-        if !rest.is_empty() {
-            return Err(format!("line {}: trailing text {rest:?}", n + 1));
-        }
-        let input = String::from_utf8(input)
-            .map_err(|e| format!("line {}: input is not UTF-8: {e}", n + 1))?;
+        let (input, config) = read_input(quoted).map_err(|e| format!("line {}: {e}", n + 1))?;
         let (m, result) = lines
             .next()
             .ok_or_else(|| format!("line {}: INPUT without result", n + 1))?;
@@ -232,10 +285,87 @@ pub fn read_golden(text: &str) -> Result<Vec<GoldenCase>, String> {
         cases.push(GoldenCase {
             line: n + 1,
             input,
+            config,
             expected: expected.to_owned(),
         });
     }
     Ok(cases)
+}
+
+/// Parse the rest of an `INPUT` line: the quoted input, which must be
+/// UTF-8, then the settings that differ from PostgreSQL's defaults, each as
+/// ` <name>=<value>` with the GUC's name and one of its values:
+///
+/// | Setting | Values |
+/// |---|---|
+/// | `standard_conforming_strings` | `on`, `off` |
+/// | `backslash_quote` | `on`, `off`, `safe_encoding` |
+/// | `escape_string_warning` | `on`, `off` |
+///
+/// These are the only settings the scanner reads (scan.l L1265-L1267).
+pub fn read_input(s: &str) -> Result<(String, LexConfig), String> {
+    let (input, mut rest) = read_quoted(s)?;
+    let input = String::from_utf8(input).map_err(|e| format!("input is not UTF-8: {e}"))?;
+    let mut config = LexConfig::default();
+    let mut seen: Vec<&str> = Vec::new();
+    while !rest.is_empty() {
+        let item = rest
+            .strip_prefix(' ')
+            .ok_or_else(|| format!("trailing text {rest:?}"))?;
+        let (setting, tail) = item.split_at(item.find(' ').unwrap_or(item.len()));
+        rest = tail;
+        let (name, value) = setting
+            .split_once('=')
+            .ok_or_else(|| format!("expected <setting>=<value>, got {setting:?}"))?;
+        if seen.contains(&name) {
+            return Err(format!("{name} is set twice"));
+        }
+        seen.push(name);
+        let bad_value = || format!("{name} cannot be {value:?}");
+        let on_off = || match value {
+            "on" => Ok(true),
+            "off" => Ok(false),
+            _ => Err(bad_value()),
+        };
+        match name {
+            "standard_conforming_strings" => config.standard_conforming_strings = on_off()?,
+            "escape_string_warning" => config.escape_string_warning = on_off()?,
+            "backslash_quote" => {
+                config.backslash_quote = match value {
+                    "on" => BackslashQuote::On,
+                    "off" => BackslashQuote::Off,
+                    "safe_encoding" => BackslashQuote::SafeEncoding,
+                    _ => return Err(bad_value()),
+                }
+            }
+            _ => return Err(format!("unknown setting {name:?}")),
+        }
+    }
+    Ok((input, config))
+}
+
+/// Append what [`read_input`] reads: the quoted input, then each setting
+/// that differs from PostgreSQL's defaults.
+pub fn write_input(out: &mut String, input: &str, config: LexConfig) {
+    let on_off = |on: bool| if on { "on" } else { "off" };
+    let default = LexConfig::default();
+    write_quoted(out, input.as_bytes());
+    if config.standard_conforming_strings != default.standard_conforming_strings {
+        let value = on_off(config.standard_conforming_strings);
+        let _ = write!(out, " standard_conforming_strings={value}");
+    }
+    if config.backslash_quote != default.backslash_quote {
+        let value = match config.backslash_quote {
+            BackslashQuote::On => "on",
+            BackslashQuote::Off => "off",
+            BackslashQuote::SafeEncoding => "safe_encoding",
+        };
+        let _ = write!(out, " backslash_quote={value}");
+    }
+    if config.escape_string_warning != default.escape_string_warning {
+        let value = on_off(config.escape_string_warning);
+        let _ = write!(out, " escape_string_warning={value}");
+    }
 }
 
 #[cfg(test)]
@@ -313,9 +443,89 @@ mod tests {
             GoldenCase {
                 line: 3,
                 input: "a\"b".into(),
+                config: LexConfig::default(),
                 expected: "X@0..1".into()
             }
         );
         assert_eq!(cases[1].input, "");
+    }
+
+    #[test]
+    fn read_input_settings() {
+        assert_eq!(
+            read_input(r#""a\x00b""#),
+            Ok(("a\0b".to_owned(), LexConfig::default()))
+        );
+        let (input, config) = read_input(
+            r#""'x'" standard_conforming_strings=off backslash_quote=on escape_string_warning=off"#,
+        )
+        .unwrap();
+        assert_eq!(input, "'x'");
+        assert_eq!(
+            config,
+            LexConfig {
+                standard_conforming_strings: false,
+                backslash_quote: BackslashQuote::On,
+                escape_string_warning: false,
+            }
+        );
+        assert_eq!(
+            read_input(r#""" backslash_quote=safe_encoding"#),
+            Ok((String::new(), LexConfig::default()))
+        );
+        for bq in [
+            BackslashQuote::On,
+            BackslashQuote::Off,
+            BackslashQuote::SafeEncoding,
+        ] {
+            for (scs, esw) in [(true, true), (true, false), (false, true), (false, false)] {
+                let config = LexConfig {
+                    standard_conforming_strings: scs,
+                    backslash_quote: bq,
+                    escape_string_warning: esw,
+                };
+                let mut line = String::new();
+                write_input(&mut line, "'a\\'\n", config);
+                assert_eq!(read_input(&line), Ok(("'a\\'\n".to_owned(), config)));
+            }
+        }
+        let mut line = String::new();
+        write_input(&mut line, "x", LexConfig::default());
+        assert_eq!(line, r#""x""#);
+        for bad in [
+            r#""" x"#,
+            r#"""x=on"#,
+            r#""" work_mem=1"#,
+            r#""" backslash_quote=yes"#,
+            r#""" standard_conforming_strings=safe_encoding"#,
+            r#""" escape_string_warning=off escape_string_warning=on"#,
+            r#""" standard_conforming_strings=off "#,
+            r#""\xff""#,
+        ] {
+            assert!(read_input(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// Messages follow the stream, after the error if there is one. The
+    /// oracle wrote the same two lines for these inputs into
+    /// `tests/golden/core_yylex_cases.txt` and `base_yylex_core_cases.txt`.
+    #[test]
+    fn dump_appends_messages() {
+        let scs_off = LexConfig {
+            standard_conforming_strings: false,
+            ..LexConfig::default()
+        };
+        assert_eq!(
+            dump(r"'a\nb'", DumpLevel::Core, scs_off),
+            r#"SCONST@0..6 s="a\nb" EOF@6..6 WARNING 22P06 "nonstandard use of escape in a string literal" cursor=1 hint="Use the escape string syntax for escapes, e.g., E'\\r\\n'.""#
+        );
+        let long = "b".repeat(64);
+        assert_eq!(
+            dump(&format!("é {long} '"), DumpLevel::Filtered, scs_off),
+            format!(
+                r#"IDENT@0..2 s="é" IDENT@3..67 s="{short}" ERROR 42601 "unterminated quoted string at or near \"'\"" cursor=68 NOTICE 42622 "identifier \"{long}\" will be truncated to \"{short}\"" cursor=0"#,
+                short = &long[..63]
+            )
+        );
     }
 }
