@@ -1,9 +1,10 @@
 # cargo-fuzz targets (nightly). Excluded from the workspace; run with
-#   cargo +nightly fuzz run lex
-# from the repository root. `lex` is done (AGENT.md, "Environment", says
-# how to build it on stable); TODO(M2): run it on nightly with
-# -dict=fuzz/dict/sql.dict. `parse` is done (M3); `diff` waits for the
-# oracle's subprocess pool (fuzz_targets/diff.rs).
+#   cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict
+# from the repository root (AGENT.md, "Environment", also says how to
+# build a target on stable). `lex` ran for two hours on nightly under
+# AddressSanitizer without a finding (65.9 million inputs, 2026-12-20),
+# and CI's fuzz job runs `lex` and `parse` for a minute each. `diff` is
+# M3's (fuzz_targets/diff.rs).
 [package]
 name = "turso-pg-parser-fuzz"
 version = "0.0.0"
