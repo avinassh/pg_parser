@@ -38,17 +38,20 @@
 //!
 //! The summary counts inputs, runs (input, level, settings), tokens compared
 //! and differences; `--show` caps how many differences are printed (20).
-//! Exit status 1 if there is any difference. New golden cases come from the
-//! oracle through the `golden` command, not from here.
+//! Exit status 1 if there is any difference. Each difference names the
+//! entry point and prints the input as an `INPUT` line, settings included,
+//! that a golden file of that entry point takes as it is. Its expected line
+//! comes from the oracle through the `golden --write` command, not from
+//! here.
 
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use pg_lexer::dump::{read_golden, token_name, write_error, write_quoted, write_token};
-use pg_lexer::encoding::char_count;
-use pg_lexer::{BackslashQuote, Filter, LexConfig, Lexer, Notice, Severity, Sink, TokenSource};
-use pg_oracle::{Gucs, LexLevel, LexRun, Message, TokenValue};
+use pg_lexer::dump::{read_golden, write_error, write_input, write_notice, write_token};
+use pg_lexer::{BackslashQuote, Filter, LexConfig, Lexer, Sink, TokenSource};
+use pg_oracle::{LexLevel, LexRun, Message};
+
+use crate::golden::{gucs, render_message, render_token};
 
 /// The symbols of the exhaustive enumeration: the operator characters, the
 /// other `{self}` characters, the three quotes, digits and letters that
@@ -149,63 +152,24 @@ const LONG_IDENT: &str = "abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcd
 const LONG_UIDENT: &str =
     r#"U&"abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghij\0061bcdefghij""#;
 
-/// One combination of settings: its name in reports, and the same settings
-/// for each side.
-pub struct Config {
-    pub name: &'static str,
-    pub ours: LexConfig,
-    pub oracle: Gucs,
-}
-
-const fn config(name: &'static str, scs: bool, bq: BackslashQuote, esw: bool) -> Config {
-    Config {
-        name,
-        ours: LexConfig {
-            standard_conforming_strings: scs,
-            backslash_quote: bq,
-            escape_string_warning: esw,
-        },
-        oracle: Gucs {
-            standard_conforming_strings: scs,
-            backslash_quote: match bq {
-                BackslashQuote::Off => pg_oracle::BackslashQuote::Off,
-                BackslashQuote::On => pg_oracle::BackslashQuote::On,
-                BackslashQuote::SafeEncoding => pg_oracle::BackslashQuote::SafeEncoding,
-            },
-            escape_string_warning: esw,
-        },
+const fn config(scs: bool, bq: BackslashQuote, esw: bool) -> LexConfig {
+    LexConfig {
+        standard_conforming_strings: scs,
+        backslash_quote: bq,
+        escape_string_warning: esw,
     }
 }
 
-/// The default first; the others run only on inputs with a quote.
-pub const CONFIGS: [Config; 7] = [
-    config("default", true, BackslashQuote::SafeEncoding, true),
-    config("scs=off", false, BackslashQuote::SafeEncoding, true),
-    config("backslash_quote=off", true, BackslashQuote::Off, true),
-    config(
-        "escape_string_warning=off",
-        true,
-        BackslashQuote::SafeEncoding,
-        false,
-    ),
-    config(
-        "scs=off,backslash_quote=off",
-        false,
-        BackslashQuote::Off,
-        true,
-    ),
-    config(
-        "scs=off,backslash_quote=on",
-        false,
-        BackslashQuote::On,
-        true,
-    ),
-    config(
-        "scs=off,escape_string_warning=off",
-        false,
-        BackslashQuote::SafeEncoding,
-        false,
-    ),
+/// The settings each input runs with: the defaults first; the others only
+/// on inputs with a quote.
+pub const CONFIGS: [LexConfig; 7] = [
+    config(true, BackslashQuote::SafeEncoding, true),
+    config(false, BackslashQuote::SafeEncoding, true),
+    config(true, BackslashQuote::Off, true),
+    config(true, BackslashQuote::SafeEncoding, false),
+    config(false, BackslashQuote::Off, true),
+    config(false, BackslashQuote::On, true),
+    config(false, BackslashQuote::SafeEncoding, false),
 ];
 
 pub fn run(args: &[String]) -> super::CmdResult {
@@ -465,11 +429,11 @@ impl Checker {
         } else {
             &CONFIGS[..1]
         };
-        for config in configs {
+        for &config in configs {
             for level in [LexLevel::Core, LexLevel::Filtered] {
                 self.runs += 1;
-                let ours = ours(input, level, config.ours);
-                let oracle = oracle(pg_oracle::lex(input, level, config.oracle));
+                let ours = ours(input, level, config);
+                let oracle = oracle(pg_oracle::lex(input, level, gucs(config)));
                 self.tokens += ours.tokens.len().min(oracle.tokens.len()) as u64;
                 if ours != oracle {
                     self.differences += 1;
@@ -518,109 +482,49 @@ fn ours(input: &str, level: LexLevel, cfg: LexConfig) -> Rendered {
             }
         }
     }
-    rendered.notices = notices.iter().map(|n| our_notice(n, source)).collect();
+    rendered.notices = notices
+        .iter()
+        .map(|notice| {
+            let mut item = String::new();
+            write_notice(&mut item, notice, source);
+            item
+        })
+        .collect();
     rendered
-}
-
-fn our_notice(notice: &Notice, source: &str) -> String {
-    let severity = match notice.severity {
-        Severity::Notice => "NOTICE",
-        Severity::Warning => "WARNING",
-    };
-    let cursor = notice.position.map_or(0, |p| {
-        let bytes = source.as_bytes();
-        char_count(&bytes[..(p as usize).min(bytes.len())]) + 1
-    });
-    let mut out = String::new();
-    write_message(
-        &mut out,
-        severity,
-        notice.sqlstate.as_str(),
-        &notice.message,
-        cursor as i64,
-        notice.detail.as_deref(),
-        notice.hint.as_deref(),
-    );
-    out
 }
 
 /// The oracle's run in the same rendering. Its input stops at the first NUL,
 /// as ours does, so offsets refer to the same text.
 fn oracle(run: LexRun) -> Rendered {
-    let tokens = run
-        .tokens
-        .iter()
-        .map(|token| {
-            let mut out = format!("{}@{}..{}", token_name(token.code), token.start, token.end);
-            match &token.value {
-                TokenValue::None => {}
-                TokenValue::Int(i) => {
-                    let _ = write!(out, " i={i}");
-                }
-                TokenValue::Str(bytes) => {
-                    out.push_str(" s=");
-                    write_quoted(&mut out, bytes);
-                }
-                TokenValue::Keyword(keyword) => {
-                    out.push_str(" k=");
-                    write_quoted(&mut out, keyword.as_bytes());
-                }
-            }
-            out
-        })
-        .collect();
-    let message = |m: &Message| {
-        let mut out = String::new();
-        write_message(
-            &mut out,
-            m.severity,
-            &m.sqlstate,
-            &m.message,
-            i64::from(m.cursor),
-            m.detail.as_deref(),
-            m.hint.as_deref(),
-        );
-        out
+    let message = |message: &Message| {
+        let mut item = String::new();
+        render_message(&mut item, message);
+        item
     };
     Rendered {
-        tokens,
+        tokens: run
+            .tokens
+            .iter()
+            .map(|token| {
+                let mut item = String::new();
+                render_token(&mut item, token);
+                item
+            })
+            .collect(),
         error: run.error.as_ref().map(message),
         notices: run.notices.iter().map(message).collect(),
     }
 }
 
-/// `<SEVERITY> <sqlstate> "<message>" cursor=<n>[ detail="..."][ hint="..."]`;
-/// for errors this is what `pg_lexer::dump::write_error` writes.
-fn write_message(
-    out: &mut String,
-    severity: &str,
-    sqlstate: &str,
-    message: &str,
-    cursor: i64,
-    detail: Option<&str>,
-    hint: Option<&str>,
-) {
-    let _ = write!(out, "{severity} {sqlstate} ");
-    write_quoted(out, message.as_bytes());
-    let _ = write!(out, " cursor={cursor}");
-    if let Some(detail) = detail {
-        out.push_str(" detail=");
-        write_quoted(out, detail.as_bytes());
-    }
-    if let Some(hint) = hint {
-        out.push_str(" hint=");
-        write_quoted(out, hint.as_bytes());
-    }
-}
-
+/// Prints the input as an `INPUT` line, settings included, which a golden
+/// file takes as it is (inputs over 300 bytes are cut), then what differs.
 fn print_difference(
     input: &str,
     level: LexLevel,
-    config: &Config,
+    config: LexConfig,
     ours: &Rendered,
     oracle: &Rendered,
 ) {
-    let mut quoted = String::new();
     let shown = if input.len() > 300 {
         let mut end = 300;
         while !input.is_char_boundary(end) {
@@ -630,16 +534,16 @@ fn print_difference(
     } else {
         input
     };
-    write_quoted(&mut quoted, shown.as_bytes());
+    let mut line = String::new();
+    write_input(&mut line, shown, config);
     let level = match level {
         LexLevel::Core => "core_yylex",
         LexLevel::Filtered => "base_yylex",
     };
     println!(
-        "DIFFERENCE {level} {} input={quoted}{}",
-        config.name,
+        "DIFFERENCE {level}{}\nINPUT {line}",
         if shown.len() < input.len() {
-            " (truncated)"
+            " (input cut to 300 bytes)"
         } else {
             ""
         }
