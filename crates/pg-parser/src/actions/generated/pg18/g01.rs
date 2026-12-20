@@ -653,6 +653,47 @@ pub(crate) fn create_user_stmt_170(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 }
 
 // ----------------------------------------------------------------------
+// AlterRoleStmt
+
+// gram.y L1342: AlterRoleStmt: ALTER ROLE RoleSpec opt_with AlterOptRoleList
+//
+//                     {
+//        AlterRoleStmt *n = makeNode(AlterRoleStmt);
+//
+//        n->role = «$3:rolespec»;
+//        n->action = +1;    /* add, if there are members */
+//        n->options = «$5:list»;
+//        «$$:node» = (Node *) n;
+//     }
+pub(crate) fn alter_role_stmt_171(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<AlterRoleStmt> = cx.ast.alloc(AlterRoleStmt::default());
+    cx.ast.get_mut(n).role = cast_opt::<RoleSpec>(cx, rhs.rolespec(3))?;
+    cx.ast.get_mut(n).action = 1;
+    cx.ast.get_mut(n).options = rhs.list(5);
+    let yyval = Slot::node(Some(n.node()));
+    Ok(yyval)
+}
+
+// gram.y L1351: AlterRoleStmt: ALTER USER RoleSpec opt_with AlterOptRoleList
+//
+//                     {
+//        AlterRoleStmt *n = makeNode(AlterRoleStmt);
+//
+//        n->role = «$3:rolespec»;
+//        n->action = +1;    /* add, if there are members */
+//        n->options = «$5:list»;
+//        «$$:node» = (Node *) n;
+//     }
+pub(crate) fn alter_role_stmt_172(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<AlterRoleStmt> = cx.ast.alloc(AlterRoleStmt::default());
+    cx.ast.get_mut(n).role = cast_opt::<RoleSpec>(cx, rhs.rolespec(3))?;
+    cx.ast.get_mut(n).action = 1;
+    cx.ast.get_mut(n).options = rhs.list(5);
+    let yyval = Slot::node(Some(n.node()));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
 // opt_in_database
 
 // gram.y L1363: opt_in_database: %empty
@@ -905,6 +946,14 @@ pub(crate) fn alter_group_stmt_186(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 
 // ----------------------------------------------------------------------
 // add_drop
+
+// gram.y L1506: add_drop: ADD_P
+//
+//     { «$$:ival» = +1; }
+pub(crate) fn add_drop_187(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::ival(1);
+    Ok(yyval)
+}
 
 // gram.y L1507: add_drop: DROP
 //

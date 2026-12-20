@@ -4,11 +4,205 @@
 // actions of vendor/postgres/pg18/src/backend/parser/gram.y of PostgreSQL
 // REL_18_7 (f5c41f6681c910b3f69951bf6fb97c6d74605d25).
 
-//! Translated actions, rules 1889 to 1992.
+//! Translated actions, rules 1876 to 1978.
 
 #![allow(unused_parens, unused_assignments)]
 
 use crate::actions::support::*;
+
+// ----------------------------------------------------------------------
+// relation_expr_list
+
+// gram.y L13962: relation_expr_list: relation_expr
+//
+//     { «$$:list» = list_make1(«$1:range»); }
+pub(crate) fn relation_expr_list_1876(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.range(1)]));
+    Ok(yyval)
+}
+
+// gram.y L13963: relation_expr_list: relation_expr_list ',' relation_expr
+//
+//     { «$$:list» = lappend(«$1:list», «$3:range»); }
+pub(crate) fn relation_expr_list_1877(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.range(3)));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// relation_expr_opt_alias
+
+// gram.y L13976: relation_expr_opt_alias: relation_expr
+//
+//                     {
+//         «$$:range» = «$1:range»;
+//     }
+pub(crate) fn relation_expr_opt_alias_1878(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::range(rhs.range(1));
+    Ok(yyval)
+}
+
+// gram.y L13980: relation_expr_opt_alias: relation_expr ColId
+//
+//                     {
+//         Alias       *alias = makeNode(Alias);
+//
+//         alias->aliasname = «$2:str»;
+//         «$1:range»->alias = alias;
+//         «$$:range» = «$1:range»;
+//     }
+pub(crate) fn relation_expr_opt_alias_1879(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let alias: Id<Alias> = cx.ast.alloc(Alias::default());
+    cx.ast.get_mut(alias).aliasname = rhs.str(2);
+    let tmp1 = cast::<RangeVar>(cx, rhs.range(1))?;
+    cx.ast.get_mut(tmp1).alias = Some(alias);
+    let yyval = Slot::range(rhs.range(1));
+    Ok(yyval)
+}
+
+// gram.y L13988: relation_expr_opt_alias: relation_expr AS ColId
+//
+//                     {
+//         Alias       *alias = makeNode(Alias);
+//
+//         alias->aliasname = «$3:str»;
+//         «$1:range»->alias = alias;
+//         «$$:range» = «$1:range»;
+//     }
+pub(crate) fn relation_expr_opt_alias_1880(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let alias: Id<Alias> = cx.ast.alloc(Alias::default());
+    cx.ast.get_mut(alias).aliasname = rhs.str(3);
+    let tmp1 = cast::<RangeVar>(cx, rhs.range(1))?;
+    cx.ast.get_mut(tmp1).alias = Some(alias);
+    let yyval = Slot::range(rhs.range(1));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// tablesample_clause
+
+// gram.y L14002: tablesample_clause: TABLESAMPLE func_name '(' expr_list ')' opt_repeatable_clause
+//
+//                     {
+//         RangeTableSample *n = makeNode(RangeTableSample);
+//
+//         /* n->relation will be filled in later */
+//         n->method = «$2:list»;
+//         n->args = «$4:list»;
+//         n->repeatable = «$6:node»;
+//         n->location = «@2»;
+//         «$$:node» = (Node *) n;
+//     }
+pub(crate) fn tablesample_clause_1881(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<RangeTableSample> = cx.ast.alloc(RangeTableSample::default());
+    cx.ast.get_mut(n).method = rhs.list(2);
+    cx.ast.get_mut(n).args = rhs.list(4);
+    cx.ast.get_mut(n).repeatable = rhs.node(6);
+    cx.ast.get_mut(n).location = rhs.loc(2);
+    let yyval = Slot::node(Some(n.node()));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// opt_repeatable_clause
+
+// gram.y L14016: opt_repeatable_clause: REPEATABLE '(' a_expr ')'
+//
+//     { «$$:node» = (Node *) «$3:node»; }
+pub(crate) fn opt_repeatable_clause_1882(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::node(rhs.node(3));
+    Ok(yyval)
+}
+
+// gram.y L14017: opt_repeatable_clause: %empty
+//
+//     { «$$:node» = NULL; }
+pub(crate) fn opt_repeatable_clause_1883(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::node(None);
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// func_table
+
+// gram.y L14032: func_table: func_expr_windowless opt_ordinality
+//
+//                     {
+//         RangeFunction *n = makeNode(RangeFunction);
+//
+//         n->lateral = false;
+//         n->ordinality = «$2:boolean»;
+//         n->is_rowsfrom = false;
+//         n->functions = list_make1(list_make2(«$1:node», NIL));
+//         /* alias and coldeflist are set by table_ref production */
+//         «$$:node» = (Node *) n;
+//     }
+pub(crate) fn func_table_1884(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<RangeFunction> = cx.ast.alloc(RangeFunction::default());
+    cx.ast.get_mut(n).lateral = false;
+    cx.ast.get_mut(n).ordinality = rhs.boolean(2);
+    cx.ast.get_mut(n).is_rowsfrom = false;
+    let tmp1 = cx.ast.lists_mut().list_make(&[rhs.node(1), None]);
+    let tmp2 = cx.ast.list_node(tmp1);
+    cx.ast.get_mut(n).functions = cx.ast.lists_mut().list_make(&[tmp2]);
+    let yyval = Slot::node(Some(n.node()));
+    Ok(yyval)
+}
+
+// gram.y L14043: func_table: ROWS FROM '(' rowsfrom_list ')' opt_ordinality
+//
+//                     {
+//         RangeFunction *n = makeNode(RangeFunction);
+//
+//         n->lateral = false;
+//         n->ordinality = «$6:boolean»;
+//         n->is_rowsfrom = true;
+//         n->functions = «$4:list»;
+//         /* alias and coldeflist are set by table_ref production */
+//         «$$:node» = (Node *) n;
+//     }
+pub(crate) fn func_table_1885(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<RangeFunction> = cx.ast.alloc(RangeFunction::default());
+    cx.ast.get_mut(n).lateral = false;
+    cx.ast.get_mut(n).ordinality = rhs.boolean(6);
+    cx.ast.get_mut(n).is_rowsfrom = true;
+    cx.ast.get_mut(n).functions = rhs.list(4);
+    let yyval = Slot::node(Some(n.node()));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// rowsfrom_item
+
+// gram.y L14056: rowsfrom_item: func_expr_windowless opt_col_def_list
+//
+//     { «$$:list» = list_make2(«$1:node», «$2:list»); }
+pub(crate) fn rowsfrom_item_1886(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.ast.list_node(rhs.list(2));
+    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1), tmp1]));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// rowsfrom_list
+
+// gram.y L14061: rowsfrom_list: rowsfrom_item
+//
+//     { «$$:list» = list_make1(«$1:list»); }
+pub(crate) fn rowsfrom_list_1887(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.ast.list_node(rhs.list(1));
+    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[tmp1]));
+    Ok(yyval)
+}
+
+// gram.y L14062: rowsfrom_list: rowsfrom_list ',' rowsfrom_item
+//
+//     { «$$:list» = lappend(«$1:list», «$3:list»); }
+pub(crate) fn rowsfrom_list_1888(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.ast.list_node(rhs.list(3));
+    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), tmp1));
+    Ok(yyval)
+}
 
 // ----------------------------------------------------------------------
 // opt_col_def_list
@@ -143,6 +337,48 @@ pub(crate) fn table_func_element_list_1900(cx: &mut Cx, rhs: Rhs<'_>) -> PgResul
 //     }
 pub(crate) fn table_func_element_list_1901(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// TableFuncElement
+
+// gram.y L14111: TableFuncElement: ColId Typename opt_collate_clause
+//
+//                     {
+//         ColumnDef *n = makeNode(ColumnDef);
+//
+//         n->colname = «$1:str»;
+//         n->typeName = «$2:typnam»;
+//         n->inhcount = 0;
+//         n->is_local = true;
+//         n->is_not_null = false;
+//         n->is_from_type = false;
+//         n->storage = 0;
+//         n->raw_default = NULL;
+//         n->cooked_default = NULL;
+//         n->collClause = (CollateClause *) «$3:node»;
+//         n->collOid = InvalidOid;
+//         n->constraints = NIL;
+//         n->location = «@1»;
+//         «$$:node» = (Node *) n;
+//     }
+pub(crate) fn table_func_element_1902(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<ColumnDef> = cx.ast.alloc(ColumnDef::default());
+    cx.ast.get_mut(n).colname = rhs.str(1);
+    cx.ast.get_mut(n).type_name = cast_opt::<TypeName>(cx, rhs.typnam(2))?;
+    cx.ast.get_mut(n).inhcount = 0;
+    cx.ast.get_mut(n).is_local = true;
+    cx.ast.get_mut(n).is_not_null = false;
+    cx.ast.get_mut(n).is_from_type = false;
+    cx.ast.get_mut(n).storage = 0;
+    cx.ast.get_mut(n).raw_default = None;
+    cx.ast.get_mut(n).cooked_default = None;
+    cx.ast.get_mut(n).coll_clause = cast_opt::<CollateClause>(cx, rhs.node(3))?;
+    cx.ast.get_mut(n).coll_oid = InvalidOid;
+    cx.ast.get_mut(n).constraints = ListId::NIL;
+    cx.ast.get_mut(n).location = rhs.loc(1);
+    let yyval = Slot::node(Some(n.node()));
     Ok(yyval)
 }
 
@@ -1312,221 +1548,5 @@ pub(crate) fn const_bit_1978(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::typnam(rhs.typnam(1));
     let tmp1 = cast::<TypeName>(cx, yyval.as_typnam())?;
     cx.ast.get_mut(tmp1).typmods = ListId::NIL;
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// BitWithLength
-
-// gram.y L14687: BitWithLength: BIT opt_varying '(' expr_list ')'
-//
-//                     {
-//         char *typname;
-//
-//         typname = «$2:boolean» ? "varbit" : "bit";
-//         «$$:typnam» = SystemTypeName(typname);
-//         «$$:typnam»->typmods = «$4:list»;
-//         «$$:typnam»->location = «@1»;
-//     }
-pub(crate) fn bit_with_length_1979(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let mut typname: Option<StrId> = None;
-    let tmp1 = cx.const_str(if rhs.boolean(2) { "varbit" } else { "bit" });
-    typname = Some(tmp1);
-    let yyval = Slot::typnam(Some(system_type_name(cx, typname).node()));
-    let tmp2 = cast::<TypeName>(cx, yyval.as_typnam())?;
-    cx.ast.get_mut(tmp2).typmods = rhs.list(4);
-    let tmp3 = cast::<TypeName>(cx, yyval.as_typnam())?;
-    cx.ast.get_mut(tmp3).location = rhs.loc(1);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// BitWithoutLength
-
-// gram.y L14699: BitWithoutLength: BIT opt_varying
-//
-//                     {
-//         /* bit defaults to bit(1), varbit to no limit */
-//         if («$2:boolean»)
-//         {
-//             «$$:typnam» = SystemTypeName("varbit");
-//         }
-//         else
-//         {
-//             «$$:typnam» = SystemTypeName("bit");
-//             «$$:typnam»->typmods = list_make1(makeIntConst(1, -1));
-//         }
-//         «$$:typnam»->location = «@1»;
-//     }
-pub(crate) fn bit_without_length_1980(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let mut yyval = rhs.default_yyval();
-    if rhs.boolean(2) {
-        let tmp1 = cx.const_str("varbit");
-        yyval = Slot::typnam(Some(system_type_name(cx, Some(tmp1)).node()));
-    } else {
-        let tmp2 = cx.const_str("bit");
-        yyval = Slot::typnam(Some(system_type_name(cx, Some(tmp2)).node()));
-        let tmp3 = cast::<TypeName>(cx, yyval.as_typnam())?;
-        let tmp4 = make_int_const(cx, 1, Loc(-1));
-        cx.ast.get_mut(tmp3).typmods = cx.ast.lists_mut().list_make(&[Some(tmp4)]);
-    }
-    let tmp5 = cast::<TypeName>(cx, yyval.as_typnam())?;
-    cx.ast.get_mut(tmp5).location = rhs.loc(1);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// Character
-
-// gram.y L14720: Character: CharacterWithLength
-//
-//                     {
-//         «$$:typnam» = «$1:typnam»;
-//     }
-pub(crate) fn character_1981(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::typnam(rhs.typnam(1));
-    Ok(yyval)
-}
-
-// gram.y L14724: Character: CharacterWithoutLength
-//
-//                     {
-//         «$$:typnam» = «$1:typnam»;
-//     }
-pub(crate) fn character_1982(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::typnam(rhs.typnam(1));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// ConstCharacter
-
-// gram.y L14730: ConstCharacter: CharacterWithLength
-//
-//                     {
-//         «$$:typnam» = «$1:typnam»;
-//     }
-pub(crate) fn const_character_1983(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::typnam(rhs.typnam(1));
-    Ok(yyval)
-}
-
-// gram.y L14734: ConstCharacter: CharacterWithoutLength
-//
-//                     {
-//         /* Length was not specified so allow to be unrestricted.
-//          * This handles problems with fixed-length (bpchar) strings
-//          * which in column definitions must default to a length
-//          * of one, but should not be constrained if the length
-//          * was not specified.
-//          */
-//         «$$:typnam» = «$1:typnam»;
-//         «$$:typnam»->typmods = NIL;
-//     }
-pub(crate) fn const_character_1984(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::typnam(rhs.typnam(1));
-    let tmp1 = cast::<TypeName>(cx, yyval.as_typnam())?;
-    cx.ast.get_mut(tmp1).typmods = ListId::NIL;
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// CharacterWithLength
-
-// gram.y L14747: CharacterWithLength: character '(' Iconst ')'
-//
-//                     {
-//         «$$:typnam» = SystemTypeName(«$1:str»);
-//         «$$:typnam»->typmods = list_make1(makeIntConst(«$3:ival», «@3»));
-//         «$$:typnam»->location = «@1»;
-//     }
-pub(crate) fn character_with_length_1985(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::typnam(Some(system_type_name(cx, rhs.str(1)).node()));
-    let tmp1 = cast::<TypeName>(cx, yyval.as_typnam())?;
-    let tmp2 = make_int_const(cx, rhs.ival(3), rhs.loc(3));
-    cx.ast.get_mut(tmp1).typmods = cx.ast.lists_mut().list_make(&[Some(tmp2)]);
-    let tmp3 = cast::<TypeName>(cx, yyval.as_typnam())?;
-    cx.ast.get_mut(tmp3).location = rhs.loc(1);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// CharacterWithoutLength
-
-// gram.y L14755: CharacterWithoutLength: character
-//
-//                     {
-//         «$$:typnam» = SystemTypeName(«$1:str»);
-//         /* char defaults to char(1), varchar to no limit */
-//         if (strcmp(«$1:str», "bpchar") == 0)
-//             «$$:typnam»->typmods = list_make1(makeIntConst(1, -1));
-//         «$$:typnam»->location = «@1»;
-//     }
-pub(crate) fn character_without_length_1986(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::typnam(Some(system_type_name(cx, rhs.str(1)).node()));
-    if strcmp(cx, CStr::Heap(rhs.str(1)), CStr::Lit("bpchar"))? == 0 {
-        let tmp1 = cast::<TypeName>(cx, yyval.as_typnam())?;
-        let tmp2 = make_int_const(cx, 1, Loc(-1));
-        cx.ast.get_mut(tmp1).typmods = cx.ast.lists_mut().list_make(&[Some(tmp2)]);
-    }
-    let tmp3 = cast::<TypeName>(cx, yyval.as_typnam())?;
-    cx.ast.get_mut(tmp3).location = rhs.loc(1);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// character
-
-// gram.y L14765: character: CHARACTER opt_varying
-//
-//     { «$$:str» = «$2:boolean» ? "varchar": "bpchar"; }
-pub(crate) fn character_1987(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str(if rhs.boolean(2) { "varchar" } else { "bpchar" });
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L14767: character: CHAR_P opt_varying
-//
-//     { «$$:str» = «$2:boolean» ? "varchar": "bpchar"; }
-pub(crate) fn character_1988(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str(if rhs.boolean(2) { "varchar" } else { "bpchar" });
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L14769: character: VARCHAR
-//
-//     { «$$:str» = "varchar"; }
-pub(crate) fn character_1989(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("varchar");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L14771: character: NATIONAL CHARACTER opt_varying
-//
-//     { «$$:str» = «$3:boolean» ? "varchar": "bpchar"; }
-pub(crate) fn character_1990(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str(if rhs.boolean(3) { "varchar" } else { "bpchar" });
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L14773: character: NATIONAL CHAR_P opt_varying
-//
-//     { «$$:str» = «$3:boolean» ? "varchar": "bpchar"; }
-pub(crate) fn character_1991(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str(if rhs.boolean(3) { "varchar" } else { "bpchar" });
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L14775: character: NCHAR opt_varying
-//
-//     { «$$:str» = «$2:boolean» ? "varchar": "bpchar"; }
-pub(crate) fn character_1992(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str(if rhs.boolean(2) { "varchar" } else { "bpchar" });
-    let yyval = Slot::str(Some(tmp1));
     Ok(yyval)
 }

@@ -4,11 +4,79 @@
 // actions of vendor/postgres/pg18/src/backend/parser/gram.y of PostgreSQL
 // REL_18_7 (f5c41f6681c910b3f69951bf6fb97c6d74605d25).
 
-//! Translated actions, rules 781 to 887.
+//! Translated actions, rules 774 to 877.
 
 #![allow(unused_parens, unused_assignments)]
 
 use crate::actions::support::*;
+
+// ----------------------------------------------------------------------
+// RowSecurityDefaultForCmd
+
+// gram.y L5972: RowSecurityDefaultForCmd: FOR row_security_cmd
+//
+//     { «$$:str» = «$2:str»; }
+pub(crate) fn row_security_default_for_cmd_774(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::str(rhs.str(2));
+    Ok(yyval)
+}
+
+// gram.y L5973: RowSecurityDefaultForCmd: %empty
+//
+//     { «$$:str» = "all"; }
+pub(crate) fn row_security_default_for_cmd_775(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("all");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// row_security_cmd
+
+// gram.y L5977: row_security_cmd: ALL
+//
+//     { «$$:str» = "all"; }
+pub(crate) fn row_security_cmd_776(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("all");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// gram.y L5978: row_security_cmd: SELECT
+//
+//     { «$$:str» = "select"; }
+pub(crate) fn row_security_cmd_777(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("select");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// gram.y L5979: row_security_cmd: INSERT
+//
+//     { «$$:str» = "insert"; }
+pub(crate) fn row_security_cmd_778(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("insert");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// gram.y L5980: row_security_cmd: UPDATE
+//
+//     { «$$:str» = "update"; }
+pub(crate) fn row_security_cmd_779(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("update");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// gram.y L5981: row_security_cmd: DELETE_P
+//
+//     { «$$:str» = "delete"; }
+pub(crate) fn row_security_cmd_780(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("delete");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
 
 // ----------------------------------------------------------------------
 // CreateAmStmt
@@ -1307,192 +1375,4 @@ pub(crate) fn old_aggr_list_876(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 pub(crate) fn old_aggr_list_877(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
     Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// old_aggr_elem
-
-// gram.y L6560: old_aggr_elem: IDENT '=' def_arg
-//
-//                     {
-//         «$$:defelt» = makeDefElem(«$1:str», (Node *) «$3:node», «@1»);
-//     }
-pub(crate) fn old_aggr_elem_878(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::defelt(Some(make_def_elem(cx, rhs.str(1), rhs.node(3), rhs.loc(1)).node()));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// opt_enum_val_list
-
-// gram.y L6567: opt_enum_val_list: enum_val_list
-//
-//     { «$$:list» = «$1:list»; }
-pub(crate) fn opt_enum_val_list_879(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(rhs.list(1));
-    Ok(yyval)
-}
-
-// gram.y L6568: opt_enum_val_list: %empty
-//
-//     { «$$:list» = NIL; }
-pub(crate) fn opt_enum_val_list_880(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(ListId::NIL);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// enum_val_list
-
-// gram.y L6571: enum_val_list: Sconst
-//
-//     { «$$:list» = list_make1(makeString(«$1:str»)); }
-pub(crate) fn enum_val_list_881(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = make_string(cx, rhs.str(1));
-    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1.node())]));
-    Ok(yyval)
-}
-
-// gram.y L6573: enum_val_list: enum_val_list ',' Sconst
-//
-//     { «$$:list» = lappend(«$1:list», makeString(«$3:str»)); }
-pub(crate) fn enum_val_list_882(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = make_string(cx, rhs.str(3));
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), Some(tmp1.node())));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// AlterEnumStmt
-
-// gram.y L6584: AlterEnumStmt: ALTER TYPE_P any_name ADD_P VALUE_P opt_if_not_exists Sconst
-//
-//                 {
-//         AlterEnumStmt *n = makeNode(AlterEnumStmt);
-//
-//         n->typeName = «$3:list»;
-//         n->oldVal = NULL;
-//         n->newVal = «$7:str»;
-//         n->newValNeighbor = NULL;
-//         n->newValIsAfter = true;
-//         n->skipIfNewValExists = «$6:boolean»;
-//         «$$:node» = (Node *) n;
-//     }
-pub(crate) fn alter_enum_stmt_883(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let n: Id<AlterEnumStmt> = cx.ast.alloc(AlterEnumStmt::default());
-    cx.ast.get_mut(n).type_name = rhs.list(3);
-    cx.ast.get_mut(n).old_val = None;
-    cx.ast.get_mut(n).new_val = rhs.str(7);
-    cx.ast.get_mut(n).new_val_neighbor = None;
-    cx.ast.get_mut(n).new_val_is_after = true;
-    cx.ast.get_mut(n).skip_if_new_val_exists = rhs.boolean(6);
-    let yyval = Slot::node(Some(n.node()));
-    Ok(yyval)
-}
-
-// gram.y L6596: AlterEnumStmt: ALTER TYPE_P any_name ADD_P VALUE_P opt_if_not_exists Sconst BEFORE Sconst
-//
-//                 {
-//         AlterEnumStmt *n = makeNode(AlterEnumStmt);
-//
-//         n->typeName = «$3:list»;
-//         n->oldVal = NULL;
-//         n->newVal = «$7:str»;
-//         n->newValNeighbor = «$9:str»;
-//         n->newValIsAfter = false;
-//         n->skipIfNewValExists = «$6:boolean»;
-//         «$$:node» = (Node *) n;
-//     }
-pub(crate) fn alter_enum_stmt_884(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let n: Id<AlterEnumStmt> = cx.ast.alloc(AlterEnumStmt::default());
-    cx.ast.get_mut(n).type_name = rhs.list(3);
-    cx.ast.get_mut(n).old_val = None;
-    cx.ast.get_mut(n).new_val = rhs.str(7);
-    cx.ast.get_mut(n).new_val_neighbor = rhs.str(9);
-    cx.ast.get_mut(n).new_val_is_after = false;
-    cx.ast.get_mut(n).skip_if_new_val_exists = rhs.boolean(6);
-    let yyval = Slot::node(Some(n.node()));
-    Ok(yyval)
-}
-
-// gram.y L6608: AlterEnumStmt: ALTER TYPE_P any_name ADD_P VALUE_P opt_if_not_exists Sconst AFTER Sconst
-//
-//                 {
-//         AlterEnumStmt *n = makeNode(AlterEnumStmt);
-//
-//         n->typeName = «$3:list»;
-//         n->oldVal = NULL;
-//         n->newVal = «$7:str»;
-//         n->newValNeighbor = «$9:str»;
-//         n->newValIsAfter = true;
-//         n->skipIfNewValExists = «$6:boolean»;
-//         «$$:node» = (Node *) n;
-//     }
-pub(crate) fn alter_enum_stmt_885(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let n: Id<AlterEnumStmt> = cx.ast.alloc(AlterEnumStmt::default());
-    cx.ast.get_mut(n).type_name = rhs.list(3);
-    cx.ast.get_mut(n).old_val = None;
-    cx.ast.get_mut(n).new_val = rhs.str(7);
-    cx.ast.get_mut(n).new_val_neighbor = rhs.str(9);
-    cx.ast.get_mut(n).new_val_is_after = true;
-    cx.ast.get_mut(n).skip_if_new_val_exists = rhs.boolean(6);
-    let yyval = Slot::node(Some(n.node()));
-    Ok(yyval)
-}
-
-// gram.y L6620: AlterEnumStmt: ALTER TYPE_P any_name RENAME VALUE_P Sconst TO Sconst
-//
-//                 {
-//         AlterEnumStmt *n = makeNode(AlterEnumStmt);
-//
-//         n->typeName = «$3:list»;
-//         n->oldVal = «$6:str»;
-//         n->newVal = «$8:str»;
-//         n->newValNeighbor = NULL;
-//         n->newValIsAfter = false;
-//         n->skipIfNewValExists = false;
-//         «$$:node» = (Node *) n;
-//     }
-pub(crate) fn alter_enum_stmt_886(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let n: Id<AlterEnumStmt> = cx.ast.alloc(AlterEnumStmt::default());
-    cx.ast.get_mut(n).type_name = rhs.list(3);
-    cx.ast.get_mut(n).old_val = rhs.str(6);
-    cx.ast.get_mut(n).new_val = rhs.str(8);
-    cx.ast.get_mut(n).new_val_neighbor = None;
-    cx.ast.get_mut(n).new_val_is_after = false;
-    cx.ast.get_mut(n).skip_if_new_val_exists = false;
-    let yyval = Slot::node(Some(n.node()));
-    Ok(yyval)
-}
-
-// gram.y L6632: AlterEnumStmt: ALTER TYPE_P any_name DROP VALUE_P Sconst
-//
-//                 {
-//         /*
-//          * The following problems must be solved before this can be
-//          * implemented:
-//          *
-//          * - There must be no instance of the target value in
-//          *   any table.
-//          *
-//          * - The value must not appear in any catalog metadata,
-//          *   such as stored view expressions or column defaults.
-//          *
-//          * - The value must not appear in any non-leaf page of a
-//          *   btree (and similar issues with other index types).
-//          *   This is problematic because a value could persist
-//          *   there long after it's gone from user-visible data.
-//          *
-//          * - Concurrent sessions must not be able to insert the
-//          *   value while the preceding conditions are being checked.
-//          *
-//          * - Possibly more...
-//          */
-//         ereport(ERROR,
-//                 (errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
-//                  errmsg("dropping an enum value is not implemented"),
-//                  parser_errposition(«@4»)));
-//     }
-pub(crate) fn alter_enum_stmt_887(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "dropping an enum value is not implemented", None, None, rhs.loc(4)).into())
 }

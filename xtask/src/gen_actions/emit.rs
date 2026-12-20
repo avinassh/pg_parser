@@ -603,6 +603,9 @@ impl<'a, 'm> Fx<'a, 'm> {
         };
         let rust = if RESERVED.contains(&name) {
             format!("{name}_")
+        } else if name.bytes().any(|b| b.is_ascii_uppercase()) {
+            // `frameOptions` is `frame_options`.
+            crate::gen_ast::snake(name)
         } else {
             name.to_string()
         };
@@ -1132,6 +1135,18 @@ impl<'a, 'm> Fx<'a, 'm> {
                     _ => Err(format!("~ of {:?}", v.ty)),
                 }
             }
+            "+" => {
+                let v = self.expr(inner)?;
+                match v.ty {
+                    Ty::IntLit(_) => Ok(v),
+                    Ty::Int(t) => {
+                        let t = promote(t);
+                        let c = self.conv(v, &Ty::Int(t))?;
+                        Ok(Val::new(c, Ty::Int(t)))
+                    }
+                    _ => Err(format!("unary plus of {:?}", v.ty)),
+                }
+            }
             "&" => Err("address-of outside an out-parameter".into()),
             "*" => Err("pointer dereference".into()),
             _ => Err(format!("unary {op}")),
@@ -1164,6 +1179,10 @@ impl<'a, 'm> Fx<'a, 'm> {
                 Ty::IntLit(v),
             ));
         }
+        let b_lit = match b.ty {
+            Ty::IntLit(n) if (0..32).contains(&n) => Some(n),
+            _ => None,
+        };
         let (ca, cb, t) = self.arith_operands(a, b)?;
         let code = match op {
             // gram.y is compiled with -fwrapv: signed arithmetic wraps.
@@ -1171,6 +1190,15 @@ impl<'a, 'm> Fx<'a, 'm> {
             "-" => format!("{}.wrapping_sub({cb})", paren(&ca)),
             "*" => format!("{}.wrapping_mul({cb})", paren(&ca)),
             "|" | "&" | "^" => format!("({ca} {op} {cb})"),
+            // gcc shifts a signed int as its bits (`frameOptions << 1`).
+            "<<" | ">>" => {
+                let method = if op == "<<" { "wrapping_shl" } else { "wrapping_shr" };
+                let by = match b_lit {
+                    Some(n) => n.to_string(),
+                    None => format!("{} as u32", paren(&cb)),
+                };
+                format!("{}.{method}({by})", paren(&ca))
+            }
             _ => return Err(format!("binary {op}")),
         };
         Ok(Val::new(code, Ty::Int(t)))
@@ -1414,6 +1442,12 @@ impl<'a, 'm> Fx<'a, 'm> {
             }
             (Ty::Bool, Ty::Int(t)) => format!("({c} as {t})"),
             (Ty::Int(_), Ty::Bool) => format!("({c} != 0)"),
+            // `linitial_node(List, castNode(List, x))` read as a List.
+            (Ty::Node { .. }, Ty::List) => {
+                let n = self.conv(v, &Ty::any_node())?;
+                let n = self.guard(n);
+                format!("as_list(cx, {n})?")
+            }
             (from, to) => return Err(format!("cannot convert {from:?} to {to:?}")),
         })
     }

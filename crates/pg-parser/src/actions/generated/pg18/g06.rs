@@ -4,11 +4,68 @@
 // actions of vendor/postgres/pg18/src/backend/parser/gram.y of PostgreSQL
 // REL_18_7 (f5c41f6681c910b3f69951bf6fb97c6d74605d25).
 
-//! Translated actions, rules 680 to 780.
+//! Translated actions, rules 672 to 773.
 
 #![allow(unused_parens, unused_assignments)]
 
 use crate::actions::support::*;
+
+// ----------------------------------------------------------------------
+// opt_inline_handler
+
+// gram.y L5147: opt_inline_handler: INLINE_P handler_name
+//
+//     { «$$:list» = «$2:list»; }
+pub(crate) fn opt_inline_handler_672(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(rhs.list(2));
+    Ok(yyval)
+}
+
+// gram.y L5148: opt_inline_handler: %empty
+//
+//     { «$$:list» = NIL; }
+pub(crate) fn opt_inline_handler_673(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(ListId::NIL);
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// validator_clause
+
+// gram.y L5152: validator_clause: VALIDATOR handler_name
+//
+//     { «$$:list» = «$2:list»; }
+pub(crate) fn validator_clause_674(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(rhs.list(2));
+    Ok(yyval)
+}
+
+// gram.y L5153: validator_clause: NO VALIDATOR
+//
+//     { «$$:list» = NIL; }
+pub(crate) fn validator_clause_675(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(ListId::NIL);
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// opt_validator
+
+// gram.y L5157: opt_validator: validator_clause
+//
+//     { «$$:list» = «$1:list»; }
+pub(crate) fn opt_validator_676(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(rhs.list(1));
+    Ok(yyval)
+}
+
+// gram.y L5158: opt_validator: %empty
+//
+//     { «$$:list» = NIL; }
+pub(crate) fn opt_validator_677(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(ListId::NIL);
+    Ok(yyval)
+}
 
 // ----------------------------------------------------------------------
 // CreateTableSpaceStmt
@@ -1561,73 +1618,5 @@ pub(crate) fn row_security_default_permissive_772(cx: &mut Cx, rhs: Rhs<'_>) -> 
 //     { «$$:boolean» = true; }
 pub(crate) fn row_security_default_permissive_773(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(true);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// RowSecurityDefaultForCmd
-
-// gram.y L5972: RowSecurityDefaultForCmd: FOR row_security_cmd
-//
-//     { «$$:str» = «$2:str»; }
-pub(crate) fn row_security_default_for_cmd_774(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::str(rhs.str(2));
-    Ok(yyval)
-}
-
-// gram.y L5973: RowSecurityDefaultForCmd: %empty
-//
-//     { «$$:str» = "all"; }
-pub(crate) fn row_security_default_for_cmd_775(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("all");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// row_security_cmd
-
-// gram.y L5977: row_security_cmd: ALL
-//
-//     { «$$:str» = "all"; }
-pub(crate) fn row_security_cmd_776(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("all");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L5978: row_security_cmd: SELECT
-//
-//     { «$$:str» = "select"; }
-pub(crate) fn row_security_cmd_777(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("select");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L5979: row_security_cmd: INSERT
-//
-//     { «$$:str» = "insert"; }
-pub(crate) fn row_security_cmd_778(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("insert");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L5980: row_security_cmd: UPDATE
-//
-//     { «$$:str» = "update"; }
-pub(crate) fn row_security_cmd_779(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("update");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L5981: row_security_cmd: DELETE_P
-//
-//     { «$$:str» = "delete"; }
-pub(crate) fn row_security_cmd_780(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("delete");
-    let yyval = Slot::str(Some(tmp1));
     Ok(yyval)
 }

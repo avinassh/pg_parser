@@ -4,7 +4,7 @@
 // actions of vendor/postgres/pg18/src/backend/parser/gram.y of PostgreSQL
 // REL_18_7 (f5c41f6681c910b3f69951bf6fb97c6d74605d25).
 
-//! Translated actions, rules 1548 to 1674.
+//! Translated actions, rules 1548 to 1664.
 
 #![allow(unused_parens, unused_assignments)]
 
@@ -488,6 +488,19 @@ pub(crate) fn opt_name_list_1579(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = NIL; }
 pub(crate) fn opt_name_list_1580(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(ListId::NIL);
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// vacuum_relation
+
+// gram.y L12022: vacuum_relation: relation_expr opt_name_list
+//
+//                     {
+//         «$$:node» = (Node *) makeVacuumRelation(«$1:range», InvalidOid, «$2:list»);
+//     }
+pub(crate) fn vacuum_relation_1581(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::node(Some(make_vacuum_relation(cx, cast_opt::<RangeVar>(cx, rhs.range(1))?, InvalidOid, rhs.list(2)).node()));
     Ok(yyval)
 }
 
@@ -1332,6 +1345,81 @@ pub(crate) fn opt_lock_1649(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     Ok(yyval)
 }
 
+// gram.y L12466: opt_lock: %empty
+//
+//     { «$$:ival» = AccessExclusiveLock; }
+pub(crate) fn opt_lock_1650(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::ival(AccessExclusiveLock);
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// lock_type
+
+// gram.y L12469: lock_type: ACCESS SHARE
+//
+//     { «$$:ival» = AccessShareLock; }
+pub(crate) fn lock_type_1651(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::ival(AccessShareLock);
+    Ok(yyval)
+}
+
+// gram.y L12470: lock_type: ROW SHARE
+//
+//     { «$$:ival» = RowShareLock; }
+pub(crate) fn lock_type_1652(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::ival(RowShareLock);
+    Ok(yyval)
+}
+
+// gram.y L12471: lock_type: ROW EXCLUSIVE
+//
+//     { «$$:ival» = RowExclusiveLock; }
+pub(crate) fn lock_type_1653(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::ival(RowExclusiveLock);
+    Ok(yyval)
+}
+
+// gram.y L12472: lock_type: SHARE UPDATE EXCLUSIVE
+//
+//     { «$$:ival» = ShareUpdateExclusiveLock; }
+pub(crate) fn lock_type_1654(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::ival(ShareUpdateExclusiveLock);
+    Ok(yyval)
+}
+
+// gram.y L12473: lock_type: SHARE
+//
+//     { «$$:ival» = ShareLock; }
+pub(crate) fn lock_type_1655(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::ival(ShareLock);
+    Ok(yyval)
+}
+
+// gram.y L12474: lock_type: SHARE ROW EXCLUSIVE
+//
+//     { «$$:ival» = ShareRowExclusiveLock; }
+pub(crate) fn lock_type_1656(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::ival(ShareRowExclusiveLock);
+    Ok(yyval)
+}
+
+// gram.y L12475: lock_type: EXCLUSIVE
+//
+//     { «$$:ival» = ExclusiveLock; }
+pub(crate) fn lock_type_1657(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::ival(ExclusiveLock);
+    Ok(yyval)
+}
+
+// gram.y L12476: lock_type: ACCESS EXCLUSIVE
+//
+//     { «$$:ival» = AccessExclusiveLock; }
+pub(crate) fn lock_type_1658(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::ival(AccessExclusiveLock);
+    Ok(yyval)
+}
+
 // ----------------------------------------------------------------------
 // opt_nowait
 
@@ -1403,173 +1491,5 @@ pub(crate) fn update_stmt_1664(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     cx.ast.get_mut(n).returning_clause = cast_opt::<ReturningClause>(cx, rhs.retclause(8))?;
     cx.ast.get_mut(n).with_clause = cast_opt::<WithClause>(cx, rhs.with(1))?;
     let yyval = Slot::node(Some(n.node()));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// set_clause_list
-
-// gram.y L12516: set_clause_list: set_clause
-//
-//     { «$$:list» = «$1:list»; }
-pub(crate) fn set_clause_list_1665(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(rhs.list(1));
-    Ok(yyval)
-}
-
-// gram.y L12517: set_clause_list: set_clause_list ',' set_clause
-//
-//     { «$$:list» = list_concat(«$1:list»,«$3:list»); }
-pub(crate) fn set_clause_list_1666(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().list_concat(rhs.list(1), rhs.list(3)));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// set_clause
-
-// gram.y L12521: set_clause: set_target '=' a_expr
-//
-//                     {
-//         «$1:target»->val = (Node *) «$3:node»;
-//         «$$:list» = list_make1(«$1:target»);
-//     }
-pub(crate) fn set_clause_1667(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cast::<ResTarget>(cx, rhs.target(1))?;
-    cx.ast.get_mut(tmp1).val = rhs.node(3);
-    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.target(1)]));
-    Ok(yyval)
-}
-
-// gram.y L12526: set_clause: '(' set_target_list ')' '=' a_expr
-//
-//                     {
-//         int            ncolumns = list_length(«$2:list»);
-//         int            i = 1;
-//         ListCell   *col_cell;
-//
-//         /* Create a MultiAssignRef source for each target */
-//         foreach(col_cell, «$2:list»)
-//         {
-//             ResTarget  *res_col = (ResTarget *) lfirst(col_cell);
-//             MultiAssignRef *r = makeNode(MultiAssignRef);
-//
-//             r->source = (Node *) «$5:node»;
-//             r->colno = i;
-//             r->ncolumns = ncolumns;
-//             res_col->val = (Node *) r;
-//             i++;
-//         }
-//
-//         «$$:list» = «$2:list»;
-//     }
-pub(crate) fn set_clause_1668(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let ncolumns: i32 = list_length(cx, rhs.list(2));
-    let mut i: i32 = 1;
-    let mut col_cell: Cell = Cell::default();
-    let tmp1 = rhs.list(2);
-    let mut tmp2 = 0;
-    while tmp2 < cx.ast.lists().len(tmp1) {
-        col_cell = Cell::new(tmp1, tmp2);
-        tmp2 += 1;
-        let res_col: Option<Id<ResTarget>> = cast_opt::<ResTarget>(cx, lfirst(cx, col_cell)?)?;
-        let r: Id<MultiAssignRef> = cx.ast.alloc(MultiAssignRef::default());
-        cx.ast.get_mut(r).source = rhs.node(5);
-        cx.ast.get_mut(r).colno = i;
-        cx.ast.get_mut(r).ncolumns = ncolumns;
-        let tmp3 = nn(res_col)?;
-        cx.ast.get_mut(tmp3).val = Some(r.node());
-        i = i.wrapping_add(1);
-    }
-    let yyval = Slot::list(rhs.list(2));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// set_target
-
-// gram.y L12550: set_target: ColId opt_indirection
-//
-//                     {
-//         «$$:target» = makeNode(ResTarget);
-//         «$$:target»->name = «$1:str»;
-//         «$$:target»->indirection = check_indirection(«$2:list», yyscanner);
-//         «$$:target»->val = NULL;    /* upper production sets this */
-//         «$$:target»->location = «@1»;
-//     }
-pub(crate) fn set_target_1669(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval_n = cx.ast.alloc(ResTarget::default());
-    let yyval = Slot::target(Some(yyval_n.node()));
-    cx.ast.get_mut(yyval_n).name = rhs.str(1);
-    cx.ast.get_mut(yyval_n).indirection = check_indirection(cx, rhs.list(2))?;
-    cx.ast.get_mut(yyval_n).val = None;
-    cx.ast.get_mut(yyval_n).location = rhs.loc(1);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// set_target_list
-
-// gram.y L12561: set_target_list: set_target
-//
-//     { «$$:list» = list_make1(«$1:target»); }
-pub(crate) fn set_target_list_1670(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.target(1)]));
-    Ok(yyval)
-}
-
-// gram.y L12562: set_target_list: set_target_list ',' set_target
-//
-//     { «$$:list» = lappend(«$1:list»,«$3:target»); }
-pub(crate) fn set_target_list_1671(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.target(3)));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// MergeStmt
-
-// gram.y L12574: MergeStmt: opt_with_clause MERGE INTO relation_expr_opt_alias USING table_ref ON a_expr merge_when_list returning_clause
-//
-//                     {
-//         MergeStmt  *m = makeNode(MergeStmt);
-//
-//         m->withClause = «$1:with»;
-//         m->relation = «$4:range»;
-//         m->sourceRelation = «$6:node»;
-//         m->joinCondition = «$8:node»;
-//         m->mergeWhenClauses = «$9:list»;
-//         m->returningClause = «$10:retclause»;
-//
-//         «$$:node» = (Node *) m;
-//     }
-pub(crate) fn merge_stmt_1672(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let m: Id<MergeStmt> = cx.ast.alloc(MergeStmt::default());
-    cx.ast.get_mut(m).with_clause = cast_opt::<WithClause>(cx, rhs.with(1))?;
-    cx.ast.get_mut(m).relation = cast_opt::<RangeVar>(cx, rhs.range(4))?;
-    cx.ast.get_mut(m).source_relation = rhs.node(6);
-    cx.ast.get_mut(m).join_condition = rhs.node(8);
-    cx.ast.get_mut(m).merge_when_clauses = rhs.list(9);
-    cx.ast.get_mut(m).returning_clause = cast_opt::<ReturningClause>(cx, rhs.retclause(10))?;
-    let yyval = Slot::node(Some(m.node()));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// merge_when_list
-
-// gram.y L12594: merge_when_list: merge_when_clause
-//
-//     { «$$:list» = list_make1(«$1:node»); }
-pub(crate) fn merge_when_list_1673(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1)]));
-    Ok(yyval)
-}
-
-// gram.y L12595: merge_when_list: merge_when_list merge_when_clause
-//
-//     { «$$:list» = lappend(«$1:list»,«$2:node»); }
-pub(crate) fn merge_when_list_1674(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(2)));
     Ok(yyval)
 }

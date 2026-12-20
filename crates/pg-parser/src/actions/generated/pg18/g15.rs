@@ -4,11 +4,179 @@
 // actions of vendor/postgres/pg18/src/backend/parser/gram.y of PostgreSQL
 // REL_18_7 (f5c41f6681c910b3f69951bf6fb97c6d74605d25).
 
-//! Translated actions, rules 1675 to 1783.
+//! Translated actions, rules 1665 to 1771.
 
 #![allow(unused_parens, unused_assignments)]
 
 use crate::actions::support::*;
+
+// ----------------------------------------------------------------------
+// set_clause_list
+
+// gram.y L12516: set_clause_list: set_clause
+//
+//     { «$$:list» = «$1:list»; }
+pub(crate) fn set_clause_list_1665(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(rhs.list(1));
+    Ok(yyval)
+}
+
+// gram.y L12517: set_clause_list: set_clause_list ',' set_clause
+//
+//     { «$$:list» = list_concat(«$1:list»,«$3:list»); }
+pub(crate) fn set_clause_list_1666(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(cx.ast.lists_mut().list_concat(rhs.list(1), rhs.list(3)));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// set_clause
+
+// gram.y L12521: set_clause: set_target '=' a_expr
+//
+//                     {
+//         «$1:target»->val = (Node *) «$3:node»;
+//         «$$:list» = list_make1(«$1:target»);
+//     }
+pub(crate) fn set_clause_1667(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cast::<ResTarget>(cx, rhs.target(1))?;
+    cx.ast.get_mut(tmp1).val = rhs.node(3);
+    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.target(1)]));
+    Ok(yyval)
+}
+
+// gram.y L12526: set_clause: '(' set_target_list ')' '=' a_expr
+//
+//                     {
+//         int            ncolumns = list_length(«$2:list»);
+//         int            i = 1;
+//         ListCell   *col_cell;
+//
+//         /* Create a MultiAssignRef source for each target */
+//         foreach(col_cell, «$2:list»)
+//         {
+//             ResTarget  *res_col = (ResTarget *) lfirst(col_cell);
+//             MultiAssignRef *r = makeNode(MultiAssignRef);
+//
+//             r->source = (Node *) «$5:node»;
+//             r->colno = i;
+//             r->ncolumns = ncolumns;
+//             res_col->val = (Node *) r;
+//             i++;
+//         }
+//
+//         «$$:list» = «$2:list»;
+//     }
+pub(crate) fn set_clause_1668(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let ncolumns: i32 = list_length(cx, rhs.list(2));
+    let mut i: i32 = 1;
+    let mut col_cell: Cell = Cell::default();
+    let tmp1 = rhs.list(2);
+    let mut tmp2 = 0;
+    while tmp2 < cx.ast.lists().len(tmp1) {
+        col_cell = Cell::new(tmp1, tmp2);
+        tmp2 += 1;
+        let res_col: Option<Id<ResTarget>> = cast_opt::<ResTarget>(cx, lfirst(cx, col_cell)?)?;
+        let r: Id<MultiAssignRef> = cx.ast.alloc(MultiAssignRef::default());
+        cx.ast.get_mut(r).source = rhs.node(5);
+        cx.ast.get_mut(r).colno = i;
+        cx.ast.get_mut(r).ncolumns = ncolumns;
+        let tmp3 = nn(res_col)?;
+        cx.ast.get_mut(tmp3).val = Some(r.node());
+        i = i.wrapping_add(1);
+    }
+    let yyval = Slot::list(rhs.list(2));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// set_target
+
+// gram.y L12550: set_target: ColId opt_indirection
+//
+//                     {
+//         «$$:target» = makeNode(ResTarget);
+//         «$$:target»->name = «$1:str»;
+//         «$$:target»->indirection = check_indirection(«$2:list», yyscanner);
+//         «$$:target»->val = NULL;    /* upper production sets this */
+//         «$$:target»->location = «@1»;
+//     }
+pub(crate) fn set_target_1669(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval_n = cx.ast.alloc(ResTarget::default());
+    let yyval = Slot::target(Some(yyval_n.node()));
+    cx.ast.get_mut(yyval_n).name = rhs.str(1);
+    cx.ast.get_mut(yyval_n).indirection = check_indirection(cx, rhs.list(2))?;
+    cx.ast.get_mut(yyval_n).val = None;
+    cx.ast.get_mut(yyval_n).location = rhs.loc(1);
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// set_target_list
+
+// gram.y L12561: set_target_list: set_target
+//
+//     { «$$:list» = list_make1(«$1:target»); }
+pub(crate) fn set_target_list_1670(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.target(1)]));
+    Ok(yyval)
+}
+
+// gram.y L12562: set_target_list: set_target_list ',' set_target
+//
+//     { «$$:list» = lappend(«$1:list»,«$3:target»); }
+pub(crate) fn set_target_list_1671(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.target(3)));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// MergeStmt
+
+// gram.y L12574: MergeStmt: opt_with_clause MERGE INTO relation_expr_opt_alias USING table_ref ON a_expr merge_when_list returning_clause
+//
+//                     {
+//         MergeStmt  *m = makeNode(MergeStmt);
+//
+//         m->withClause = «$1:with»;
+//         m->relation = «$4:range»;
+//         m->sourceRelation = «$6:node»;
+//         m->joinCondition = «$8:node»;
+//         m->mergeWhenClauses = «$9:list»;
+//         m->returningClause = «$10:retclause»;
+//
+//         «$$:node» = (Node *) m;
+//     }
+pub(crate) fn merge_stmt_1672(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let m: Id<MergeStmt> = cx.ast.alloc(MergeStmt::default());
+    cx.ast.get_mut(m).with_clause = cast_opt::<WithClause>(cx, rhs.with(1))?;
+    cx.ast.get_mut(m).relation = cast_opt::<RangeVar>(cx, rhs.range(4))?;
+    cx.ast.get_mut(m).source_relation = rhs.node(6);
+    cx.ast.get_mut(m).join_condition = rhs.node(8);
+    cx.ast.get_mut(m).merge_when_clauses = rhs.list(9);
+    cx.ast.get_mut(m).returning_clause = cast_opt::<ReturningClause>(cx, rhs.retclause(10))?;
+    let yyval = Slot::node(Some(m.node()));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// merge_when_list
+
+// gram.y L12594: merge_when_list: merge_when_clause
+//
+//     { «$$:list» = list_make1(«$1:node»); }
+pub(crate) fn merge_when_list_1673(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1)]));
+    Ok(yyval)
+}
+
+// gram.y L12595: merge_when_list: merge_when_list merge_when_clause
+//
+//     { «$$:list» = lappend(«$1:list»,«$2:node»); }
+pub(crate) fn merge_when_list_1674(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(2)));
+    Ok(yyval)
+}
 
 // ----------------------------------------------------------------------
 // merge_when_clause
@@ -1315,238 +1483,5 @@ pub(crate) fn sortby_1771(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     cx.ast.get_mut(yyval_n).sortby_nulls = enum_value(SortByNulls::from_c(rhs.ival(3)))?;
     cx.ast.get_mut(yyval_n).use_op = ListId::NIL;
     cx.ast.get_mut(yyval_n).location = Loc(-1);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// select_limit
-
-// gram.y L13262: select_limit: limit_clause offset_clause
-//
-//                     {
-//         «$$:selectlimit» = «$1:selectlimit»;
-//         («$$:selectlimit»)->limitOffset = «$2:node»;
-//         («$$:selectlimit»)->offsetLoc = «@2»;
-//     }
-pub(crate) fn select_limit_1772(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::selectlimit(rhs.selectlimit(1));
-    priv_mut(cx, yyval.as_selectlimit())?.limit_offset = rhs.node(2);
-    priv_mut(cx, yyval.as_selectlimit())?.offset_loc = rhs.loc(2);
-    Ok(yyval)
-}
-
-// gram.y L13268: select_limit: offset_clause limit_clause
-//
-//                     {
-//         «$$:selectlimit» = «$2:selectlimit»;
-//         («$$:selectlimit»)->limitOffset = «$1:node»;
-//         («$$:selectlimit»)->offsetLoc = «@1»;
-//     }
-pub(crate) fn select_limit_1773(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::selectlimit(rhs.selectlimit(2));
-    priv_mut(cx, yyval.as_selectlimit())?.limit_offset = rhs.node(1);
-    priv_mut(cx, yyval.as_selectlimit())?.offset_loc = rhs.loc(1);
-    Ok(yyval)
-}
-
-// gram.y L13274: select_limit: limit_clause
-//
-//                     {
-//         «$$:selectlimit» = «$1:selectlimit»;
-//     }
-pub(crate) fn select_limit_1774(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::selectlimit(rhs.selectlimit(1));
-    Ok(yyval)
-}
-
-// gram.y L13278: select_limit: offset_clause
-//
-//                     {
-//         SelectLimit *n = (SelectLimit *) palloc(sizeof(SelectLimit));
-//
-//         n->limitOffset = «$1:node»;
-//         n->limitCount = NULL;
-//         n->limitOption = LIMIT_OPTION_COUNT;
-//         n->offsetLoc = «@1»;
-//         n->countLoc = -1;
-//         n->optionLoc = -1;
-//         «$$:selectlimit» = n;
-//     }
-pub(crate) fn select_limit_1775(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = priv_new::<SelectLimit>(cx);
-    let n: Option<PrivId<SelectLimit>> = tmp1;
-    priv_mut(cx, n)?.limit_offset = rhs.node(1);
-    priv_mut(cx, n)?.limit_count = None;
-    priv_mut(cx, n)?.limit_option = LimitOption::Count as i32;
-    priv_mut(cx, n)?.offset_loc = rhs.loc(1);
-    priv_mut(cx, n)?.count_loc = Loc(-1);
-    priv_mut(cx, n)?.option_loc = Loc(-1);
-    let yyval = Slot::selectlimit(n);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// opt_select_limit
-
-// gram.y L13293: opt_select_limit: select_limit
-//
-//     { «$$:selectlimit» = «$1:selectlimit»; }
-pub(crate) fn opt_select_limit_1776(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::selectlimit(rhs.selectlimit(1));
-    Ok(yyval)
-}
-
-// gram.y L13294: opt_select_limit: %empty
-//
-//     { «$$:selectlimit» = NULL; }
-pub(crate) fn opt_select_limit_1777(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::selectlimit(None);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// limit_clause
-
-// gram.y L13298: limit_clause: LIMIT select_limit_value
-//
-//                     {
-//         SelectLimit *n = (SelectLimit *) palloc(sizeof(SelectLimit));
-//
-//         n->limitOffset = NULL;
-//         n->limitCount = «$2:node»;
-//         n->limitOption = LIMIT_OPTION_COUNT;
-//         n->offsetLoc = -1;
-//         n->countLoc = «@1»;
-//         n->optionLoc = -1;
-//         «$$:selectlimit» = n;
-//     }
-pub(crate) fn limit_clause_1778(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = priv_new::<SelectLimit>(cx);
-    let n: Option<PrivId<SelectLimit>> = tmp1;
-    priv_mut(cx, n)?.limit_offset = None;
-    priv_mut(cx, n)?.limit_count = rhs.node(2);
-    priv_mut(cx, n)?.limit_option = LimitOption::Count as i32;
-    priv_mut(cx, n)?.offset_loc = Loc(-1);
-    priv_mut(cx, n)?.count_loc = rhs.loc(1);
-    priv_mut(cx, n)?.option_loc = Loc(-1);
-    let yyval = Slot::selectlimit(n);
-    Ok(yyval)
-}
-
-// gram.y L13310: limit_clause: LIMIT select_limit_value ',' select_offset_value
-//
-//                     {
-//         /* Disabled because it was too confusing, bjm 2002-02-18 */
-//         ereport(ERROR,
-//                 (errcode(ERRCODE_SYNTAX_ERROR),
-//                  errmsg("LIMIT #,# syntax is not supported"),
-//                  errhint("Use separate LIMIT and OFFSET clauses."),
-//                  parser_errposition(«@1»)));
-//     }
-pub(crate) fn limit_clause_1779(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    Err(cx.error(ERRCODE_SYNTAX_ERROR, "LIMIT #,# syntax is not supported", None, Some("Use separate LIMIT and OFFSET clauses."), rhs.loc(1)).into())
-}
-
-// gram.y L13326: limit_clause: FETCH first_or_next select_fetch_first_value row_or_rows ONLY
-//
-//                     {
-//         SelectLimit *n = (SelectLimit *) palloc(sizeof(SelectLimit));
-//
-//         n->limitOffset = NULL;
-//         n->limitCount = «$3:node»;
-//         n->limitOption = LIMIT_OPTION_COUNT;
-//         n->offsetLoc = -1;
-//         n->countLoc = «@1»;
-//         n->optionLoc = -1;
-//         «$$:selectlimit» = n;
-//     }
-pub(crate) fn limit_clause_1780(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = priv_new::<SelectLimit>(cx);
-    let n: Option<PrivId<SelectLimit>> = tmp1;
-    priv_mut(cx, n)?.limit_offset = None;
-    priv_mut(cx, n)?.limit_count = rhs.node(3);
-    priv_mut(cx, n)?.limit_option = LimitOption::Count as i32;
-    priv_mut(cx, n)?.offset_loc = Loc(-1);
-    priv_mut(cx, n)?.count_loc = rhs.loc(1);
-    priv_mut(cx, n)?.option_loc = Loc(-1);
-    let yyval = Slot::selectlimit(n);
-    Ok(yyval)
-}
-
-// gram.y L13338: limit_clause: FETCH first_or_next select_fetch_first_value row_or_rows WITH TIES
-//
-//                     {
-//         SelectLimit *n = (SelectLimit *) palloc(sizeof(SelectLimit));
-//
-//         n->limitOffset = NULL;
-//         n->limitCount = «$3:node»;
-//         n->limitOption = LIMIT_OPTION_WITH_TIES;
-//         n->offsetLoc = -1;
-//         n->countLoc = «@1»;
-//         n->optionLoc = «@5»;
-//         «$$:selectlimit» = n;
-//     }
-pub(crate) fn limit_clause_1781(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = priv_new::<SelectLimit>(cx);
-    let n: Option<PrivId<SelectLimit>> = tmp1;
-    priv_mut(cx, n)?.limit_offset = None;
-    priv_mut(cx, n)?.limit_count = rhs.node(3);
-    priv_mut(cx, n)?.limit_option = LimitOption::WithTies as i32;
-    priv_mut(cx, n)?.offset_loc = Loc(-1);
-    priv_mut(cx, n)?.count_loc = rhs.loc(1);
-    priv_mut(cx, n)?.option_loc = rhs.loc(5);
-    let yyval = Slot::selectlimit(n);
-    Ok(yyval)
-}
-
-// gram.y L13350: limit_clause: FETCH first_or_next row_or_rows ONLY
-//
-//                     {
-//         SelectLimit *n = (SelectLimit *) palloc(sizeof(SelectLimit));
-//
-//         n->limitOffset = NULL;
-//         n->limitCount = makeIntConst(1, -1);
-//         n->limitOption = LIMIT_OPTION_COUNT;
-//         n->offsetLoc = -1;
-//         n->countLoc = «@1»;
-//         n->optionLoc = -1;
-//         «$$:selectlimit» = n;
-//     }
-pub(crate) fn limit_clause_1782(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = priv_new::<SelectLimit>(cx);
-    let n: Option<PrivId<SelectLimit>> = tmp1;
-    priv_mut(cx, n)?.limit_offset = None;
-    priv_mut(cx, n)?.limit_count = Some(make_int_const(cx, 1, Loc(-1)));
-    priv_mut(cx, n)?.limit_option = LimitOption::Count as i32;
-    priv_mut(cx, n)?.offset_loc = Loc(-1);
-    priv_mut(cx, n)?.count_loc = rhs.loc(1);
-    priv_mut(cx, n)?.option_loc = Loc(-1);
-    let yyval = Slot::selectlimit(n);
-    Ok(yyval)
-}
-
-// gram.y L13362: limit_clause: FETCH first_or_next row_or_rows WITH TIES
-//
-//                     {
-//         SelectLimit *n = (SelectLimit *) palloc(sizeof(SelectLimit));
-//
-//         n->limitOffset = NULL;
-//         n->limitCount = makeIntConst(1, -1);
-//         n->limitOption = LIMIT_OPTION_WITH_TIES;
-//         n->offsetLoc = -1;
-//         n->countLoc = «@1»;
-//         n->optionLoc = «@4»;
-//         «$$:selectlimit» = n;
-//     }
-pub(crate) fn limit_clause_1783(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = priv_new::<SelectLimit>(cx);
-    let n: Option<PrivId<SelectLimit>> = tmp1;
-    priv_mut(cx, n)?.limit_offset = None;
-    priv_mut(cx, n)?.limit_count = Some(make_int_const(cx, 1, Loc(-1)));
-    priv_mut(cx, n)?.limit_option = LimitOption::WithTies as i32;
-    priv_mut(cx, n)?.offset_loc = Loc(-1);
-    priv_mut(cx, n)?.count_loc = rhs.loc(1);
-    priv_mut(cx, n)?.option_loc = rhs.loc(4);
-    let yyval = Slot::selectlimit(n);
     Ok(yyval)
 }

@@ -4,11 +4,189 @@
 // actions of vendor/postgres/pg18/src/backend/parser/gram.y of PostgreSQL
 // REL_18_7 (f5c41f6681c910b3f69951bf6fb97c6d74605d25).
 
-//! Translated actions, rules 2319 to 2421.
+//! Translated actions, rules 2301 to 2403.
 
 #![allow(unused_parens, unused_assignments)]
 
 use crate::actions::support::*;
+
+// ----------------------------------------------------------------------
+// array_expr
+
+// gram.y L16749: array_expr: '[' expr_list ']'
+//
+//                     {
+//         «$$:node» = makeAArrayExpr(«$2:list», «@1», «@3»);
+//     }
+pub(crate) fn array_expr_2301(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::node(Some(make_a_array_expr(cx, rhs.list(2), rhs.loc(1), rhs.loc(3))));
+    Ok(yyval)
+}
+
+// gram.y L16753: array_expr: '[' array_expr_list ']'
+//
+//                     {
+//         «$$:node» = makeAArrayExpr(«$2:list», «@1», «@3»);
+//     }
+pub(crate) fn array_expr_2302(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::node(Some(make_a_array_expr(cx, rhs.list(2), rhs.loc(1), rhs.loc(3))));
+    Ok(yyval)
+}
+
+// gram.y L16757: array_expr: '[' ']'
+//
+//                     {
+//         «$$:node» = makeAArrayExpr(NIL, «@1», «@2»);
+//     }
+pub(crate) fn array_expr_2303(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::node(Some(make_a_array_expr(cx, ListId::NIL, rhs.loc(1), rhs.loc(2))));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// array_expr_list
+
+// gram.y L16763: array_expr_list: array_expr
+//
+//     { «$$:list» = list_make1(«$1:node»); }
+pub(crate) fn array_expr_list_2304(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1)]));
+    Ok(yyval)
+}
+
+// gram.y L16764: array_expr_list: array_expr_list ',' array_expr
+//
+//     { «$$:list» = lappend(«$1:list», «$3:node»); }
+pub(crate) fn array_expr_list_2305(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// extract_list
+
+// gram.y L16769: extract_list: extract_arg FROM a_expr
+//
+//                     {
+//         «$$:list» = list_make2(makeStringConst(«$1:str», «@1»), «$3:node»);
+//     }
+pub(crate) fn extract_list_2306(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = make_string_const(cx, rhs.str(1), rhs.loc(1));
+    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1), rhs.node(3)]));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// extract_arg
+
+// gram.y L16779: extract_arg: IDENT
+//
+//     { «$$:str» = «$1:str»; }
+pub(crate) fn extract_arg_2307(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::str(rhs.str(1));
+    Ok(yyval)
+}
+
+// gram.y L16780: extract_arg: YEAR_P
+//
+//     { «$$:str» = "year"; }
+pub(crate) fn extract_arg_2308(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("year");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// gram.y L16781: extract_arg: MONTH_P
+//
+//     { «$$:str» = "month"; }
+pub(crate) fn extract_arg_2309(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("month");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// gram.y L16782: extract_arg: DAY_P
+//
+//     { «$$:str» = "day"; }
+pub(crate) fn extract_arg_2310(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("day");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// gram.y L16783: extract_arg: HOUR_P
+//
+//     { «$$:str» = "hour"; }
+pub(crate) fn extract_arg_2311(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("hour");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// gram.y L16784: extract_arg: MINUTE_P
+//
+//     { «$$:str» = "minute"; }
+pub(crate) fn extract_arg_2312(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("minute");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// gram.y L16785: extract_arg: SECOND_P
+//
+//     { «$$:str» = "second"; }
+pub(crate) fn extract_arg_2313(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("second");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// gram.y L16786: extract_arg: Sconst
+//
+//     { «$$:str» = «$1:str»; }
+pub(crate) fn extract_arg_2314(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::str(rhs.str(1));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// unicode_normal_form
+
+// gram.y L16790: unicode_normal_form: NFC
+//
+//     { «$$:str» = "NFC"; }
+pub(crate) fn unicode_normal_form_2315(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("NFC");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// gram.y L16791: unicode_normal_form: NFD
+//
+//     { «$$:str» = "NFD"; }
+pub(crate) fn unicode_normal_form_2316(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("NFD");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// gram.y L16792: unicode_normal_form: NFKC
+//
+//     { «$$:str» = "NFKC"; }
+pub(crate) fn unicode_normal_form_2317(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("NFKC");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
+
+// gram.y L16793: unicode_normal_form: NFKD
+//
+//     { «$$:str» = "NFKD"; }
+pub(crate) fn unicode_normal_form_2318(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.const_str("NFKD");
+    let yyval = Slot::str(Some(tmp1));
+    Ok(yyval)
+}
 
 // ----------------------------------------------------------------------
 // overlay_list
@@ -148,6 +326,32 @@ pub(crate) fn trim_list_2328(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = «$1:list»; }
 pub(crate) fn trim_list_2329(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(rhs.list(1));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// case_expr
+
+// gram.y L16888: case_expr: CASE case_arg when_clause_list case_default END_P
+//
+//                     {
+//         CaseExpr   *c = makeNode(CaseExpr);
+//
+//         c->casetype = InvalidOid; /* not analyzed yet */
+//         c->arg = (Expr *) «$2:node»;
+//         c->args = «$3:list»;
+//         c->defresult = (Expr *) «$4:node»;
+//         c->location = «@1»;
+//         «$$:node» = (Node *) c;
+//     }
+pub(crate) fn case_expr_2330(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let c: Id<CaseExpr> = cx.ast.alloc(CaseExpr::default());
+    cx.ast.get_mut(c).casetype = InvalidOid;
+    cx.ast.get_mut(c).arg = rhs.node(2);
+    cx.ast.get_mut(c).args = rhs.list(3);
+    cx.ast.get_mut(c).defresult = rhs.node(4);
+    cx.ast.get_mut(c).location = rhs.loc(1);
+    let yyval = Slot::node(Some(c.node()));
     Ok(yyval)
 }
 
@@ -891,215 +1095,5 @@ pub(crate) fn json_key_uniqueness_constraint_opt_2402(_cx: &mut Cx, _rhs: Rhs<'_
 //     { «$$:boolean» = false; }
 pub(crate) fn json_key_uniqueness_constraint_opt_2403(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::boolean(false);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// json_name_and_value_list
-
-// gram.y L17156: json_name_and_value_list: json_name_and_value
-//
-//     { «$$:list» = list_make1(«$1:node»); }
-pub(crate) fn json_name_and_value_list_2404(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1)]));
-    Ok(yyval)
-}
-
-// gram.y L17158: json_name_and_value_list: json_name_and_value_list ',' json_name_and_value
-//
-//     { «$$:list» = lappend(«$1:list», «$3:node»); }
-pub(crate) fn json_name_and_value_list_2405(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// json_name_and_value
-
-// gram.y L17168: json_name_and_value: c_expr VALUE_P json_value_expr
-//
-//     { «$$:node» = makeJsonKeyValue(«$1:node», «$3:node»); }
-pub(crate) fn json_name_and_value_2406(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::node(Some(make_json_key_value(cx, rhs.node(1), rhs.node(3))));
-    Ok(yyval)
-}
-
-// gram.y L17171: json_name_and_value: a_expr ':' json_value_expr
-//
-//     { «$$:node» = makeJsonKeyValue(«$1:node», «$3:node»); }
-pub(crate) fn json_name_and_value_2407(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::node(Some(make_json_key_value(cx, rhs.node(1), rhs.node(3))));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// json_object_constructor_null_clause_opt
-
-// gram.y L17177: json_object_constructor_null_clause_opt: NULL_P ON NULL_P
-//
-//     { «$$:boolean» = false; }
-pub(crate) fn json_object_constructor_null_clause_opt_2408(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::boolean(false);
-    Ok(yyval)
-}
-
-// gram.y L17178: json_object_constructor_null_clause_opt: ABSENT ON NULL_P
-//
-//     { «$$:boolean» = true; }
-pub(crate) fn json_object_constructor_null_clause_opt_2409(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::boolean(true);
-    Ok(yyval)
-}
-
-// gram.y L17179: json_object_constructor_null_clause_opt: %empty
-//
-//     { «$$:boolean» = false; }
-pub(crate) fn json_object_constructor_null_clause_opt_2410(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::boolean(false);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// json_array_constructor_null_clause_opt
-
-// gram.y L17183: json_array_constructor_null_clause_opt: NULL_P ON NULL_P
-//
-//     { «$$:boolean» = false; }
-pub(crate) fn json_array_constructor_null_clause_opt_2411(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::boolean(false);
-    Ok(yyval)
-}
-
-// gram.y L17184: json_array_constructor_null_clause_opt: ABSENT ON NULL_P
-//
-//     { «$$:boolean» = true; }
-pub(crate) fn json_array_constructor_null_clause_opt_2412(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::boolean(true);
-    Ok(yyval)
-}
-
-// gram.y L17185: json_array_constructor_null_clause_opt: %empty
-//
-//     { «$$:boolean» = true; }
-pub(crate) fn json_array_constructor_null_clause_opt_2413(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::boolean(true);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// json_value_expr_list
-
-// gram.y L17189: json_value_expr_list: json_value_expr
-//
-//     { «$$:list» = list_make1(«$1:node»); }
-pub(crate) fn json_value_expr_list_2414(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1)]));
-    Ok(yyval)
-}
-
-// gram.y L17190: json_value_expr_list: json_value_expr_list ',' json_value_expr
-//
-//     { «$$:list» = lappend(«$1:list», «$3:node»);}
-pub(crate) fn json_value_expr_list_2415(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// json_aggregate_func
-
-// gram.y L17194: json_aggregate_func: JSON_OBJECTAGG '(' json_name_and_value json_object_constructor_null_clause_opt json_key_uniqueness_constraint_opt json_returning_clause_opt ')'
-//
-//                     {
-//         JsonObjectAgg *n = makeNode(JsonObjectAgg);
-//
-//         n->arg = (JsonKeyValue *) «$3:node»;
-//         n->absent_on_null = «$4:boolean»;
-//         n->unique = «$5:boolean»;
-//         n->constructor = makeNode(JsonAggConstructor);
-//         n->constructor->output = (JsonOutput *) «$6:node»;
-//         n->constructor->agg_order = NULL;
-//         n->constructor->location = «@1»;
-//         «$$:node» = (Node *) n;
-//     }
-pub(crate) fn json_aggregate_func_2416(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let n: Id<JsonObjectAgg> = cx.ast.alloc(JsonObjectAgg::default());
-    cx.ast.get_mut(n).arg = cast_opt::<JsonKeyValue>(cx, rhs.node(3))?;
-    cx.ast.get_mut(n).absent_on_null = rhs.boolean(4);
-    cx.ast.get_mut(n).unique = rhs.boolean(5);
-    cx.ast.get_mut(n).constructor = Some(cx.ast.alloc(JsonAggConstructor::default()));
-    let tmp1 = nn(cx.ast.get(n).constructor)?;
-    cx.ast.get_mut(tmp1).output = cast_opt::<JsonOutput>(cx, rhs.node(6))?;
-    let tmp2 = nn(cx.ast.get(n).constructor)?;
-    cx.ast.get_mut(tmp2).agg_order = ListId::NIL;
-    let tmp3 = nn(cx.ast.get(n).constructor)?;
-    cx.ast.get_mut(tmp3).location = rhs.loc(1);
-    let yyval = Slot::node(Some(n.node()));
-    Ok(yyval)
-}
-
-// gram.y L17212: json_aggregate_func: JSON_ARRAYAGG '(' json_value_expr json_array_aggregate_order_by_clause_opt json_array_constructor_null_clause_opt json_returning_clause_opt ')'
-//
-//                     {
-//         JsonArrayAgg *n = makeNode(JsonArrayAgg);
-//
-//         n->arg = (JsonValueExpr *) «$3:node»;
-//         n->absent_on_null = «$5:boolean»;
-//         n->constructor = makeNode(JsonAggConstructor);
-//         n->constructor->agg_order = «$4:list»;
-//         n->constructor->output = (JsonOutput *) «$6:node»;
-//         n->constructor->location = «@1»;
-//         «$$:node» = (Node *) n;
-//     }
-pub(crate) fn json_aggregate_func_2417(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let n: Id<JsonArrayAgg> = cx.ast.alloc(JsonArrayAgg::default());
-    cx.ast.get_mut(n).arg = cast_opt::<JsonValueExpr>(cx, rhs.node(3))?;
-    cx.ast.get_mut(n).absent_on_null = rhs.boolean(5);
-    cx.ast.get_mut(n).constructor = Some(cx.ast.alloc(JsonAggConstructor::default()));
-    let tmp1 = nn(cx.ast.get(n).constructor)?;
-    cx.ast.get_mut(tmp1).agg_order = rhs.list(4);
-    let tmp2 = nn(cx.ast.get(n).constructor)?;
-    cx.ast.get_mut(tmp2).output = cast_opt::<JsonOutput>(cx, rhs.node(6))?;
-    let tmp3 = nn(cx.ast.get(n).constructor)?;
-    cx.ast.get_mut(tmp3).location = rhs.loc(1);
-    let yyval = Slot::node(Some(n.node()));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// json_array_aggregate_order_by_clause_opt
-
-// gram.y L17232: json_array_aggregate_order_by_clause_opt: ORDER BY sortby_list
-//
-//     { «$$:list» = «$3:list»; }
-pub(crate) fn json_array_aggregate_order_by_clause_opt_2418(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(rhs.list(3));
-    Ok(yyval)
-}
-
-// gram.y L17233: json_array_aggregate_order_by_clause_opt: %empty
-//
-//     { «$$:list» = NIL; }
-pub(crate) fn json_array_aggregate_order_by_clause_opt_2419(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(ListId::NIL);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// opt_target_list
-
-// gram.y L17242: opt_target_list: target_list
-//
-//     { «$$:list» = «$1:list»; }
-pub(crate) fn opt_target_list_2420(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(rhs.list(1));
-    Ok(yyval)
-}
-
-// gram.y L17243: opt_target_list: %empty
-//
-//     { «$$:list» = NIL; }
-pub(crate) fn opt_target_list_2421(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
 }
