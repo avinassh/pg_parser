@@ -81,6 +81,7 @@ use super::automaton::Automaton;
 use super::derive::Machine;
 use super::generate::{Sentence, Target};
 use super::render::Mode;
+use super::validate::Report;
 use crate::corpus::{self, Statement};
 
 /// The categories, in kwlist.h's order of reservation.
@@ -468,6 +469,31 @@ pub fn summarize(m: &Mutants, out: &mut String) {
     );
 }
 
+/// After the check: what the oracle's automaton did, by category pair.
+pub fn results(sentences: &[Sentence], report: &Report, out: &mut String) {
+    let mut accepted = [[0usize; 4]; 4];
+    let mut judged = [[0usize; 4]; 4];
+    for (n, s) in sentences.iter().enumerate() {
+        let Target::Mutation { from, to, .. } = s.target else {
+            continue;
+        };
+        let (from, to) = (category_of(from), category_of(to));
+        match report.verdicts.get(n).copied().flatten() {
+            Some(true) => {
+                accepted[from][to] += 1;
+                judged[from][to] += 1;
+            }
+            Some(false) => judged[from][to] += 1,
+            None => {}
+        }
+    }
+    table(
+        out,
+        "  the oracle's automaton accepts, by category pair (accepted of judged):",
+        |from, to| format!("{} of {}", accepted[from][to], judged[from][to]),
+    );
+}
+
 /// A 4x4 table of the categories, `cell(from, to)` in each cell.
 fn table(out: &mut String, title: &str, cell: impl Fn(usize, usize) -> String) {
     let indent = " ".repeat(title.len() - title.trim_start().len() + 2);
@@ -645,6 +671,27 @@ mod tests {
             Target::Mutation { statement, .. } => (statement as usize) < sources().len(),
             _ => false,
         }));
+    }
+
+    /// `--out` quotes the mutants' SQL, which may hold tabs and newlines;
+    /// each record reads back.
+    #[test]
+    fn records_quote_the_sql() {
+        let a = gram_y();
+        let mut statements = sources();
+        statements.push(statement("select\ta\nfrom t"));
+        let m = generate(a, &statements, SEED, 64).unwrap();
+        assert!(m.sentences.iter().any(|s| s.sql.contains("\t")));
+        let text = crate::sentences::records(a, "--set mutations", true, &m.sentences);
+        let records: Vec<&str> = text.lines().filter(|l| !l.starts_with('#')).collect();
+        assert_eq!(records.len(), m.sentences.len());
+        for (line, s) in records.iter().zip(&m.sentences) {
+            let fields: Vec<&str> = line.split('\t').collect();
+            assert_eq!(fields.len(), 4, "{line:?}");
+            assert!(fields[2].starts_with("mutation "), "{line:?}");
+            let (sql, rest) = pg_lexer::dump::read_quoted(fields[3]).unwrap();
+            assert_eq!((sql, rest), (s.sql.clone().into_bytes(), ""));
+        }
     }
 
     /// A keyword put after `U&'...'` may be `UESCAPE`, which the filter
