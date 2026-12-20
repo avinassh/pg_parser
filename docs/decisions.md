@@ -233,3 +233,145 @@ the hash covered line numbers or file paths, then an edit anywhere above an
 action, or a checkout in another directory, would mark every later action as
 changed.
 
+## D18. The lexer borrows the parser's buffers for one call at a time
+
+**Decision.** `driver::parse` takes no `Sink`. The `Reducer` owns the string
+buffer and the notice list, and lends them through `Reducer::sink()`, which
+the driver calls immediately before each `next_token`. `Reducer::shift` no
+longer takes the buffer as a parameter. `Recognizer` owns a scratch buffer and
+a notice list of its own.
+
+The driver also reports every fetched token through `Reducer::fetched`,
+before any reduction that runs with that token as the lookahead. An action
+that calls `parser_yyerror` reports C's `*yylloc`, the last token fetched,
+whether or not it has been shifted (gram.y L150, scan.l L1222-L1241);
+`shift()` alone comes too late for that (independent review, B1).
+
+**Why.** The first skeleton passed one `Sink` for the whole parse. That sink
+borrows the AST string heap's buffer and the notice list mutably, and the
+actions need the same two (they push `psprintf` strings and raise warnings)
+plus the rest of the AST. The two borrows overlap, so the parser could never
+have called the driver (E0499; reproduced in
+`docs/reviews/2026-12-19-architecture-review-self.md`, finding 1). The
+prototype already passed its buffer per call (`spike/bisonrust2/rec/src/lex.rs`,
+`Scanner::next`). A borrow that lasts one call costs nothing at run time.
+
+## D19. The arena owns its source, recycles its buffers, and keeps big nodes out of line
+
+**Decision.**
+
+* **Ownership.** `Ast` holds its own copy of the source text and has no
+  lifetime; so do `ParseOutput` and `Cx`. C copies the input too (`scan.l`,
+  `scanner_init`). The copy is one `memcpy` per parse.
+* **Strings.** One text buffer per arena: the source copy, then every string
+  the lexer rewrote or an action computed. A `StrId` names a span of it, and
+  a lexer `StrSpan` offset is a position in it. After a successful parse,
+  `Ast::seal` checks the buffer as UTF-8 once and turns it into a `String`,
+  so reading a string is a slice. Before sealing, reads check the string's
+  bytes, which is the only safe way to make `&str` from bytes.
+* **Lists.** One shared `Vec<NodeId>`, with a header (start, length,
+  capacity) per list. A list that outgrows its capacity moves to the end and
+  keeps its `ListId`; its old slots stay as garbage until the next parse, as
+  `palloc`'d arrays do in a memory context. There is no freeze pass.
+* **Nodes.** `Vec<Node>`, with every node type whose fields take more than
+  32 bytes stored in a side vector of its own (`BigNodes`), its `Node`
+  variant holding the index. `NodeKind` resolves through the arena
+  (`get(&Node, &BigNodes)`), so code outside pg-ast never reads fields by
+  matching on `Node`. The 32-byte threshold is a starting point for M5.
+* **Reuse.** `Ast::into_buffers` and `Ast::with_buffers` move the
+  allocations from one parse to the next. `Parser::recycle(ParseOutput)`
+  keeps them, and `Parser::parse` uses them.
+* **Tests, not benchmarks, guard this.** The dev-only crate `alloc-count`
+  provides a counting global allocator. `pg-ast/tests/alloc_reuse.rs`
+  checks that a warmed-up, recycled arena makes no allocation, and
+  `pg-parser/tests/alloc.rs` (M3) checks the same for a whole batch of
+  parses.
+
+This replaces the design's `Vec<SmallVec<[NodeId; 4]>>` list pool with its
+freeze pass, the skeleton's `Vec<Vec<NodeId>>`, and the inline-only `Node`
+enum (design.md, "The flat AST").
+
+**Why.** Both architecture reviews of 2026-12-19 found that the skeleton's
+layout was not the one the prototype benchmarked (self-review finding 2;
+independent review A2 and m1). The prototype's 0.68x of C used a shared list
+pool, a side vector for `SelectStmt`, and arena reuse; reuse alone was about
+a quarter of parse time. The skeleton allocated once per list (about nine
+`malloc`s for a simple `SELECT ... GROUP BY`) and sized every node like
+`Constraint` (about 96 bytes, against 8 to 32 for common expression nodes).
+Owning the source removes the `'src` lifetime, which made it impossible to
+return a tree together with the `String` it was parsed from, as turso does
+when it rewrites SQL (independent review A1).
+
+## D20. Milestone M6 covers turso's whole use of pg_query
+
+**Decision.** M6 is scoped by this inventory of turso's pg_query use
+(tursodatabase/turso at `fec4b648`, 2026-12-18; the independent review used
+`b40fe28f29f6`), not by the translator alone:
+
+| pg_query feature | Use in turso | Plan |
+|---|---|---|
+| `parse` and the protobuf node types | `postgres/parser/translator.rs` (18,413 lines) and about 20 other files | the generated `NodeRef` view; mutation through `Ast::get_mut` |
+| building and changing trees | `policy_condition.rs` builds a `SelectStmt` around a cloned expression; CREATE SCHEMA sets `relation.schemaname`; `parse_stored_table` rewrites `relname` | `Ast::alloc`, `Ast::get_mut`, `Ast::copy_subtree` (all keep working after `seal`) |
+| `.deparse()` | 3 production sites: `prepared.rs` (PREPARE's query), `translator.rs` (CREATE SCHEMA elements), `policy_condition.rs` | **open**: replace with source slicing and translating from the tree, or port a deparser (libpg_query's is 12,681 lines of C) |
+| rewrite SQL, then parse again | `frontend/session.rs` returns `(Cow::Owned(sql), parse_result)` | owned `ParseOutput` (D19) |
+| `scan`, `scan_tokens` | about 10 sites; token spans, `keyword_kind()`, and filtering out comment tokens, which only libpg_query's patched scan.l produces | pg-lexer's core `Lexer` plus keyword categories; no comment tokens, since turso only discards them |
+| `split_with_parser`, and parsing each piece again | the server and `frontend/catalog.rs` (which re-parses the rest of a script per statement, O(N²)) | parse once, iterate statements with `ParseOutput::stmt_spans` |
+| `protobuf.nodes()` | about 9 sites | `pg_ast::walk::preorder` |
+| `normalize`, `fingerprint`, `tables()` | only turso's own tests | not provided |
+| deep trees | the translator recurses with no depth guard | `ParseOutput::max_depth` (D21), checked by turso |
+
+The M6 estimate in `docs/design.md` (2 to 4 weeks) predates this inventory
+and is to be redone once the deparse question is settled.
+
+**Why.** The design assumed a read-only view and "mostly a codemod". Both
+reviews found the rest of the surface (self-review finding 3, independent
+review A1). Deparse matters most: if it stays on libpg_query, turso still
+builds and links the C library and converts trees to protobuf on those
+paths, which undercuts the reason for this project.
+
+## D21. Tree depth grows with the input; YYMAXDEPTH bounds only the parser stack
+
+**Decision.** Docs and tests treat tree depth as unbounded. Every pass over a
+tree is iterative (rule 5), and `deep_trees_do_not_use_the_native_stack`
+runs trees far deeper than `YYMAXDEPTH` on a 256 KiB thread: a million-term
+`+` chain, `::` and `UNION ALL` chains, unary minus on a column, `NOT`
+chains, and nested calls and sub-selects. `ParseOutput::max_depth()`
+measures depth without recursion, so a caller whose own passes recurse, like
+turso's translator, can reject deep trees itself (outside the exactness
+contract).
+
+At the pin, PostgreSQL's `exprLocation` recurses without `check_stack_depth()`
+(added by the later REL_18_STABLE commit `0c7f4f62c144`, whose `nodeFuncs.c`
+differs from the pin's by exactly that check). Actions call it on error
+paths, so PostgreSQL 18.7 itself can overflow its stack on deep input where
+we report an error. This is recorded in
+`crates/pg-difftest/known-differences.tsv`; whether to move the pin is an open
+question in `AGENT.md`.
+
+**Why.** The skeleton said trees are as deep as `YYMAXDEPTH` allows. That holds
+only for right-nested and bracketed input: left-associative chains are
+reduced as they are read, so the parser stack stays small while the tree
+grows. The old depth test used parentheses (no node) and `- - 1` (folded into
+one constant), so two of its three inputs built flat trees (independent
+review A3).
+
+## D22. The oracle runs on one thread with a known stack, and out of process for difftest
+
+**Decision.** `pg-oracle` serializes every call onto one dedicated thread with
+a 64 MiB stack. On that thread it calls `set_stack_base()` and sets
+`max_stack_depth` to the server default of 2048 kB through its assign hook,
+and it records that value. `pg-difftest` and fuzzing run the oracle in a
+pool of subprocesses, so an oracle crash is reported as "not comparable"
+instead of ending the run. Once per pin, a sample of level-L1 verdicts
+(errors, cursors, details and hints, including the golden error cases, the
+depth thresholds and the multibyte cursor cases) is checked against a real
+server built from the same source.
+
+**Why.** PostgreSQL's stack check and error machinery are process globals:
+`stack_base_ptr` starts as NULL, which disables the check, and
+`max_stack_depth` starts at 100 kB until a server's GUC setup raises it
+(stack_depth.c, guc.c at the pin). `cargo test` calls from many threads with
+small stacks. And the elog stub replaces the code L1 compares, so nothing
+else would catch a stub that differs from `elog.c` (independent review A4;
+self-review finding 7).
+
