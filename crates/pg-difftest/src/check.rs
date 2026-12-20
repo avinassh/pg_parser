@@ -9,8 +9,48 @@
 //! | L2 | accept | `nodeToStringWithLocations` text, byte-equal (`pg-node-text`) |
 //! | L3 | accept | `stmt_location` / `stmt_len` per RawStmt |
 //!
-//! plus NOTICE/WARNING sequences. The strict rule (from pgtk): if the oracle
+//! plus NOTICE/WARNING sequences, which `check` compares as a level of
+//! their own (`notices`). The strict rule (from pgtk): if the oracle
 //! rejects, we must reject with the same tuple.
+//!
+//! ## check
+//!
+//! ```text
+//! cargo run --release -p pg-difftest --features oracle -- check \
+//!     [--level L0,L2,L3,notices|all] [--class NAME] [--limit N]
+//!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--depth]
+//!     [--corpus] [--corpus-file FILE]
+//!     [--sentences rules|actions|depth|mutations|all] [SCRIPT...]
+//! ```
+//!
+//! Milestone M3's gate. Each statement goes to the oracle's `raw_parser`,
+//! through the [`pool`](crate::pool), and to our [`Parser::parse`], in
+//! this process, with the same parse mode and scanner settings. The two
+//! are compared at L0-L3 and in the notices ([`compare`]); a panic in our
+//! parser is a failure of its own, and the run goes on ([`ours`]).
+//! Without flags it runs every input set ([`inputs`]): the golden inputs,
+//! `inputs/recognizer.txt`, the depth inputs, the regression corpus, the
+//! three sets of statements derived from the automaton and the corpus
+//! statements with a keyword swapped.
+//!
+//! `--level` names the levels at which a difference fails the run. The
+//! default is L0, L2, L3 and the notices, M3's gate; L1, the errors when
+//! both reject, is M4's, and is compared and counted but fails only when
+//! named (`--level L0,L1,L2,L3,notices` or `all`). Every statement has
+//! one of M3's statement classes, taken from the oracle's tree
+//! ([`classes`]), and the report counts each class and each input set:
+//! the statements both sides accept and both reject, the differences at
+//! each level, not comparable, panicked, known and failing, and for each
+//! set how long it took. `--class NAME` keeps one class, in the counts,
+//! the listing and the exit status, so `check --class NAME` succeeding is
+//! what "class NAME is at 100%" means.
+//!
+//! The run lists the first `--limit` (20) failing differences, each with
+//! its statement as a golden `INPUT` line, and for L2 the path to the
+//! first difference; `--failures FILE` writes every one as a JSON line
+//! ([`report`]). It fails on any failing difference, on any panic, and,
+//! in a full run (no input flag, no script, no `--class`), on a stale
+//! entry of `known-differences.tsv` ([`known`]).
 //!
 //! ## Baselines
 //!
@@ -878,17 +918,17 @@ fn number_arg(args: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<usi
 }
 
 mod classes;
+mod command;
 mod compare;
 pub(crate) mod inputs;
 mod known;
 pub(crate) mod ours;
 mod report;
 
-/// `check --level L0|L1|L2|L3`: full comparison against a baseline.
-// Skeleton allowance. TODO(M3): remove once `check` is written.
-#[allow(unused_variables)]
+/// `check`: our full parse against the oracle's, at levels L0-L3 and in
+/// the notices (module docs, "check").
 pub fn run(args: &[String]) -> super::CmdResult {
-    unimplemented!("M3: check")
+    command::run(args)
 }
 
 #[cfg(test)]
