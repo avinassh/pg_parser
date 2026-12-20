@@ -11,19 +11,16 @@ links = "pgoracle"
 [features]
 default = ["pg18"]
 pg18 = []
-# Build and link the C oracle. Off by default so `cargo build --workspace`
-# needs no C toolchain, PostgreSQL checkout or Bison. TODO(M1): implement
-# build.rs, then enable it in CI's oracle job.
+# Build and link the C oracle. Off by default, so `cargo build --workspace`
+# needs no C toolchain, PostgreSQL build or Bison. With it, build.rs builds
+# PostgreSQL once per pin into ~/.cache/turso-pg-parser (decision D27).
 oracle = []
 
-[dependencies]
-# TODO(M1): none needed at runtime.
+# No dependencies: build.rs drives PostgreSQL's own make, Bison and the
+# compiler that PostgreSQL's configure chose (decision D27).
 
-[build-dependencies]
-# TODO(M1): `cc = { workspace = true }` to compile the backend subset.
-
-# pg-oracle is the only crate allowed to use `unsafe` (FFI), so it does not
-# inherit the workspace lints. `unsafe` is denied everywhere except the
-# `ffi` module, which opts in explicitly.
+# pg-oracle is one of two crates allowed `unsafe` (FFI), so it does not
+# inherit the workspace lints. `unsafe` is denied everywhere except the `ffi`
+# module, which opts in explicitly.
 [lints.rust]
 unsafe_code = "deny"
