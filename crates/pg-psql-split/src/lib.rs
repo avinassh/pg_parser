@@ -12,60 +12,263 @@
 //! different language (docs/design.md, "Corpora, generators and coverage
 //! counters").
 //!
-//! Milestone **M1** (needed before the first corpus run).
+//! Milestone **M1**. A port of psql 18's own code, at the pin in
+//! `/pins.tsv`, citing the vendored files:
 //!
-//! What psql does (`src/bin/psql/mainloop.c`, `src/fe_utils/psqlscan.l`):
+//! * `scan` is `src/fe_utils/psqlscan.l`: the lexer tracks quotes, dollar
+//!   quotes, comments and parentheses so a `;` only ends a statement at top
+//!   level, and not inside `BEGIN ... END` of `CREATE [OR REPLACE]
+//!   FUNCTION|PROCEDURE`, which it tracks by keyword (counting `CASE ...
+//!   END` inside it). It interpolates `:var`, `:'var'`, `:"var"` and
+//!   `:{?var}`, and counts `COPY ... FROM STDIN` commands;
+//! * `slash` is `src/bin/psql/psqlscanslash.l`: backslash command names and
+//!   arguments;
+//! * `mainloop` is `MainLoop` (`src/bin/psql/mainloop.c`), `HandleSlashCmds`
+//!   and every command's argument handling (`src/bin/psql/command.c`), and
+//!   what `SendQuery` (`src/bin/psql/common.c`) sends and how much of the
+//!   script COPY data takes (`handleCopyIn`, `src/bin/psql/copy.c`);
+//! * `copy` builds the `COPY` that `\copy` sends (`copy.c`, `strtokx` from
+//!   `stringutils.c`);
+//! * `vars` holds psql's variables (`variables.c`, `startup.c`).
 //!
-//! * the lexer tracks quotes, dollar quotes, comments and parentheses so a
-//!   `;` only ends a statement at top level (and not inside `BEGIN ATOMIC
-//!   ... END`, which psqlscan tracks by keyword);
-//! * `\;` puts a literal `;` into the buffer without sending; `\g`, `\gx`,
-//!   `\gset`, `\gdesc`, ... send the buffer; other backslash commands are
-//!   meta-commands, some of which take the rest of the line;
-//! * `:var`, `:'var'`, `:"var"` interpolate psql variables (`\set`);
-//! * `\if`/`\elif`/`\else`/`\endif` skip inactive branches;
-//! * `COPY ... FROM stdin` is followed by data lines up to `\.`.
+//! In short: `\;` puts a literal `;` into the buffer without sending; `\g`,
+//! `\gx`, `\gset`, `\gdesc`, ... send the buffer (or, if it is empty, the
+//! previous query); other backslash commands are meta-commands, some of
+//! which take the rest of the line; `\if`/`\elif`/`\else`/`\endif` skip
+//! inactive branches (their text accumulates and is then discarded);
+//! `COPY ... FROM STDIN` is followed by data lines up to `\.`.
 //!
-//! TODO(M1): port psqlscan.l (vendor it via `vendor/postgres/FILES`) with the
-//! same rigor as `pg-lexer`, and freeze each corpus by git blob id so every
-//! change in outcomes has one cause.
+//! ## What a script cannot tell
+//!
+//! psql runs the script against a server, and some of what it sends
+//! depends on the answers. The splitter assumes every statement succeeds,
+//! and models the server only where splitting depends on it:
+//!
+//! * `standard_conforming_strings` decides whether `\'` ends a string, so
+//!   `SET`/`RESET` of it (and of `escape_string_warning`, `backslash_quote`
+//!   and `client_encoding`, which the server's parser reads) are applied
+//!   after each statement that executes ([`Settings`]). Not modelled: the
+//!   rollback of a `SET` by `ROLLBACK`, `SET LOCAL`, and settings from
+//!   `ALTER ROLE`/`ALTER DATABASE`;
+//! * values only a real run knows (`\gset` results, `ROW_COUNT`,
+//!   `LAST_ERROR_MESSAGE`, `LASTOID`, `\prompt`, backticks) are not
+//!   invented: a reference to one stays as written (or keeps the value set
+//!   before a `\gset` that may have replaced it) and the submission gets a
+//!   [`Note`]. A `\gset` sets no variable here, so `\if :var` on its result
+//!   takes the branch psql takes for the text as written, usually the false
+//!   one, and says so with [`Unmodeled::Condition`]: a real run may quit
+//!   there instead (`\if :skip_test \quit \endif`);
+//! * COPY data is read in text mode, up to a `\.` line, for every
+//!   `COPY ... FROM STDIN` psql counts, whether or not the server accepts
+//!   it (psql reads it either way; common.c L2321-L2330). A binary
+//!   `COPY FROM STDIN` the server accepts would take the rest of the script;
+//! * `\i`, `\ir`, `\e`, `\ef`, `\ev`, `\prompt`, `\password`, `\watch`
+//!   repetitions and the statements `\gexec` generates are reported as
+//!   [`Submission::Unmodeled`].
+//!
+//! Statements psql makes up itself (`BEGIN` under `AUTOCOMMIT off`,
+//! `SAVEPOINT`s under `ON_ERROR_ROLLBACK`, the queries of `\d` and friends,
+//! `\lo_*`, `\encoding`'s `SET client_encoding`) are not submissions: the
+//! script did not write them.
 //!
 //! ## Status
 //!
 //! | Part | Milestone | State |
 //! |---|---|---|
-//! | [`Submission`], [`SplitOptions`] | M1 | done (types only) |
-//! | [`split`] | M1 | stub; acceptance tests in `tests/spec_split.rs` |
-
-// Skeleton allowance. TODO(M1): remove once implemented.
-#![allow(unused_variables, dead_code)]
+//! | [`Submission`], [`SplitOptions`], [`split`], [`split_bytes`] | M1 | done |
+//! | `tests/spec_split.rs` | M1 | ignored; UNVERIFIED until checked against psql |
+//! | `tests/no_panic.rs` | M1 | done |
 
 mod copy;
+mod mainloop;
 mod scan;
 mod slash;
 mod vars;
+
+pub use vars::PsqlVersion;
 
 /// What psql does with one piece of the script.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Submission {
     /// SQL sent to the server: what the parser must handle.
-    Sql { text: String, line: u32 },
-    /// A backslash meta-command (not sent; recorded for context).
+    Sql {
+        /// The text as the server's parser sees it: the bytes psql sent,
+        /// converted from the client encoding to UTF-8.
+        text: String,
+        /// The script line its first byte came from (for text recalled from
+        /// the previous query, or built by `\copy`, the command's line).
+        line: u32,
+        /// How psql sent it.
+        protocol: Protocol,
+        /// The meta-command that sent it (`g`, `gset`, `copy`, ...), or
+        /// `None` for a semicolon or the end of the script.
+        sent_by: Option<String>,
+        /// The server settings its parse depends on, when it was sent.
+        settings: Settings,
+        /// Where the text may differ from what a real run sends.
+        notes: Vec<Note>,
+    },
+    /// A backslash meta-command psql ran (not sent; recorded for context).
     Meta { command: String, line: u32 },
-    /// Data lines of `COPY ... FROM stdin` (not SQL).
-    CopyData { line: u32 },
-    /// Text inside an inactive `\if` branch (never sent).
+    /// Data lines of `COPY ... FROM STDIN` (not SQL), from `line` on.
+    CopyData { line: u32, lines: u32 },
+    /// A statement in an inactive `\if` branch (never sent): the line of
+    /// its terminating semicolon.
     Skipped { line: u32 },
+    /// Something psql would do that the splitter does not model.
+    Unmodeled {
+        command: String,
+        line: u32,
+        what: Unmodeled,
+    },
 }
 
-/// Split options mirroring psql's state that affects splitting.
+/// How psql sent a [`Submission::Sql`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Protocol {
+    /// `PQsendQuery`: the simple query protocol.
+    Simple,
+    /// `PQsendQueryParams`: the extended protocol (`\bind`, or any query
+    /// inside a pipeline). The server rejects more than one statement.
+    Extended,
+    /// `PQsendPrepare` (`\parse`): parsed, not executed.
+    Parse,
+    /// `PQprepare` from `\gdesc`: parsed and described, not executed.
+    Describe,
+}
+
+/// `backslash_quote` (parser.h's `BackslashQuoteType`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackslashQuote {
+    Off,
+    On,
+    SafeEncoding,
+}
+
+/// The server settings that change how a statement is parsed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settings {
+    pub standard_conforming_strings: bool,
+    pub escape_string_warning: bool,
+    pub backslash_quote: BackslashQuote,
+    /// The client encoding's canonical name, such as `UTF8`.
+    pub client_encoding: String,
+}
+
+impl Default for Settings {
+    /// PostgreSQL 18's defaults, with a UTF-8 client.
+    fn default() -> Self {
+        Settings {
+            standard_conforming_strings: true,
+            escape_string_warning: true,
+            backslash_quote: BackslashQuote::SafeEncoding,
+            client_encoding: "UTF8".to_string(),
+        }
+    }
+}
+
+/// Where the text of a [`Submission::Sql`] may differ from a real run's,
+/// or keeps a variable reference as written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Note {
+    /// `:name`, `:'name'`, `:"name"` or `:{?name}` named a variable that is
+    /// not set and that no `\gset` can have set, so psql kept the reference
+    /// as written, as a real run does too (array slices such as `a[1:n]`
+    /// do this).
+    UnsetVariable(String),
+    /// The text needed a variable whose value only a real run knows (a
+    /// `\gset` result, `ROW_COUNT`, `LASTOID`, a backtick, ...). The
+    /// reference is kept as written, or, where a `\gset` may have replaced
+    /// a value set earlier, that earlier value is used.
+    UnknownValue(String),
+    /// The bytes are not valid in the client encoding (or have no UTF-8
+    /// equivalent), so the server rejects the message before parsing it;
+    /// the text holds U+FFFD in their place.
+    InvalidEncoding,
+    /// The client encoding is one whose conversion is not implemented here
+    /// and the text is not ASCII: the text is a lossy UTF-8 reading.
+    UnconvertedEncoding(String),
+    /// The client encoding is not "safe" (SJIS, BIG5, ...): psql lexes it
+    /// with multibyte trailing bytes masked, which is not modelled.
+    UnsafeEncoding(String),
+}
+
+/// What [`Submission::Unmodeled`] stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unmodeled {
+    /// `\i`, `\ir`: the included file is not read.
+    Include,
+    /// `\e`, `\ef`, `\ev`: an editor would change the query buffer.
+    Editor,
+    /// A backtick shell command in an argument was not run; its output
+    /// would replace it.
+    Backtick,
+    /// `\prompt`, `\password`: input from the terminal.
+    Prompt,
+    /// `\watch` sends the query repeatedly; it appears once.
+    Watch,
+    /// `\gexec` sends each value of the result as a statement.
+    Gexec,
+    /// The script starts with `PGDMP`: psql refuses a custom-format dump
+    /// and sends nothing.
+    CustomDump,
+    /// `ON_ERROR_STOP` is on and a meta-command failed: psql stops here.
+    Stopped,
+    /// An `\if` or `\elif` condition used a value only a real run knows
+    /// (a `\gset` result, `ROW_COUNT`, a backtick, ...). The splitter took
+    /// the branch psql takes for the text as written, usually the false
+    /// one; a real run may take the other, and may `\quit` inside it.
+    Condition,
+}
+
+/// The state psql starts in.
 #[derive(Clone, Debug, Default)]
 pub struct SplitOptions {
-    /// Initial psql variables (`-v name=value`), for `:name` interpolation.
+    /// psql variables, set in order before the script runs, as psql's own
+    /// startup and `-v name=value` set them ([`psql_startup_variables`]).
     pub variables: Vec<(String, String)>,
+    /// The environment `\getenv` reads.
+    pub environment: Vec<(String, String)>,
+    /// The server's settings when the session starts, and again after
+    /// each `\connect`.
+    pub settings: Settings,
+}
+
+/// The variables psql sets before it reads its first line: those of
+/// startup.c L190-L211 and the defaults its hooks leave, then the ones
+/// `SyncVariables` sets after connecting (command.c L4583-L4625), from
+/// `connection` (`DBNAME`, `USER`, `HOST`, `PORT`, `ENCODING`,
+/// `SERVER_VERSION_NAME`, `SERVER_VERSION_NUM`, ...).
+pub fn psql_startup_variables(
+    version: &PsqlVersion,
+    connection: &[(&str, &str)],
+) -> Vec<(String, String)> {
+    let mut space = vars::VarSpace::default();
+    vars::startup_variables(&mut space, version);
+    let mut out: Vec<(String, String)> = space
+        .known()
+        .map(|(k, v)| {
+            (
+                String::from_utf8_lossy(k).into_owned(),
+                String::from_utf8_lossy(v).into_owned(),
+            )
+        })
+        .collect();
+    out.extend(
+        connection
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string())),
+    );
+    out
 }
 
 /// Split `script` as psql would.
 pub fn split(script: &str, opts: &SplitOptions) -> Vec<Submission> {
-    unimplemented!("M1: psql-faithful split")
+    split_bytes(script.as_bytes(), opts)
+}
+
+/// Split a script that need not be UTF-8 (psql reads bytes; one
+/// regression script is in WIN1252).
+pub fn split_bytes(script: &[u8], opts: &SplitOptions) -> Vec<Submission> {
+    mainloop::Psql::new(script, opts).run()
 }
