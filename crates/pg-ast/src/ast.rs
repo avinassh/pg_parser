@@ -1,0 +1,198 @@
+//! The arena.
+
+use crate::ids::{Id, NodeId};
+use crate::list::ListPool;
+use crate::strs::{StrBuffers, StrHeap};
+use crate::{BigNodes, Node, NodeTag};
+
+/// Implemented (by the generator) for every node struct: how a value of the
+/// type is stored in an [`Ast`] and found again.
+///
+/// Small types are stored inline in the [`Node`] enum. A type whose fields
+/// take more than 32 bytes (`SelectStmt`, `Constraint`, `IndexStmt`, the
+/// other DDL statements) is stored in a side vector of its own in
+/// [`BigNodes`], and its `Node` variant holds only the index. That keeps
+/// `size_of::<Node>()` near the common expression nodes instead of near the
+/// largest statement (decision D19). The prototype did the same for
+/// `SelectStmt`.
+///
+/// Because of this, code outside pg-ast never reads fields by matching on
+/// [`Node`]; it uses [`Ast::get`], [`Ast::try_get`], [`Ast::cast`] and the
+/// generated view.
+pub trait NodeKind: Sized + 'static {
+    /// The tag of nodes of this type.
+    const TAG: NodeTag;
+    /// Store `self`: inline in the returned `Node`, or in `big`, with the
+    /// returned `Node` holding the index.
+    fn store(self, big: &mut BigNodes) -> Node;
+    /// `IsA(node, T)` plus the downcast.
+    fn get<'a>(node: &'a Node, big: &'a BigNodes) -> Option<&'a Self>;
+    /// Mutable downcast; actions mutate built children in place (about 40
+    /// gram.y actions assign `$n->field = ...`).
+    fn get_mut<'a>(node: &'a mut Node, big: &'a mut BigNodes) -> Option<&'a mut Self>;
+}
+
+/// One parse's nodes, lists and strings, plus its own copy of the source
+/// text.
+///
+/// It has no lifetime (decision D19), so it can be stored, sent to another
+/// thread, or returned together with the `String` it was parsed from, which
+/// turso does when it rewrites SQL and parses it again.
+pub struct Ast {
+    nodes: Vec<Node>,
+    big: BigNodes,
+    lists: ListPool,
+    strs: StrHeap,
+}
+
+/// The allocations of an [`Ast`] without its contents, for reuse: a parser
+/// that hands them from one parse to the next allocates nothing per
+/// statement once they have grown (decision D19; the prototype measured
+/// reuse at about a quarter of parse time).
+#[derive(Default)]
+pub struct AstBuffers {
+    nodes: Vec<Node>,
+    big: BigNodes,
+    lists: ListPool,
+    strs: StrBuffers,
+}
+
+impl Ast {
+    /// An empty arena for parsing `source` (the NUL-truncated text the
+    /// lexer sees; string spans index the arena's copy of it).
+    pub fn new(source: &str) -> Self {
+        Ast::with_buffers(source, AstBuffers::default())
+    }
+
+    /// Like [`Ast::new`], reusing the allocations of an earlier `Ast`.
+    pub fn with_buffers(source: &str, buffers: AstBuffers) -> Self {
+        let AstBuffers {
+            mut nodes,
+            mut big,
+            mut lists,
+            strs,
+        } = buffers;
+        nodes.clear();
+        big.clear();
+        lists.clear();
+        Ast {
+            nodes,
+            big,
+            lists,
+            strs: StrHeap::with_buffers(source, strs),
+        }
+    }
+
+    /// Drop the contents and keep the allocations.
+    pub fn into_buffers(self) -> AstBuffers {
+        AstBuffers {
+            nodes: self.nodes,
+            big: self.big,
+            lists: self.lists,
+            strs: self.strs.into_buffers(),
+        }
+    }
+
+    /// The source text this tree was parsed from.
+    pub fn source(&self) -> &str {
+        self.strs.source()
+    }
+
+    /// `makeNode(T)` followed by field assignments: store `node`.
+    pub fn alloc<T: NodeKind>(&mut self, node: T) -> Id<T> {
+        let entry = node.store(&mut self.big);
+        let id = NodeId::from_index(self.nodes.len());
+        self.nodes.push(entry);
+        Id::new_unchecked(id)
+    }
+
+    /// The stored entry behind an untyped id. For a type kept in a side
+    /// vector it holds only an index, so read fields with [`Ast::get`] or
+    /// [`Ast::try_get`] instead.
+    pub fn node(&self, id: NodeId) -> &Node {
+        &self.nodes[id.index()]
+    }
+
+    /// `nodeTag(node)`.
+    pub fn tag(&self, id: NodeId) -> NodeTag {
+        self.node(id).tag()
+    }
+
+    /// Typed access. Cannot fail: an `Id<T>` is only made for a `T`.
+    pub fn get<T: NodeKind>(&self, id: Id<T>) -> &T {
+        T::get(&self.nodes[id.node().index()], &self.big).expect("an Id<T> always names a T")
+    }
+
+    /// Typed mutable access.
+    pub fn get_mut<T: NodeKind>(&mut self, id: Id<T>) -> &mut T {
+        T::get_mut(&mut self.nodes[id.node().index()], &mut self.big)
+            .expect("an Id<T> always names a T")
+    }
+
+    /// `IsA(node, T)` plus the downcast, on an untyped id.
+    pub fn try_get<T: NodeKind>(&self, id: NodeId) -> Option<&T> {
+        T::get(&self.nodes[id.index()], &self.big)
+    }
+
+    /// `castNode(T, node)` / `IsA` + cast: `Some` if `id` is a `T`.
+    ///
+    /// C's `castNode` raises an internal error on mismatch; gram.y only uses
+    /// it where the grammar guarantees the type, so callers in actions
+    /// should treat `None` as a bug (`expect` with the rule signature).
+    pub fn cast<T: NodeKind>(&self, id: NodeId) -> Option<Id<T>> {
+        (self.tag(id) == T::TAG).then(|| Id::new_unchecked(id))
+    }
+
+    /// `copyObject(node)`: a deep copy of the subtree at `id`, with new
+    /// nodes and new lists; strings are shared, since nothing changes a
+    /// string in place.
+    ///
+    /// gram.y needs it (`TableFuncTypeName`, gram.y L19315-L19320, copies a
+    /// `TypeName` and then changes the copy), and so does turso, which clones
+    /// expressions to build new trees (decision D20).
+    ///
+    /// TODO(M3): iterate with an explicit stack over the generated child
+    /// enumeration (`crate::walk`), copying children before parents and
+    /// remapping their ids; never recurse (trees can be as deep as the input
+    /// is long).
+    pub fn copy_subtree(&mut self, id: NodeId) -> NodeId {
+        unimplemented!("M3: copyObject")
+    }
+
+    /// Number of nodes allocated (including ones no longer reachable).
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// No nodes allocated yet.
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+
+    /// The list pool.
+    pub fn lists(&self) -> &ListPool {
+        &self.lists
+    }
+
+    /// The list pool, for `lappend` and friends.
+    pub fn lists_mut(&mut self) -> &mut ListPool {
+        &mut self.lists
+    }
+
+    /// The string heap.
+    pub fn strs(&self) -> &StrHeap {
+        &self.strs
+    }
+
+    /// The string heap; its byte buffer doubles as the lexer's side buffer.
+    pub fn strs_mut(&mut self) -> &mut StrHeap {
+        &mut self.strs
+    }
+
+    /// After the parse is accepted: check the string text once, so string
+    /// reads are O(1) from then on ([`StrHeap::seal`]). The tree stays
+    /// mutable.
+    pub fn seal(&mut self) -> Result<(), std::str::Utf8Error> {
+        self.strs.seal()
+    }
+}
