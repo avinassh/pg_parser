@@ -290,7 +290,7 @@ mod tests {
 
     /// `SELECT a, 1 + x` by hand: a big node, lists, strings, a NIL list.
     fn select(ast: &mut Ast, offset: i32) -> NodeId {
-        let a = ast.strs_mut().push("a");
+        let a = ast.strs_mut().push("a").unwrap();
         let a = ast.alloc(PgString { sval: a }).node();
         let fields = ast.lists_mut().list_make(&[Some(a)]);
         let col = ast.alloc(ColumnRef {
@@ -303,10 +303,10 @@ mod tests {
             ..ResTarget::default()
         });
         let one = ast.alloc(Integer { ival: 1 }).node();
-        let plus = ast.strs_mut().push("+");
+        let plus = ast.strs_mut().intern("+");
         let plus = ast.alloc(PgString { sval: plus }).node();
         let name = ast.lists_mut().list_make(&[Some(plus)]);
-        let x = ast.strs_mut().push("x");
+        let x = ast.strs_mut().push("x").unwrap();
         let x = ast.alloc(PgString { sval: x }).node();
         let x_fields = ast.lists_mut().list_make(&[Some(x)]);
         let x = ast.alloc(ColumnRef {
@@ -381,7 +381,7 @@ mod tests {
         let first = first_target(&c, w);
         let col = c.get(c.cast::<ResTarget>(first).unwrap()).val.unwrap();
         let f = c.get(c.cast::<ColumnRef>(col).unwrap()).fields;
-        let b_str = c.strs_mut().push("b");
+        let b_str = c.strs_mut().push("b").unwrap();
         let s = c.alloc(PgString { sval: b_str }).node();
         let f2 = c.lists_mut().list_make(&[Some(s)]);
         assert_ne!(f, f2);

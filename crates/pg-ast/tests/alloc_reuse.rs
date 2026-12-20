@@ -2,9 +2,10 @@
 //!
 //! The prototype measured arena reuse at about a quarter of parse time, and
 //! C allocates from a memory context that is reset per statement. This test
-//! builds a statement's worth of nodes, lists and strings, with lists that
-//! grow while other lists are made, as target lists do, and checks that the
-//! second build into recycled buffers makes no allocation at all.
+//! builds a statement's worth of nodes, lists and strings (lexer spans,
+//! interned constants and computed strings), with lists that grow while
+//! other lists are made, as target lists do, and checks that the second
+//! build into recycled buffers makes no allocation at all.
 
 #[global_allocator]
 static ALLOC: alloc_count::Counting = alloc_count::Counting;
@@ -21,7 +22,8 @@ fn build(ast: &mut Ast) -> ListId {
         // A `ColumnRef.fields`-like list, made between appends to `targets`,
         // so `targets` keeps moving to the end of the pool.
         let fields = ast.lists_mut().list_make(&[Some(col.node())]);
-        let catalog = ast.strs_mut().push("pg_catalog");
+        // `makeString("pg_catalog")`: stored once, then the same id.
+        let catalog = ast.strs_mut().intern("pg_catalog");
         let qual = ast.alloc(PgString { sval: catalog });
         let fields = ast.lists_mut().lcons(Some(qual.node()), fields);
         let value = ast.alloc(AConst {
@@ -29,6 +31,10 @@ fn build(ast: &mut Ast) -> ListId {
             location: Loc(i),
         });
         let fields = ast.lists_mut().lappend(fields, Some(value.node()));
+        // A computed string, such as `psprintf("%s.%s", ...)`.
+        let dotted = ast.strs_mut().push("a.b").expect("room");
+        let dotted = ast.alloc(PgString { sval: dotted });
+        let fields = ast.lists_mut().lappend(fields, Some(dotted.node()));
         let first = ast.lists().nth(fields, 0);
         targets = ast.lists_mut().lappend(targets, first);
     }
