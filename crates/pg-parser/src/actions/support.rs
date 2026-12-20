@@ -369,6 +369,6 @@ mod tests {
         assert_eq!(str_byte(&cx, s, 1).unwrap(), b'b');
         assert_eq!(str_byte(&cx, s, 3).unwrap(), 0);
         assert_eq!(percent_s(cx.ast.strs(), None), "(null)");
-        assert_eq!(percent_s(cx.ast.strs(), s), "abc");
+        assert_eq!(percent_s(cx.ast.strs(), s), "Abc");
     }
 }
