@@ -1,12 +1,15 @@
 //! What PostgreSQL's headers say about each node type and field, as data:
 //! C and Rust names, the C type, how outfuncs.c writes a field and how
-//! equalfuncs.c compares it.
+//! equalfuncs.c compares it; and about each enum: its enumerators and their
+//! values.
 //!
 //! The tables are generated with the types (`generated/pg18/meta.rs`,
-//! [`NODES`](crate::NODES)), from the same rules of gen_node_support.pl that
-//! generate PostgreSQL's own outfuncs and equalfuncs. They serve code that
-//! works from metadata instead of from the types: checks of the node-text
-//! writer against `outfuncs.c`, debug dumps, coverage reports.
+//! [`NODES`](crate::NODES) and [`ENUMS`](crate::ENUMS)), from the same
+//! rules of gen_node_support.pl that generate PostgreSQL's own outfuncs and
+//! equalfuncs. They serve code that works from metadata instead of from the
+//! types: checks of the node-text writer against `outfuncs.c`, the check of
+//! the enums' values against a C compiler (`tests/enum_values.rs`), debug
+//! dumps, coverage reports.
 
 use crate::NodeTag;
 
@@ -105,6 +108,34 @@ pub enum EqualRule {
     Ignore,
     /// `equal_ignore_if_zero`: compared only when both are non-zero.
     IgnoreIfZero,
+}
+
+/// One C enum ([`ENUMS`](crate::ENUMS)).
+#[derive(Debug)]
+pub struct EnumMeta {
+    /// The C name: `SetOperation`, `A_Expr_Kind`.
+    pub c_name: &'static str,
+    /// The Rust type: `SetOperation`, `AExprKind`.
+    pub rust_name: &'static str,
+    /// The header that defines it, relative to `src/include`.
+    pub file: &'static str,
+    /// Its line there.
+    pub line: u32,
+    /// The variants in declaration order.
+    pub enumerators: &'static [EnumeratorMeta],
+}
+
+/// One variant of an enum.
+#[derive(Debug)]
+pub struct EnumeratorMeta {
+    /// The C enumerator (`SETOP_NONE`), or `None` for the synthetic
+    /// `Undefined = 0` of an enum without a zero enumerator, which only
+    /// `makeNode`'s zero fill produces.
+    pub c_name: Option<&'static str>,
+    /// The Rust variant: `SetopNone`.
+    pub rust_name: &'static str,
+    /// The variant's discriminant: C's value of the enumerator.
+    pub value: i32,
 }
 
 impl NodeTag {

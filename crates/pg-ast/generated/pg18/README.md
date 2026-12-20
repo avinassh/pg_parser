@@ -41,7 +41,7 @@ file the generator does not scan would be missing.
 | `node_enum.rs` | `Node` (each type inline, or a `u32` index for the 15 types in `BigNodes`), `NodeTag` (numbered from 0 in `gen_node_support.pl`'s order, with `ALL`), `Node::tag`, and the `inline_nodes!` and `big_nodes!` lists that define `BigNodes` and implement `NodeKind` | `Ast`, the actions |
 | `children.rs` | `children_of`, a node's `Node *`, `T *` and `List *` fields in C order; `copy_node`, the node with its children replaced (one step of `copyObject`) | `src/walk.rs` |
 | `equal.rs` | `equal_node`, one `_equalX` step per type: scalars and strings compared, children pushed for the iterative driver; locations, `CoercionForm` and `equal_ignore` fields count only for `walk::equal_exact` | `walk::equal`, `walk::equal_exact` |
-| `meta.rs` | `NODES`, indexed by `NodeTag`: each type's C name, outfuncs label and kind of writer, and each field in outfuncs order with its C and Rust names, C type, `WRITE_*_FIELD` macro and `equal()` rule | `pg-node-text` (M3), tools, tests |
+| `meta.rs` | `NODES`, indexed by `NodeTag`: each type's C name, outfuncs label and kind of writer, and each field in outfuncs order with its C and Rust names, C type, `WRITE_*_FIELD` macro and `equal()` rule; `ENUMS`: each enum's enumerators with their C names and the discriminants the compiled enums have | `pg-node-text` (M3), `tests/enum_values.rs`, tools, tests |
 
 `view.rs` (`NodeRef<'a>` and its accessors) comes with milestone M6; until
 then `src/view.rs` holds a PLACEHOLDER.
