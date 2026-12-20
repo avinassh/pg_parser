@@ -21,7 +21,8 @@ pg-parser = { workspace = true }
 pg-node-text = { workspace = true }
 pg-oracle = { workspace = true }
 pg-psql-split = { workspace = true }
-# TODO(M1): serde + serde_json for baselines (AGENT.md, "Dependencies").
+# No serde: src/json.rs reads and writes the JSON-lines files, and
+# src/hash.rs computes SHA-1 and SHA-256 (decisions D10, D17).
 
 [lints]
 workspace = true
