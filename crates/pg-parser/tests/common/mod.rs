@@ -10,13 +10,16 @@ use std::sync::OnceLock;
 use pg_grammar_tables::active::Pg18;
 use pg_grammar_tables::{Grammar, TokenCode};
 use pg_lexer::dump::token_name;
-use pg_lexer::{Notice, PgError, PgResult, Sink, Token, TokenSource, TokenValue};
+use pg_lexer::{
+    Filter, LexConfig, Lexer, Notice, PgError, PgResult, Sink, Token, TokenSource, TokenValue,
+};
 use pg_parser::driver::Reducer;
 use pg_parser::slot::Slot;
 
 /// Replays a fixed list of tokens, then end of input (at the end of the
-/// source) for every further call. It stands in for the lexer until M2, the
-/// way the C lexer's tokens will in `pg-difftest recognizer-check`.
+/// source) for every further call, the way the C lexer's tokens are replayed
+/// in `pg-difftest recognizer-check`. The driver's tests use it to feed
+/// exact streams, error injection included, without a lexer in the way.
 pub struct Replay {
     pub source: String,
     pub tokens: Vec<Token>,
@@ -100,9 +103,9 @@ pub fn code(name: &str) -> TokenCode {
 /// at the next byte of `sql` that is not blank or inside a comment. End of
 /// input follows the last item.
 ///
-/// These stand in for the lexer, so they are inputs, not expectations. The
-/// M2 lexer must produce the same tokens. TODO(M2): check every stream built
-/// here against `pg_lexer::dump::dump(sql, DumpLevel::Filtered)`.
+/// The streams are written by hand so that a driver test reads as the
+/// tokens it feeds, but each is checked against the lexer: `tokenize` panics
+/// unless [`pg_lexer::Filter`] turns `sql` into the same codes and spans.
 pub fn tokenize(sql: &str, items: &[&str]) -> Replay {
     let mut tokens = Vec::with_capacity(items.len());
     let mut at = skip_blanks(sql, 0);
@@ -123,7 +126,37 @@ pub fn tokenize(sql: &str, items: &[&str]) -> Replay {
         at = skip_blanks(sql, end);
     }
     assert_eq!(at, sql.len(), "{sql:?}: text left after the last token");
+    assert_lexes_as(sql, &tokens);
     Replay::new(sql, tokens)
+}
+
+/// Panics unless `base_yylex` ([`pg_lexer::Filter`], default settings)
+/// turns `sql` into `tokens` and then end of input. Codes and spans are
+/// compared; values are not, since the replayed tokens carry none.
+fn assert_lexes_as(sql: &str, tokens: &[Token]) {
+    let mut filter = Filter::new(Lexer::new(sql, LexConfig::default()));
+    let mut buf = Vec::new();
+    let mut notices = Vec::new();
+    let mut lexed = Vec::new();
+    loop {
+        let mut sink = Sink {
+            buf: &mut buf,
+            notices: &mut notices,
+        };
+        let t = match filter.next_token(&mut sink) {
+            Ok(t) => t,
+            Err(e) => panic!("{sql:?} does not lex: {e:?}"),
+        };
+        if t.code == 0 {
+            break;
+        }
+        lexed.push((token_name(t.code), t.start, t.end));
+    }
+    let hand: Vec<_> = tokens
+        .iter()
+        .map(|t| (token_name(t.code), t.start, t.end))
+        .collect();
+    assert_eq!(hand, lexed, "{sql:?}: the lexer's tokens differ");
 }
 
 fn skip_blanks(sql: &str, mut at: usize) -> usize {

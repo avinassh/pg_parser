@@ -1,6 +1,7 @@
 //! The LR driver and the recognizer on hand-tokenized input (milestone M1).
 //!
-//! Until the lexer exists (M2), tokens are replayed (`common::tokenize`).
+//! Tokens are replayed (`common::tokenize`), so that each test feeds the
+//! driver an exact stream; `tokenize` checks every stream against the lexer.
 //! Expected verdicts, messages and cursors come from PostgreSQL:
 //! `tests/golden/parse.txt` and the depth measurements cited in
 //! `tests/spec_depth.rs`. `tests/driver_vs_yacc.rs` compares the driver with
