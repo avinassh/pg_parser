@@ -1,0 +1,43 @@
+# PostgreSQL source files vendored at the pin in ../../pins.tsv (paths relative to the PG tree root).
+# One path per line; '#' starts a comment. scripts/vendor-pg.sh fetches exactly these.
+# Add a file here (and re-run the script) instead of copying it by hand.
+COPYRIGHT
+# --- grammar, scanner, lookahead filter (M0, M2, M3)
+src/backend/parser/gram.y
+src/backend/parser/scan.l
+src/backend/parser/parser.c
+src/backend/parser/scansup.c
+src/backend/parser/gramparse.h
+src/include/parser/scanner.h
+src/include/parser/parser.h
+src/include/parser/scansup.h
+src/include/parser/kwlist.h
+# --- keyword lookup (M2)
+src/common/kwlookup.c
+src/include/common/kwlookup.h
+src/common/keywords.c
+src/include/common/keywords.h
+src/tools/PerfectHash.pm
+src/tools/gen_keywordlist.pl
+# --- node definitions and constructors (M3)
+src/include/nodes/parsenodes.h
+src/include/nodes/primnodes.h
+src/include/nodes/value.h
+src/include/nodes/nodes.h
+src/include/nodes/pg_list.h
+src/include/nodes/makefuncs.h
+src/include/nodes/lockoptions.h
+src/backend/nodes/makefuncs.c
+src/backend/nodes/value.c
+src/backend/nodes/list.c
+src/backend/nodes/nodeFuncs.c
+src/backend/nodes/outfuncs.c
+src/backend/nodes/gen_node_support.pl
+src/include/utils/datetime.h
+src/include/datatype/timestamp.h
+# --- errors, encodings, numbers (M2, M4)
+src/backend/utils/errcodes.txt
+src/common/wchar.c
+src/backend/utils/mb/mbutils.c
+src/backend/utils/adt/numutils.c
+src/include/pg_config_manual.h
