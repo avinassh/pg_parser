@@ -16,7 +16,8 @@ use crate::ids::{ListId, Loc, StrId};
 /// (`DefElem.arg`, `A_Expr.rexpr` of `x IN (...)`) or as a list element
 /// (the rows of `VALUES`, `RangeFunction.functions`). `List *` fields hold
 /// a plain [`ListId`]. `NIL` is never wrapped, since `(Node *) NIL` is
-/// NULL: build one with [`crate::Ast::list_node`].
+/// NULL: build one with [`crate::Ast::list_node`], which gives `None` for
+/// NIL, so `list_make1(NIL)` is a list of one NULL element.
 ///
 /// The name and the field follow pg_query.rs's `List { items }`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

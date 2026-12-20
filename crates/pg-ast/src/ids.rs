@@ -38,9 +38,6 @@ impl NodeId {
     pub fn from_raw(raw: u32) -> Option<Self> {
         NonZeroU32::new(raw).map(NodeId)
     }
-
-    /// Fills list slots past a list's length. Never read as a node.
-    pub(crate) const FILLER: NodeId = NodeId(NonZeroU32::MAX);
 }
 
 impl fmt::Debug for NodeId {
