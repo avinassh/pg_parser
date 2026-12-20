@@ -61,9 +61,16 @@ impl StrSpan {
     ///
     /// Always valid UTF-8 for a successfully lexed token (crate docs,
     /// "Encoding"), but returned as bytes so callers decide whether to check.
+    /// A span that does not fit its source or buffer (one from another
+    /// lexer run) gives the empty slice rather than a panic.
     pub fn bytes<'a>(&self, source: &'a str, buf: &'a [u8]) -> &'a [u8] {
-        // TODO(M2): slice `source.as_bytes()` or `buf` (plumbing, no PG logic).
-        unimplemented!("M2: StrSpan::bytes")
+        let (base, start, len) = match *self {
+            StrSpan::Source { start, len } => (source.as_bytes(), start, len),
+            StrSpan::Buffer { start, len } => (buf, start, len),
+        };
+        let start = start as usize;
+        base.get(start..start.saturating_add(len as usize))
+            .unwrap_or(&[])
     }
 }
 
@@ -86,4 +93,34 @@ pub struct Sink<'a> {
     /// filter peeks at token k+1 is pushed before token k reaches the grammar,
     /// as in PostgreSQL.
     pub notices: &'a mut Vec<Notice>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spans_slice_their_storage() {
+        let source = "select 'abc'";
+        let buf = b"xyzw";
+        assert_eq!(
+            StrSpan::Source { start: 8, len: 3 }.bytes(source, buf),
+            b"abc"
+        );
+        assert_eq!(
+            StrSpan::Buffer { start: 1, len: 2 }.bytes(source, buf),
+            b"yz"
+        );
+        assert_eq!(StrSpan::Buffer { start: 4, len: 0 }.bytes(source, buf), b"");
+        // Out of range: empty, not a panic.
+        assert_eq!(StrSpan::Buffer { start: 3, len: 2 }.bytes(source, buf), b"");
+        assert_eq!(
+            StrSpan::Source {
+                start: u32::MAX,
+                len: u32::MAX
+            }
+            .bytes(source, buf),
+            b""
+        );
+    }
 }
