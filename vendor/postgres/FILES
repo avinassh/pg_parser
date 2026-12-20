@@ -32,6 +32,9 @@ src/backend/nodes/value.c
 src/backend/nodes/list.c
 src/backend/nodes/nodeFuncs.c
 src/backend/nodes/outfuncs.c
+# copyObject() and equal(), with their NULL and List cases (pg-ast's walkers)
+src/backend/nodes/copyfuncs.c
+src/backend/nodes/equalfuncs.c
 src/backend/nodes/gen_node_support.pl
 src/include/utils/datetime.h
 src/include/datatype/timestamp.h
