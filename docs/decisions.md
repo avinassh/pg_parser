@@ -462,3 +462,23 @@ that is a TODO(M3) at `StrHeap`'s offset conversion.
 The error text is UNVERIFIED: mcxt.c is not vendored. Confirm it with the
 oracle and a 1 GiB input (M1).
 
+## D26. Errors travel boxed on the hot paths
+
+**Decision.** Everything called per token or per reduction returns
+`PgResult<T> = Result<T, Box<PgError>>` (`pg_lexer::diag`):
+`TokenSource::next_token` and the lexer's rule functions, `Reducer::reduce`,
+the actions and the runtime helpers. Functions that build an error
+(`scanner_yyerror`, `errors::syntax_error`, ...) return a plain `PgError`;
+`?` or `.into()` boxes it. The public entry points return plain values:
+`Parser::recognize` gives `PgError`, `ParseFailure` holds one.
+`actions::PResult` is gone; there is one alias.
+
+**Why.** Measured with the M1 types: `PgError` is 88 bytes, and so is every
+`Result` that holds it inline. Boxed, `PgResult<Slot>` is 16 bytes (returned
+in two registers on x86-64), `PgResult<Token>` 24 (no larger than `Token`)
+and `PgResult<()>` 8. Results cross every action and every token, and the
+prototype, which beat C, boxed its errors too
+(`spike/bisonrust2/rec/src/lex.rs`). Errors are rare (at most one per parse),
+so the allocation costs nothing that matters. Both reviews asked for this
+before M2 and M3 write their bodies (self 5, m2), since changing it later
+touches every lexer function and action. M5 confirms it with measurements.
