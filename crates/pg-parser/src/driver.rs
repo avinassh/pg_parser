@@ -58,11 +58,21 @@ use crate::slot::Slot;
 pub const YYMAXDEPTH: usize = 10_000;
 
 /// Bison's `YYINITDEPTH`. Not observable (Bison doubles the stacks
-/// 200, 400, ..., 6,400, then 10,000); used as the initial `Vec` capacity.
+/// 200, 400, ..., 6,400, then 10,000); the stacks' first size here too.
 pub const YYINITDEPTH: usize = 200;
 
-/// The three parallel stacks (design: "Stacks stay small, parallel and
-/// reused"). Cleared, not dropped, between parses.
+/// The storage of the three parallel stacks (design: "Stacks stay small,
+/// parallel and reused"), kept between parses.
+///
+/// Like yacc.c's arrays, and unlike a `Vec` used as a stack, each vector's
+/// length is the stack's size, not its depth: [`parse`] keeps the depth in
+/// a local and writes in place, so the hot loop neither reads nor writes
+/// the vectors' lengths (pushes and pops through `Vec` cost about 1,000
+/// instructions per statement over the regression corpus). A parse that
+/// needs more room resizes all three as yacc.c does (`YYINITDEPTH`, then
+/// doubling, at most `YYMAXDEPTH`), and the next parse starts with that
+/// size. When a parse ends, the first entries, up to the depth it reached,
+/// hold its stacks; the rest is left from earlier parses.
 #[derive(Default)]
 pub struct Stacks {
     /// State stack (`yyss`); `u16` because PG 18 has 6,502 states.
@@ -71,6 +81,17 @@ pub struct Stacks {
     pub values: Vec<Slot>,
     /// Location stack (`yyls`): byte offsets, -1 for unknown.
     pub locs: Vec<i32>,
+}
+
+impl Stacks {
+    /// Give all three stacks `size` entries (`YYSTACK_RELOCATE`, without
+    /// the copy: `resize` keeps what is there).
+    #[cold]
+    fn resize(&mut self, size: usize) {
+        self.states.resize(size, 0);
+        self.values.resize(size, Slot::UNSET);
+        self.locs.resize(size, -1);
+    }
 }
 
 /// What the driver does on shift and reduce. Implemented by the real action
@@ -157,18 +178,18 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
     if input_len > MAX_INPUT_LEN {
         return Err(input_too_long(input_len).into());
     }
-    let Stacks {
-        states,
-        values,
-        locs,
-    } = stacks;
-    states.clear();
-    values.clear();
-    locs.clear();
-    // yacc.c puts a value and a location below state 0 (`yylsp[0] = yylloc`).
-    // YYLLOC_DEFAULT reads only `Rhs[1..=N]`, so neither is ever used.
-    values.push(Slot::UNSET);
-    locs.push(-1);
+    let size = stacks.states.len();
+    if size < YYINITDEPTH || stacks.values.len() != size || stacks.locs.len() != size {
+        stacks.resize(size.max(YYINITDEPTH));
+    }
+    // `states[..depth]` is the state stack. The value and location stacks
+    // run parallel to it: yacc.c puts a value and a location below state 0
+    // (`yylsp[0] = yylloc`) at index 0, and the value a state was entered
+    // with sits at that state's index. YYLLOC_DEFAULT reads only
+    // `Rhs[1..=N]`, so index 0 is never read.
+    let mut depth = 0usize;
+    stacks.values[0] = Slot::UNSET;
+    stacks.locs[0] = -1;
 
     // `yychar`: the lookahead's symbol kind, `None` for YYEMPTY.
     let mut lookahead: Option<SymbolKind> = None;
@@ -182,75 +203,98 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
         value: TokenValue::None,
     };
     let mut state: StateId = 0;
-    'parse: loop {
-        // yynewstate, yysetstate: the stacks are even again.
-        states.push(state);
-        if states.len() >= YYMAXDEPTH {
-            return Err(errors::memory_exhausted(tokens.source(), &last).into());
-        }
-        if state == G::YYFINAL {
-            return Ok(());
-        }
+    loop {
+        // Slices of the storage, so that the loop keeps their bounds in
+        // registers. They live until the stacks have to grow.
+        let Stacks {
+            states,
+            values,
+            locs,
+        } = &mut *stacks;
+        let (states, values, locs) = (&mut states[..], &mut values[..], &mut locs[..]);
+        'parse: loop {
+            // Room for this push and the shift after it, unless the stacks
+            // are as large as they get: then a push that fills them is
+            // "memory exhausted" before anything else is written.
+            if depth + 1 >= states.len() && states.len() < YYMAXDEPTH {
+                break 'parse;
+            }
+            // yynewstate, yysetstate: the stacks are even again.
+            states[depth] = state;
+            depth += 1;
+            if depth >= YYMAXDEPTH {
+                return Err(errors::memory_exhausted(tokens.source(), &last).into());
+            }
+            if state == G::YYFINAL {
+                return Ok(());
+            }
 
-        // yybackup: decide without a lookahead if the state allows it.
-        let rule: RuleId = 'decide: {
-            let pact = G::pact(state);
-            if pact != G::YYPACT_NINF {
-                let kind = match lookahead {
-                    Some(kind) => kind,
-                    None => {
-                        last = tokens.next_token(&mut reducer.sink())?;
-                        reducer.fetched(&last);
-                        let kind = G::translate(last.code);
-                        lookahead = Some(kind);
-                        kind
+            // yybackup: decide without a lookahead if the state allows it.
+            let rule: RuleId = 'decide: {
+                let pact = G::pact(state);
+                if pact != G::YYPACT_NINF {
+                    let kind = match lookahead {
+                        Some(kind) => kind,
+                        None => {
+                            last = tokens.next_token(&mut reducer.sink())?;
+                            reducer.fetched(&last);
+                            let kind = G::translate(last.code);
+                            lookahead = Some(kind);
+                            kind
+                        }
+                    };
+                    let i = pact + i32::from(kind);
+                    if (0..=G::YYLAST).contains(&i) && G::check(i as usize) == i32::from(kind) {
+                        let action = G::table(i as usize);
+                        if action > 0 {
+                            // Shift. `start` fits in an i32 (checked above).
+                            values[depth] = reducer.shift(&last);
+                            locs[depth] = last.start as i32;
+                            lookahead = None;
+                            state = action as StateId;
+                            continue 'parse;
+                        }
+                        if action == G::YYTABLE_NINF {
+                            return Err(errors::syntax_error(tokens.source(), &last).into());
+                        }
+                        break 'decide (-action) as RuleId;
                     }
-                };
-                let i = pact + i32::from(kind);
-                if (0..=G::YYLAST).contains(&i) && G::check(i as usize) == i32::from(kind) {
-                    let action = G::table(i as usize);
-                    if action > 0 {
-                        // Shift. `start` fits in an i32 (checked above).
-                        values.push(reducer.shift(&last));
-                        locs.push(last.start as i32);
-                        lookahead = None;
-                        state = action as StateId;
-                        continue 'parse;
-                    }
-                    if action == G::YYTABLE_NINF {
-                        return Err(errors::syntax_error(tokens.source(), &last).into());
-                    }
-                    break 'decide (-action) as RuleId;
                 }
-            }
-            // yydefault
-            match G::defact(state) {
-                0 => return Err(errors::syntax_error(tokens.source(), &last).into()),
-                rule => rule,
-            }
-        };
+                // yydefault
+                match G::defact(state) {
+                    0 => return Err(errors::syntax_error(tokens.source(), &last).into()),
+                    rule => rule,
+                }
+            };
 
-        // yyreduce
-        let len = usize::from(G::r2(rule));
-        let base = states.len() - len;
-        // YYLLOC_DEFAULT (gram.y L72-L83): the first right-hand-side location
-        // that is not -1; -1 for an empty right-hand side.
-        let loc = locs[base..].iter().copied().find(|&l| l >= 0).unwrap_or(-1);
-        let value = reducer.reduce(rule, &values[base..], &locs[base..], loc)?;
-        states.truncate(base);
-        values.truncate(base);
-        locs.truncate(base);
-        values.push(value);
-        locs.push(loc);
+            // yyreduce: the right-hand side is the top `len` entries, and
+            // the value and location of `$$` take the place of `$1`'s.
+            let base = depth - usize::from(G::r2(rule));
+            let rhs_locs = &locs[base..depth];
+            // YYLLOC_DEFAULT (gram.y L72-L83): the first right-hand-side
+            // location that is not -1; -1 for an empty right-hand side.
+            let loc = match rhs_locs.first() {
+                Some(&first) if first >= 0 => first,
+                _ => rhs_locs.iter().copied().find(|&l| l >= 0).unwrap_or(-1),
+            };
+            let value = reducer.reduce(rule, &values[base..depth], rhs_locs, loc)?;
+            values[base] = value;
+            locs[base] = loc;
+            depth = base;
 
-        // Goto on the left-hand side from the state below the right-hand side.
-        let nterm = G::r1(rule) - G::YYNTOKENS;
-        let below = states[base - 1];
-        let i = G::pgoto(nterm) + i32::from(below);
-        state = if (0..=G::YYLAST).contains(&i) && G::check(i as usize) == i32::from(below) {
-            G::table(i as usize) as StateId
-        } else {
-            G::defgoto(nterm)
-        };
+            // Goto on the left-hand side from the state below the right-hand side.
+            let nterm = G::r1(rule) - G::YYNTOKENS;
+            let below = states[base - 1];
+            let i = G::pgoto(nterm) + i32::from(below);
+            state = if (0..=G::YYLAST).contains(&i) && G::check(i as usize) == i32::from(below) {
+                G::table(i as usize) as StateId
+            } else {
+                G::defgoto(nterm)
+            };
+        }
+        // yacc.c's yyexhaustedlab is checked above; below YYMAXDEPTH the
+        // stacks double, up to it, and the push happens on the next pass.
+        let size = stacks.states.len();
+        stacks.resize((2 * size).min(YYMAXDEPTH));
     }
 }
