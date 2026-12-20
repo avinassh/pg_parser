@@ -45,6 +45,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use pg_grammar_tables::{RuleId, StateId, SymbolKind};
+use pg_parser::driver::YYMAXDEPTH;
 
 use super::automaton::{Act, Automaton};
 use super::derive::{
@@ -62,6 +63,9 @@ pub enum Target {
     Action(StateId, Option<SymbolKind>),
     /// Spell one token another way.
     Variant(Variant),
+    /// Repeat a cycle of the automaton that starts in this state this many
+    /// times, close to the depth at which the stack is exhausted.
+    Depth(StateId, u32),
 }
 
 /// One generated statement.
@@ -88,6 +92,21 @@ pub enum Set {
     /// conflict and every default reduction; then every rule the actions
     /// missed, and the variants.
     Actions,
+    /// For each short cycle of the automaton that nests, the two sentences
+    /// on either side of `YYMAXDEPTH`: the deepest the tables accept, and
+    /// one more repetition, which exhausts the stack.
+    Depth,
+}
+
+impl Set {
+    /// The name `--set` takes.
+    pub fn name(self) -> &'static str {
+        match self {
+            Set::Rules => "rules",
+            Set::Actions => "actions",
+            Set::Depth => "depth",
+        }
+    }
 }
 
 /// Why a target has no sentence that the automaton accepts.
@@ -182,6 +201,13 @@ type Outcome = Result<Sentence, (Miss, Option<Sentence>)>;
 /// For each rule, its plans: cost, the state that reduces it, symbols.
 type Candidates = BTreeMap<RuleId, Vec<(u32, StateId, Vec<SymbolKind>)>>;
 
+/// A sentence that repeats a cycle, replayed (`Generator::around_the_limit`).
+struct Pumped<'a> {
+    tokens: Vec<SymbolKind>,
+    m: Machine<'a>,
+    accepted: bool,
+}
+
 impl<'a> Generator<'a> {
     pub fn new(a: &'a Automaton) -> Result<Self, String> {
         let r = Renderer::new(a)?;
@@ -206,6 +232,10 @@ impl<'a> Generator<'a> {
     /// Generates the set, deterministically, in target order.
     pub fn generate(&self, set: Set) -> Generated {
         let mut out = Generated::default();
+        if set == Set::Depth {
+            out.sentences = self.depth_sentences();
+            return out;
+        }
         let mut covered = vec![false; usize::from(self.a.nrules()) + 1];
         if set == Set::Actions {
             for target in self.action_targets() {
@@ -854,6 +884,147 @@ impl<'a> Generator<'a> {
         self.sentence(Target::Variant(v), s.tokens.clone(), true, Some((at, v)))
     }
 
+    /// The cycles of one or two transitions, each from the state with the
+    /// cheapest path, and for each that nests, the two sentences around
+    /// the depth limit (module docs of `sentences`, `Set::Depth`).
+    fn depth_sentences(&self) -> Vec<Sentence> {
+        let a = self.a;
+        // The transitions (state, target) by their symbol, which is the
+        // target's accessing symbol. `$end` and empty yields cannot repeat.
+        let mut edges: BTreeMap<(StateId, StateId), SymbolKind> = BTreeMap::new();
+        for s in (0..a.nstates()).filter(|&s| self.paths.dist(s).is_some()) {
+            let shifts = a.row(s).iter().filter_map(|&(t, act)| match act {
+                Act::Shift(n) => Some((t, n)),
+                _ => None,
+            });
+            for (x, n) in shifts.chain(a.gotos(s).iter().copied()) {
+                if x == 0 || self.y.cost(x) == 0 || (a.is_terminal(x) && self.r.text(x).is_none()) {
+                    continue;
+                }
+                edges.insert((s, n), x);
+            }
+        }
+        // One state per cycle, the one with the cheapest path.
+        let mut cycles: BTreeMap<Vec<SymbolKind>, (u32, StateId)> = BTreeMap::new();
+        for (&(s, n), &x) in &edges {
+            let cycle = if s == n {
+                vec![x]
+            } else if let Some(&back) = edges.get(&(n, s)) {
+                vec![x, back]
+            } else {
+                continue;
+            };
+            let Some(dist) = self.paths.dist(s) else {
+                continue;
+            };
+            let slot = cycles.entry(cycle).or_insert((dist, s));
+            if (dist, s) < *slot {
+                *slot = (dist, s);
+            }
+        }
+        let mut order: Vec<(u32, u32, StateId, Vec<SymbolKind>)> = cycles
+            .into_iter()
+            .map(|(cycle, (dist, s))| (self.y.cost_of(&cycle), dist, s, cycle))
+            .collect();
+        order.sort();
+        let mut out = Vec::new();
+        for (_, _, state, cycle) in order {
+            if let Some((below, at)) = self.around_the_limit(state, &cycle) {
+                out.push(below);
+                out.push(at);
+            }
+        }
+        out
+    }
+
+    /// `path(state) cycle^n complete(S)` for the `n` at which the stack is
+    /// first exhausted, and for `n - 1`, if the replay accepts the latter
+    /// and the depth grows with `n`.
+    ///
+    /// ```text
+    /// n:          10    20        ...  n-1          n
+    /// max depth:  d10   d20            < YYMAXDEPTH  >= YYMAXDEPTH
+    ///             \_slope_/  n = 10 + (YYMAXDEPTH - d10) * 10 / slope, then
+    ///                       step by one until n-1 fits and n does not
+    /// ```
+    ///
+    /// Completing a stack 10,000 deep is the slow part (about 20 ms), so a
+    /// repetition count is completed only once its prefix fits.
+    fn around_the_limit(
+        &self,
+        state: StateId,
+        cycle: &[SymbolKind],
+    ) -> Option<(Sentence, Sentence)> {
+        let (_, path) = self.paths.path(state)?;
+        let pumped = |n: u32| -> Option<Pumped<'a>> {
+            let mut symbols = path.clone();
+            for _ in 0..n {
+                symbols.extend_from_slice(cycle);
+            }
+            let mut tokens = self.expand(&symbols).tokens;
+            let mut m = Machine::new(self.a);
+            for &t in &tokens {
+                if m.feed(t) != Step::Shifted {
+                    // Exhausted (or rejected) before the completion.
+                    return m.exhausted.then_some(Pumped {
+                        tokens,
+                        m,
+                        accepted: false,
+                    });
+                }
+            }
+            let rest = complete(self.a, &self.y, m.stack())?;
+            tokens.extend(self.expand(&rest).tokens);
+            let mut m = Machine::new(self.a);
+            let accepted = m.run(&tokens);
+            Some(Pumped {
+                tokens,
+                m,
+                accepted,
+            })
+        };
+        let filtered = |p: &Pumped<'_>| self.r.filter_ok(&p.tokens, None);
+        // A cycle through a token only the filter makes (`NOT_LA NOT_LA`)
+        // has no text.
+        let p10 = pumped(10)?;
+        if !filtered(&p10) {
+            return None;
+        }
+        let d10 = p10.m.max_depth;
+        let slope = pumped(20)?.m.max_depth.checked_sub(d10)?;
+        if slope < 10 {
+            return None;
+        }
+        let missing = YYMAXDEPTH.saturating_sub(d10) * 10;
+        let mut n = 10 + u32::try_from(missing.div_ceil(slope)).ok()?;
+        let mut at = pumped(n)?;
+        let mut tries = 0;
+        let below = loop {
+            tries += 1;
+            if tries > 16 {
+                return None;
+            }
+            if !at.m.exhausted {
+                n += 1;
+                at = pumped(n)?;
+                continue;
+            }
+            let below = pumped(n.checked_sub(1)?)?;
+            if !below.m.exhausted {
+                break below;
+            }
+            n -= 1;
+            at = below;
+        };
+        if !below.accepted || !filtered(&below) || !filtered(&at) {
+            return None;
+        }
+        Some((
+            self.sentence(Target::Depth(state, n - 1), below.tokens, true, None)?,
+            self.sentence(Target::Depth(state, n), at.tokens, false, None)?,
+        ))
+    }
+
     fn sentence(
         &self,
         target: Target,
@@ -1019,5 +1190,26 @@ mod tests {
             Err((miss, _)) => panic!("{miss:?}"),
             Ok(s) => panic!("accepted: {}", s.sql),
         }
+    }
+
+    /// The cycle `'('` from the state after a leading `(`: as many
+    /// parentheses around `select` as the stack holds, then one more. The
+    /// oracle gives the same verdicts, the second with "memory exhausted"
+    /// (`sentences --set depth --check`).
+    #[test]
+    fn depth_sentences_straddle_the_limit() {
+        let a = gram_y();
+        let g = Generator::new(a).unwrap();
+        let k = |name: &str| a.symbol(name).unwrap();
+        let mut m = Machine::new(a);
+        assert_eq!(m.feed(k("'('")), Step::Shifted);
+        let state = *m.stack().last().unwrap();
+        let (below, at) = g.around_the_limit(state, &[k("'('")]).unwrap();
+        assert_eq!(below.target, Target::Depth(state, 9_988));
+        assert_eq!(at.target, Target::Depth(state, 9_989));
+        assert!(below.accept && !at.accept);
+        let wrapped = |n: usize| format!("{}select{}", "( ".repeat(n), " )".repeat(n));
+        assert_eq!(below.sql, wrapped(9_989));
+        assert_eq!(at.sql, wrapped(9_990));
     }
 }

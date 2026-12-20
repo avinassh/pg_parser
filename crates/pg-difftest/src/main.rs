@@ -12,7 +12,7 @@
 //! | `golden` | M1 | check the golden files of `pg-lexer` and `pg-parser` against the oracle, or write their expected lines from it (`--write`) |
 //! | `lexcheck` | M2 | token streams of `pg-lexer` vs the oracle (`core_yylex` and `base_yylex`) |
 //! | `check` | M3/M4 | full parse vs baseline at levels L0-L3 (`--level`), honouring `known-differences.tsv` |
-//! | `sentences` | M3 | generate the automaton-derived sentence corpus: one short statement per rule (`--set rules`), or per (state, lookahead) action, resolved conflicts included (`--set actions`); `--out` writes it, `--check` runs it through the oracle and our driver |
+//! | `sentences` | M3 | generate the automaton-derived sentence corpus: one short statement per rule (`--set rules`), per (state, lookahead) action, resolved conflicts included (`--set actions`), or on either side of the stack's depth limit for each nesting cycle (`--set depth`); `--out` writes it, `--check` runs it through the oracle and our driver |
 //! | `coverage` | M3 | rule, action-arm and ereport-site coverage; fails if any set shrinks vs the checked-in counts |
 //! | `bench` | M5 | same-run ratio against the C parser: rotated order, report median and p25-p75 |
 //! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, depth limits) with a real server built from the same commit; not written yet |

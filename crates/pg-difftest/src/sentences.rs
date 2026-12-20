@@ -1,7 +1,7 @@
 //! `sentences`: generate test statements from the automaton itself.
 //!
 //! ```text
-//! cargo run -p pg-difftest -- sentences [--set rules|actions] [--out FILE|-] [--check]
+//! cargo run -p pg-difftest -- sentences [--set rules|actions|depth] [--out FILE|-] [--check]
 //! ```
 //!
 //! Because the parser *is* Bison's automaton, the best generator is the
@@ -36,6 +36,13 @@
 //!   filter decided the token before them (`Miss::Unlexable`: anything
 //!   but `BETWEEN`, `IN`, ... after `NOT_LA`), and 16 only rejected
 //!   sentences reach (`WITH_LA` in role and database options).
+//! * `depth`: the stack limit (`YYMAXDEPTH`, 10,000 states). For each
+//!   cycle of one or two transitions that leaves the stack deeper on
+//!   every turn (`(`, `-`, `not`, `case`, `x [`, `+ (`, ...), the deepest
+//!   sentence the tables accept, and the same with one more turn, which
+//!   exhausts the stack ("memory exhausted at or near ..."). The count is
+//!   estimated from two short replays, then settled by replaying around
+//!   it. For PG 18: 111 cycles, 222 statements of 20 KB to 250 KB.
 //!
 //! The parse modes are covered by parsing in the mode rather than writing
 //! its token: a sentence that starts with `MODE_TYPE_NAME` is the rest of
@@ -60,8 +67,9 @@
 //! `plpgsql_assign1`..`3`; `expect` is what gram.y's automaton does with
 //! the tokens (an action may still reject an accepted statement);
 //! `target` says what the sentence was made for (`rule N`,
-//! `state N <lookahead>`, `state N default`, or `variant <name>`). The SQL
-//! never contains a tab or a newline, and may be empty (rule 2,
+//! `state N <lookahead>`, `state N default`, `variant <name>`, or
+//! `depth N xK`: the path to state N, then K turns of a cycle from it).
+//! The SQL never contains a tab or a newline, and may be empty (rule 2,
 //! `parse_toplevel: stmtmulti` with an empty statement). Other commands
 //! can take the same records in memory from [`corpus`].
 //!
@@ -69,11 +77,12 @@
 //!
 //! The sentences are a pure function of the generated tables, kwlist.h and
 //! this code, and are quick to derive (`rules`: 0.2 s in a release build,
-//! 3 s in a debug one; `actions`: 5 s in a release build), so they are
-//! generated when needed rather than checked in. Nothing then has to be
-//! kept fresh: `cargo xtask check-fresh` already guards the tables, and a
-//! checked-in copy could only be regenerated with this code anyway, never
-//! with the oracle, whose verdicts belong in a baseline instead.
+//! 3 s in a debug one; `actions` and `depth`: about 5 s in a release
+//! build), so they are generated when needed rather than checked in.
+//! Nothing then has to be kept fresh: `cargo xtask check-fresh` already
+//! guards the tables, and a checked-in copy could only be regenerated with
+//! this code anyway, never with the oracle, whose verdicts belong in a
+//! baseline instead.
 //!
 //! ## `--check`
 //!
@@ -167,9 +176,10 @@ pub fn run(args: &[String]) -> super::CmdResult {
                 set = match it.next().map(String::as_str) {
                     Some("rules") => Set::Rules,
                     Some("actions") => Set::Actions,
+                    Some("depth") => Set::Depth,
                     other => {
                         return Err(format!(
-                            "sentences: --set takes rules or actions, not {other:?}"
+                            "sentences: --set takes rules, actions or depth, not {other:?}"
                         ));
                     }
                 }
@@ -222,7 +232,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
     #[cfg(not(feature = "oracle"))]
     let report = validate::without_oracle(&a, sentences);
     let mut text = String::new();
-    let failed = describe(&a, sentences, &report, &mut text);
+    let failed = describe(&a, set, sentences, &report, &mut text);
     let _ = writeln!(text, "checked in {:.2?}", started.elapsed());
     if out.as_deref() == Some("-") {
         eprint!("{text}");
@@ -252,10 +262,7 @@ fn summarize(g: &Generator<'_>, set: Set, generated: &generate::Generated, out: 
         out,
         "sentences ({}): {} statements, {} the automaton rejects, {} other spellings; \
          by mode: {}",
-        match set {
-            Set::Rules => "rules",
-            Set::Actions => "actions",
-        },
+        set.name(),
         sentences.len(),
         rejects,
         variants,
@@ -307,6 +314,7 @@ fn summarize(g: &Generator<'_>, set: Set, generated: &generate::Generated, out: 
 /// The check's numbers, and whether it failed.
 fn describe(
     a: &Automaton,
+    set: Set,
     sentences: &[Sentence],
     report: &validate::Report,
     out: &mut String,
@@ -343,10 +351,10 @@ fn describe(
             let first = &sentences[which[0]];
             let _ = writeln!(
                 out,
-                "    {} x {message}: e.g. {} {:?}",
+                "    {} x {message}: e.g. {} {}",
                 which.len(),
                 first.mode.name(),
-                first.sql
+                shown(&first.sql)
             );
         }
         if errors.len() > LIST {
@@ -373,8 +381,11 @@ fn describe(
         usize::from(a.nrules()) - 1 - unreduced.len(),
         usize::from(a.nrules()) - 1
     );
-    for (rule, signature) in unreduced.iter().take(LIST) {
-        let _ = writeln!(out, "    not reduced: rule {rule} {signature}");
+    // The depth set does not aim at coverage.
+    if set != Set::Depth {
+        for (rule, signature) in unreduced.iter().take(LIST) {
+            let _ = writeln!(out, "    not reduced: rule {rule} {signature}");
+        }
     }
     let mut failed = false;
     let lists = [
@@ -394,15 +405,50 @@ fn describe(
             let s = &sentences[*n];
             let _ = writeln!(
                 out,
-                "    {} {:?} [{}]: {why}\n      intended {}",
+                "    {} {} [{}]: {}\n      intended {}",
                 s.mode.name(),
-                s.sql,
+                shown(&s.sql),
                 target_text(a, s.target),
-                validate::names(a, &s.tokens)
+                brief(why),
+                brief(&validate::names(a, &s.tokens))
             );
         }
     }
     failed
+}
+
+/// The head and the tail of a text too long for the summary (the depth
+/// set's statements).
+fn cut(text: &str) -> Option<(&str, &str)> {
+    const MAX: usize = 160;
+    if text.len() <= MAX {
+        return None;
+    }
+    let mut head = MAX / 2;
+    while !text.is_char_boundary(head) {
+        head -= 1;
+    }
+    let mut tail = text.len() - MAX / 2;
+    while !text.is_char_boundary(tail) {
+        tail += 1;
+    }
+    Some((&text[..head], &text[tail..]))
+}
+
+/// A statement for the summary, quoted.
+fn shown(text: &str) -> String {
+    match cut(text) {
+        None => format!("{text:?}"),
+        Some((head, tail)) => format!("{head:?} ... {tail:?} ({} bytes)", text.len()),
+    }
+}
+
+/// Other text for the summary.
+fn brief(text: &str) -> String {
+    match cut(text) {
+        None => text.to_string(),
+        Some((head, tail)) => format!("{head} ... {tail} ({} bytes)", text.len()),
+    }
 }
 
 #[cfg(feature = "oracle")]
@@ -422,10 +468,7 @@ fn records(a: &Automaton, set: Set, sentences: &[Sentence]) -> String {
         out,
         "# pg-difftest sentences --set {}: {} statements derived from gram.y's automaton\n\
          # ({}, Bison {}). Columns: mode, expect, target, sql (tab-separated).",
-        match set {
-            Set::Rules => "rules",
-            Set::Actions => "actions",
-        },
+        set.name(),
         sentences.len(),
         Pg18::SOURCE,
         Pg18::BISON_VERSION
@@ -450,6 +493,7 @@ fn target_text(a: &Automaton, target: Target) -> String {
         Target::Action(state, Some(t)) => format!("state {state} {}", a.name(t)),
         Target::Action(state, None) => format!("state {state} default"),
         Target::Variant(v) => format!("variant {v:?}"),
+        Target::Depth(state, n) => format!("depth {state} x{n}"),
     }
 }
 
