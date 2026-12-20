@@ -240,8 +240,8 @@ fn assert_exhausted(mut replay: Replay, near: &str, cursor: i32) {
 }
 
 // The thresholds are Bison 3.8.2's (spike/probe/depth_bison382_noact.txt);
-// the "at or near" text and cursors were observed through libpg_query and
-// are UNVERIFIED against vanilla PostgreSQL (tests/spec_depth.rs).
+// the thresholds, the "at or near" text and the cursors are vanilla
+// PostgreSQL's too (crates/pg-oracle/tests/depth.rs).
 
 #[test]
 fn parentheses_exhaust_at_9994() {

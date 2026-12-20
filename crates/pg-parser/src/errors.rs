@@ -31,11 +31,10 @@ pub fn syntax_error(source: &str, la: &Token) -> PgError {
 /// fetched token (Bison's `yylloc`), e.g. `memory exhausted at or near ")"`.
 ///
 /// yacc.c reports it at `yyexhaustedlab` through the same `yyerror`, so the
-/// text comes from `scanner_yyerror` too. Observed through libpg_query
-/// (`spike/probe/depth_libpg_query.txt`, same thresholds as stock Bison
-/// 3.8.2): 9,994 parentheses give `at or near ")"` at the first `)`; 9,996
-/// give `"1"`; 9,997 and more give `"("`. TODO(M1): confirm the text and
-/// cursor against the vanilla oracle (`tests/spec_depth.rs`).
+/// text comes from `scanner_yyerror` too. 9,994 parentheses give
+/// `at or near ")"` at the first `)`; 9,996 give `"1"`; 9,997 and more give
+/// `"("`. Confirmed against vanilla PostgreSQL, through both `raw_parser`
+/// and the action-free automaton (`crates/pg-oracle/tests/depth.rs`).
 pub fn memory_exhausted(source: &str, last_fetched: &Token) -> PgError {
     scanner_yyerror(
         source,

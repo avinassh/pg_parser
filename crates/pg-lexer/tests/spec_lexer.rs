@@ -1,11 +1,11 @@
-//! Lexer behaviour the golden files cannot hold.
+//! Lexer behaviour the golden files cannot hold yet: NOTICEs and WARNINGs,
+//! settings other than PostgreSQL's defaults, and input with a NUL.
 //!
-//! The golden files come from a probe linked against libpg_query, which
-//! patches the scanner and drops NOTICEs and WARNINGs. The cases below are
-//! derived from the vanilla PG 18 source instead (file and line in each
-//! test) and are marked **UNVERIFIED** until `pg-oracle` (vanilla PostgreSQL)
-//! confirms them: TODO(M2) run each through `pg-oracle`'s lexer entry point,
-//! then move it into a golden file and delete it here.
+//! Each case was derived from the vanilla PG 18 source (file and line in
+//! each test) and has been confirmed against `pg-oracle`, which runs the
+//! same inputs in `crates/pg-oracle/tests/lex.rs` (`mod spec_lexer`); keep
+//! the two in step. TODO(M2): move these into golden files once the format
+//! has NOTICEs and settings (`pg_lexer::dump`), then delete them here.
 //!
 //! All are ignored until the lexer exists (milestone M2).
 
@@ -32,7 +32,7 @@ fn lex_all(src: &str, cfg: LexConfig) -> (String, Vec<pg_lexer::Notice>) {
 
 /// scansup.c `truncate_identifier` L93-L105: identifiers of NAMEDATALEN
 /// (64) bytes or more are clipped to 63 bytes at a character boundary and a
-/// NOTICE without position is raised. UNVERIFIED (the probe drops notices).
+/// NOTICE without position is raised.
 #[test]
 #[ignore = "M2: lexer not implemented"]
 fn long_identifier_is_truncated_with_notice() {
@@ -66,7 +66,7 @@ fn long_identifier_is_truncated_with_notice() {
 
 /// scan.l L1418-L1460: with `standard_conforming_strings = off`, a plain
 /// `'...'` is lexed as an escape string and the first escape raises one
-/// WARNING 22P06 positioned at the string start. UNVERIFIED.
+/// WARNING 22P06 positioned at the string start.
 #[test]
 #[ignore = "M2: lexer not implemented"]
 fn scs_off_escapes_warn_once() {
@@ -115,7 +115,7 @@ fn scs_off_escapes_warn_once() {
 
 /// scan.l L706-L720: `\'` in an escape string is an ERROR when
 /// `backslash_quote = off`. With `safe_encoding` (the default) it is allowed
-/// because UTF-8 is not a client-only encoding. UNVERIFIED.
+/// because UTF-8 is not a client-only encoding.
 #[test]
 #[ignore = "M2: lexer not implemented"]
 fn backslash_quote_off_rejects_backslash_quote() {
@@ -134,7 +134,6 @@ fn backslash_quote_off_rejects_backslash_quote() {
 }
 
 /// scan.l L545-L572 `{xusstart}`: U&'' needs standard_conforming_strings.
-/// UNVERIFIED.
 #[test]
 #[ignore = "M2: lexer not implemented"]
 fn unicode_string_requires_scs() {

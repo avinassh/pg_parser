@@ -17,9 +17,9 @@
 //! exhausts at 9,996. libpg_query (Bison 2.3 gram.c) agrees exactly
 //! (`spike/probe/depth_libpg_query.txt`).
 //!
-//! Error text and cursor come from libpg_query and are **UNVERIFIED** against
-//! vanilla PostgreSQL. TODO(M1): confirm them with `pg-oracle` and drop this
-//! note.
+//! Vanilla PostgreSQL gives the same thresholds, error texts and cursors,
+//! through both `raw_parser` and the action-free automaton:
+//! `crates/pg-oracle/tests/depth.rs` checks them against the oracle.
 //!
 //! These tests go through [`parse`], so they wait for the lexer (M2) and the
 //! actions (M3). The driver alone already meets the same thresholds, texts
