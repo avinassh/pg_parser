@@ -52,14 +52,14 @@ working around it.
    |---|---|
    | `crates/pg-grammar-tables/generated/` | `cargo xtask gen-grammar --pg 18` (M0, done) |
    | `crates/pg-lexer/src/generated/` | `cargo xtask gen-keywords --pg 18` (M2) |
-   | `crates/pg-ast/generated/` | `cargo xtask gen-ast --pg 18` (M3) |
+   | `crates/pg-ast/generated/` | `cargo xtask gen-ast --pg 18` (M3, done) |
    | `crates/pg-node-text/generated/` | `cargo xtask gen-node-text --pg 18` (M3) |
    | `crates/pg-parser/src/actions/generated/` | `cargo xtask gen-actions --pg 18` (M3) |
    | `vendor/postgres/` | `cargo xtask vendor --pg 18`, after editing `vendor/postgres/FILES` or `pins.tsv` (needs network) |
 
-   Only `gen-grammar` exists so far. Until the others do, their output is a
-   hand-written stand-in marked `PLACEHOLDER(Mx)`, which you may edit and
-   which the generator will replace. The `README.md` files inside
+   `gen-grammar` and `gen-ast` exist so far. Until the others do, their
+   output is a hand-written stand-in marked `PLACEHOLDER(Mx)`, which you may
+   edit and which the generator will replace. The `README.md` files inside
    `generated/` folders are hand-written. `spike/` is frozen: read it and
    port from it, but do not change it or import it.
 5. **No recursion over the input or over trees.** A tree is as deep as its
@@ -261,8 +261,8 @@ These need nothing that is unbuilt:
 | Split psql scripts into statements as psql does | M1 | `crates/pg-psql-split/src/lib.rs` | the 3 ignored tests in `crates/pg-psql-split/tests/spec_split.rs` |
 | `recognizer-check`: replay the oracle's filtered tokens (`pg_oracle::lex`) through `Parser::recognize` and compare with `pg_oracle::recognize` | M1 | `crates/pg-difftest/src/check.rs` | agreement on the golden inputs and on statements you add; then on the corpus once it exists |
 | The oracle subprocess pool, so that a crash inside PostgreSQL is "not comparable" instead of the end of the run (decision D22) | M1 | `crates/pg-difftest/src/` | a test that sends the 2,500,000-term `exprLocation` case from decision D27, which aborts the oracle, and sees the run go on |
-| Iterative walkers, then `ParseOutput::max_depth` and `Ast::copy_subtree` (C `copyObject`) on top of them. The arena, list pool and string heap are done (decision D19) | M3 | `crates/pg-ast/src/{walk,ast}.rs`, `crates/pg-parser/src/lib.rs` | unit tests you add on hand-built trees; nothing may recurse (decision D21) |
-| Parser for the C headers the generators read | M3 | `xtask/src/c_header.rs` | unit tests on the vendored headers |
+| `gen-node-text`: the `nodeToStringWithLocations` writer, generated from `pg_ast::NODES` and `gen_ast::Model`, plus the hand-written `_outA_Expr`, `_outBoolExpr`, `_outA_Const`, value nodes and lists | M3 | `xtask/src/gen_node_text.rs`, `crates/pg-node-text/` | trees whose expected text the oracle prints for the SQL that builds them; nothing may recurse |
+| `gen-actions`: the template translator from `actions.manifest` to Rust, over `gen_ast::Model` | M3 | `xtask/src/gen_actions.rs`, `crates/pg-parser/src/actions/` | the generated code compiles within decision D24's budget; trees need the lexer (M2) |
 | Lexer helpers: Unicode escapes, identifier downcasing and truncation, character classes, integer parsing, and the rest of the encoding checks. `PgError::cursor`, `errposition`, `scanner_yyerror`, `utf8_mblen`, `char_count` and the invalid-byte-sequence report are done | M2 | `crates/pg-lexer/src/{encoding,uescape,idents,classes,numbers}.rs` (only the free functions) | unit tests that cite scan.l, scansup.c, mbutils.c and wchar.c, reusing expected lines from the golden files where they apply (they include multibyte cursors) |
 | The keyword table: `gen-keywords`, with PostgreSQL's perfect hash | M2 | `xtask/src/gen_keywords.rs`, `crates/pg-lexer/src/{keywords.rs,generated/}` | unit tests against `kwlist.h`; the token codes come from `pg_grammar_tables::pg18::tok` |
 | The lexer and the filter (`core_yylex`, `base_yylex`), after the helpers and keywords | M2 | the rest of `crates/pg-lexer/src/` | the ignored tests in `crates/pg-lexer/tests/golden.rs` and `tests/spec_lexer.rs` |
@@ -271,8 +271,8 @@ Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when the M1 oracle was finished, on
-2026-12-20. To recount, run the `grep` commands under
+Counts are a snapshot taken when the M3 node types and walkers were
+finished, on 2026-12-20. To recount, run the `grep` commands under
 [Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
@@ -280,7 +280,7 @@ Counts are a snapshot taken when the M1 oracle was finished, on
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
 | M1 | 10 | 4 | 3 | `pg-psql-split`, `pg-difftest` (`corpus`, `baseline`, `recognizer-check`, the subprocess pool), CI's `recognizer-check` step; the driver and the oracle are done |
 | M2 | 41 | 41 | 8 | `pg-lexer` (all but the helpers listed as done above), `xtask/src/gen_keywords.rs`, `pg-difftest lexcheck`, `fuzz/fuzz_targets/lex.rs` |
-| M3 | 45 | 41 | 6 | `pg-ast` (walkers, `copy_subtree`, generated nodes), `pg-node-text`, `pg-parser` (`actions/`, `runtime/`, `coverage.rs`, `Parser::parse`, `max_depth`, `stmt_spans`, `errors::action_error`), `xtask` (`gen_ast`, `gen_node_text`, `gen_actions`, `c_header`), `pg-difftest` (`check`, `sentences`, `coverage`), fuzz `parse` and `diff` |
+| M3 | 33 | 32 | 6 | `pg-node-text`, `pg-parser` (`actions/`, `runtime/`, `coverage.rs`, `Parser::parse`, `errors::action_error`), `xtask` (`gen_node_text`, `gen_actions`), `pg-difftest` (`check`, `sentences`, `coverage`), fuzz `parse` and `diff`, `pg-ast/src/strs.rs` (strings the actions add); node types, walkers, `copy_subtree`, `max_depth` and `stmt_spans` are done |
 | M4 | 5 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, `pg-difftest server-check` (decision D22) |
 | M5 | 4 | 1 | 0 | `pg-difftest bench`, token layout, filter |
 | M6 | 2 | 0 | 0 | `pg-ast/src/view.rs` (`NodeRef`), license in `Cargo.toml`; decision D20 lists the rest of what turso uses |
@@ -386,8 +386,11 @@ crates/
                             rule family, keywords.rs, diag.rs (PgError, Notice), dump.rs (golden format)
     tests/golden/           token-stream golden files (from the oracle; `pg-difftest golden`)
     tests/spec_lexer.rs     behaviours the golden format cannot hold yet, confirmed by the oracle
-  pg-ast/                   ids.rs, values.rs, list.rs, strs.rs, ast.rs (done, but copy_subtree);
-                            walk.rs (stubs); pg18.rs placeholder node enum; view.rs (NodeRef, M6)
+  pg-ast/                   ids.rs, values.rs (value nodes, A_Const, List), list.rs, strs.rs, ast.rs,
+                            walk.rs (iterative children, equal, copy, depth), meta.rs (done);
+                            pg18.rs wraps the generated modules; view.rs (NodeRef, M6)
+    generated/pg18/         nodes.rs, enums.rs, node_enum.rs, children.rs, equal.rs, meta.rs from
+                            gen-ast; README.md describes them
     tests/alloc_reuse.rs    a recycled arena allocates nothing
   pg-parser/                lib.rs (API), driver.rs (yyparse, done), slot.rs (done), errors.rs, context.rs,
                             actions/ (dispatch, generated/, hand/ by statement class),
@@ -406,9 +409,10 @@ crates/
   pg-difftest/              golden (done), corpus, baseline, recognizer-check, lexcheck, check,
                             sentences, coverage, bench
   alloc-count/              dev-only counting global allocator for allocation tests
-xtask/                      generators (gen_*.rs; gen_grammar.rs done), skeleton/rust.m4 (done),
-                            fresh.rs (check-fresh, done for gen-grammar), bison.rs, vendored.rs,
-                            sha256.rs, tmp.rs, pin.rs; c_header.rs (M3)
+xtask/                      generators (gen_*.rs; gen_grammar.rs and gen_ast.rs done), c_header.rs
+                            (reads node headers as gen_node_support.pl does, done), skeleton/rust.m4
+                            (done), fresh.rs (check-fresh, done for gen-grammar and gen-ast),
+                            bison.rs, vendored.rs, sha256.rs, tmp.rs, pin.rs
 fuzz/                       cargo-fuzz targets: lex, parse, diff
 spike/                      frozen prototype; README.md maps each file to where it goes
 docs/                       design.md, decisions.md, research/, reviews/
@@ -471,11 +475,10 @@ finished, you can narrow it to the modules that still have stubs.
 
 | Crate | File | Allowance | Remove at |
 |---|---|---|---|
-| xtask | `src/main.rs` | `unused_variables, dead_code` | M3, when the last generators (`gen-ast`, `gen-node-text`, `gen-actions`) are written |
+| xtask | `src/main.rs` | `unused_variables, dead_code` | M3, when the last generators (`gen-node-text`, `gen-actions`) are written |
 | pg-psql-split | `src/lib.rs` | `unused_variables, dead_code` | M1 |
 | pg-difftest | `src/main.rs` | `unused_variables, dead_code` | when its commands are written (M1 to M5) |
 | pg-lexer | `src/lib.rs` | `unused_variables, dead_code, clippy::ptr_arg` | M2 |
-| pg-ast | `src/lib.rs` | `unused_variables, dead_code` | M3 |
 | pg-parser | `src/lib.rs` | `unused_variables, dead_code` | M3 |
 | pg-node-text | `src/lib.rs` | `unused_variables, dead_code, clippy::ptr_arg` | M3 |
 
@@ -510,6 +513,8 @@ Settle these with evidence, then update the test or doc that cites them.
 7. **Compile time of about 2,279 real actions.** Measured in M0 by
    extrapolating from the spike's 1,117 actions; decision D24 records the
    numbers and the budget. Check the budget against the real actions in M3.
+   The generated node types are cheap: `pg-ast` alone builds from clean in
+   2.4 s (dev) and 2.7 s (release), decisions D24 and D28.
 8. **How many actions the template translator can port.** The estimate is
    85-90%. If it is much lower, M3 grows by weeks.
 9. **Lexer throughput** compared with flex is unmeasured (M5).
