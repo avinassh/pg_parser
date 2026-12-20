@@ -1,0 +1,18 @@
+[package]
+name = "pg-lexer"
+description = "Exact Rust port of PostgreSQL's scanner (scan.l, scansup.c, keyword lookup) and parser.c lookahead filter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["pg18"]
+pg18 = ["pg-grammar-tables/pg18"]
+
+[dependencies]
+pg-grammar-tables = { workspace = true }
+# TODO(M2): add `memchr = { workspace = true }` for string/comment body skipping.
+
+[lints]
+workspace = true
