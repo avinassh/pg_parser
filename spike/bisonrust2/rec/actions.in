@@ -1,0 +1,927 @@
+# Hand-ported gram.y actions (PG18) for SELECT-family statements and expressions.
+# Rule texts must match gen/rules.txt.  $n = u64 value, @n = i32 location.
+
+@ parse_toplevel: stmtmulti
+{ a.parsetree = $1 as u32; 0 }
+
+@ stmtmulti: stmtmulti ';' toplevel_stmt
+{
+    if $1 != 0 { let last = a.last($1 as u32); a.updateRawStmtEnd(last, @2); }
+    if $3 != 0 { let rs = a.makeRawStmt(n($3), @3) as N; a.lappend($1, rs) } else { $1 }
+}
+@ stmtmulti: toplevel_stmt
+{ if $1 != 0 { let rs = a.makeRawStmt(n($1), @1) as N; a.list1(rs) } else { 0 } }
+
+@ select_no_parens: select_clause sort_clause
+{ a.insertSelectOptions(n($1), $2, 0, 0, 0)?; $1 }
+@ select_no_parens: select_clause opt_sort_clause for_locking_clause opt_select_limit
+{ a.insertSelectOptions(n($1), $2, $3, n($4), 0)?; $1 }
+@ select_no_parens: select_clause opt_sort_clause select_limit opt_for_locking_clause
+{ a.insertSelectOptions(n($1), $2, $4, n($3), 0)?; $1 }
+@ select_no_parens: with_clause select_clause
+{ a.insertSelectOptions(n($2), 0, 0, 0, n($1))?; $2 }
+@ select_no_parens: with_clause select_clause sort_clause
+{ a.insertSelectOptions(n($2), $3, 0, 0, n($1))?; $2 }
+@ select_no_parens: with_clause select_clause opt_sort_clause for_locking_clause opt_select_limit
+{ a.insertSelectOptions(n($2), $3, $4, n($5), n($1))?; $2 }
+@ select_no_parens: with_clause select_clause opt_sort_clause select_limit opt_for_locking_clause
+{ a.insertSelectOptions(n($2), $3, $5, n($4), n($1))?; $2 }
+
+@ simple_select: SELECT opt_all_clause opt_target_list into_clause from_clause where_clause group_clause having_clause window_clause
+{
+    let (gl, gd) = match *a.node(n($7)) { Node::GroupClause { distinct, list } => (list, distinct), _ => (0, false) };
+    let (id, s) = a.new_select();
+    s.target_list = $3 as L; s.into_clause = n($4); s.from_clause = $5 as L; s.where_clause = n($6);
+    s.group_clause = gl; s.group_distinct = gd; s.having_clause = n($8); s.window_clause = $9 as L;
+    id
+}
+@ simple_select: SELECT distinct_clause target_list into_clause from_clause where_clause group_clause having_clause window_clause
+{
+    let (gl, gd) = match *a.node(n($7)) { Node::GroupClause { distinct, list } => (list, distinct), _ => (0, false) };
+    let (id, s) = a.new_select();
+    s.distinct_clause = $2 as L;
+    s.target_list = $3 as L; s.into_clause = n($4); s.from_clause = $5 as L; s.where_clause = n($6);
+    s.group_clause = gl; s.group_distinct = gd; s.having_clause = n($8); s.window_clause = $9 as L;
+    id
+}
+@ simple_select: TABLE relation_expr
+{
+    let star = a.mk(Node::AStar) as N;
+    let f = a.list1(star) as L;
+    let cr = a.mk(Node::ColumnRef { fields: f, location: -1 }) as N;
+    let rt = a.mk(Node::ResTarget { name: Str::NULL, indirection: 0, val: cr, location: -1 }) as N;
+    let tl = a.list1(rt) as L;
+    let fl = a.list1(n($2)) as L;
+    let (id, s) = a.new_select();
+    s.target_list = tl; s.from_clause = fl;
+    id
+}
+@ simple_select: select_clause UNION set_quantifier select_clause
+{ a.makeSetOp(SETOP_UNION, $3 == SET_QUANTIFIER_ALL, n($1), n($4)) }
+@ simple_select: select_clause INTERSECT set_quantifier select_clause
+{ a.makeSetOp(SETOP_INTERSECT, $3 == SET_QUANTIFIER_ALL, n($1), n($4)) }
+@ simple_select: select_clause EXCEPT set_quantifier select_clause
+{ a.makeSetOp(SETOP_EXCEPT, $3 == SET_QUANTIFIER_ALL, n($1), n($4)) }
+
+@ with_clause: WITH cte_list
+@ with_clause: WITH_LA cte_list
+{ a.mk(Node::WithClause { ctes: $2 as L, recursive: false, location: @1 }) }
+@ with_clause: WITH RECURSIVE cte_list
+{ a.mk(Node::WithClause { ctes: $3 as L, recursive: true, location: @1 }) }
+
+@ common_table_expr: name opt_name_list AS opt_materialized '(' PreparableStmt ')' opt_search_clause opt_cycle_clause
+{ a.mk(Node::CommonTableExpr { ctename: st($1), aliascolnames: $2 as L, ctematerialized: $4 as u8, ctequery: n($6), search_clause: n($8), cycle_clause: n($9), location: @1 }) }
+@ opt_materialized: MATERIALIZED
+{ CTE_MATERIALIZE_ALWAYS as u64 }
+@ opt_materialized: NOT MATERIALIZED
+{ CTE_MATERIALIZE_NEVER as u64 }
+@ opt_materialized: %empty
+{ CTE_MATERIALIZE_DEFAULT as u64 }
+@ opt_search_clause: SEARCH DEPTH FIRST_P BY columnList SET ColId
+{ a.mk(Node::CTESearchClause { search_col_list: $5 as L, search_breadth_first: false, search_seq_column: st($7), location: @1 }) }
+@ opt_search_clause: SEARCH BREADTH FIRST_P BY columnList SET ColId
+{ a.mk(Node::CTESearchClause { search_col_list: $5 as L, search_breadth_first: true, search_seq_column: st($7), location: @1 }) }
+@ opt_cycle_clause: CYCLE columnList SET ColId TO AexprConst DEFAULT AexprConst USING ColId
+{ a.mk(Node::CTECycleClause { cycle_col_list: $2 as L, cycle_mark_column: st($4), cycle_mark_value: n($6), cycle_mark_default: n($8), cycle_path_column: st($10), location: @1 }) }
+@ opt_cycle_clause: CYCLE columnList SET ColId USING ColId
+{
+    let t = a.makeBoolAConst(true, -1) as N;
+    let f = a.makeBoolAConst(false, -1) as N;
+    a.mk(Node::CTECycleClause { cycle_col_list: $2 as L, cycle_mark_column: st($4), cycle_mark_value: t, cycle_mark_default: f, cycle_path_column: st($6), location: @1 })
+}
+
+@ into_clause: INTO OptTempTableName
+{ a.mk(Node::IntoClause { rel: n($2), col_names: 0, access_method: Str::NULL, options: 0, on_commit: 0, table_space_name: Str::NULL, skip_data: false }) }
+@ OptTempTableName: TEMPORARY opt_table qualified_name
+@ OptTempTableName: TEMP opt_table qualified_name
+{ set!(a, n($3), RangeVar { relpersistence: RELPERSISTENCE_TEMP }); $3 }
+@ OptTempTableName: UNLOGGED opt_table qualified_name
+{ set!(a, n($3), RangeVar { relpersistence: RELPERSISTENCE_UNLOGGED }); $3 }
+@ OptTempTableName: LOCAL TEMPORARY opt_table qualified_name
+@ OptTempTableName: LOCAL TEMP opt_table qualified_name
+@ OptTempTableName: GLOBAL TEMPORARY opt_table qualified_name
+@ OptTempTableName: GLOBAL TEMP opt_table qualified_name
+{ set!(a, n($4), RangeVar { relpersistence: RELPERSISTENCE_TEMP }); $4 }
+@ OptTempTableName: TABLE qualified_name
+{ set!(a, n($2), RangeVar { relpersistence: RELPERSISTENCE_PERMANENT }); $2 }
+@ OptTempTableName: qualified_name
+{ set!(a, n($1), RangeVar { relpersistence: RELPERSISTENCE_PERMANENT }); $1 }
+
+@ set_quantifier: ALL
+{ SET_QUANTIFIER_ALL }
+@ set_quantifier: DISTINCT
+{ SET_QUANTIFIER_DISTINCT }
+@ set_quantifier: %empty
+{ SET_QUANTIFIER_DEFAULT }
+@ distinct_clause: DISTINCT
+{ a.list1(0) }
+@ distinct_clause: DISTINCT ON '(' expr_list ')'
+{ $4 }
+@ opt_distinct_clause: opt_all_clause
+{ 0 }
+@ sortby: a_expr USING qual_all_Op opt_nulls_order
+{ a.mk(Node::SortBy { node: n($1), sortby_dir: SORTBY_USING, sortby_nulls: $4 as u8, use_op: $3 as L, location: @3 }) }
+@ sortby: a_expr opt_asc_desc opt_nulls_order
+{ a.mk(Node::SortBy { node: n($1), sortby_dir: $2 as u8, sortby_nulls: $3 as u8, use_op: 0, location: -1 }) }
+@ select_limit: limit_clause offset_clause
+{ set!(a, n($1), SelectLimit { limit_offset: n($2), offset_loc: @2 }); $1 }
+@ select_limit: offset_clause limit_clause
+{ set!(a, n($2), SelectLimit { limit_offset: n($1), offset_loc: @1 }); $2 }
+@ select_limit: offset_clause
+{ a.mk(Node::SelectLimit { limit_offset: n($1), limit_count: 0, limit_option: LIMIT_OPTION_COUNT, offset_loc: @1, count_loc: -1, option_loc: -1 }) }
+@ limit_clause: LIMIT select_limit_value
+{ a.mk(Node::SelectLimit { limit_offset: 0, limit_count: n($2), limit_option: LIMIT_OPTION_COUNT, offset_loc: -1, count_loc: @1, option_loc: -1 }) }
+@ limit_clause: LIMIT select_limit_value ',' select_offset_value
+{ return Err(perr("LIMIT #,# syntax is not supported", @1)); }
+@ limit_clause: FETCH first_or_next select_fetch_first_value row_or_rows ONLY
+{ a.mk(Node::SelectLimit { limit_offset: 0, limit_count: n($3), limit_option: LIMIT_OPTION_COUNT, offset_loc: -1, count_loc: @1, option_loc: -1 }) }
+@ limit_clause: FETCH first_or_next select_fetch_first_value row_or_rows WITH TIES
+{ a.mk(Node::SelectLimit { limit_offset: 0, limit_count: n($3), limit_option: LIMIT_OPTION_WITH_TIES, offset_loc: -1, count_loc: @1, option_loc: @5 }) }
+@ limit_clause: FETCH first_or_next row_or_rows ONLY
+{ let c = a.makeIntConst(1, -1) as N; a.mk(Node::SelectLimit { limit_offset: 0, limit_count: c, limit_option: LIMIT_OPTION_COUNT, offset_loc: -1, count_loc: @1, option_loc: -1 }) }
+@ limit_clause: FETCH first_or_next row_or_rows WITH TIES
+{ let c = a.makeIntConst(1, -1) as N; a.mk(Node::SelectLimit { limit_offset: 0, limit_count: c, limit_option: LIMIT_OPTION_WITH_TIES, offset_loc: -1, count_loc: @1, option_loc: @4 }) }
+@ offset_clause: OFFSET select_fetch_first_value row_or_rows
+{ $2 }
+@ select_limit_value: ALL
+{ a.makeNullAConst(@1) }
+@ select_fetch_first_value: '+' I_or_F_const
+{ a.makeSimpleA_Expr(aexpr::OP, s::PLUS, 0, n($2), @1) }
+@ select_fetch_first_value: '-' I_or_F_const
+{ a.doNegate(n($2), @1, src) }
+@ I_or_F_const: Iconst
+{ a.makeIntConst($1 as u32 as i32, @1) }
+@ I_or_F_const: FCONST
+{ a.makeFloatConst($1, @1) }
+@ group_clause: GROUP_P BY set_quantifier group_by_list
+{ a.mk(Node::GroupClause { distinct: $3 == SET_QUANTIFIER_DISTINCT, list: $4 as L }) }
+@ group_clause: %empty
+{ a.mk(Node::GroupClause { distinct: false, list: 0 }) }
+@ empty_grouping_set: '(' ')'
+{ a.makeGroupingSet(GROUPING_SET_EMPTY, 0, @1) }
+@ rollup_clause: ROLLUP '(' expr_list ')'
+{ a.makeGroupingSet(GROUPING_SET_ROLLUP, $3, @1) }
+@ cube_clause: CUBE '(' expr_list ')'
+{ a.makeGroupingSet(GROUPING_SET_CUBE, $3, @1) }
+@ grouping_sets_clause: GROUPING SETS '(' group_by_list ')'
+{ a.makeGroupingSet(GROUPING_SET_SETS, $4, @1) }
+@ for_locking_item: for_locking_strength locked_rels_list opt_nowait_or_skip
+{ a.mk(Node::LockingClause { locked_rels: $2 as L, strength: $1 as u8, wait_policy: $3 as u8 }) }
+@ for_locking_strength: FOR UPDATE
+{ LCS_FORUPDATE as u64 }
+@ for_locking_strength: FOR NO KEY UPDATE
+{ LCS_FORNOKEYUPDATE as u64 }
+@ for_locking_strength: FOR SHARE
+{ LCS_FORSHARE as u64 }
+@ for_locking_strength: FOR KEY SHARE
+{ LCS_FORKEYSHARE as u64 }
+@ opt_nowait_or_skip: NOWAIT
+{ LOCK_WAIT_ERROR as u64 }
+@ opt_nowait_or_skip: SKIP LOCKED
+{ LOCK_WAIT_SKIP as u64 }
+@ opt_nowait_or_skip: %empty
+{ LOCK_WAIT_BLOCK as u64 }
+@ values_clause: VALUES '(' expr_list ')'
+{ let ln = a.lnode($3); let vl = a.list1(ln) as L; let (id, s) = a.new_select(); s.values_lists = vl; id }
+@ values_clause: values_clause ',' '(' expr_list ')'
+{ let ln = a.lnode($4); let cur = a.sel(n($1)).values_lists as u64; let nl = a.lappend(cur, ln) as L; a.sel(n($1)).values_lists = nl; $1 }
+
+@ table_ref: relation_expr opt_alias_clause
+{ set!(a, n($1), RangeVar { alias: n($2) }); $1 }
+@ table_ref: relation_expr opt_alias_clause tablesample_clause
+{ set!(a, n($1), RangeVar { alias: n($2) }); set!(a, n($3), RangeTableSample { relation: n($1) }); $3 }
+@ table_ref: func_table func_alias_clause
+{ let al = a.first($2 as L); let cd = a.nth($2 as L, 1); let cd = a.unlnode(cd); set!(a, n($1), RangeFunction { alias: al, coldeflist: cd }); $1 }
+@ table_ref: LATERAL_P func_table func_alias_clause
+{ let al = a.first($3 as L); let cd = a.nth($3 as L, 1); let cd = a.unlnode(cd); set!(a, n($2), RangeFunction { lateral: true, alias: al, coldeflist: cd }); $2 }
+@ table_ref: select_with_parens opt_alias_clause
+{ a.mk(Node::RangeSubselect { lateral: false, subquery: n($1), alias: n($2) }) }
+@ table_ref: LATERAL_P select_with_parens opt_alias_clause
+{ a.mk(Node::RangeSubselect { lateral: true, subquery: n($2), alias: n($3) }) }
+@ table_ref: '(' joined_table ')' alias_clause
+{ set!(a, n($2), JoinExpr { alias: n($4) }); $2 }
+@ joined_table: '(' joined_table ')'
+{ $2 }
+@ joined_table: table_ref CROSS JOIN table_ref
+{ a.mk(Node::JoinExpr { jointype: JOIN_INNER, is_natural: false, larg: n($1), rarg: n($4), using_clause: 0, join_using_alias: 0, quals: 0, alias: 0 }) }
+@ joined_table: table_ref join_type JOIN table_ref join_qual
+{ a.make_join($2 as u8, n($1), n($4), n($5)) }
+@ joined_table: table_ref JOIN table_ref join_qual
+{ a.make_join(JOIN_INNER, n($1), n($3), n($4)) }
+@ joined_table: table_ref NATURAL join_type JOIN table_ref
+{ a.mk(Node::JoinExpr { jointype: $3 as u8, is_natural: true, larg: n($1), rarg: n($5), using_clause: 0, join_using_alias: 0, quals: 0, alias: 0 }) }
+@ joined_table: table_ref NATURAL JOIN table_ref
+{ a.mk(Node::JoinExpr { jointype: JOIN_INNER, is_natural: true, larg: n($1), rarg: n($4), using_clause: 0, join_using_alias: 0, quals: 0, alias: 0 }) }
+@ alias_clause: AS ColId '(' name_list ')'
+{ a.makeAlias($2, $4) }
+@ alias_clause: AS ColId
+{ a.makeAlias($2, 0) }
+@ alias_clause: ColId '(' name_list ')'
+{ a.makeAlias($1, $3) }
+@ alias_clause: ColId
+{ a.makeAlias($1, 0) }
+@ opt_alias_clause_for_join_using: AS ColId
+{ a.makeAlias($2, 0) }
+@ func_alias_clause: alias_clause
+{ a.list2(n($1), 0) }
+@ func_alias_clause: AS '(' TableFuncElementList ')'
+{ let cd = a.lnode($3); a.list2(0, cd) }
+@ func_alias_clause: AS ColId '(' TableFuncElementList ')'
+{ let al = a.makeAlias($2, 0) as N; let cd = a.lnode($4); a.list2(al, cd) }
+@ func_alias_clause: ColId '(' TableFuncElementList ')'
+{ let al = a.makeAlias($1, 0) as N; let cd = a.lnode($3); a.list2(al, cd) }
+@ func_alias_clause: %empty
+{ a.list2(0, 0) }
+@ join_type: FULL opt_outer
+{ JOIN_FULL as u64 }
+@ join_type: LEFT opt_outer
+{ JOIN_LEFT as u64 }
+@ join_type: RIGHT opt_outer
+{ JOIN_RIGHT as u64 }
+@ join_type: INNER_P
+{ JOIN_INNER as u64 }
+@ join_qual: USING '(' name_list ')' opt_alias_clause_for_join_using
+{ let nl = a.lnode($3); let l = a.list2(nl, n($5)); a.lnode(l) as u64 }
+@ relation_expr: qualified_name
+@ extended_relation_expr: qualified_name '*'
+{ set!(a, n($1), RangeVar { inh: true, alias: 0 }); $1 }
+@ extended_relation_expr: ONLY qualified_name
+{ set!(a, n($2), RangeVar { inh: false, alias: 0 }); $2 }
+@ extended_relation_expr: ONLY '(' qualified_name ')'
+{ set!(a, n($3), RangeVar { inh: false, alias: 0 }); $3 }
+@ relation_expr_opt_alias: relation_expr ColId
+{ let al = a.makeAlias($2, 0) as N; set!(a, n($1), RangeVar { alias: al }); $1 }
+@ relation_expr_opt_alias: relation_expr AS ColId
+{ let al = a.makeAlias($3, 0) as N; set!(a, n($1), RangeVar { alias: al }); $1 }
+
+@ tablesample_clause: TABLESAMPLE func_name '(' expr_list ')' opt_repeatable_clause
+{ a.mk(Node::RangeTableSample { relation: 0, method: $2 as L, args: $4 as L, repeatable: n($6), location: @2 }) }
+@ func_table: func_expr_windowless opt_ordinality
+{ let inner = a.list2(n($1), 0); let inn = a.lnode(inner); let f = a.list1(inn) as L; a.mk(Node::RangeFunction { lateral: false, ordinality: $2 != 0, is_rowsfrom: false, functions: f, alias: 0, coldeflist: 0 }) }
+@ func_table: ROWS FROM '(' rowsfrom_list ')' opt_ordinality
+{ a.mk(Node::RangeFunction { lateral: false, ordinality: $6 != 0, is_rowsfrom: true, functions: $4 as L, alias: 0, coldeflist: 0 }) }
+@ rowsfrom_item: func_expr_windowless opt_col_def_list
+{ let cd = a.lnode($2); a.list2(n($1), cd) }
+@ TableFuncElement: ColId Typename opt_collate_clause
+{ a.mk(Node::ColumnDef { colname: st($1), type_name: n($2), coll_clause: n($3), location: @1 }) }
+
+@ Typename: SimpleTypename opt_array_bounds
+{ set!(a, n($1), TypeName { array_bounds: $2 as L }); $1 }
+@ Typename: SETOF SimpleTypename opt_array_bounds
+{ set!(a, n($2), TypeName { array_bounds: $3 as L, setof: true }); $2 }
+@ Typename: SimpleTypename ARRAY '[' Iconst ']'
+{ let i = a.mk(Node::Integer(iv($4))) as N; let l = a.list1(i) as L; set!(a, n($1), TypeName { array_bounds: l }); $1 }
+@ Typename: SETOF SimpleTypename ARRAY '[' Iconst ']'
+{ let i = a.mk(Node::Integer(iv($5))) as N; let l = a.list1(i) as L; set!(a, n($2), TypeName { array_bounds: l, setof: true }); $2 }
+@ Typename: SimpleTypename ARRAY
+{ let i = a.mk(Node::Integer(-1)) as N; let l = a.list1(i) as L; set!(a, n($1), TypeName { array_bounds: l }); $1 }
+@ Typename: SETOF SimpleTypename ARRAY
+{ let i = a.mk(Node::Integer(-1)) as N; let l = a.list1(i) as L; set!(a, n($2), TypeName { array_bounds: l, setof: true }); $2 }
+@ opt_array_bounds: opt_array_bounds '[' ']'
+{ let i = a.mk(Node::Integer(-1)) as N; a.lappend($1, i) }
+@ opt_array_bounds: opt_array_bounds '[' Iconst ']'
+{ let i = a.mk(Node::Integer(iv($3))) as N; a.lappend($1, i) }
+@ SimpleTypename: ConstInterval opt_interval
+{ set!(a, n($1), TypeName { typmods: $2 as L }); $1 }
+@ SimpleTypename: ConstInterval '(' Iconst ')'
+{ let x = a.makeIntConst(INTERVAL_FULL_RANGE, -1) as N; let y = a.makeIntConst(iv($3), @3) as N; let l = a.list2(x, y) as L; set!(a, n($1), TypeName { typmods: l }); $1 }
+@ GenericType: type_function_name opt_type_modifiers
+{ let t = a.makeTypeName($1); a.tn_typmods_loc(t, $2, @1) }
+@ GenericType: type_function_name attrs opt_type_modifiers
+{ let s0 = a.string($1); let l = a.lcons(s0, $2); let t = a.makeTypeNameFromNameList(l); a.tn_typmods_loc(t, $3, @1) }
+@ Numeric: INT_P
+@ Numeric: INTEGER
+{ let t = a.SystemTypeName(s::INT4); a.tn_set_loc(n(t), @1); t }
+@ Numeric: SMALLINT
+{ let t = a.SystemTypeName(s::INT2); a.tn_set_loc(n(t), @1); t }
+@ Numeric: BIGINT
+{ let t = a.SystemTypeName(s::INT8); a.tn_set_loc(n(t), @1); t }
+@ Numeric: REAL
+{ let t = a.SystemTypeName(s::FLOAT4); a.tn_set_loc(n(t), @1); t }
+@ Numeric: FLOAT_P opt_float
+{ a.tn_set_loc(n($2), @1); $2 }
+@ Numeric: DOUBLE_P PRECISION
+{ let t = a.SystemTypeName(s::FLOAT8); a.tn_set_loc(n(t), @1); t }
+@ Numeric: DECIMAL_P opt_type_modifiers
+@ Numeric: DEC opt_type_modifiers
+@ Numeric: NUMERIC opt_type_modifiers
+{ let t = a.SystemTypeName(s::NUMERIC); a.tn_typmods_loc(t, $2, @1) }
+@ Numeric: BOOLEAN_P
+{ let t = a.SystemTypeName(s::BOOL); a.tn_set_loc(n(t), @1); t }
+@ opt_float: '(' Iconst ')'
+{
+    let p = iv($2);
+    if p < 1 { return Err(perr("precision for type float must be at least 1 bit", @2)); }
+    else if p <= 24 { a.SystemTypeName(s::FLOAT4) }
+    else if p <= 53 { a.SystemTypeName(s::FLOAT8) }
+    else { return Err(perr("precision for type float must be less than 54 bits", @2)); }
+}
+@ opt_float: %empty
+{ a.SystemTypeName(s::FLOAT8) }
+@ ConstBit: BitWithoutLength
+@ ConstCharacter: CharacterWithoutLength
+{ set!(a, n($1), TypeName { typmods: 0 }); $1 }
+@ BitWithLength: BIT opt_varying '(' expr_list ')'
+{ let t = a.SystemTypeName(if $2 != 0 { s::VARBIT } else { s::BIT }); a.tn_typmods_loc(t, $4, @1) }
+@ BitWithoutLength: BIT opt_varying
+{
+    let t = if $2 != 0 { a.SystemTypeName(s::VARBIT) } else { let t = a.SystemTypeName(s::BIT); let m = a.int_list1(1, -1); a.tn_set_typmods(n(t), m); t };
+    a.tn_set_loc(n(t), @1); t
+}
+@ CharacterWithLength: character '(' Iconst ')'
+{ let t = a.SystemTypeNameS(st($1)); let m = a.int_list1(iv($3), @3); a.tn_typmods_loc(t, m, @1) }
+@ CharacterWithoutLength: character
+{
+    let t = a.SystemTypeNameS(st($1));
+    if st($1) == Str::stat(s::BPCHAR) { let m = a.int_list1(1, -1); a.tn_set_typmods(n(t), m); }
+    a.tn_set_loc(n(t), @1); t
+}
+@ character: CHARACTER opt_varying
+@ character: CHAR_P opt_varying
+@ character: NCHAR opt_varying
+{ Str::stat(if $2 != 0 { s::VARCHAR } else { s::BPCHAR }).0 }
+@ character: NATIONAL CHARACTER opt_varying
+@ character: NATIONAL CHAR_P opt_varying
+{ Str::stat(if $3 != 0 { s::VARCHAR } else { s::BPCHAR }).0 }
+@ character: VARCHAR
+{ Str::stat(s::VARCHAR).0 }
+@ ConstDatetime: TIMESTAMP '(' Iconst ')' opt_timezone
+{ let t = a.SystemTypeName(if $5 != 0 { s::TIMESTAMPTZ } else { s::TIMESTAMP }); let m = a.int_list1(iv($3), @3); a.tn_typmods_loc(t, m, @1) }
+@ ConstDatetime: TIMESTAMP opt_timezone
+{ let t = a.SystemTypeName(if $2 != 0 { s::TIMESTAMPTZ } else { s::TIMESTAMP }); a.tn_set_loc(n(t), @1); t }
+@ ConstDatetime: TIME '(' Iconst ')' opt_timezone
+{ let t = a.SystemTypeName(if $5 != 0 { s::TIMETZ } else { s::TIME }); let m = a.int_list1(iv($3), @3); a.tn_typmods_loc(t, m, @1) }
+@ ConstDatetime: TIME opt_timezone
+{ let t = a.SystemTypeName(if $2 != 0 { s::TIMETZ } else { s::TIME }); a.tn_set_loc(n(t), @1); t }
+@ ConstInterval: INTERVAL
+{ let t = a.SystemTypeName(s::INTERVAL); a.tn_set_loc(n(t), @1); t }
+@ opt_interval: YEAR_P
+{ a.int_list1(imask(YEAR), @1) }
+@ opt_interval: MONTH_P
+{ a.int_list1(imask(MONTH), @1) }
+@ opt_interval: DAY_P
+{ a.int_list1(imask(DAY), @1) }
+@ opt_interval: HOUR_P
+{ a.int_list1(imask(HOUR), @1) }
+@ opt_interval: MINUTE_P
+{ a.int_list1(imask(MINUTE), @1) }
+@ opt_interval: YEAR_P TO MONTH_P
+{ a.int_list1(imask(YEAR) | imask(MONTH), @1) }
+@ opt_interval: DAY_P TO HOUR_P
+{ a.int_list1(imask(DAY) | imask(HOUR), @1) }
+@ opt_interval: DAY_P TO MINUTE_P
+{ a.int_list1(imask(DAY) | imask(HOUR) | imask(MINUTE), @1) }
+@ opt_interval: DAY_P TO interval_second
+{ let c = a.makeIntConst(imask(DAY) | imask(HOUR) | imask(MINUTE) | imask(SECOND), @1) as N; a.set_first($3 as L, c); $3 }
+@ opt_interval: HOUR_P TO MINUTE_P
+{ a.int_list1(imask(HOUR) | imask(MINUTE), @1) }
+@ opt_interval: HOUR_P TO interval_second
+{ let c = a.makeIntConst(imask(HOUR) | imask(MINUTE) | imask(SECOND), @1) as N; a.set_first($3 as L, c); $3 }
+@ opt_interval: MINUTE_P TO interval_second
+{ let c = a.makeIntConst(imask(MINUTE) | imask(SECOND), @1) as N; a.set_first($3 as L, c); $3 }
+@ interval_second: SECOND_P
+{ a.int_list1(imask(SECOND), @1) }
+@ interval_second: SECOND_P '(' Iconst ')'
+{ let x = a.makeIntConst(imask(SECOND), @1) as N; let y = a.makeIntConst(iv($3), @3) as N; a.list2(x, y) }
+@ JsonType: JSON
+{ let t = a.SystemTypeName(s::JSON); a.tn_set_loc(n(t), @1); t }
+
+# ---- a_expr / b_expr
+@ a_expr: a_expr '+' a_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::PLUS, n($1), n($3), @2) }
+@ a_expr: a_expr '-' a_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::MINUS, n($1), n($3), @2) }
+@ a_expr: a_expr '*' a_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::STAR, n($1), n($3), @2) }
+@ a_expr: a_expr '/' a_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::SLASH, n($1), n($3), @2) }
+@ a_expr: a_expr '%' a_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::PERCENT, n($1), n($3), @2) }
+@ a_expr: a_expr '^' a_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::CARET, n($1), n($3), @2) }
+@ a_expr: a_expr '<' a_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::LT, n($1), n($3), @2) }
+@ a_expr: a_expr '>' a_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::GT, n($1), n($3), @2) }
+@ a_expr: a_expr '=' a_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::EQ, n($1), n($3), @2) }
+@ a_expr: a_expr LESS_EQUALS a_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::LE, n($1), n($3), @2) }
+@ a_expr: a_expr GREATER_EQUALS a_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::GE, n($1), n($3), @2) }
+@ a_expr: a_expr NOT_EQUALS a_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::NE, n($1), n($3), @2) }
+@ a_expr: a_expr TYPECAST Typename
+{ a.makeTypeCast(n($1), n($3), @2) }
+@ a_expr: '+' a_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::PLUS, 0, n($2), @1) }
+@ a_expr: '-' a_expr
+{ a.doNegate(n($2), @1, src) }
+@ a_expr: a_expr qual_Op a_expr
+{ a.makeA_Expr(aexpr::OP, $2, n($1), n($3), @2) }
+@ a_expr: qual_Op a_expr
+{ a.makeA_Expr(aexpr::OP, $1, 0, n($2), @1) }
+@ a_expr: a_expr IS DISTINCT FROM a_expr
+{ a.makeSimpleA_Expr(aexpr::DISTINCT, s::EQ, n($1), n($5), @2) }
+@ a_expr: a_expr IS NOT DISTINCT FROM a_expr
+{ a.makeSimpleA_Expr(aexpr::NOT_DISTINCT, s::EQ, n($1), n($6), @2) }
+@ a_expr: a_expr IS DOCUMENT_P
+{ a.unported_now() }
+@ b_expr: b_expr '+' b_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::PLUS, n($1), n($3), @2) }
+@ b_expr: b_expr '-' b_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::MINUS, n($1), n($3), @2) }
+@ b_expr: b_expr '*' b_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::STAR, n($1), n($3), @2) }
+@ b_expr: b_expr '/' b_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::SLASH, n($1), n($3), @2) }
+@ b_expr: b_expr '%' b_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::PERCENT, n($1), n($3), @2) }
+@ b_expr: b_expr '^' b_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::CARET, n($1), n($3), @2) }
+@ b_expr: b_expr '<' b_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::LT, n($1), n($3), @2) }
+@ b_expr: b_expr '>' b_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::GT, n($1), n($3), @2) }
+@ b_expr: b_expr '=' b_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::EQ, n($1), n($3), @2) }
+@ b_expr: b_expr LESS_EQUALS b_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::LE, n($1), n($3), @2) }
+@ b_expr: b_expr GREATER_EQUALS b_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::GE, n($1), n($3), @2) }
+@ b_expr: b_expr NOT_EQUALS b_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::NE, n($1), n($3), @2) }
+@ b_expr: b_expr TYPECAST Typename
+{ a.makeTypeCast(n($1), n($3), @2) }
+@ b_expr: '+' b_expr
+{ a.makeSimpleA_Expr(aexpr::OP, s::PLUS, 0, n($2), @1) }
+@ b_expr: '-' b_expr
+{ a.doNegate(n($2), @1, src) }
+@ b_expr: b_expr qual_Op b_expr
+{ a.makeA_Expr(aexpr::OP, $2, n($1), n($3), @2) }
+@ b_expr: qual_Op b_expr
+{ a.makeA_Expr(aexpr::OP, $1, 0, n($2), @1) }
+@ b_expr: b_expr IS DISTINCT FROM b_expr
+{ a.makeSimpleA_Expr(aexpr::DISTINCT, s::EQ, n($1), n($5), @2) }
+@ b_expr: b_expr IS NOT DISTINCT FROM b_expr
+{ a.makeSimpleA_Expr(aexpr::NOT_DISTINCT, s::EQ, n($1), n($6), @2) }
+@ b_expr: b_expr IS DOCUMENT_P
+{ a.unported_now() }
+@ a_expr: a_expr LIKE a_expr
+{ a.makeSimpleA_Expr(aexpr::LIKE, s::LIKE, n($1), n($3), @2) }
+@ a_expr: a_expr LIKE a_expr ESCAPE a_expr
+{ let fname = a.SystemFuncName(s::LIKE_ESCAPE); let args = a.list2(n($3), n($5)); let f = a.makeFuncCall(fname, args, COERCE_EXPLICIT_CALL, @2) as N; a.makeSimpleA_Expr(aexpr::LIKE, s::LIKE, n($1), f, @2) }
+@ a_expr: a_expr NOT_LA LIKE a_expr
+{ a.makeSimpleA_Expr(aexpr::LIKE, s::NLIKE, n($1), n($4), @2) }
+@ a_expr: a_expr NOT_LA LIKE a_expr ESCAPE a_expr
+{ let fname = a.SystemFuncName(s::LIKE_ESCAPE); let args = a.list2(n($4), n($6)); let f = a.makeFuncCall(fname, args, COERCE_EXPLICIT_CALL, @2) as N; a.makeSimpleA_Expr(aexpr::LIKE, s::NLIKE, n($1), f, @2) }
+@ a_expr: a_expr ILIKE a_expr
+{ a.makeSimpleA_Expr(aexpr::ILIKE, s::ILIKE, n($1), n($3), @2) }
+@ a_expr: a_expr ILIKE a_expr ESCAPE a_expr
+{ let fname = a.SystemFuncName(s::LIKE_ESCAPE); let args = a.list2(n($3), n($5)); let f = a.makeFuncCall(fname, args, COERCE_EXPLICIT_CALL, @2) as N; a.makeSimpleA_Expr(aexpr::ILIKE, s::ILIKE, n($1), f, @2) }
+@ a_expr: a_expr NOT_LA ILIKE a_expr
+{ a.makeSimpleA_Expr(aexpr::ILIKE, s::NILIKE, n($1), n($4), @2) }
+@ a_expr: a_expr NOT_LA ILIKE a_expr ESCAPE a_expr
+{ let fname = a.SystemFuncName(s::LIKE_ESCAPE); let args = a.list2(n($4), n($6)); let f = a.makeFuncCall(fname, args, COERCE_EXPLICIT_CALL, @2) as N; a.makeSimpleA_Expr(aexpr::ILIKE, s::NILIKE, n($1), f, @2) }
+@ a_expr: a_expr SIMILAR TO a_expr
+{ let fname = a.SystemFuncName(s::SIMILAR_TO_ESCAPE); let args = a.list1(n($4)); let f = a.makeFuncCall(fname, args, COERCE_EXPLICIT_CALL, @2) as N; a.makeSimpleA_Expr(aexpr::SIMILAR, s::SIM, n($1), f, @2) }
+@ a_expr: a_expr SIMILAR TO a_expr ESCAPE a_expr
+{ let fname = a.SystemFuncName(s::SIMILAR_TO_ESCAPE); let args = a.list2(n($4), n($6)); let f = a.makeFuncCall(fname, args, COERCE_EXPLICIT_CALL, @2) as N; a.makeSimpleA_Expr(aexpr::SIMILAR, s::SIM, n($1), f, @2) }
+@ a_expr: a_expr NOT_LA SIMILAR TO a_expr
+{ let fname = a.SystemFuncName(s::SIMILAR_TO_ESCAPE); let args = a.list1(n($5)); let f = a.makeFuncCall(fname, args, COERCE_EXPLICIT_CALL, @2) as N; a.makeSimpleA_Expr(aexpr::SIMILAR, s::NSIM, n($1), f, @2) }
+@ a_expr: a_expr NOT_LA SIMILAR TO a_expr ESCAPE a_expr
+{ let fname = a.SystemFuncName(s::SIMILAR_TO_ESCAPE); let args = a.list2(n($5), n($7)); let f = a.makeFuncCall(fname, args, COERCE_EXPLICIT_CALL, @2) as N; a.makeSimpleA_Expr(aexpr::SIMILAR, s::NSIM, n($1), f, @2) }
+@ a_expr: a_expr IS NULL_P
+{ a.mk(Node::NullTest { arg: n($1), nulltesttype: IS_NULL, location: @2 }) }
+@ a_expr: a_expr ISNULL
+{ a.mk(Node::NullTest { arg: n($1), nulltesttype: IS_NULL, location: @2 }) }
+@ a_expr: a_expr IS NOT NULL_P
+{ a.mk(Node::NullTest { arg: n($1), nulltesttype: IS_NOT_NULL, location: @2 }) }
+@ a_expr: a_expr NOTNULL
+{ a.mk(Node::NullTest { arg: n($1), nulltesttype: IS_NOT_NULL, location: @2 }) }
+@ a_expr: a_expr IS TRUE_P
+{ a.mk(Node::BooleanTest { arg: n($1), booltesttype: IS_TRUE, location: @2 }) }
+@ a_expr: a_expr IS NOT TRUE_P
+{ a.mk(Node::BooleanTest { arg: n($1), booltesttype: IS_NOT_TRUE, location: @2 }) }
+@ a_expr: a_expr IS FALSE_P
+{ a.mk(Node::BooleanTest { arg: n($1), booltesttype: IS_FALSE, location: @2 }) }
+@ a_expr: a_expr IS NOT FALSE_P
+{ a.mk(Node::BooleanTest { arg: n($1), booltesttype: IS_NOT_FALSE, location: @2 }) }
+@ a_expr: a_expr IS UNKNOWN
+{ a.mk(Node::BooleanTest { arg: n($1), booltesttype: IS_UNKNOWN, location: @2 }) }
+@ a_expr: a_expr IS NOT UNKNOWN
+{ a.mk(Node::BooleanTest { arg: n($1), booltesttype: IS_NOT_UNKNOWN, location: @2 }) }
+@ a_expr: a_expr BETWEEN opt_asymmetric b_expr AND a_expr
+{ let l = a.list2(n($4), n($6)); let ln = a.lnode(l); a.makeSimpleA_Expr(aexpr::BETWEEN, s::BETWEEN, n($1), ln, @2) }
+@ a_expr: a_expr NOT_LA BETWEEN opt_asymmetric b_expr AND a_expr
+{ let l = a.list2(n($5), n($7)); let ln = a.lnode(l); a.makeSimpleA_Expr(aexpr::NOT_BETWEEN, s::NOT_BETWEEN, n($1), ln, @2) }
+@ a_expr: a_expr BETWEEN SYMMETRIC b_expr AND a_expr
+{ let l = a.list2(n($4), n($6)); let ln = a.lnode(l); a.makeSimpleA_Expr(aexpr::BETWEEN_SYM, s::BETWEEN_SYM, n($1), ln, @2) }
+@ a_expr: a_expr NOT_LA BETWEEN SYMMETRIC b_expr AND a_expr
+{ let l = a.list2(n($5), n($7)); let ln = a.lnode(l); a.makeSimpleA_Expr(aexpr::NOT_BETWEEN_SYM, s::NOT_BETWEEN_SYM, n($1), ln, @2) }
+@ a_expr: a_expr COLLATE any_name
+{ a.mk(Node::CollateClause { arg: n($1), collname: $3 as L, location: @2 }) }
+@ a_expr: a_expr AT TIME ZONE a_expr
+{ let f = a.SystemFuncName(s::TIMEZONE); let args = a.list2(n($5), n($1)); a.makeFuncCall(f, args, COERCE_SQL_SYNTAX, @2) }
+@ a_expr: a_expr AT LOCAL
+{ let f = a.SystemFuncName(s::TIMEZONE); let args = a.list1(n($1)); a.makeFuncCall(f, args, COERCE_SQL_SYNTAX, -1) }
+@ a_expr: a_expr AND a_expr
+{ a.makeAndExpr(n($1), n($3), @2) }
+@ a_expr: a_expr OR a_expr
+{ a.makeOrExpr(n($1), n($3), @2) }
+@ a_expr: NOT a_expr
+@ a_expr: NOT_LA a_expr
+{ a.makeNotExpr(n($2), @1) }
+@ a_expr: row OVERLAPS row
+{
+    if a.llen($1 as L) != 2 { return Err(perr("wrong number of parameters on left side of OVERLAPS expression", @1)); }
+    if a.llen($3 as L) != 2 { return Err(perr("wrong number of parameters on right side of OVERLAPS expression", @3)); }
+    let f = a.SystemFuncName(s::OVERLAPS); let args = a.concat($1, $3); a.makeFuncCall(f, args, COERCE_SQL_SYNTAX, @2)
+}
+@ a_expr: a_expr IN_P select_with_parens
+{ a.mk(Node::SubLink { sub_link_type: ANY_SUBLINK, testexpr: n($1), oper_name: 0, subselect: n($3), location: @2 }) }
+@ a_expr: a_expr IN_P '(' expr_list ')'
+{ let ln = a.lnode($4); let e = a.makeSimpleA_Expr(aexpr::IN, s::EQ, n($1), ln, @2); set!(a, e, AExpr { rexpr_list_start: @3, rexpr_list_end: @5 }); e }
+@ a_expr: a_expr NOT_LA IN_P select_with_parens
+{ let sl = a.mk(Node::SubLink { sub_link_type: ANY_SUBLINK, testexpr: n($1), oper_name: 0, subselect: n($4), location: @2 }) as N; a.makeNotExpr(sl, @2) }
+@ a_expr: a_expr NOT_LA IN_P '(' expr_list ')'
+{ let ln = a.lnode($5); let e = a.makeSimpleA_Expr(aexpr::IN, s::NE, n($1), ln, @2); set!(a, e, AExpr { rexpr_list_start: @4, rexpr_list_end: @6 }); e }
+@ a_expr: a_expr subquery_Op sub_type select_with_parens
+{ a.mk(Node::SubLink { sub_link_type: $3 as u8, testexpr: n($1), oper_name: $2 as L, subselect: n($4), location: @2 }) }
+@ a_expr: a_expr subquery_Op sub_type '(' a_expr ')'
+{ a.makeA_Expr(if $3 as u8 == ANY_SUBLINK { aexpr::OP_ANY } else { aexpr::OP_ALL }, $2, n($1), n($5), @2) }
+@ a_expr: UNIQUE opt_unique_null_treatment select_with_parens
+{ return Err(perr("UNIQUE predicate is not yet implemented", @1)); }
+@ a_expr: a_expr IS NORMALIZED
+{ let f = a.SystemFuncName(s::IS_NORMALIZED); let args = a.list1(n($1)); a.makeFuncCall(f, args, COERCE_SQL_SYNTAX, @2) }
+@ a_expr: a_expr IS unicode_normal_form NORMALIZED
+{ let f = a.SystemFuncName(s::IS_NORMALIZED); let c = a.makeStringConst($3, @3) as N; let args = a.list2(n($1), c); a.makeFuncCall(f, args, COERCE_SQL_SYNTAX, @2) }
+@ a_expr: a_expr IS NOT NORMALIZED
+{ let f = a.SystemFuncName(s::IS_NORMALIZED); let args = a.list1(n($1)); let fc = a.makeFuncCall(f, args, COERCE_SQL_SYNTAX, @2) as N; a.makeNotExpr(fc, @2) }
+@ a_expr: a_expr IS NOT unicode_normal_form NORMALIZED
+{ let f = a.SystemFuncName(s::IS_NORMALIZED); let c = a.makeStringConst($4, @4) as N; let args = a.list2(n($1), c); let fc = a.makeFuncCall(f, args, COERCE_SQL_SYNTAX, @2) as N; a.makeNotExpr(fc, @2) }
+@ a_expr: DEFAULT
+{ a.mk(Node::SetToDefault { location: @1 }) }
+
+# ---- c_expr
+@ c_expr: PARAM opt_indirection
+{
+    let p = a.mk(Node::ParamRef { number: iv($1), location: @1 }) as N;
+    if $2 != 0 { let ind = a.check_indirection($2)?; a.mk(Node::AIndirection { arg: p, indirection: ind as L }) } else { p as u64 }
+}
+@ c_expr: '(' a_expr ')' opt_indirection
+{ if $4 != 0 { let ind = a.check_indirection($4)?; a.mk(Node::AIndirection { arg: n($2), indirection: ind as L }) } else { $2 } }
+@ c_expr: select_with_parens
+{ a.mk(Node::SubLink { sub_link_type: EXPR_SUBLINK, testexpr: 0, oper_name: 0, subselect: n($1), location: @1 }) }
+@ c_expr: select_with_parens indirection
+{ let sl = a.mk(Node::SubLink { sub_link_type: EXPR_SUBLINK, testexpr: 0, oper_name: 0, subselect: n($1), location: @1 }) as N; let ind = a.check_indirection($2)?; a.mk(Node::AIndirection { arg: sl, indirection: ind as L }) }
+@ c_expr: EXISTS select_with_parens
+{ a.mk(Node::SubLink { sub_link_type: EXISTS_SUBLINK, testexpr: 0, oper_name: 0, subselect: n($2), location: @1 }) }
+@ c_expr: ARRAY select_with_parens
+{ a.mk(Node::SubLink { sub_link_type: ARRAY_SUBLINK, testexpr: 0, oper_name: 0, subselect: n($2), location: @1 }) }
+@ c_expr: ARRAY array_expr
+{ set!(a, n($2), AArrayExpr { location: @1 }); $2 }
+@ c_expr: explicit_row
+{ a.mk(Node::RowExpr { args: $1 as L, row_format: COERCE_EXPLICIT_CALL, colnames: 0, location: @1 }) }
+@ c_expr: implicit_row
+{ a.mk(Node::RowExpr { args: $1 as L, row_format: COERCE_IMPLICIT_CAST, colnames: 0, location: @1 }) }
+@ c_expr: GROUPING '(' expr_list ')'
+{ a.mk(Node::GroupingFunc { args: $3 as L, location: @1 }) }
+
+# ---- function calls
+@ func_application: func_name '(' ')'
+{ a.makeFuncCall($1, 0, COERCE_EXPLICIT_CALL, @1) }
+@ func_application: func_name '(' func_arg_list opt_sort_clause ')'
+{ let f = a.makeFuncCall($1, $3, COERCE_EXPLICIT_CALL, @1); set!(a, f, FuncCall { agg_order: $4 as L }); f }
+@ func_application: func_name '(' VARIADIC func_arg_expr opt_sort_clause ')'
+{ let args = a.list1(n($4)); let f = a.makeFuncCall($1, args, COERCE_EXPLICIT_CALL, @1); set!(a, f, FuncCall { func_variadic: true, agg_order: $5 as L }); f }
+@ func_application: func_name '(' func_arg_list ',' VARIADIC func_arg_expr opt_sort_clause ')'
+{ let args = a.lappend($3, n($6)); let f = a.makeFuncCall($1, args, COERCE_EXPLICIT_CALL, @1); set!(a, f, FuncCall { func_variadic: true, agg_order: $7 as L }); f }
+@ func_application: func_name '(' ALL func_arg_list opt_sort_clause ')'
+{ let f = a.makeFuncCall($1, $4, COERCE_EXPLICIT_CALL, @1); set!(a, f, FuncCall { agg_order: $5 as L }); f }
+@ func_application: func_name '(' DISTINCT func_arg_list opt_sort_clause ')'
+{ let f = a.makeFuncCall($1, $4, COERCE_EXPLICIT_CALL, @1); set!(a, f, FuncCall { agg_order: $5 as L, agg_distinct: true }); f }
+@ func_application: func_name '(' '*' ')'
+{ let f = a.makeFuncCall($1, 0, COERCE_EXPLICIT_CALL, @1); set!(a, f, FuncCall { agg_star: true }); f }
+@ func_expr: func_application within_group_clause filter_clause over_clause
+{
+    let f = n($1);
+    if $2 != 0 {
+        let (ao, ad, fv) = match *a.node(f) { Node::FuncCall { agg_order, agg_distinct, func_variadic, .. } => (agg_order, agg_distinct, func_variadic), _ => (0, false, false) };
+        if ao != 0 { return Err(perr("cannot use multiple ORDER BY clauses with WITHIN GROUP", @2)); }
+        if ad { return Err(perr("cannot use DISTINCT with WITHIN GROUP", @2)); }
+        if fv { return Err(perr("cannot use VARIADIC with WITHIN GROUP", @2)); }
+        set!(a, f, FuncCall { agg_order: $2 as L, agg_within_group: true });
+    }
+    set!(a, f, FuncCall { agg_filter: n($3), over: n($4) });
+    $1
+}
+
+# ---- func_expr_common_subexpr (non-XML/JSON)
+@ func_expr_common_subexpr: COLLATION FOR '(' a_expr ')'
+{ let l = a.list1(n($4)); a.sysfunc(s::PG_COLLATION_FOR, l, @1) }
+@ func_expr_common_subexpr: CURRENT_DATE
+{ a.makeSQLValueFunction(SVFOP_CURRENT_DATE, -1, @1) }
+@ func_expr_common_subexpr: CURRENT_TIME
+{ a.makeSQLValueFunction(SVFOP_CURRENT_TIME, -1, @1) }
+@ func_expr_common_subexpr: CURRENT_TIME '(' Iconst ')'
+{ a.makeSQLValueFunction(SVFOP_CURRENT_TIME_N, iv($3), @1) }
+@ func_expr_common_subexpr: CURRENT_TIMESTAMP
+{ a.makeSQLValueFunction(SVFOP_CURRENT_TIMESTAMP, -1, @1) }
+@ func_expr_common_subexpr: CURRENT_TIMESTAMP '(' Iconst ')'
+{ a.makeSQLValueFunction(SVFOP_CURRENT_TIMESTAMP_N, iv($3), @1) }
+@ func_expr_common_subexpr: LOCALTIME
+{ a.makeSQLValueFunction(SVFOP_LOCALTIME, -1, @1) }
+@ func_expr_common_subexpr: LOCALTIME '(' Iconst ')'
+{ a.makeSQLValueFunction(SVFOP_LOCALTIME_N, iv($3), @1) }
+@ func_expr_common_subexpr: LOCALTIMESTAMP
+{ a.makeSQLValueFunction(SVFOP_LOCALTIMESTAMP, -1, @1) }
+@ func_expr_common_subexpr: LOCALTIMESTAMP '(' Iconst ')'
+{ a.makeSQLValueFunction(SVFOP_LOCALTIMESTAMP_N, iv($3), @1) }
+@ func_expr_common_subexpr: CURRENT_ROLE
+{ a.makeSQLValueFunction(SVFOP_CURRENT_ROLE, -1, @1) }
+@ func_expr_common_subexpr: CURRENT_USER
+{ a.makeSQLValueFunction(SVFOP_CURRENT_USER, -1, @1) }
+@ func_expr_common_subexpr: SESSION_USER
+{ a.makeSQLValueFunction(SVFOP_SESSION_USER, -1, @1) }
+@ func_expr_common_subexpr: SYSTEM_USER
+{ a.sysfunc(s::SYSTEM_USER, 0, @1) }
+@ func_expr_common_subexpr: USER
+{ a.makeSQLValueFunction(SVFOP_USER, -1, @1) }
+@ func_expr_common_subexpr: CURRENT_CATALOG
+{ a.makeSQLValueFunction(SVFOP_CURRENT_CATALOG, -1, @1) }
+@ func_expr_common_subexpr: CURRENT_SCHEMA
+{ a.makeSQLValueFunction(SVFOP_CURRENT_SCHEMA, -1, @1) }
+@ func_expr_common_subexpr: CAST '(' a_expr AS Typename ')'
+{ a.makeTypeCast(n($3), n($5), @1) }
+@ func_expr_common_subexpr: EXTRACT '(' extract_list ')'
+{ a.sysfunc(s::EXTRACT, $3, @1) }
+@ func_expr_common_subexpr: NORMALIZE '(' a_expr ')'
+{ let l = a.list1(n($3)); a.sysfunc(s::NORMALIZE, l, @1) }
+@ func_expr_common_subexpr: NORMALIZE '(' a_expr ',' unicode_normal_form ')'
+{ let c = a.makeStringConst($5, @5) as N; let l = a.list2(n($3), c); a.sysfunc(s::NORMALIZE, l, @1) }
+@ func_expr_common_subexpr: OVERLAY '(' overlay_list ')'
+{ a.sysfunc(s::OVERLAY, $3, @1) }
+@ func_expr_common_subexpr: OVERLAY '(' func_arg_list_opt ')'
+{ let x = a.sstr(s::OVERLAY); let l = a.list1(x); a.makeFuncCall(l, $3, COERCE_EXPLICIT_CALL, @1) }
+@ func_expr_common_subexpr: POSITION '(' position_list ')'
+{ a.sysfunc(s::POSITION, $3, @1) }
+@ func_expr_common_subexpr: SUBSTRING '(' substr_list ')'
+{ a.sysfunc(s::SUBSTRING, $3, @1) }
+@ func_expr_common_subexpr: SUBSTRING '(' func_arg_list_opt ')'
+{ let x = a.sstr(s::SUBSTRING); let l = a.list1(x); a.makeFuncCall(l, $3, COERCE_EXPLICIT_CALL, @1) }
+@ func_expr_common_subexpr: TREAT '(' a_expr AS Typename ')'
+{
+    let names = get!(a, n($5), TypeName, names); let last = a.last(names); let sv = a.strval(last);
+    let p = a.sstr(s::PG_CATALOG); let q = a.string(sv.0); let fname = a.list2(p, q);
+    let args = a.list1(n($3));
+    a.makeFuncCall(fname, args, COERCE_EXPLICIT_CALL, @1)
+}
+@ func_expr_common_subexpr: TRIM '(' BOTH trim_list ')'
+{ a.sysfunc(s::BTRIM, $4, @1) }
+@ func_expr_common_subexpr: TRIM '(' LEADING trim_list ')'
+{ a.sysfunc(s::LTRIM, $4, @1) }
+@ func_expr_common_subexpr: TRIM '(' TRAILING trim_list ')'
+{ a.sysfunc(s::RTRIM, $4, @1) }
+@ func_expr_common_subexpr: TRIM '(' trim_list ')'
+{ a.sysfunc(s::BTRIM, $3, @1) }
+@ func_expr_common_subexpr: NULLIF '(' a_expr ',' a_expr ')'
+{ a.makeSimpleA_Expr(5 /*AEXPR_NULLIF*/, s::EQ, n($3), n($5), @1) }
+@ func_expr_common_subexpr: COALESCE '(' expr_list ')'
+{ a.mk(Node::CoalesceExpr { args: $3 as L, location: @1 }) }
+@ func_expr_common_subexpr: GREATEST '(' expr_list ')'
+{ a.mk(Node::MinMaxExpr { op: IS_GREATEST, args: $3 as L, location: @1 }) }
+@ func_expr_common_subexpr: LEAST '(' expr_list ')'
+{ a.mk(Node::MinMaxExpr { op: IS_LEAST, args: $3 as L, location: @1 }) }
+
+# ---- window
+@ window_definition: ColId AS window_specification
+{ set!(a, n($3), WindowDef { name: st($1) }); $3 }
+@ over_clause: OVER ColId
+{ let w = a.mk_windef(FRAMEOPTION_DEFAULTS, 0, 0, @2); set!(a, w, WindowDef { name: st($2) }); w }
+@ window_specification: '(' opt_existing_window_name opt_partition_clause opt_sort_clause opt_frame_clause ')'
+{
+    let (fo, so, eo) = match *a.node(n($5)) { Node::WindowDef { frame_options, start_offset, end_offset, .. } => (frame_options, start_offset, end_offset), _ => (0, 0, 0) };
+    let w = a.mk_windef(fo, so, eo, @1);
+    set!(a, w, WindowDef { refname: st($2), partition_clause: $3 as L, order_clause: $4 as L });
+    w
+}
+@ opt_existing_window_name: %empty
+{ Str::NULL.0 }
+@ opt_frame_clause: RANGE frame_extent opt_window_exclusion_clause
+{ let fo = get!(a, n($2), WindowDef, frame_options) | FRAMEOPTION_NONDEFAULT | FRAMEOPTION_RANGE | iv($3); set!(a, n($2), WindowDef { frame_options: fo }); $2 }
+@ opt_frame_clause: ROWS frame_extent opt_window_exclusion_clause
+{ let fo = get!(a, n($2), WindowDef, frame_options) | FRAMEOPTION_NONDEFAULT | FRAMEOPTION_ROWS | iv($3); set!(a, n($2), WindowDef { frame_options: fo }); $2 }
+@ opt_frame_clause: GROUPS frame_extent opt_window_exclusion_clause
+{ let fo = get!(a, n($2), WindowDef, frame_options) | FRAMEOPTION_NONDEFAULT | FRAMEOPTION_GROUPS | iv($3); set!(a, n($2), WindowDef { frame_options: fo }); $2 }
+@ opt_frame_clause: %empty
+{ a.mk_windef(FRAMEOPTION_DEFAULTS, 0, 0, 0) }
+@ frame_extent: frame_bound
+{
+    let fo = get!(a, n($1), WindowDef, frame_options);
+    if fo & FRAMEOPTION_START_UNBOUNDED_FOLLOWING != 0 { return Err(perr("frame start cannot be UNBOUNDED FOLLOWING", @1)); }
+    if fo & FRAMEOPTION_START_OFFSET_FOLLOWING != 0 { return Err(perr("frame starting from following row cannot end with current row", @1)); }
+    set!(a, n($1), WindowDef { frame_options: fo | FRAMEOPTION_END_CURRENT_ROW }); $1
+}
+@ frame_extent: BETWEEN frame_bound AND frame_bound
+{
+    let mut fo = get!(a, n($2), WindowDef, frame_options);
+    fo |= get!(a, n($4), WindowDef, frame_options) << 1;
+    fo |= FRAMEOPTION_BETWEEN;
+    if fo & FRAMEOPTION_START_UNBOUNDED_FOLLOWING != 0 { return Err(perr("frame start cannot be UNBOUNDED FOLLOWING", @2)); }
+    if fo & FRAMEOPTION_END_UNBOUNDED_PRECEDING != 0 { return Err(perr("frame end cannot be UNBOUNDED PRECEDING", @4)); }
+    if fo & FRAMEOPTION_START_CURRENT_ROW != 0 && fo & FRAMEOPTION_END_OFFSET_PRECEDING != 0 { return Err(perr("frame starting from current row cannot have preceding rows", @4)); }
+    if fo & FRAMEOPTION_START_OFFSET_FOLLOWING != 0 && fo & (FRAMEOPTION_END_OFFSET_PRECEDING | FRAMEOPTION_END_CURRENT_ROW) != 0 { return Err(perr("frame starting from following row cannot have preceding rows", @4)); }
+    let so2 = get!(a, n($4), WindowDef, start_offset);
+    set!(a, n($2), WindowDef { frame_options: fo, end_offset: so2 }); $2
+}
+@ frame_bound: UNBOUNDED PRECEDING
+{ a.mk_windef(FRAMEOPTION_START_UNBOUNDED_PRECEDING, 0, 0, 0) }
+@ frame_bound: UNBOUNDED FOLLOWING
+{ a.mk_windef(FRAMEOPTION_START_UNBOUNDED_FOLLOWING, 0, 0, 0) }
+@ frame_bound: CURRENT_P ROW
+{ a.mk_windef(FRAMEOPTION_START_CURRENT_ROW, 0, 0, 0) }
+@ frame_bound: a_expr PRECEDING
+{ a.mk_windef(FRAMEOPTION_START_OFFSET_PRECEDING, n($1), 0, 0) }
+@ frame_bound: a_expr FOLLOWING
+{ a.mk_windef(FRAMEOPTION_START_OFFSET_FOLLOWING, n($1), 0, 0) }
+@ opt_window_exclusion_clause: EXCLUDE CURRENT_P ROW
+{ FRAMEOPTION_EXCLUDE_CURRENT_ROW as u64 }
+@ opt_window_exclusion_clause: EXCLUDE GROUP_P
+{ FRAMEOPTION_EXCLUDE_GROUP as u64 }
+@ opt_window_exclusion_clause: EXCLUDE TIES
+{ FRAMEOPTION_EXCLUDE_TIES as u64 }
+@ opt_window_exclusion_clause: EXCLUDE NO OTHERS
+{ 0 }
+
+# ---- rows, operators
+@ sub_type: ANY
+{ ANY_SUBLINK as u64 }
+@ sub_type: SOME
+{ ANY_SUBLINK as u64 }
+@ sub_type: ALL
+{ ALL_SUBLINK as u64 }
+@ MathOp: '+'
+{ Str::stat(s::PLUS).0 }
+@ MathOp: '-'
+{ Str::stat(s::MINUS).0 }
+@ MathOp: '*'
+{ Str::stat(s::STAR).0 }
+@ MathOp: '/'
+{ Str::stat(s::SLASH).0 }
+@ MathOp: '%'
+{ Str::stat(s::PERCENT).0 }
+@ MathOp: '^'
+{ Str::stat(s::CARET).0 }
+@ MathOp: '<'
+{ Str::stat(s::LT).0 }
+@ MathOp: '>'
+{ Str::stat(s::GT).0 }
+@ MathOp: '='
+{ Str::stat(s::EQ).0 }
+@ MathOp: LESS_EQUALS
+{ Str::stat(s::LE).0 }
+@ MathOp: GREATER_EQUALS
+{ Str::stat(s::GE).0 }
+@ MathOp: NOT_EQUALS
+{ Str::stat(s::NE).0 }
+@ subquery_Op: LIKE
+{ let x = a.sstr(s::LIKE); a.list1(x) }
+@ subquery_Op: NOT_LA LIKE
+{ let x = a.sstr(s::NLIKE); a.list1(x) }
+@ subquery_Op: ILIKE
+{ let x = a.sstr(s::ILIKE); a.list1(x) }
+@ subquery_Op: NOT_LA ILIKE
+{ let x = a.sstr(s::NILIKE); a.list1(x) }
+@ extract_arg: YEAR_P
+{ Str::stat(s::YEAR).0 }
+@ extract_arg: MONTH_P
+{ Str::stat(s::MONTH).0 }
+@ extract_arg: DAY_P
+{ Str::stat(s::DAY).0 }
+@ extract_arg: HOUR_P
+{ Str::stat(s::HOUR).0 }
+@ extract_arg: MINUTE_P
+{ Str::stat(s::MINUTE).0 }
+@ extract_arg: SECOND_P
+{ Str::stat(s::SECOND).0 }
+@ unicode_normal_form: NFC
+{ Str::stat(s::NFC).0 }
+@ unicode_normal_form: NFD
+{ Str::stat(s::NFD).0 }
+@ unicode_normal_form: NFKC
+{ Str::stat(s::NFKC).0 }
+@ unicode_normal_form: NFKD
+{ Str::stat(s::NFKD).0 }
+@ func_arg_expr: param_name COLON_EQUALS a_expr
+{ a.mk(Node::NamedArgExpr { arg: n($3), name: st($1), location: @1 }) }
+@ func_arg_expr: param_name EQUALS_GREATER a_expr
+{ a.mk(Node::NamedArgExpr { arg: n($3), name: st($1), location: @1 }) }
+@ array_expr: '[' expr_list ']'
+{ a.makeAArrayExpr($2, @1, @3) }
+@ array_expr: '[' array_expr_list ']'
+{ a.makeAArrayExpr($2, @1, @3) }
+@ array_expr: '[' ']'
+{ a.makeAArrayExpr(0, @1, @2) }
+@ extract_list: extract_arg FROM a_expr
+{ let c = a.makeStringConst($1, @1) as N; a.list2(c, n($3)) }
+@ overlay_list: a_expr PLACING a_expr FROM a_expr FOR a_expr
+{ let l = a.list3(n($1), n($3), n($5)); a.lappend(l, n($7)) }
+@ overlay_list: a_expr PLACING a_expr FROM a_expr
+{ a.list3(n($1), n($3), n($5)) }
+@ position_list: b_expr IN_P b_expr
+{ a.list2(n($3), n($1)) }
+@ substr_list: a_expr FROM a_expr FOR a_expr
+{ a.list3(n($1), n($3), n($5)) }
+@ substr_list: a_expr FOR a_expr FROM a_expr
+{ a.list3(n($1), n($5), n($3)) }
+@ substr_list: a_expr FROM a_expr
+{ a.list2(n($1), n($3)) }
+@ substr_list: a_expr FOR a_expr
+{ let one = a.makeIntConst(1, -1) as N; let t = a.SystemTypeName(s::INT4) as N; let c = a.makeTypeCast(n($3), t, -1) as N; a.list3(n($1), one, c) }
+@ substr_list: a_expr SIMILAR a_expr ESCAPE a_expr
+{ a.list3(n($1), n($3), n($5)) }
+@ trim_list: a_expr FROM expr_list
+{ a.lappend($3, n($1)) }
+@ case_expr: CASE case_arg when_clause_list case_default END_P
+{ a.mk(Node::CaseExpr { arg: n($2), args: $3 as L, defresult: n($4), location: @1 }) }
+@ when_clause: WHEN a_expr THEN a_expr
+{ a.mk(Node::CaseWhen { expr: n($2), result: n($4), location: @1 }) }
+@ columnref: ColId
+{ a.makeColumnRef($1, 0, @1)? }
+@ columnref: ColId indirection
+{ a.makeColumnRef($1, $2, @1)? }
+@ indirection_el: '.' attr_name
+{ a.string($2) as u64 }
+@ indirection_el: '.' '*'
+{ a.mk(Node::AStar) }
+@ indirection_el: '[' a_expr ']'
+{ a.mk(Node::AIndices { is_slice: false, lidx: 0, uidx: n($2) }) }
+@ indirection_el: '[' opt_slice_bound ':' opt_slice_bound ']'
+{ a.mk(Node::AIndices { is_slice: true, lidx: n($2), uidx: n($4) }) }
+@ target_el: a_expr AS ColLabel
+{ a.mk(Node::ResTarget { name: st($3), indirection: 0, val: n($1), location: @1 }) }
+@ target_el: a_expr BareColLabel
+{ a.mk(Node::ResTarget { name: st($2), indirection: 0, val: n($1), location: @1 }) }
+@ target_el: a_expr
+{ a.mk(Node::ResTarget { name: Str::NULL, indirection: 0, val: n($1), location: @1 }) }
+@ target_el: '*'
+{
+    let star = a.mk(Node::AStar) as N; let f = a.list1(star) as L;
+    let cr = a.mk(Node::ColumnRef { fields: f, location: @1 }) as N;
+    a.mk(Node::ResTarget { name: Str::NULL, indirection: 0, val: cr, location: @1 })
+}
+@ qualified_name: ColId
+{ a.makeRangeVar(Str::NULL, st($1), @1) }
+@ qualified_name: ColId indirection
+{ a.makeRangeVarFromQualifiedName($1, $2, @1)? }
+@ func_name: ColId indirection
+{ let s0 = a.string($1); let l = a.lcons(s0, $2); a.check_func_name(l)? }
+@ AexprConst: Iconst
+{ a.makeIntConst(iv($1), @1) }
+@ AexprConst: FCONST
+{ a.makeFloatConst($1, @1) }
+@ AexprConst: Sconst
+{ a.makeStringConst($1, @1) }
+@ AexprConst: BCONST
+{ a.makeBitStringConst($1, @1) }
+@ AexprConst: XCONST
+{ a.makeBitStringConst($1, @1) }
+@ AexprConst: func_name Sconst
+{ let t = a.makeTypeNameFromNameList($1); a.tn_set_loc(n(t), @1); a.makeStringConstCast($2, @2, n(t)) }
+@ AexprConst: func_name '(' func_arg_list opt_sort_clause ')' Sconst
+{
+    let t = a.makeTypeNameFromNameList($1);
+    for it in a.items($3 as L) { if let Node::NamedArgExpr { location, .. } = *a.node(it) { return Err(perr("type modifier cannot have parameter name", location)); } }
+    if $4 != 0 { return Err(perr("type modifier cannot have ORDER BY", @4)); }
+    a.tn_typmods_loc(t, $3, @1);
+    a.makeStringConstCast($6, @6, n(t))
+}
+@ AexprConst: ConstTypename Sconst
+{ a.makeStringConstCast($2, @2, n($1)) }
+@ AexprConst: ConstInterval Sconst opt_interval
+{ a.tn_set_typmods(n($1), $3); a.makeStringConstCast($2, @2, n($1)) }
+@ AexprConst: ConstInterval '(' Iconst ')' Sconst
+{ let x = a.makeIntConst(INTERVAL_FULL_RANGE, -1) as N; let y = a.makeIntConst(iv($3), @3) as N; let m = a.list2(x, y); a.tn_set_typmods(n($1), m); a.makeStringConstCast($5, @5, n($1)) }
+@ AexprConst: TRUE_P
+{ a.makeBoolAConst(true, @1) }
+@ AexprConst: FALSE_P
+{ a.makeBoolAConst(false, @1) }
+@ AexprConst: NULL_P
+{ a.makeNullAConst(@1) }
+@ SignedIconst: '+' Iconst
+{ $2 }
+@ SignedIconst: '-' Iconst
+{ (iv($2).wrapping_neg()) as u32 as u64 }
+@ opt_asc_desc: ASC
+{ SORTBY_ASC as u64 }
+@ opt_asc_desc: DESC
+{ SORTBY_DESC as u64 }
+@ opt_asc_desc: %empty
+{ SORTBY_DEFAULT as u64 }
+@ opt_nulls_order: NULLS_LA FIRST_P
+{ SORTBY_NULLS_FIRST as u64 }
+@ opt_nulls_order: NULLS_LA LAST_P
+{ SORTBY_NULLS_LAST as u64 }
+@ opt_nulls_order: %empty
+{ SORTBY_NULLS_DEFAULT as u64 }

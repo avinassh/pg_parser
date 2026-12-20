@@ -1,0 +1,22 @@
+# Nesting thresholds of stock Bison 3.8.2 yacc.c (actions removed: spike/bisonrust2/skel/yacc-noact.c)
+# on vanilla PG 18 gram.y, driven by spike/bisonrust2/coracle/harness with token codes from depth_tokens.py.
+# Measured 2026-12-19. OK = accepted, EXHAUSTED = yyparse returned 2 ("memory exhausted"). Same thresholds as
+# libpg_query's Bison 2.3 gram.c (depth_libpg_query.txt): parentheses exhaust at 9,994, NOT and minus at 9,996.
+9985 parens: OK | not: OK | minus: OK
+9986 parens: OK | not: OK | minus: OK
+9987 parens: OK | not: OK | minus: OK
+9988 parens: OK | not: OK | minus: OK
+9989 parens: OK | not: OK | minus: OK
+9990 parens: OK | not: OK | minus: OK
+9991 parens: OK | not: OK | minus: OK
+9992 parens: OK | not: OK | minus: OK
+9993 parens: OK | not: OK | minus: OK
+9994 parens: EXHAUSTED | not: OK | minus: OK
+9995 parens: EXHAUSTED | not: OK | minus: OK
+9996 parens: EXHAUSTED | not: EXHAUSTED | minus: EXHAUSTED
+9997 parens: EXHAUSTED | not: EXHAUSTED | minus: EXHAUSTED
+9998 parens: EXHAUSTED | not: EXHAUSTED | minus: EXHAUSTED
+9999 parens: EXHAUSTED | not: EXHAUSTED | minus: EXHAUSTED
+10000 parens: EXHAUSTED | not: EXHAUSTED | minus: EXHAUSTED
+10001 parens: EXHAUSTED | not: EXHAUSTED | minus: EXHAUSTED
+10002 parens: EXHAUSTED | not: EXHAUSTED | minus: EXHAUSTED

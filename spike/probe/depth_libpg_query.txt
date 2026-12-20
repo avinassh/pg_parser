@@ -1,0 +1,11 @@
+9989 parens: OK | not: OK | minus: OK
+9990 parens: OK | not: OK | minus: OK
+9991 parens: OK | not: OK | minus: OK
+9992 parens: OK | not: OK | minus: OK
+9993 parens: OK | not: OK | minus: OK
+9994 parens: ERROR "memory exhausted at or near \")\"" cursor=10003 | not: OK | minus: OK
+9995 parens: ERROR "memory exhausted at or near \")\"" cursor=10004 | not: OK | minus: OK
+9996 parens: ERROR "memory exhausted at or near \"1\"" cursor=10004 | not: ERROR "memory exhausted at or near \"TRUE\"" cursor=39992 | minus: ERROR "memory exhausted at or near \"1\"" cursor=20000
+9997 parens: ERROR "memory exhausted at or near \"(\"" cursor=10004 | not: ERROR "memory exhausted at or near \"NOT\"" cursor=39992 | minus: ERROR "memory exhausted at or near \"-\"" cursor=20000
+10000 parens: ERROR "memory exhausted at or near \"(\"" cursor=10004 | not: ERROR "memory exhausted at or near \"NOT\"" cursor=39992 | minus: ERROR "memory exhausted at or near \"-\"" cursor=20000
+10001 parens: ERROR "memory exhausted at or near \"(\"" cursor=10004 | not: ERROR "memory exhausted at or near \"NOT\"" cursor=39992 | minus: ERROR "memory exhausted at or near \"-\"" cursor=20000
