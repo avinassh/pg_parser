@@ -1412,3 +1412,195 @@ mutants) and seed 2 (198,062) found no difference either.
 others; it needs the oracle's source tree in the cache (for the corpus).
 Only keywords move; other tokens (operators, literals) could be mutated
 the same way later.
+
+## D47. Statement classes: the latest class of a statement's node and features, from the oracle's tree
+
+**Decision.** `pg-difftest check` puts every statement in exactly one
+of M3's seven classes, in M3's order (docs/design.md's milestone table):
+`select`, `dml`, `merge_with`, `table_ddl`, `other_ddl`, `utility`,
+`json_xml`. A statement's class is the latest, in that order, of the
+class of its statement node (the node under `RawStmt`, or the result
+node in the type-name mode) and of each feature anywhere in its tree:
+
+| Class | Statement nodes | Features |
+|---|---|---|
+| `select` | `SelectStmt`, `PLAssignStmt`, a type name (type-name mode) | |
+| `dml` | `InsertStmt`, `UpdateStmt`, `DeleteStmt` | |
+| `merge_with` | `MergeStmt` | `WithClause`, `CommonTableExpr`, `CTESearchClause`, `CTECycleClause`, `MergeSupportFunc` (`merge_action()`) |
+| `table_ddl` | `CreateStmt`, `CreateForeignTableStmt`, `AlterTableStmt`, `AlterTableMoveAllStmt`, `CreateTableAsStmt`, `IndexStmt` | |
+| `other_ddl` | every other statement that defines, changes or drops objects, including the generic `DropStmt`, `RenameStmt`, `AlterObjectSchemaStmt`, `AlterOwnerStmt` and `CommentStmt` whatever their object | |
+| `utility` | transactions, `SET`/`SHOW`, `EXPLAIN`, `COPY`, `GRANT`/`REVOKE`, cursors, `PREPARE`/`EXECUTE`, `VACUUM`, `LOCK`, `TRUNCATE`, `CALL`, `DO`, ... | |
+| `json_xml` | none | the `Json*` and `Xml*` nodes, `RangeTableFunc`, `RangeTableFuncCol` (`XMLTABLE`), and the `FuncCall`s gram.y builds for `XMLEXISTS(...)` and the legacy `JSON_OBJECT(args)` (`pg_catalog.xmlexists`, `pg_catalog.json_object`; gram.y L16060-L16067, L16107-L16112) |
+
+`check::classes::role` places every node type, without a wildcard. Any
+other node (expressions, clauses, names, types, and a statement nested in
+another, such as the SELECT of `CREATE VIEW` or the `VariableSetStmt` of
+`ALTER ROLE ... SET`) does not move a statement. A list of several
+statements takes the latest class among them; an empty list is `select`.
+The tree that decides is the oracle's when it accepts the input and
+prints its tree; otherwise ours, when we accept; otherwise the leading
+keywords. "Class X is at 100%" means that `check --class X` passes: our
+parser panics on no statement of class X, and every one is equal at the
+failing levels, not comparable, or explained by `known-differences.tsv`.
+
+**Why.** M3 merges class by class, and only at 100% (docs/design.md), so
+every statement needs one class that our parser cannot move: hence the
+oracle's tree whenever it has one. Taking the latest class puts a
+statement where its hardest construct is ported: `WITH ... INSERT` is
+right only once WITH is, so it is `merge_with`; `CREATE TABLE ... AS
+SELECT json_object(...)` is `json_xml`; `EXPLAIN MERGE ...` is `utility`.
+A table per node type with no wildcard makes a node that a new
+PostgreSQL version adds a compile error until it is placed (M7). AGENT.md
+names "utility statements including GRANT and COPY" and "other DDL"; the
+table draws the line: what defines, changes or drops a catalog object is
+DDL, the rest is utility.
+
+**Consequences.** Classes only shape the report and `--class`; whether a
+run fails does not depend on them. All of M3's actions are done, so
+every class is at 100% now (527,404 statements on 2026-12-20); the classes
+stay useful for regressions and for M4's L1, which can be tracked class
+by class the same way (`--level L1 --class X`).
+
+## D48. `check`: L0-L3 and the notices per statement; L0, L2, L3 and the notices fail by default
+
+**Decision.** `pg-difftest check` runs the oracle's `raw_parser` on the
+pool (D38) and `Parser::parse` in the same worker thread of
+`pg-difftest`, with the same parse mode and scanner settings, and
+compares them statement by statement:
+
+| Level | Compared when | What must be equal |
+|---|---|---|
+| L0 | the oracle answered and we did not panic | accept or reject |
+| L1 | both reject | the error: SQLSTATE, message, cursor, detail and hint |
+| L2 | both accept | `pg_node_text::list_to_string` of our list and the oracle's `nodeToStringWithLocations`, byte for byte; the report gives `first_difference` |
+| L3 | both accept | `(stmt_location, stmt_len)` of every `RawStmt` |
+| `notices` | both accept or both reject | the NOTICEs and WARNINGs, in order, with L1's fields |
+
+The notices are compared like a level and named like one (`--level
+notices`, a `notices` entry in `known-differences.tsv`), apart from L1,
+as `tests/parse_oracle.rs` keeps them apart (D44): they come from the
+lexer (M2) and the actions (M3), while errors are M4's. By default a
+difference at L0, L2, L3 or in the notices fails the run, and L1 is
+reported; `--level` names the failing levels (`all`, or a list such as
+`L0,L1,L2,L3,notices`). A panic in our parser, caught per statement, is
+a failure of its own that no entry explains (AGENT.md rule 6), and the
+run goes on. A statement the oracle's process died on is not comparable
+at every level (D22); at L2, so is a tree the oracle's writer cannot
+print (54001, AGENT.md open question 6); any other error from the writer
+is a difference. Without flags `check` reads every input set: the golden
+inputs, `inputs/recognizer.txt`, the stack limits of eleven kinds of
+nesting and the `exprLocation` crash, the regression corpus, and the
+rules, actions, depth and mutations sentences (D41, D46). For the
+corpus, it also renders the oracle's outcomes as `baseline` writes them
+(in memory) and compares their sha256, and the corpus's, with
+`baselines/pg18-regress.tsv`: a different corpus or different outcomes
+fail the run (`BASELINE ...`). So a run that passes says that our parser
+gives the baseline's outcomes (D37).
+
+**Why.** The levels are design.md's. Failing on L1 would make M3's gate
+wait for M4, so L1 is counted and printed, and `--level` makes it a gate
+when M4 wants one; today it is 0 anyway. Notices are not in design.md's
+levels, but they are part of what the actions produce, and a NOTICE
+missing from an accepted statement is as wrong as a node. Holding the
+corpus to the baseline's digests instead of reading the JSON lines keeps
+one source of truth: the oracle in this run, checked to be the oracle of
+the baseline. Running our parser in the worker thread rather than in the
+oracle's process keeps a crash in PostgreSQL from taking our result with
+it, and catching panics per statement keeps one bug from hiding the
+others.
+
+**Consequences.** The whole run takes about 20 s in a release build on
+4 CPUs, half of it generating the sentences (5 s for the 470,062 of the
+actions set, 3 s for the depth set's); CI can run it on every push.
+`--golden`, `--inputs`, `--depth`, `--corpus`,
+`--corpus-file FILE`, `--sentences rules|actions|depth|mutations|all`
+and psql scripts pick sets; `--class`, `--limit`, `--failures FILE` and
+`--jobs` shape the run. Differences print as golden `INPUT` lines.
+
+## D49. `known-differences.tsv` matches statements by text or glob; an entry that explains nothing fails
+
+**Decision.** Each line of `crates/pg-difftest/known-differences.tsv`
+after the header has four tab-separated columns: `statement_or_pattern`,
+`level`, `reason`, `owner`. The first is written as a golden `INPUT` line
+writes an input (`pg_lexer::dump::read_input`): `"<quoted>"`, optionally
+followed by settings (`standard_conforming_strings=off` and so on), is
+exactly this text under exactly these settings (PostgreSQL's defaults
+for those not named); `glob "<quoted>"` is the same with each `*`
+matching any run of characters, including none (no escape). Statements
+match in every parse mode. `level` is `L0`, `L1`, `L2`, `L3`, `notices`,
+or `crash`: the oracle's process dying on the statement (D22). An entry
+explains a matching statement's difference at its level, or its crash,
+and nothing else; the first matching entry explains it; a panic in our
+parser is never explained. An entry that explains nothing in a full run
+(every set, no `--class`) is stale and fails the run. Empty lines and
+lines starting with `#` are comments; anything else malformed is an
+error.
+
+**Why.** Design.md asks for a reviewed file in which a stale entry also
+fails; that needs entries a program can match. Exact text with settings
+is what a golden case already names, and a glob covers families of
+inputs that differ only in size, such as deep nesting. A `crash` entry
+exists because a crash is not a failure (only not comparable), so
+without an entry nothing would notice the oracle stopping to crash, for
+instance when the pin moves past `0c7f4f62c144` (open question 14).
+
+**Consequences.** The branch rewrote the file's only entry, whose first
+column was prose ("Deep input on an error path that calls exprLocation
+(e.g. ...)") at level `L1`, as `glob "(SELECT 1 ORDER BY 1) ORDER BY
+1+1*"` at level `crash`, keeping every word of the reason and adding
+that against the oracle the difference is this crash, on the
+2,500,000-term statement of `check`'s depth set, while against a server
+it would be at L1 from about 300,000 terms. That touches evidence (rule
+2), and was reviewed as such: the measurements and what they say about
+PostgreSQL are the same; only the form a program can match is new.
+
+## D50. The coverage record lists the rules the default inputs do not reduce
+
+**Decision.** `pg-difftest coverage` (feature `coverage`, which turns
+on `pg-parser`'s counters) parses its default inputs, the golden inputs,
+`inputs/recognizer.txt`, the regression corpus and the rules sentences,
+with `Parser::parse` in its own process on `--jobs` threads, and reads
+`pg_parser::coverage::snapshot()` after each set. Since the dispatcher
+runs one action arm per reduction, the default `$$ = $1` included, a rule
+reduced is an action arm run. `crates/pg-difftest/baselines/coverage.txt`
+holds the pin, the number of gram.y's rules, how many the inputs reduce,
+and one `not_reduced` line per rule they do not reduce, by
+`Grammar::rule_signature`, in gram.y order. The run fails when a rule
+that is not listed is not reduced (`LOST`); a listed rule that is
+reduced now is reported (`REDUCED NOW`) and `--write` drops it; a listed
+signature that gram.y no longer has is reported. A panic fails the run.
+`--write` works only with the default inputs, and with other inputs
+nothing is compared. The other two counters of design.md's gate,
+`ereport` sites and keywords in each category position, stay M4's.
+
+**Why.** Listing what is not reduced keeps the file short (4 rules
+today) and makes the gate cover every rule, including those a new pin
+adds: they fail until reduced or listed, and the commit that lists one
+says why. A full per-rule record (3,434 lines) would change with every
+new input and say the same. The default inputs leave out the actions,
+depth and mutations sentences: together they reduce no other rule, and
+leaving them out keeps the run under a second plus reading.
+
+**Consequences.** Today 3,430 of 3,434 rules are reduced. The four that
+are not:
+
+- `stmt: CreateAssertionStmt`: its action always raises "CREATE
+  ASSERTION is not yet implemented" (gram.y L6336).
+- `AlterExtensionContentsStmt: ALTER EXTENSION name add_drop OPERATOR
+  operator_with_argtypes`, `operator_with_argtypes_list:
+  operator_with_argtypes_list ',' operator_with_argtypes` and `table_ref:
+  LATERAL_P json_table opt_alias_clause`: the generator's shortest
+  sentences go through actions that raise an error (`oper_argtypes: '('
+  Typename ')'`, "missing argument", gram.y L9098; a non-constant
+  JSON_TABLE path, gram.y L14317-L14319). These statements reduce them,
+  and adding them to `inputs/recognizer.txt` would bring the count to
+  3,433:
+
+  ```sql
+  ALTER EXTENSION x ADD OPERATOR || (int, int);
+  DROP OPERATOR || (int, int), || (int, int);
+  SELECT FROM LATERAL JSON_TABLE($1, '$' COLUMNS (x int));
+  ```
+
+  The generator could also prefer, for each nonterminal, a derivation
+  whose actions do not raise an error.
