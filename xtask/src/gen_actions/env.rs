@@ -58,6 +58,22 @@ pub const EXTRA_CONSTS: &[(&str, ExtraConst)] = &[
     ("XML_STANDALONE_OMITTED", ExtraConst::Int),
     // src/include/catalog/pg_type_d.h L150
     ("TEXTOID", ExtraConst::Oid),
+    // src/include/postgres_ext.h L37
+    ("InvalidOid", ExtraConst::Oid),
+    // src/include/common/relpath.h L26 (RelFileNumber is an Oid)
+    ("InvalidRelFileNumber", ExtraConst::Oid),
+    // src/include/c.h L644 (a SubTransactionId is a uint32, as an Oid is)
+    ("InvalidSubTransactionId", ExtraConst::Oid),
+    // src/include/storage/lockdefs.h L34-L45
+    ("NoLock", ExtraConst::Int),
+    ("AccessShareLock", ExtraConst::Int),
+    ("RowShareLock", ExtraConst::Int),
+    ("RowExclusiveLock", ExtraConst::Int),
+    ("ShareUpdateExclusiveLock", ExtraConst::Int),
+    ("ShareLock", ExtraConst::Int),
+    ("ShareRowExclusiveLock", ExtraConst::Int),
+    ("ExclusiveLock", ExtraConst::Int),
+    ("AccessExclusiveLock", ExtraConst::Int),
     // src/include/catalog/index.h L21
     ("DEFAULT_INDEX_TYPE", ExtraConst::Str),
 ];

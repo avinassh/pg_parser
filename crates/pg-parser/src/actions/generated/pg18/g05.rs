@@ -4,11 +4,57 @@
 // actions of vendor/postgres/pg18/src/backend/parser/gram.y of PostgreSQL
 // REL_18_7 (f5c41f6681c910b3f69951bf6fb97c6d74605d25).
 
-//! Translated actions, rules 573 to 677.
+//! Translated actions, rules 569 to 671.
 
 #![allow(unused_parens, unused_assignments)]
 
 use crate::actions::support::*;
+
+// ----------------------------------------------------------------------
+// ExclusionConstraintList
+
+// gram.y L4469: ExclusionConstraintList: ExclusionConstraintElem
+//
+//     { «$$:list» = list_make1(«$1:list»); }
+pub(crate) fn exclusion_constraint_list_569(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.ast.list_node(rhs.list(1));
+    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[tmp1]));
+    Ok(yyval)
+}
+
+// gram.y L4470: ExclusionConstraintList: ExclusionConstraintList ',' ExclusionConstraintElem
+//
+//     { «$$:list» = lappend(«$1:list», «$3:list»); }
+pub(crate) fn exclusion_constraint_list_570(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.ast.list_node(rhs.list(3));
+    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), tmp1));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// ExclusionConstraintElem
+
+// gram.y L4474: ExclusionConstraintElem: index_elem WITH any_operator
+//
+//                 {
+//         «$$:list» = list_make2(«$1:ielem», «$3:list»);
+//     }
+pub(crate) fn exclusion_constraint_elem_571(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.ast.list_node(rhs.list(3));
+    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.ielem(1), tmp1]));
+    Ok(yyval)
+}
+
+// gram.y L4479: ExclusionConstraintElem: index_elem WITH OPERATOR '(' any_operator ')'
+//
+//                 {
+//         «$$:list» = list_make2(«$1:ielem», «$5:list»);
+//     }
+pub(crate) fn exclusion_constraint_elem_572(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let tmp1 = cx.ast.list_node(rhs.list(5));
+    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.ielem(1), tmp1]));
+    Ok(yyval)
+}
 
 // ----------------------------------------------------------------------
 // OptWhereClause
@@ -973,6 +1019,57 @@ pub(crate) fn refresh_mat_view_stmt_631(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<S
 }
 
 // ----------------------------------------------------------------------
+// CreateSeqStmt
+
+// gram.y L4947: CreateSeqStmt: CREATE OptTemp SEQUENCE qualified_name OptSeqOptList
+//
+//                     {
+//         CreateSeqStmt *n = makeNode(CreateSeqStmt);
+//
+//         «$4:range»->relpersistence = «$2:ival»;
+//         n->sequence = «$4:range»;
+//         n->options = «$5:list»;
+//         n->ownerId = InvalidOid;
+//         n->if_not_exists = false;
+//         «$$:node» = (Node *) n;
+//     }
+pub(crate) fn create_seq_stmt_632(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<CreateSeqStmt> = cx.ast.alloc(CreateSeqStmt::default());
+    let tmp1 = cast::<RangeVar>(cx, rhs.range(4))?;
+    cx.ast.get_mut(tmp1).relpersistence = rhs.ival(2) as u8;
+    cx.ast.get_mut(n).sequence = cast_opt::<RangeVar>(cx, rhs.range(4))?;
+    cx.ast.get_mut(n).options = rhs.list(5);
+    cx.ast.get_mut(n).owner_id = InvalidOid;
+    cx.ast.get_mut(n).if_not_exists = false;
+    let yyval = Slot::node(Some(n.node()));
+    Ok(yyval)
+}
+
+// gram.y L4958: CreateSeqStmt: CREATE OptTemp SEQUENCE IF_P NOT EXISTS qualified_name OptSeqOptList
+//
+//                     {
+//         CreateSeqStmt *n = makeNode(CreateSeqStmt);
+//
+//         «$7:range»->relpersistence = «$2:ival»;
+//         n->sequence = «$7:range»;
+//         n->options = «$8:list»;
+//         n->ownerId = InvalidOid;
+//         n->if_not_exists = true;
+//         «$$:node» = (Node *) n;
+//     }
+pub(crate) fn create_seq_stmt_633(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<CreateSeqStmt> = cx.ast.alloc(CreateSeqStmt::default());
+    let tmp1 = cast::<RangeVar>(cx, rhs.range(7))?;
+    cx.ast.get_mut(tmp1).relpersistence = rhs.ival(2) as u8;
+    cx.ast.get_mut(n).sequence = cast_opt::<RangeVar>(cx, rhs.range(7))?;
+    cx.ast.get_mut(n).options = rhs.list(8);
+    cx.ast.get_mut(n).owner_id = InvalidOid;
+    cx.ast.get_mut(n).if_not_exists = true;
+    let yyval = Slot::node(Some(n.node()));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
 // AlterSeqStmt
 
 // gram.y L4972: AlterSeqStmt: ALTER SEQUENCE qualified_name SeqOptList
@@ -1405,62 +1502,5 @@ pub(crate) fn handler_name_670(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 pub(crate) fn handler_name_671(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(1));
     let yyval = Slot::list(cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(2)));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// opt_inline_handler
-
-// gram.y L5147: opt_inline_handler: INLINE_P handler_name
-//
-//     { «$$:list» = «$2:list»; }
-pub(crate) fn opt_inline_handler_672(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(rhs.list(2));
-    Ok(yyval)
-}
-
-// gram.y L5148: opt_inline_handler: %empty
-//
-//     { «$$:list» = NIL; }
-pub(crate) fn opt_inline_handler_673(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(ListId::NIL);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// validator_clause
-
-// gram.y L5152: validator_clause: VALIDATOR handler_name
-//
-//     { «$$:list» = «$2:list»; }
-pub(crate) fn validator_clause_674(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(rhs.list(2));
-    Ok(yyval)
-}
-
-// gram.y L5153: validator_clause: NO VALIDATOR
-//
-//     { «$$:list» = NIL; }
-pub(crate) fn validator_clause_675(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(ListId::NIL);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// opt_validator
-
-// gram.y L5157: opt_validator: validator_clause
-//
-//     { «$$:list» = «$1:list»; }
-pub(crate) fn opt_validator_676(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(rhs.list(1));
-    Ok(yyval)
-}
-
-// gram.y L5158: opt_validator: %empty
-//
-//     { «$$:list» = NIL; }
-pub(crate) fn opt_validator_677(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(ListId::NIL);
     Ok(yyval)
 }

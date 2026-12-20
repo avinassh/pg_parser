@@ -292,6 +292,46 @@ pub const TEXTOID: u32 = 25;
 /// `DEFAULT_INDEX_TYPE` (src/include/catalog/index.h L21).
 pub const DEFAULT_INDEX_TYPE: &str = "btree";
 
+// Mixed-case names, kept as gram.y spells them.
+/// `InvalidOid` (src/include/postgres_ext.h L37).
+#[allow(non_upper_case_globals)]
+pub const InvalidOid: u32 = 0;
+/// `InvalidRelFileNumber` (src/include/common/relpath.h L26; a
+/// `RelFileNumber` is an `Oid`).
+#[allow(non_upper_case_globals)]
+pub const InvalidRelFileNumber: u32 = InvalidOid;
+/// `InvalidSubTransactionId` (src/include/c.h L644; a `SubTransactionId`
+/// is a `uint32`).
+#[allow(non_upper_case_globals)]
+pub const InvalidSubTransactionId: u32 = 0;
+/// `NoLock` (src/include/storage/lockdefs.h L34).
+#[allow(non_upper_case_globals)]
+pub const NoLock: i32 = 0;
+/// `AccessShareLock` (lockdefs.h L36).
+#[allow(non_upper_case_globals)]
+pub const AccessShareLock: i32 = 1;
+/// `RowShareLock` (lockdefs.h L37).
+#[allow(non_upper_case_globals)]
+pub const RowShareLock: i32 = 2;
+/// `RowExclusiveLock` (lockdefs.h L38).
+#[allow(non_upper_case_globals)]
+pub const RowExclusiveLock: i32 = 3;
+/// `ShareUpdateExclusiveLock` (lockdefs.h L39).
+#[allow(non_upper_case_globals)]
+pub const ShareUpdateExclusiveLock: i32 = 4;
+/// `ShareLock` (lockdefs.h L41).
+#[allow(non_upper_case_globals)]
+pub const ShareLock: i32 = 5;
+/// `ShareRowExclusiveLock` (lockdefs.h L42).
+#[allow(non_upper_case_globals)]
+pub const ShareRowExclusiveLock: i32 = 6;
+/// `ExclusiveLock` (lockdefs.h L44).
+#[allow(non_upper_case_globals)]
+pub const ExclusiveLock: i32 = 7;
+/// `AccessExclusiveLock` (lockdefs.h L45).
+#[allow(non_upper_case_globals)]
+pub const AccessExclusiveLock: i32 = 8;
+
 #[cfg(test)]
 mod tests {
     use super::*;

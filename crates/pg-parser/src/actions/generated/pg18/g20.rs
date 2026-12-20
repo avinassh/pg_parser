@@ -4,11 +4,182 @@
 // actions of vendor/postgres/pg18/src/backend/parser/gram.y of PostgreSQL
 // REL_18_7 (f5c41f6681c910b3f69951bf6fb97c6d74605d25).
 
-//! Translated actions, rules 2215 to 2318.
+//! Translated actions, rules 2199 to 2300.
 
 #![allow(unused_parens, unused_assignments)]
 
 use crate::actions::support::*;
+
+// ----------------------------------------------------------------------
+// xml_root_version
+
+// gram.y L16278: xml_root_version: VERSION_P a_expr
+//
+//     { «$$:node» = «$2:node»; }
+pub(crate) fn xml_root_version_2199(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::node(rhs.node(2));
+    Ok(yyval)
+}
+
+// gram.y L16280: xml_root_version: VERSION_P NO VALUE_P
+//
+//     { «$$:node» = makeNullAConst(-1); }
+pub(crate) fn xml_root_version_2200(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::node(Some(make_null_a_const(cx, Loc(-1))));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// opt_xml_root_standalone
+
+// gram.y L16284: opt_xml_root_standalone: ',' STANDALONE_P YES_P
+//
+//     { «$$:node» = makeIntConst(XML_STANDALONE_YES, -1); }
+pub(crate) fn opt_xml_root_standalone_2201(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::node(Some(make_int_const(cx, XML_STANDALONE_YES, Loc(-1))));
+    Ok(yyval)
+}
+
+// gram.y L16286: opt_xml_root_standalone: ',' STANDALONE_P NO
+//
+//     { «$$:node» = makeIntConst(XML_STANDALONE_NO, -1); }
+pub(crate) fn opt_xml_root_standalone_2202(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::node(Some(make_int_const(cx, XML_STANDALONE_NO, Loc(-1))));
+    Ok(yyval)
+}
+
+// gram.y L16288: opt_xml_root_standalone: ',' STANDALONE_P NO VALUE_P
+//
+//     { «$$:node» = makeIntConst(XML_STANDALONE_NO_VALUE, -1); }
+pub(crate) fn opt_xml_root_standalone_2203(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::node(Some(make_int_const(cx, XML_STANDALONE_NO_VALUE, Loc(-1))));
+    Ok(yyval)
+}
+
+// gram.y L16291: opt_xml_root_standalone: %empty
+//
+//     { «$$:node» = makeIntConst(XML_STANDALONE_OMITTED, -1); }
+pub(crate) fn opt_xml_root_standalone_2204(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::node(Some(make_int_const(cx, XML_STANDALONE_OMITTED, Loc(-1))));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// xml_attributes
+
+// gram.y L16294: xml_attributes: XMLATTRIBUTES '(' xml_attribute_list ')'
+//
+//     { «$$:list» = «$3:list»; }
+pub(crate) fn xml_attributes_2205(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(rhs.list(3));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// xml_attribute_list
+
+// gram.y L16297: xml_attribute_list: xml_attribute_el
+//
+//     { «$$:list» = list_make1(«$1:target»); }
+pub(crate) fn xml_attribute_list_2206(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.target(1)]));
+    Ok(yyval)
+}
+
+// gram.y L16298: xml_attribute_list: xml_attribute_list ',' xml_attribute_el
+//
+//     { «$$:list» = lappend(«$1:list», «$3:target»); }
+pub(crate) fn xml_attribute_list_2207(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.target(3)));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// xml_attribute_el
+
+// gram.y L16301: xml_attribute_el: a_expr AS ColLabel
+//
+//                     {
+//         «$$:target» = makeNode(ResTarget);
+//         «$$:target»->name = «$3:str»;
+//         «$$:target»->indirection = NIL;
+//         «$$:target»->val = (Node *) «$1:node»;
+//         «$$:target»->location = «@1»;
+//     }
+pub(crate) fn xml_attribute_el_2208(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval_n = cx.ast.alloc(ResTarget::default());
+    let yyval = Slot::target(Some(yyval_n.node()));
+    cx.ast.get_mut(yyval_n).name = rhs.str(3);
+    cx.ast.get_mut(yyval_n).indirection = ListId::NIL;
+    cx.ast.get_mut(yyval_n).val = rhs.node(1);
+    cx.ast.get_mut(yyval_n).location = rhs.loc(1);
+    Ok(yyval)
+}
+
+// gram.y L16309: xml_attribute_el: a_expr
+//
+//                     {
+//         «$$:target» = makeNode(ResTarget);
+//         «$$:target»->name = NULL;
+//         «$$:target»->indirection = NIL;
+//         «$$:target»->val = (Node *) «$1:node»;
+//         «$$:target»->location = «@1»;
+//     }
+pub(crate) fn xml_attribute_el_2209(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval_n = cx.ast.alloc(ResTarget::default());
+    let yyval = Slot::target(Some(yyval_n.node()));
+    cx.ast.get_mut(yyval_n).name = None;
+    cx.ast.get_mut(yyval_n).indirection = ListId::NIL;
+    cx.ast.get_mut(yyval_n).val = rhs.node(1);
+    cx.ast.get_mut(yyval_n).location = rhs.loc(1);
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// document_or_content
+
+// gram.y L16319: document_or_content: DOCUMENT_P
+//
+//     { «$$:ival» = XMLOPTION_DOCUMENT; }
+pub(crate) fn document_or_content_2210(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::ival(XmlOptionType::XmloptionDocument as i32);
+    Ok(yyval)
+}
+
+// gram.y L16320: document_or_content: CONTENT_P
+//
+//     { «$$:ival» = XMLOPTION_CONTENT; }
+pub(crate) fn document_or_content_2211(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::ival(XmlOptionType::XmloptionContent as i32);
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// xml_indent_option
+
+// gram.y L16323: xml_indent_option: INDENT
+//
+//     { «$$:boolean» = true; }
+pub(crate) fn xml_indent_option_2212(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::boolean(true);
+    Ok(yyval)
+}
+
+// gram.y L16324: xml_indent_option: NO INDENT
+//
+//     { «$$:boolean» = false; }
+pub(crate) fn xml_indent_option_2213(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::boolean(false);
+    Ok(yyval)
+}
+
+// gram.y L16325: xml_indent_option: %empty
+//
+//     { «$$:boolean» = false; }
+pub(crate) fn xml_indent_option_2214(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
+    let yyval = Slot::boolean(false);
+    Ok(yyval)
+}
 
 // ----------------------------------------------------------------------
 // xml_whitespace_option
@@ -411,6 +582,74 @@ pub(crate) fn frame_extent_2245(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp3 = nn(n)?;
     cx.ast.get_mut(tmp3).frame_options = cx.ast.get(tmp3).frame_options | FRAMEOPTION_END_CURRENT_ROW;
     let yyval = Slot::windef(n.map(Id::node));
+    Ok(yyval)
+}
+
+// gram.y L16511: frame_extent: BETWEEN frame_bound AND frame_bound
+//
+//                     {
+//         WindowDef  *n1 = «$2:windef»;
+//         WindowDef  *n2 = «$4:windef»;
+//
+//         /* form merged options */
+//         int        frameOptions = n1->frameOptions;
+//         /* shift converts START_ options to END_ options */
+//         frameOptions |= n2->frameOptions << 1;
+//         frameOptions |= FRAMEOPTION_BETWEEN;
+//         /* reject invalid cases */
+//         if (frameOptions & FRAMEOPTION_START_UNBOUNDED_FOLLOWING)
+//             ereport(ERROR,
+//                     (errcode(ERRCODE_WINDOWING_ERROR),
+//                      errmsg("frame start cannot be UNBOUNDED FOLLOWING"),
+//                      parser_errposition(«@2»)));
+//         if (frameOptions & FRAMEOPTION_END_UNBOUNDED_PRECEDING)
+//             ereport(ERROR,
+//                     (errcode(ERRCODE_WINDOWING_ERROR),
+//                      errmsg("frame end cannot be UNBOUNDED PRECEDING"),
+//                      parser_errposition(«@4»)));
+//         if ((frameOptions & FRAMEOPTION_START_CURRENT_ROW) &&
+//             (frameOptions & FRAMEOPTION_END_OFFSET_PRECEDING))
+//             ereport(ERROR,
+//                     (errcode(ERRCODE_WINDOWING_ERROR),
+//                      errmsg("frame starting from current row cannot have preceding rows"),
+//                      parser_errposition(«@4»)));
+//         if ((frameOptions & FRAMEOPTION_START_OFFSET_FOLLOWING) &&
+//             (frameOptions & (FRAMEOPTION_END_OFFSET_PRECEDING |
+//                              FRAMEOPTION_END_CURRENT_ROW)))
+//             ereport(ERROR,
+//                     (errcode(ERRCODE_WINDOWING_ERROR),
+//                      errmsg("frame starting from following row cannot have preceding rows"),
+//                      parser_errposition(«@4»)));
+//         n1->frameOptions = frameOptions;
+//         n1->endOffset = n2->startOffset;
+//         «$$:windef» = n1;
+//     }
+pub(crate) fn frame_extent_2246(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n1: Option<Id<WindowDef>> = cast_opt::<WindowDef>(cx, rhs.windef(2))?;
+    let n2: Option<Id<WindowDef>> = cast_opt::<WindowDef>(cx, rhs.windef(4))?;
+    let tmp1 = nn(n1)?;
+    let mut frame_options: i32 = cx.ast.get(tmp1).frame_options;
+    let tmp2 = nn(n2)?;
+    frame_options = frame_options | cx.ast.get(tmp2).frame_options.wrapping_shl(1);
+    frame_options = frame_options | FRAMEOPTION_BETWEEN;
+    if (frame_options & FRAMEOPTION_START_UNBOUNDED_FOLLOWING) != 0 {
+        return Err(cx.error(ERRCODE_WINDOWING_ERROR, "frame start cannot be UNBOUNDED FOLLOWING", None, None, rhs.loc(2)).into());
+    }
+    if (frame_options & FRAMEOPTION_END_UNBOUNDED_PRECEDING) != 0 {
+        return Err(cx.error(ERRCODE_WINDOWING_ERROR, "frame end cannot be UNBOUNDED PRECEDING", None, None, rhs.loc(4)).into());
+    }
+    if ((frame_options & FRAMEOPTION_START_CURRENT_ROW) != 0) && ((frame_options & FRAMEOPTION_END_OFFSET_PRECEDING) != 0) {
+        return Err(cx.error(ERRCODE_WINDOWING_ERROR, "frame starting from current row cannot have preceding rows", None, None, rhs.loc(4)).into());
+    }
+    if ((frame_options & FRAMEOPTION_START_OFFSET_FOLLOWING) != 0) && ((frame_options & (FRAMEOPTION_END_OFFSET_PRECEDING | FRAMEOPTION_END_CURRENT_ROW)) != 0) {
+        return Err(cx.error(ERRCODE_WINDOWING_ERROR, "frame starting from following row cannot have preceding rows", None, None, rhs.loc(4)).into());
+    }
+    let tmp3 = nn(n1)?;
+    cx.ast.get_mut(tmp3).frame_options = frame_options;
+    let tmp4 = nn(n1)?;
+    let tmp5 = nn(n2)?;
+    cx.ast.get_mut(tmp4).end_offset = cx.ast.get(tmp5).start_offset;
+    let yyval = Slot::windef(n1.map(Id::node));
     Ok(yyval)
 }
 
@@ -1005,183 +1244,5 @@ pub(crate) fn type_list_2299(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:typnam»); }
 pub(crate) fn type_list_2300(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.typnam(3)));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// array_expr
-
-// gram.y L16749: array_expr: '[' expr_list ']'
-//
-//                     {
-//         «$$:node» = makeAArrayExpr(«$2:list», «@1», «@3»);
-//     }
-pub(crate) fn array_expr_2301(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::node(Some(make_a_array_expr(cx, rhs.list(2), rhs.loc(1), rhs.loc(3))));
-    Ok(yyval)
-}
-
-// gram.y L16753: array_expr: '[' array_expr_list ']'
-//
-//                     {
-//         «$$:node» = makeAArrayExpr(«$2:list», «@1», «@3»);
-//     }
-pub(crate) fn array_expr_2302(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::node(Some(make_a_array_expr(cx, rhs.list(2), rhs.loc(1), rhs.loc(3))));
-    Ok(yyval)
-}
-
-// gram.y L16757: array_expr: '[' ']'
-//
-//                     {
-//         «$$:node» = makeAArrayExpr(NIL, «@1», «@2»);
-//     }
-pub(crate) fn array_expr_2303(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::node(Some(make_a_array_expr(cx, ListId::NIL, rhs.loc(1), rhs.loc(2))));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// array_expr_list
-
-// gram.y L16763: array_expr_list: array_expr
-//
-//     { «$$:list» = list_make1(«$1:node»); }
-pub(crate) fn array_expr_list_2304(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.node(1)]));
-    Ok(yyval)
-}
-
-// gram.y L16764: array_expr_list: array_expr_list ',' array_expr
-//
-//     { «$$:list» = lappend(«$1:list», «$3:node»); }
-pub(crate) fn array_expr_list_2305(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// extract_list
-
-// gram.y L16769: extract_list: extract_arg FROM a_expr
-//
-//                     {
-//         «$$:list» = list_make2(makeStringConst(«$1:str», «@1»), «$3:node»);
-//     }
-pub(crate) fn extract_list_2306(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = make_string_const(cx, rhs.str(1), rhs.loc(1));
-    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1), rhs.node(3)]));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// extract_arg
-
-// gram.y L16779: extract_arg: IDENT
-//
-//     { «$$:str» = «$1:str»; }
-pub(crate) fn extract_arg_2307(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::str(rhs.str(1));
-    Ok(yyval)
-}
-
-// gram.y L16780: extract_arg: YEAR_P
-//
-//     { «$$:str» = "year"; }
-pub(crate) fn extract_arg_2308(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("year");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L16781: extract_arg: MONTH_P
-//
-//     { «$$:str» = "month"; }
-pub(crate) fn extract_arg_2309(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("month");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L16782: extract_arg: DAY_P
-//
-//     { «$$:str» = "day"; }
-pub(crate) fn extract_arg_2310(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("day");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L16783: extract_arg: HOUR_P
-//
-//     { «$$:str» = "hour"; }
-pub(crate) fn extract_arg_2311(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("hour");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L16784: extract_arg: MINUTE_P
-//
-//     { «$$:str» = "minute"; }
-pub(crate) fn extract_arg_2312(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("minute");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L16785: extract_arg: SECOND_P
-//
-//     { «$$:str» = "second"; }
-pub(crate) fn extract_arg_2313(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("second");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L16786: extract_arg: Sconst
-//
-//     { «$$:str» = «$1:str»; }
-pub(crate) fn extract_arg_2314(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::str(rhs.str(1));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// unicode_normal_form
-
-// gram.y L16790: unicode_normal_form: NFC
-//
-//     { «$$:str» = "NFC"; }
-pub(crate) fn unicode_normal_form_2315(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("NFC");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L16791: unicode_normal_form: NFD
-//
-//     { «$$:str» = "NFD"; }
-pub(crate) fn unicode_normal_form_2316(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("NFD");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L16792: unicode_normal_form: NFKC
-//
-//     { «$$:str» = "NFKC"; }
-pub(crate) fn unicode_normal_form_2317(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("NFKC");
-    let yyval = Slot::str(Some(tmp1));
-    Ok(yyval)
-}
-
-// gram.y L16793: unicode_normal_form: NFKD
-//
-//     { «$$:str» = "NFKD"; }
-pub(crate) fn unicode_normal_form_2318(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.const_str("NFKD");
-    let yyval = Slot::str(Some(tmp1));
     Ok(yyval)
 }

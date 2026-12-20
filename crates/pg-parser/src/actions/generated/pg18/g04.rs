@@ -4,7 +4,7 @@
 // actions of vendor/postgres/pg18/src/backend/parser/gram.y of PostgreSQL
 // REL_18_7 (f5c41f6681c910b3f69951bf6fb97c6d74605d25).
 
-//! Translated actions, rules 469 to 572.
+//! Translated actions, rules 469 to 568.
 
 #![allow(unused_parens, unused_assignments)]
 
@@ -137,6 +137,144 @@ pub(crate) fn typed_table_element_480(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 //     { «$$:node» = «$1:node»; }
 pub(crate) fn typed_table_element_481(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::node(rhs.node(1));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// columnDef
+
+// gram.y L3814: columnDef: ColId Typename opt_column_storage opt_column_compression create_generic_options ColQualList
+//
+//                     {
+//         ColumnDef *n = makeNode(ColumnDef);
+//
+//         n->colname = «$1:str»;
+//         n->typeName = «$2:typnam»;
+//         n->storage_name = «$3:str»;
+//         n->compression = «$4:str»;
+//         n->inhcount = 0;
+//         n->is_local = true;
+//         n->is_not_null = false;
+//         n->is_from_type = false;
+//         n->storage = 0;
+//         n->raw_default = NULL;
+//         n->cooked_default = NULL;
+//         n->collOid = InvalidOid;
+//         n->fdwoptions = «$5:list»;
+//         SplitColQualList(«$6:list», &n->constraints, &n->collClause,
+//                          yyscanner);
+//         n->location = «@1»;
+//         «$$:node» = (Node *) n;
+//     }
+pub(crate) fn column_def_482(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<ColumnDef> = cx.ast.alloc(ColumnDef::default());
+    cx.ast.get_mut(n).colname = rhs.str(1);
+    cx.ast.get_mut(n).type_name = cast_opt::<TypeName>(cx, rhs.typnam(2))?;
+    cx.ast.get_mut(n).storage_name = rhs.str(3);
+    cx.ast.get_mut(n).compression = rhs.str(4);
+    cx.ast.get_mut(n).inhcount = 0;
+    cx.ast.get_mut(n).is_local = true;
+    cx.ast.get_mut(n).is_not_null = false;
+    cx.ast.get_mut(n).is_from_type = false;
+    cx.ast.get_mut(n).storage = 0;
+    cx.ast.get_mut(n).raw_default = None;
+    cx.ast.get_mut(n).cooked_default = None;
+    cx.ast.get_mut(n).coll_oid = InvalidOid;
+    cx.ast.get_mut(n).fdwoptions = rhs.list(5);
+    let mut tmp1 = cx.ast.get(n).constraints;
+    let mut tmp2 = cx.ast.get(n).coll_clause;
+    split_col_qual_list(cx, rhs.list(6), &mut tmp1, &mut tmp2)?;
+    cx.ast.get_mut(n).constraints = tmp1;
+    cx.ast.get_mut(n).coll_clause = tmp2;
+    cx.ast.get_mut(n).location = rhs.loc(1);
+    let yyval = Slot::node(Some(n.node()));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// columnOptions
+
+// gram.y L3838: columnOptions: ColId ColQualList
+//
+//                     {
+//         ColumnDef *n = makeNode(ColumnDef);
+//
+//         n->colname = «$1:str»;
+//         n->typeName = NULL;
+//         n->inhcount = 0;
+//         n->is_local = true;
+//         n->is_not_null = false;
+//         n->is_from_type = false;
+//         n->storage = 0;
+//         n->raw_default = NULL;
+//         n->cooked_default = NULL;
+//         n->collOid = InvalidOid;
+//         SplitColQualList(«$2:list», &n->constraints, &n->collClause,
+//                          yyscanner);
+//         n->location = «@1»;
+//         «$$:node» = (Node *) n;
+//     }
+pub(crate) fn column_options_483(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<ColumnDef> = cx.ast.alloc(ColumnDef::default());
+    cx.ast.get_mut(n).colname = rhs.str(1);
+    cx.ast.get_mut(n).type_name = None;
+    cx.ast.get_mut(n).inhcount = 0;
+    cx.ast.get_mut(n).is_local = true;
+    cx.ast.get_mut(n).is_not_null = false;
+    cx.ast.get_mut(n).is_from_type = false;
+    cx.ast.get_mut(n).storage = 0;
+    cx.ast.get_mut(n).raw_default = None;
+    cx.ast.get_mut(n).cooked_default = None;
+    cx.ast.get_mut(n).coll_oid = InvalidOid;
+    let mut tmp1 = cx.ast.get(n).constraints;
+    let mut tmp2 = cx.ast.get(n).coll_clause;
+    split_col_qual_list(cx, rhs.list(2), &mut tmp1, &mut tmp2)?;
+    cx.ast.get_mut(n).constraints = tmp1;
+    cx.ast.get_mut(n).coll_clause = tmp2;
+    cx.ast.get_mut(n).location = rhs.loc(1);
+    let yyval = Slot::node(Some(n.node()));
+    Ok(yyval)
+}
+
+// gram.y L3857: columnOptions: ColId WITH OPTIONS ColQualList
+//
+//                     {
+//         ColumnDef *n = makeNode(ColumnDef);
+//
+//         n->colname = «$1:str»;
+//         n->typeName = NULL;
+//         n->inhcount = 0;
+//         n->is_local = true;
+//         n->is_not_null = false;
+//         n->is_from_type = false;
+//         n->storage = 0;
+//         n->raw_default = NULL;
+//         n->cooked_default = NULL;
+//         n->collOid = InvalidOid;
+//         SplitColQualList(«$4:list», &n->constraints, &n->collClause,
+//                          yyscanner);
+//         n->location = «@1»;
+//         «$$:node» = (Node *) n;
+//     }
+pub(crate) fn column_options_484(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<ColumnDef> = cx.ast.alloc(ColumnDef::default());
+    cx.ast.get_mut(n).colname = rhs.str(1);
+    cx.ast.get_mut(n).type_name = None;
+    cx.ast.get_mut(n).inhcount = 0;
+    cx.ast.get_mut(n).is_local = true;
+    cx.ast.get_mut(n).is_not_null = false;
+    cx.ast.get_mut(n).is_from_type = false;
+    cx.ast.get_mut(n).storage = 0;
+    cx.ast.get_mut(n).raw_default = None;
+    cx.ast.get_mut(n).cooked_default = None;
+    cx.ast.get_mut(n).coll_oid = InvalidOid;
+    let mut tmp1 = cx.ast.get(n).constraints;
+    let mut tmp2 = cx.ast.get(n).coll_clause;
+    split_col_qual_list(cx, rhs.list(4), &mut tmp1, &mut tmp2)?;
+    cx.ast.get_mut(n).constraints = tmp1;
+    cx.ast.get_mut(n).coll_clause = tmp2;
+    cx.ast.get_mut(n).location = rhs.loc(1);
+    let yyval = Slot::node(Some(n.node()));
     Ok(yyval)
 }
 
@@ -719,6 +857,28 @@ pub(crate) fn constraint_attr_521(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<Constraint> = cx.ast.alloc(Constraint::default());
     cx.ast.get_mut(n).contype = ConstrType::ConstrAttrNotEnforced;
     cx.ast.get_mut(n).location = rhs.loc(1);
+    let yyval = Slot::node(Some(n.node()));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
+// TableLikeClause
+
+// gram.y L4155: TableLikeClause: LIKE qualified_name TableLikeOptionList
+//
+//                     {
+//         TableLikeClause *n = makeNode(TableLikeClause);
+//
+//         n->relation = «$2:range»;
+//         n->options = «$3:ival»;
+//         n->relationOid = InvalidOid;
+//         «$$:node» = (Node *) n;
+//     }
+pub(crate) fn table_like_clause_522(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<TableLikeClause> = cx.ast.alloc(TableLikeClause::default());
+    cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(2))?;
+    cx.ast.get_mut(n).options = rhs.ival(3) as u32;
+    cx.ast.get_mut(n).relation_oid = InvalidOid;
     let yyval = Slot::node(Some(n.node()));
     Ok(yyval)
 }
@@ -1465,51 +1625,5 @@ pub(crate) fn key_match_567(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //     }
 pub(crate) fn key_match_568(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
     let yyval = Slot::ival(FKCONSTR_MATCH_SIMPLE as i32);
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// ExclusionConstraintList
-
-// gram.y L4469: ExclusionConstraintList: ExclusionConstraintElem
-//
-//     { «$$:list» = list_make1(«$1:list»); }
-pub(crate) fn exclusion_constraint_list_569(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.ast.list_node(rhs.list(1));
-    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[tmp1]));
-    Ok(yyval)
-}
-
-// gram.y L4470: ExclusionConstraintList: ExclusionConstraintList ',' ExclusionConstraintElem
-//
-//     { «$$:list» = lappend(«$1:list», «$3:list»); }
-pub(crate) fn exclusion_constraint_list_570(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.ast.list_node(rhs.list(3));
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), tmp1));
-    Ok(yyval)
-}
-
-// ----------------------------------------------------------------------
-// ExclusionConstraintElem
-
-// gram.y L4474: ExclusionConstraintElem: index_elem WITH any_operator
-//
-//                 {
-//         «$$:list» = list_make2(«$1:ielem», «$3:list»);
-//     }
-pub(crate) fn exclusion_constraint_elem_571(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.ast.list_node(rhs.list(3));
-    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.ielem(1), tmp1]));
-    Ok(yyval)
-}
-
-// gram.y L4479: ExclusionConstraintElem: index_elem WITH OPERATOR '(' any_operator ')'
-//
-//                 {
-//         «$$:list» = list_make2(«$1:ielem», «$5:list»);
-//     }
-pub(crate) fn exclusion_constraint_elem_572(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.ast.list_node(rhs.list(5));
-    let yyval = Slot::list(cx.ast.lists_mut().list_make(&[rhs.ielem(1), tmp1]));
     Ok(yyval)
 }

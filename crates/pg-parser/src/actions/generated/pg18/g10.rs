@@ -70,6 +70,131 @@ pub(crate) fn defacl_privilege_target_1100(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRes
 }
 
 // ----------------------------------------------------------------------
+// IndexStmt
+
+// gram.y L8195: IndexStmt: CREATE opt_unique INDEX opt_concurrently opt_single_name ON relation_expr access_method_clause '(' index_params ')' opt_include opt_unique_null_treatment opt_reloptions OptTableSpace where_clause
+//
+//                     {
+//         IndexStmt *n = makeNode(IndexStmt);
+//
+//         n->unique = «$2:boolean»;
+//         n->concurrent = «$4:boolean»;
+//         n->idxname = «$5:str»;
+//         n->relation = «$7:range»;
+//         n->accessMethod = «$8:str»;
+//         n->indexParams = «$10:list»;
+//         n->indexIncludingParams = «$12:list»;
+//         n->nulls_not_distinct = !«$13:boolean»;
+//         n->options = «$14:list»;
+//         n->tableSpace = «$15:str»;
+//         n->whereClause = «$16:node»;
+//         n->excludeOpNames = NIL;
+//         n->idxcomment = NULL;
+//         n->indexOid = InvalidOid;
+//         n->oldNumber = InvalidRelFileNumber;
+//         n->oldCreateSubid = InvalidSubTransactionId;
+//         n->oldFirstRelfilelocatorSubid = InvalidSubTransactionId;
+//         n->primary = false;
+//         n->isconstraint = false;
+//         n->deferrable = false;
+//         n->initdeferred = false;
+//         n->transformed = false;
+//         n->if_not_exists = false;
+//         n->reset_default_tblspc = false;
+//         «$$:node» = (Node *) n;
+//     }
+pub(crate) fn index_stmt_1101(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<IndexStmt> = cx.ast.alloc(IndexStmt::default());
+    cx.ast.get_mut(n).unique = rhs.boolean(2);
+    cx.ast.get_mut(n).concurrent = rhs.boolean(4);
+    cx.ast.get_mut(n).idxname = rhs.str(5);
+    cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(7))?;
+    cx.ast.get_mut(n).access_method = rhs.str(8);
+    cx.ast.get_mut(n).index_params = rhs.list(10);
+    cx.ast.get_mut(n).index_including_params = rhs.list(12);
+    cx.ast.get_mut(n).nulls_not_distinct = !rhs.boolean(13);
+    cx.ast.get_mut(n).options = rhs.list(14);
+    cx.ast.get_mut(n).table_space = rhs.str(15);
+    cx.ast.get_mut(n).where_clause = rhs.node(16);
+    cx.ast.get_mut(n).exclude_op_names = ListId::NIL;
+    cx.ast.get_mut(n).idxcomment = None;
+    cx.ast.get_mut(n).index_oid = InvalidOid;
+    cx.ast.get_mut(n).old_number = InvalidRelFileNumber;
+    cx.ast.get_mut(n).old_create_subid = InvalidSubTransactionId;
+    cx.ast.get_mut(n).old_first_relfilelocator_subid = InvalidSubTransactionId;
+    cx.ast.get_mut(n).primary = false;
+    cx.ast.get_mut(n).isconstraint = false;
+    cx.ast.get_mut(n).deferrable = false;
+    cx.ast.get_mut(n).initdeferred = false;
+    cx.ast.get_mut(n).transformed = false;
+    cx.ast.get_mut(n).if_not_exists = false;
+    cx.ast.get_mut(n).reset_default_tblspc = false;
+    let yyval = Slot::node(Some(n.node()));
+    Ok(yyval)
+}
+
+// gram.y L8227: IndexStmt: CREATE opt_unique INDEX opt_concurrently IF_P NOT EXISTS name ON relation_expr access_method_clause '(' index_params ')' opt_include opt_unique_null_treatment opt_reloptions OptTableSpace where_clause
+//
+//                     {
+//         IndexStmt *n = makeNode(IndexStmt);
+//
+//         n->unique = «$2:boolean»;
+//         n->concurrent = «$4:boolean»;
+//         n->idxname = «$8:str»;
+//         n->relation = «$10:range»;
+//         n->accessMethod = «$11:str»;
+//         n->indexParams = «$13:list»;
+//         n->indexIncludingParams = «$15:list»;
+//         n->nulls_not_distinct = !«$16:boolean»;
+//         n->options = «$17:list»;
+//         n->tableSpace = «$18:str»;
+//         n->whereClause = «$19:node»;
+//         n->excludeOpNames = NIL;
+//         n->idxcomment = NULL;
+//         n->indexOid = InvalidOid;
+//         n->oldNumber = InvalidRelFileNumber;
+//         n->oldCreateSubid = InvalidSubTransactionId;
+//         n->oldFirstRelfilelocatorSubid = InvalidSubTransactionId;
+//         n->primary = false;
+//         n->isconstraint = false;
+//         n->deferrable = false;
+//         n->initdeferred = false;
+//         n->transformed = false;
+//         n->if_not_exists = true;
+//         n->reset_default_tblspc = false;
+//         «$$:node» = (Node *) n;
+//     }
+pub(crate) fn index_stmt_1102(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let n: Id<IndexStmt> = cx.ast.alloc(IndexStmt::default());
+    cx.ast.get_mut(n).unique = rhs.boolean(2);
+    cx.ast.get_mut(n).concurrent = rhs.boolean(4);
+    cx.ast.get_mut(n).idxname = rhs.str(8);
+    cx.ast.get_mut(n).relation = cast_opt::<RangeVar>(cx, rhs.range(10))?;
+    cx.ast.get_mut(n).access_method = rhs.str(11);
+    cx.ast.get_mut(n).index_params = rhs.list(13);
+    cx.ast.get_mut(n).index_including_params = rhs.list(15);
+    cx.ast.get_mut(n).nulls_not_distinct = !rhs.boolean(16);
+    cx.ast.get_mut(n).options = rhs.list(17);
+    cx.ast.get_mut(n).table_space = rhs.str(18);
+    cx.ast.get_mut(n).where_clause = rhs.node(19);
+    cx.ast.get_mut(n).exclude_op_names = ListId::NIL;
+    cx.ast.get_mut(n).idxcomment = None;
+    cx.ast.get_mut(n).index_oid = InvalidOid;
+    cx.ast.get_mut(n).old_number = InvalidRelFileNumber;
+    cx.ast.get_mut(n).old_create_subid = InvalidSubTransactionId;
+    cx.ast.get_mut(n).old_first_relfilelocator_subid = InvalidSubTransactionId;
+    cx.ast.get_mut(n).primary = false;
+    cx.ast.get_mut(n).isconstraint = false;
+    cx.ast.get_mut(n).deferrable = false;
+    cx.ast.get_mut(n).initdeferred = false;
+    cx.ast.get_mut(n).transformed = false;
+    cx.ast.get_mut(n).if_not_exists = true;
+    cx.ast.get_mut(n).reset_default_tblspc = false;
+    let yyval = Slot::node(Some(n.node()));
+    Ok(yyval)
+}
+
+// ----------------------------------------------------------------------
 // opt_unique
 
 // gram.y L8262: opt_unique: UNIQUE
