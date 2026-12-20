@@ -194,16 +194,27 @@ the generator refuses to write anything unless the two agree (decision D23):
 cargo xtask gen-grammar --pg 18
 ```
 
-The differential test runner (implemented from M1 on; `crates/pg-difftest/src/main.rs`):
+The differential test runner (`crates/pg-difftest/src/main.rs` lists its
+commands and the milestone of each):
 
 ```bash
 cargo run -p pg-difftest -- help
 ```
 
-The oracle's own tests, once the `oracle` feature builds (M1):
+The oracle's own tests. The first build with the `oracle` feature builds
+vanilla PostgreSQL at the pin, which takes about two minutes
+([Environment](#environment)):
 
 ```bash
 cargo test -p pg-oracle --features oracle
+```
+
+Check every golden file against the oracle, as CI's `oracle` job does. With
+`--write` the oracle writes the expected lines, which is how a new golden
+case gets its result:
+
+```bash
+cargo run -p pg-difftest --features oracle -- golden
 ```
 
 ## Picking a task
@@ -227,12 +238,14 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   `tests/driver_vs_yacc.rs` checks it against Bison's own C parser on about
   9,500 token streams. What M1 still owes for it is the check against
   PostgreSQL, `pg-difftest recognizer-check`, which replays the oracle's
-  tokens and so waits for the oracle, not for M2.
-- **The M1 oracle and splitter** depend on nothing else here, and the corpus
-  needs only the splitter. The oracle needs network access to fetch
-  PostgreSQL, plus flex and Bison 3.8.2.
-- **M2** needs M0's token codes. The golden files let you test it before the
-  oracle exists; `pg-difftest lexcheck` (full comparison) needs the oracle.
+  tokens. It can be written now; its full run needs the corpus, not M2.
+- **The M1 oracle is done** (`pg-oracle`, decision D27): vanilla
+  PostgreSQL's `raw_parser`, both scanner entry points and gram.y's
+  automaton without actions, with errors and notices from its own elog.c.
+  Every golden file is its output. The splitter depends on nothing else
+  here, and the corpus needs only the splitter.
+- **M2** needs M0's token codes. The golden files test it, and
+  `pg-difftest lexcheck` compares whole token streams with the oracle's.
 - **M3** needs M1, M2, the oracle (for level L2) and the M3 generators. It
   proceeds one statement class at a time, in this order: expressions and
   SELECT; DML; MERGE and WITH; table DDL; other DDL; utility statements
@@ -246,7 +259,8 @@ These need nothing that is unbuilt:
 | Task | Milestone | Files | Proved by |
 |---|---|---|---|
 | Split psql scripts into statements as psql does | M1 | `crates/pg-psql-split/src/lib.rs` | the 3 ignored tests in `crates/pg-psql-split/tests/spec_split.rs` |
-| Build the oracle: fetch and build PostgreSQL, the C shim, the elog stub, the FFI | M1 | `crates/pg-oracle/` (`scripts/build-pg.sh`, `build.rs`, `csrc/`, `src/`) | `cargo test -p pg-oracle --features oracle` (`tests/soft_errors.rs`) |
+| `recognizer-check`: replay the oracle's filtered tokens (`pg_oracle::lex`) through `Parser::recognize` and compare with `pg_oracle::recognize` | M1 | `crates/pg-difftest/src/check.rs` | agreement on the golden inputs and on statements you add; then on the corpus once it exists |
+| The oracle subprocess pool, so that a crash inside PostgreSQL is "not comparable" instead of the end of the run (decision D22) | M1 | `crates/pg-difftest/src/` | a test that sends the 2,500,000-term `exprLocation` case from decision D27, which aborts the oracle, and sees the run go on |
 | Iterative walkers, then `ParseOutput::max_depth` and `Ast::copy_subtree` (C `copyObject`) on top of them. The arena, list pool and string heap are done (decision D19) | M3 | `crates/pg-ast/src/{walk,ast}.rs`, `crates/pg-parser/src/lib.rs` | unit tests you add on hand-built trees; nothing may recurse (decision D21) |
 | Parser for the C headers the generators read | M3 | `xtask/src/c_header.rs` | unit tests on the vendored headers |
 | Lexer helpers: Unicode escapes, identifier downcasing and truncation, character classes, integer parsing, and the rest of the encoding checks. `PgError::cursor`, `errposition`, `scanner_yyerror`, `utf8_mblen`, `char_count` and the invalid-byte-sequence report are done | M2 | `crates/pg-lexer/src/{encoding,uescape,idents,classes,numbers}.rs` (only the free functions) | unit tests that cite scan.l, scansup.c, mbutils.c and wchar.c, reusing expected lines from the golden files where they apply (they include multibyte cursors) |
@@ -257,15 +271,15 @@ Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when the M1 driver was finished, on
-2026-12-19. To recount, run the `grep` commands under
+Counts are a snapshot taken when the M1 oracle was finished, on
+2026-12-20. To recount, run the `grep` commands under
 [Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
 |---|---|---|---|---|
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
-| M1 | 26 | 8 | 3 | `pg-oracle`, `pg-psql-split`, `pg-difftest` (`corpus`, `baseline`, `recognizer-check`); the driver is done |
-| M2 | 40 | 41 | 9 | `pg-lexer` (all but the helpers listed as done above), `xtask/src/gen_keywords.rs`, `pg-difftest lexcheck`, `fuzz/fuzz_targets/lex.rs` |
+| M1 | 10 | 4 | 3 | `pg-psql-split`, `pg-difftest` (`corpus`, `baseline`, `recognizer-check`, the subprocess pool), CI's `recognizer-check` step; the driver and the oracle are done |
+| M2 | 41 | 41 | 8 | `pg-lexer` (all but the helpers listed as done above), `xtask/src/gen_keywords.rs`, `pg-difftest lexcheck`, `fuzz/fuzz_targets/lex.rs` |
 | M3 | 45 | 41 | 6 | `pg-ast` (walkers, `copy_subtree`, generated nodes), `pg-node-text`, `pg-parser` (`actions/`, `runtime/`, `coverage.rs`, `Parser::parse`, `max_depth`, `stmt_spans`, `errors::action_error`), `xtask` (`gen_ast`, `gen_node_text`, `gen_actions`, `c_header`), `pg-difftest` (`check`, `sentences`, `coverage`), fuzz `parse` and `diff` |
 | M4 | 5 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, `pg-difftest server-check` (decision D22) |
 | M5 | 4 | 1 | 0 | `pg-difftest bench`, token layout, filter |
@@ -370,24 +384,27 @@ crates/
     tests/pg18_tables.rs    the tables equal Bison's C output for gram.y (needs Bison 3.8.2)
   pg-lexer/                 lexer.rs (core_yylex), filter.rs (base_yylex), one module per scan.l
                             rule family, keywords.rs, diag.rs (PgError, Notice), dump.rs (golden format)
-    tests/golden/           token-stream golden files (from the libpg_query probe)
-    tests/spec_lexer.rs     vanilla-only behaviours, UNVERIFIED
+    tests/golden/           token-stream golden files (from the oracle; `pg-difftest golden`)
+    tests/spec_lexer.rs     behaviours the golden format cannot hold yet, confirmed by the oracle
   pg-ast/                   ids.rs, values.rs, list.rs, strs.rs, ast.rs (done, but copy_subtree);
                             walk.rs (stubs); pg18.rs placeholder node enum; view.rs (NodeRef, M6)
     tests/alloc_reuse.rs    a recycled arena allocates nothing
   pg-parser/                lib.rs (API), driver.rs (yyparse, done), slot.rs (done), errors.rs, context.rs,
                             actions/ (dispatch, generated/, hand/ by statement class),
                             runtime/ (makefuncs, gram.y epilogue helpers, exprLocation)
-    tests/golden/parse.txt  accept/reject verdicts and statement spans (from the libpg_query probe)
+    tests/golden/parse.txt  accept/reject verdicts and statement spans (from the oracle)
     tests/driver.rs         the LR driver on hand-tokenized SQL: verdicts, errors, depth limits
     tests/driver_vs_yacc.rs the LR driver against Bison's C parser (yacc/ holds the C harness;
                             needs Bison 3.8.2 and cc); common/ has the test token sources
     tests/spec_depth.rs     stack exhaustion thresholds and the no-native-recursion test
     tests/alloc.rs          a warmed-up Parser allocates nothing per statement (M3)
   pg-node-text/             token.rs (outToken, done); special.rs; generated writers (M3)
-  pg-oracle/                C shim (csrc/), build-pg.sh, build.rs, safe API (lib.rs); feature `oracle`
+  pg-oracle/                vanilla PostgreSQL at the pin (done, D27): scripts/build-pg.sh, build.rs,
+                            csrc/ (entry points, stubs for unreachable code), lib.rs (safe API);
+                            feature `oracle`; tests/ hold what the oracle confirmed
   pg-psql-split/            psql-faithful statement splitter
-  pg-difftest/              corpus, baseline, recognizer-check, lexcheck, check, sentences, coverage, bench
+  pg-difftest/              golden (done), corpus, baseline, recognizer-check, lexcheck, check,
+                            sentences, coverage, bench
   alloc-count/              dev-only counting global allocator for allocation tests
 xtask/                      generators (gen_*.rs; gen_grammar.rs done), skeleton/rust.m4 (done),
                             fresh.rs (check-fresh, done for gen-grammar), bison.rs, vendored.rs,
@@ -428,13 +445,17 @@ sources were copied to `spike/bisonrust2/`.
   `tables_equal_bison_c_output` and `driver_vs_yacc` print a note and pass;
   CI sets `TURSO_PG_PARSER_REQUIRE_BISON=1` to make them fail instead.
   `driver_vs_yacc` also needs a C compiler (`cc`).
-- **The oracle** also needs a C compiler, make and flex 2.6.4 or newer. Check
-  with `flex --version`; it is not always installed (on Ubuntu,
+- **The oracle** also needs a C compiler, make, perl, git and flex 2.6.4 or
+  newer. Check with `flex --version`; it is not always installed (on Ubuntu,
   `sudo apt-get install -y flex`). The oracle builds PostgreSQL into a cache
   outside the repository: `$TURSO_PG_PARSER_CACHE`, by default
-  `~/.cache/turso-pg-parser`.
+  `~/.cache/turso-pg-parser`. The first build fetches the pinned commit and
+  runs PostgreSQL's own `configure` and `make`, once per pin: about two
+  minutes and 260 MB. `crates/pg-oracle/scripts/build-pg.sh` documents the
+  steps; `TURSO_PG_PARSER_PG_URL` points the fetch at a mirror.
 - **Network:** vendoring fetches from `raw.githubusercontent.com`, and the
-  oracle fetches PostgreSQL from GitHub. Nothing else needs the network.
+  oracle's first build fetches PostgreSQL from GitHub. Nothing else needs the
+  network.
 - **Fuzzing:** nightly Rust (`rustup toolchain install nightly`) and
   `cargo-fuzz` (`cargo install cargo-fuzz`). `fuzz/` is outside the
   workspace.
@@ -451,7 +472,6 @@ finished, you can narrow it to the modules that still have stubs.
 | Crate | File | Allowance | Remove at |
 |---|---|---|---|
 | xtask | `src/main.rs` | `unused_variables, dead_code` | M3, when the last generators (`gen-ast`, `gen-node-text`, `gen-actions`) are written |
-| pg-oracle | `src/lib.rs` | `unused_variables, dead_code` | M1 |
 | pg-psql-split | `src/lib.rs` | `unused_variables, dead_code` | M1 |
 | pg-difftest | `src/main.rs` | `unused_variables, dead_code` | when its commands are written (M1 to M5) |
 | pg-lexer | `src/lib.rs` | `unused_variables, dead_code, clippy::ptr_arg` | M2 |
@@ -463,32 +483,30 @@ finished, you can narrow it to the modules that still have stubs.
 
 Settle these with evidence, then update the test or doc that cites them.
 
-1. **"memory exhausted" text and cursor.** `spec_depth.rs` and
-   `tests/driver.rs` expect the messages and cursors that libpg_query
-   produces. The depth thresholds themselves were measured with Bison
-   3.8.2's `yacc.c` (`spike/probe/depth_bison382_noact.txt`), and
-   `driver_vs_yacc` confirms that the driver exhausts its stack at the same
-   token as `yacc.c`. Confirm the message against the vanilla oracle (M1).
-2. **Notice order during lookahead.** When the filter reads one token ahead,
-   it lexes that token early, so a NOTICE raised while lexing it (for example,
-   identifier truncation) comes before notices from actions that run for the
-   current token. The port has to reproduce that order; confirm it against
-   the oracle (M2, M4).
+1. **"memory exhausted" text and cursor.** Answered: vanilla PostgreSQL
+   gives the thresholds, texts and cursors that `spec_depth.rs` and
+   `tests/driver.rs` expect, through both `raw_parser` and the recognizer
+   (`crates/pg-oracle/tests/depth.rs`).
+2. **Notice order during lookahead.** Answered: when the filter reads one
+   token ahead, a NOTICE raised while lexing that token comes before a
+   WARNING from an action that runs with the current token as lookahead
+   (`crates/pg-oracle/tests/messages.rs`,
+   `the_filter_lexes_ahead_before_the_parser_reduces`). The port has to
+   reproduce that order (M2, M4).
 3. **UTF-8 validation.** Rust's validator and PostgreSQL's `pg_utf8_islegal`
    may disagree on edge cases such as overlong forms and surrogates
    (`crates/pg-lexer/src/encoding.rs`).
-4. **Error positions inside a multibyte character.** At the pin, computing
-   such a cursor raises "invalid byte sequence" (22021), and that error
-   replaces the one being reported (`pg_lexer::diag::errposition`). The probe
-   shows this for `U&'''é\z'`. Whether vanilla's elog.c behaves the same when
-   an error is raised while another is being built still has to be confirmed
-   with the oracle (M1).
+4. **Error positions inside a multibyte character.** Answered: at the pin,
+   computing such a cursor raises "invalid byte sequence" (22021), and
+   vanilla's elog.c reports that error instead of the one being finished
+   (`pg_lexer::diag::errposition`, `crates/pg-oracle/tests/messages.rs`).
 5. **Other Bison versions.** PostgreSQL servers built with another Bison might
    behave differently at the edges (D15). Exactness is defined relative to
    Bison 3.8.2.
-6. **Deep trees in the oracle.** `outNode` calls `check_stack_depth`, so the
-   oracle may fail to print a very deep tree. Level L2 has to report "not
-   comparable" in that case, not a mismatch (`crates/pg-node-text`).
+6. **Deep trees in the oracle.** Answered: `raw_parser` accepts a
+   1,000,000-term `+` chain, and `outNode`'s `check_stack_depth` then fails
+   with 54001 (`crates/pg-oracle/tests/depth.rs`). Level L2 has to report
+   "not comparable" in that case, not a mismatch (`crates/pg-node-text`).
 7. **Compile time of about 2,279 real actions.** Measured in M0 by
    extrapolating from the spike's 1,117 actions; decision D24 records the
    numbers and the budget. Check the budget against the real actions in M3.
@@ -511,9 +529,10 @@ Settle these with evidence, then update the test or doc that cites them.
    addition outside the exactness contract (D20)?
 14. **The pin.** At `REL_18_7`, `exprLocation` recurses without a stack check,
    so PostgreSQL can crash on deep input that reaches it; a later
-   REL_18_STABLE commit (`0c7f4f62c144`) adds the check. Stay, and keep the
-   known difference recorded in `crates/pg-difftest/known-differences.tsv`,
-   or move the pin (D21)?
+   REL_18_STABLE commit (`0c7f4f62c144`) adds the check. The oracle shows
+   it: 2,500,000 levels overflow even its 64 MiB thread (decision D27). Stay,
+   and keep the known difference recorded in
+   `crates/pg-difftest/known-differences.tsv`, or move the pin (D21)?
 15. **libpg_query behaviour that turso relies on.** turso drops comment
    tokens that only libpg_query's patched scanner produces. Does it rely on
    other patches (`docs/research/postgres_parser_exactness.md` lists them),

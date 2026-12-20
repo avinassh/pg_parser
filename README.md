@@ -119,8 +119,15 @@ Some later steps need more tools:
   tables (`pg-grammar-tables`) and the LR driver (`pg-parser`'s
   `driver_vs_yacc`, which also compiles C). Without Bison 3.8.2 or a C
   compiler they print a note and pass.
-- The oracle (M1) builds parts of PostgreSQL. It needs a C compiler, make,
-  flex and Bison 3.8.2.
+- The oracle (`pg-oracle`, behind its `oracle` feature) builds vanilla
+  PostgreSQL at the pin and links its parser. It needs a C compiler, make,
+  flex, Bison 3.8.2 and, for the first build, network access to fetch
+  PostgreSQL. That first build takes about two minutes and is cached in
+  `~/.cache/turso-pg-parser`:
+
+  ```bash
+  cargo test -p pg-oracle --features oracle
+  ```
 - Fuzzing needs nightly Rust and `cargo-fuzz`.
 
 ## Repository layout
@@ -147,8 +154,8 @@ Some later steps need more tools:
 | Milestone | Scope | Exit criterion | Status |
 |---|---|---|---|
 | M0 | Grammar tables: `rust.m4` skeleton, `cargo xtask gen-grammar`, freshness check | Tables regenerate reproducibly and equal Bison's C tables; compile-time budget known | done (decisions D23, D24) |
-| M1 | Oracle and recognizer: `pg-oracle`, corpus splitter, LR driver | Same accept or reject as PostgreSQL on the whole corpus, including the nesting depth limit | in progress: the LR driver and recognizer are done and agree with Bison's own C parser; the oracle, splitter and corpus are not started |
-| M2 | Lexer and filter | Token streams equal PostgreSQL's under fuzzing | started: token names and error positions are done; golden files ready |
+| M1 | Oracle and recognizer: `pg-oracle`, corpus splitter, LR driver | Same accept or reject as PostgreSQL on the whole corpus, including the nesting depth limit | in progress: the LR driver and recognizer agree with Bison's own C parser; the oracle is done (decision D27) and confirms the golden files; the splitter, corpus and `recognizer-check` are not started |
+| M2 | Lexer and filter | Token streams equal PostgreSQL's under fuzzing | started: token names and error positions are done; golden files confirmed by the oracle |
 | M3 | Actions and trees, one statement class at a time | L2 and L3 byte equality per class | not started |
 | M4 | Errors from every `ereport` site in gram.y, scan.l and parser.c | L1 equality including detail and hint | not started |
 | M5 | Performance | No slower than PostgreSQL's `raw_parser` in the same run | not started |
