@@ -42,6 +42,10 @@
 //! tree it prints and writes it again, which must give the same bytes. It
 //! needs no grammar action.
 //!
+//! [`first_difference`] says where two texts part, as a path through the
+//! tree (`[0] {RAWSTMT :stmt {SELECTSTMT :targetList[0] ...`), for L2
+//! reports.
+//!
 //! ## Status
 //!
 //! | Part | Milestone | State |
@@ -50,7 +54,9 @@
 //! | Hand-written writers (`special.rs`, lists) | M3 | done |
 //! | [`node_to_string`], [`list_to_string`], generated field access | M3 | done; equal to the oracle on every tree it prints for the golden inputs and the regression scripts |
 //! | [`read_list`], [`read_node`] | M3 | done |
+//! | [`first_difference`] | M3 | done |
 
+mod diff;
 mod fields;
 mod list;
 mod read;
@@ -68,6 +74,7 @@ mod generated;
 #[cfg(not(any(feature = "pg18")))]
 compile_error!("enable exactly one PostgreSQL version feature of pg-node-text (e.g. `pg18`)");
 
+pub use diff::first_difference;
 pub use read::{ReadError, read_list, read_node};
 pub use token::{out_char, out_token};
 
