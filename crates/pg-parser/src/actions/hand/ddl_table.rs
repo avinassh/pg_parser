@@ -13,4 +13,6 @@
 //! accepted (`CREATE GLOBAL TEMP TABLE t (a int)` gives `OK`). Same text at
 //! L13168/L13176 for `OptTempTableName`.
 //!
-//! TODO(M3): port the untranslated actions for these nonterminals.
+//! TODO(M3): every action here is translated (the generator's
+//! `UNPORTED.txt` is empty); what is left is equality with the oracle at
+//! L2 and L3 for this class (`pg-difftest check`).

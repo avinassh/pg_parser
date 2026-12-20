@@ -15,4 +15,48 @@
 //! * `columnref` uses `check_indirection` and `makeColumnRef`, which split
 //!   `a.b.c[1].d` into fields and indirection.
 //!
-//! TODO(M3): port the untranslated actions for these nonterminals.
+//! TODO(M3): every action here is translated or ported below; what is
+//! left is equality with the oracle at L2 and L3 beyond the inputs
+//! `tests/parse_oracle.rs` covers, for which `pg-difftest check` runs
+//! the corpus.
+
+use crate::actions::support::*;
+
+/// `linitial(list) = node` (pg_list.h): C overwrites the first cell in
+/// place. pg-ast's lists have no setter, so this makes a new list with
+/// `node` first and the same tail. The callers' lists come straight from
+/// `interval_second`, which nothing else holds, so the old id is not
+/// seen again.
+fn set_linitial(cx: &mut Cx, list: ListId, node: NodeId) -> ListId {
+    let tail = cx.ast.lists_mut().list_copy_tail(list, 1);
+    cx.ast.lists_mut().lcons(Some(node), tail)
+}
+
+/// Rule `opt_interval: DAY_P TO interval_second`, sha256 `2fb23e51296d2f1d246148e446298e38f36391651f52136d806255faeeb3ee14`.
+///
+/// gram.y L14867-L14874. Hand-written because the translator does not
+/// assign to `linitial(..)`.
+pub fn opt_interval_2012(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let mask =
+        interval_mask(DAY) | interval_mask(HOUR) | interval_mask(MINUTE) | interval_mask(SECOND);
+    let c = make_int_const(cx, mask, rhs.loc(1));
+    Ok(Slot::list(set_linitial(cx, rhs.list(3), c)))
+}
+
+/// Rule `opt_interval: HOUR_P TO interval_second`, sha256 `a3eca08a55eb6cb1d03e3cdce2bcf0f5c106df9864733e929629bab66ca982ba`.
+///
+/// gram.y L14880-L14886, as [`opt_interval_2012`].
+pub fn opt_interval_2014(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let mask = interval_mask(HOUR) | interval_mask(MINUTE) | interval_mask(SECOND);
+    let c = make_int_const(cx, mask, rhs.loc(1));
+    Ok(Slot::list(set_linitial(cx, rhs.list(3), c)))
+}
+
+/// Rule `opt_interval: MINUTE_P TO interval_second`, sha256 `f8e8189d3c08effacba82a09dfb5991d7a139487d8235f8b2b8e9a994be8a55e`.
+///
+/// gram.y L14887-L14892, as [`opt_interval_2012`].
+pub fn opt_interval_2015(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let mask = interval_mask(MINUTE) | interval_mask(SECOND);
+    let c = make_int_const(cx, mask, rhs.loc(1));
+    Ok(Slot::list(set_linitial(cx, rhs.list(3), c)))
+}

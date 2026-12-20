@@ -12,6 +12,9 @@
 //! * `SELECT 1 FROM t FETCH FIRST 1 ROW WITH TIES`: 42601 "WITH TIES cannot
 //!   be specified without ORDER BY clause", cursor 35 (the `WITH`).
 //!
-//! TODO(M3): port the actions the translator leaves in `UNTRANSLATED.txt`
-//! for these nonterminals. The `SelectLimit` and `GroupClause` structs are
-//! grammar-private (`runtime::gram_private`).
+//! Every action here is translated. The `SelectLimit` and `GroupClause`
+//! structs are grammar-private (`runtime::gram_private`).
+//!
+//! TODO(M3): equality with the oracle at L2 and L3 beyond the inputs
+//! `tests/parse_oracle.rs` covers, for which `pg-difftest check` runs the
+//! corpus.
