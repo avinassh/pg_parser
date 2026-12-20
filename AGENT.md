@@ -348,6 +348,40 @@ cargo run --release -p pg-difftest --features oracle -- sentences --check
 cargo run --release -p pg-difftest --features oracle -- sentences --set mutations --check
 ```
 
+Compare `Parser::parse` with the oracle's `raw_parser` at levels L0-L3
+and in the notices, statement by statement and class by class
+(decisions D47 and D48): the golden inputs, `inputs/recognizer.txt`, the
+stack limits of eleven kinds of nesting, the regression corpus (whose
+outcomes on the oracle must be the baseline's, D37) and the four sets of
+sentences (D41, D46), 527,404 statements in about 20 s (release build, 4
+CPUs). It fails on a difference at L0, L2, L3 or in the notices that
+`crates/pg-difftest/known-differences.tsv` does not explain, on a panic
+in our parser, and on an entry of that file that explains nothing
+(decision D49); differences at L1 are counted, and fail only when
+`--level` names L1 (M4). `--golden`, `--inputs`, `--depth`, `--corpus`,
+`--corpus-file FILE` and `--sentences rules|actions|depth|mutations|all`
+pick sets, psql scripts given as arguments are split and checked,
+`--class NAME` checks one class (`check --class X` passing is what
+"class X is at 100%" means), `--limit N` prints N differences (default
+20) and `--failures FILE` writes all of them as JSON lines. A difference
+prints the input as an `INPUT` line:
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- check
+```
+
+Count the rules of gram.y that `Parser::parse` reduces on the golden
+inputs, `inputs/recognizer.txt`, the regression corpus and the sentences
+for every rule (55,076 statements, under a second in a release build),
+and fail if one is not reduced that
+`crates/pg-difftest/baselines/coverage.txt` does not list (decision D50);
+`--write` rewrites that list. It needs the `coverage` feature, not the
+oracle:
+
+```bash
+cargo run --release -p pg-difftest --features coverage -- coverage
+```
+
 Level L2 without actions (decision D35): the oracle parses the golden
 inputs, inputs for the other parse modes and the regression scripts. Each
 tree it prints is read back with `pg_node_text::read_list` and written
@@ -412,15 +446,17 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   `Parser::parse`, decision D42): the translator handles 2,273 of the
   2,279 actions and 6 are ported by hand. `tests/parse_oracle.rs` finds
   no difference from PostgreSQL at L0-L3 or in the notices on 52,050
-  inputs, and a throwaway run over the regression corpus and the
-  automaton-derived sentences found none on 524,897. What M3 still owes
-  is `pg-difftest check`, which runs those sets in CI, class by class
-  (expressions and SELECT; DML; MERGE and WITH; table DDL; other DDL;
-  utility statements including GRANT and COPY; JSON and XML), with
-  `known-differences.tsv` and the coverage counters; and the `diff` fuzz
-  target. The corpus mutations (`sentences --set mutations`, decision
-  D46) are records `check` can take from
-  `sentences::corpus(Set::Mutations)`.
+  inputs. `pg-difftest check` runs the golden inputs, the regression
+  corpus, the automaton-derived sentences and the corpus mutations
+  (decision D46) class by class (expressions and SELECT; DML; MERGE and
+  WITH; table DDL; other DDL; utility statements including GRANT and
+  COPY; JSON and XML; decision D47) and finds no difference at any level
+  on 527,404 statements (decision D48); the oracle cannot answer for two
+  (it crashes in `exprLocation` on one, which `known-differences.tsv`
+  records, decision D49, and cannot print the other's tree).
+  `pg-difftest coverage` shows that its default inputs reduce 3,430 of
+  gram.y's 3,434 rules (decision D50). What M3 still owes is the `diff`
+  fuzz target.
 
 ### Tasks that can start now
 
@@ -428,16 +464,15 @@ These need nothing that is unbuilt:
 
 | Task | Milestone | Files | Proved by |
 |---|---|---|---|
-| `pg-difftest check`: `Parser::parse` against the oracle at L0-L3 and in the notices, on the corpus (against the baseline, D37) and the sentences (D41), per statement class, honouring `known-differences.tsv` | M3 | `crates/pg-difftest/src/check.rs` | no difference on any set; a throwaway harness found none on 524,897 inputs (decision D42) |
-| The `diff` fuzz target: our L0-L3 against the oracle's through a worker process | M3 | `fuzz/fuzz_targets/diff.rs` | a run of an hour without a finding |
+| The `diff` fuzz target: our L0-L3 against the oracle's through a worker process | M3 | `fuzz/fuzz_targets/diff.rs` (reusing `pg-difftest`'s `check::compare`) | a run of an hour without a finding |
 | Fuzz the `parse` target with cargo-fuzz on nightly for hours | M3 | `fuzz/` | no finding; a 15-minute run on stable (13.6 million inputs) found none after the two fixes in decision D42 |
 
 Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when the corpus mutations had landed (decision
-D46), on 2026-12-20. To recount, run the `grep` commands under
+Counts are a snapshot taken when `pg-difftest check` and `coverage` had
+landed (decisions D47-D50), on 2026-12-20. To recount, run the `grep` commands under
 [Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
@@ -445,8 +480,8 @@ D46), on 2026-12-20. To recount, run the `grep` commands under
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
 | M1 | 0 | 0 | 0 | done: the driver, the oracle, the splitter, `corpus`, `baseline`, `recognizer-check`, the pool (with `lexcheck` on it) and CI's `recognizer-check` step |
 | M2 | 0 | 0 | 0 | done but for the speed comparison with flex, which M5's `bench` makes: the lexer, the filter, `gen-keywords`, `lexcheck`, `recognizer-check` on `pg_lexer::Filter`'s tokens, the `lex` target and its two-hour nightly run, CI's minute of fuzzing and the check of `pg-parser`'s hand-tokenized test streams |
-| M3 | 11 | 2 | 0 | `pg-difftest` (`check`, `coverage`), fuzz `diff`, CI's `check` job, and the per-class TODOs in `pg-parser/src/actions/hand/*.rs` that `check` closes; the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences and the corpus mutations are done (D28, D29, D33-D35, D41, D42, D46) |
-| M4 | 6 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, the table of `ereport` sites for the coverage gate (`pg-parser/src/coverage.rs`), `pg-difftest server-check` (decision D22) |
+| M3 | 1 | 0 | 0 | the `diff` fuzz target; the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps are done (D28, D29, D33-D35, D41, D42, D46-D50) |
+| M4 | 7 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, the table of `ereport` sites for the coverage gate (`pg-parser/src/coverage.rs`) and `pg-difftest coverage`'s counters for those sites and for keywords in each category position, `pg-difftest server-check` (decision D22) |
 | M5 | 5 | 1 | 0 | `pg-difftest bench`, token layout, filter |
 | M6 | 2 | 0 | 0 | `pg-ast/src/view.rs` (`NodeRef`), license in `Cargo.toml`; decision D20 lists the rest of what turso uses |
 | M7 | 1 | 0 | 0 | `cargo xtask bump-pin` |
@@ -589,10 +624,11 @@ crates/
   pg-psql-split/            psql-faithful statement splitter (done): scan.rs (psqlscan.l),
                             slash.rs (psqlscanslash.l), vars.rs, copy.rs (\copy), mainloop.rs
                             (MainLoop, SendQuery); checked against psql's own log
-  pg-difftest/              golden, lexcheck, corpus, baseline, recognizer-check, sentences and
-                            the oracle pool (done); check, coverage, bench; corpus/ and
-                            baselines/ hold the checked-in summaries, inputs/ the recognizer's
-                            chosen statements
+  pg-difftest/              golden, lexcheck, corpus, baseline, recognizer-check, sentences,
+                            check (L0-L3 by statement class, known-differences.tsv), coverage
+                            and the oracle pool (done); bench (M5); corpus/ and baselines/
+                            hold the checked-in summaries and coverage.txt, inputs/ the
+                            recognizer's chosen statements
   alloc-count/              dev-only counting global allocator for allocation tests
 xtask/                      generators (gen_*.rs, all done; gen_actions/ holds the action
                             translator: cparse.rs, env.rs, emit.rs, output.rs), c_header.rs (reads
@@ -677,7 +713,7 @@ finished, you can narrow it to the modules that still have stubs.
 
 | Crate | File | Allowance | Remove at |
 |---|---|---|---|
-| pg-difftest | `src/coverage.rs` and `check::run` in `src/check.rs`; `src/bench.rs` | `unused_variables` | M3; M5 for `bench.rs` |
+| pg-difftest | `src/bench.rs` | `unused_variables` | M5 |
 
 ## Open questions and unverified claims
 
@@ -717,7 +753,7 @@ Settle these with evidence, then update the test or doc that cites them.
    "not comparable" in that case, not a mismatch. `pg_node_text`'s oracle
    round trip does so
    (`a_tree_too_deep_for_the_oracle_to_print_is_not_comparable`), and
-   `pg-difftest check` must do the same (decision D35).
+   `pg-difftest check` does the same (decisions D35, D48).
 7. **Compile time of the real actions.** Answered: with all 2,279
    actions, a from-clean build of a binary that calls `Parser::parse`
    takes 8.8 s more than without them in our release profile and 2.2 s
@@ -753,7 +789,9 @@ Settle these with evidence, then update the test or doc that cites them.
    REL_18_STABLE commit (`0c7f4f62c144`) adds the check. The oracle shows
    it: 2,500,000 levels overflow even its 64 MiB thread (decision D27). Stay,
    and keep the known difference recorded in
-   `crates/pg-difftest/known-differences.tsv`, or move the pin (D21)?
+   `crates/pg-difftest/known-differences.tsv` (a `crash` entry that
+   `check` matches, and that goes stale, failing `check`, once the pin
+   moves past the fix; decision D49), or move the pin (D21)?
 15. **libpg_query behaviour that turso relies on.** turso drops comment
    tokens that only libpg_query's patched scanner produces. Does it rely on
    other patches (`docs/research/postgres_parser_exactness.md` lists them),
