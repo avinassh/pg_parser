@@ -16,9 +16,9 @@ impl Lexer<'_> {
     ///   after parameter")`. It wins on length, so `$1abc`, `$1_000` and `$1_`
     ///   are all errors in vanilla PostgreSQL.
     ///   **libpg_query deletes this rule** (its patch 09) and lexes `$1abc` as
-    ///   PARAM 1, IDENT "abc" and `$1_000` as PARAM 1, IDENT "_000". The probe
-    ///   therefore cannot verify these cases; `tests/spec_lexer.rs` holds them
-    ///   as source-derived expectations. Never "fix" this toward libpg_query.
+    ///   PARAM 1, IDENT "abc" and `$1_000` as PARAM 1, IDENT "_000". The
+    ///   vanilla results are in `tests/golden/base_yylex_core_cases.txt`,
+    ///   from `pg-oracle`. Never "fix" this toward libpg_query.
     pub(crate) fn lex_param(&mut self, start: usize, sink: &mut Sink<'_>) -> PgResult<Token> {
         unimplemented!("M2: parameters")
     }

@@ -31,7 +31,7 @@
 //! | Encoding: `verify_literal`, `mbcliplen`, `is_valid_codepoint`, `push_utf8` | M2 | stub |
 //! | [`diag::SqlState`]: the full table from errcodes.txt | M4 | partial |
 //! | Everything else: core lexer, filter, keywords, Unicode escapes, identifiers, numbers | M2 | stub |
-//! | Golden files in `tests/golden/` | M2 | from the libpg_query probe; regenerate from the oracle (M1) |
+//! | Golden files in `tests/golden/` | M1 | done: every line is the oracle's (`pg-difftest golden`) |
 //!
 //! ## Exactness contract
 //!
