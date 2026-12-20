@@ -78,7 +78,8 @@ impl<'src> Filter<'src> {
     /// 4. Keywords: rewrite per the table in the module docs. The value stays
     ///    the keyword (`WITH_LA` keeps `k="with"`), and `start`/`end` do not
     ///    change.
-    /// 5. UIDENT/USCONST: see [`Filter::uescape`].
+    /// 5. UIDENT/USCONST become IDENT/SCONST after de-escaping, absorbing a
+    ///    following `UESCAPE 'c'` (`Filter::uescape`).
     ///
     /// Spans: C reports a token's end as where flex's NUL is when the
     /// grammar receives it. The filter puts the NUL back at the end of a
