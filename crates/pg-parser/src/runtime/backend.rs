@@ -158,15 +158,15 @@ mod tests {
         let mut items = Vec::new();
         for s in ["Sch", "my table"] {
             let s = cx.const_str(s);
-            items.push(make_string(&mut cx, Some(s)).node());
+            items.push(Some(make_string(&mut cx, Some(s)).node()));
         }
-        items.push(cx.ast.alloc(AStar {}).node());
+        items.push(Some(cx.ast.alloc(AStar {}).node()));
         let names = cx.ast.lists_mut().list_make(&items);
         assert_eq!(name_list_to_string(&cx, names).unwrap(), "Sch.my table.*");
         assert_eq!(name_list_to_string(&cx, ListId::NIL).unwrap(), "");
 
         let i = make_integer(&mut cx, 1).node();
-        let names = cx.ast.lists_mut().list_make(&[items[0], i]);
+        let names = cx.ast.lists_mut().list_make(&[items[0], Some(i)]);
         let e = name_list_to_string(&cx, names).unwrap_err();
         assert_eq!(e.sqlstate, ERRCODE_INTERNAL_ERROR);
         assert_eq!(e.message, "unexpected node type in name list: Integer");

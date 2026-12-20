@@ -8,7 +8,8 @@
 //! Besides the fields, `Cx` has the few services every action and runtime
 //! helper needs: errors ([`Cx::error`], [`Cx::parser_yyerror`]), warnings
 //! and notices ([`Cx::notice`]), and strings that gram.y writes as C
-//! literals or computes ([`Cx::const_str`], [`Cx::push_str`]).
+//! literals or computes ([`Cx::const_str`], [`Cx::push_str`],
+//! [`Cx::push_fmt`]; decision D33).
 
 use pg_ast::{Ast, ListId, Loc, StrId};
 use pg_lexer::{Notice, PgError, PgResult, Severity, Sink, SqlState, Token};
@@ -40,6 +41,10 @@ pub struct Cx {
     /// Side vector for the two `KeyAction`s of a `KeyActions`, whose slot
     /// holds their indices.
     pub key_actions: Vec<KeyAction>,
+    /// Where [`Cx::push_fmt`] formats a computed string before it goes to
+    /// the string heap; kept so that formatting does not allocate once
+    /// warmed up.
+    pub scratch: String,
 }
 
 impl Cx {
@@ -52,6 +57,7 @@ impl Cx {
             last_token: None,
             select_limits: Vec::new(),
             key_actions: Vec::new(),
+            scratch: String::new(),
         }
     }
 
@@ -133,29 +139,70 @@ impl Cx {
 
     /// A C string literal that an action or helper stores in the tree:
     /// `n->name = "client_encoding"`, `makeString("pg_catalog")`,
-    /// `pstrdup($1)` of a keyword's text. Strings are immutable here, so
-    /// `pstrdup` needs no copy, and a literal needs none per use.
-    ///
-    /// TODO(M3): store each literal once per parse through the string heap's
-    /// API for constants (the pg-ast follow-up), so that this cannot fail.
-    /// Until then each call appends a copy, and `StrHeap::push` panics past
-    /// 4 GiB of strings.
+    /// `pstrdup($1)` of a keyword's text. Interned: stored once per parse
+    /// and shared by every use, as C shares a literal by pointer, so it
+    /// cannot fail (`StrHeap::intern`, decision D33). `pstrdup` of a string
+    /// the tree already holds needs no call at all: it is the same `StrId`.
     pub fn const_str(&mut self, s: &'static str) -> StrId {
-        self.ast.strs_mut().push(s)
+        self.ast.strs_mut().intern(s)
     }
 
-    /// A string an action or helper computes (`psprintf`, `pstrdup` of
-    /// built text): appended to the arena's string heap. Fails with
-    /// [`crate::errors::out_of_memory`] instead of panicking when the heap's
-    /// `u32` offsets would overflow (AGENT.md rule 6; decision D25 bounds
-    /// the input, not what actions add).
+    /// A string an action or helper computes (`psprintf`): appended to the
+    /// arena's string heap. Fails with [`crate::errors::out_of_memory`]
+    /// where the heap's `u32` bound would be passed (`StrHeapFull`, decision
+    /// D33), which only pathological input reaches.
     pub fn push_str(&mut self, s: &str) -> PgResult<StrId> {
-        let strs = self.ast.strs_mut();
-        let end = strs.buf_mut().len().checked_add(s.len());
-        if end.is_none_or(|end| u32::try_from(end).is_err()) {
-            return Err(out_of_memory().into());
-        }
-        Ok(strs.push(s))
+        self.ast
+            .strs_mut()
+            .push(s)
+            .map_err(|_| out_of_memory().into())
+    }
+
+    /// `psprintf(fmt, ...)`: format into [`Cx::scratch`], then
+    /// [`Cx::push_str`] the result. The arguments must not borrow the
+    /// context, so copy a string the heap holds into owned or `'static`
+    /// text first, or build the text in `scratch` directly (as
+    /// [`crate::runtime::do_negate_float`] does).
+    ///
+    /// ```ignore
+    /// // $$ = psprintf("$%d", $1);
+    /// let s = cx.push_fmt(format_args!("${}", rhs.int(1)))?;
+    /// ```
+    pub fn push_fmt(&mut self, args: std::fmt::Arguments<'_>) -> PgResult<StrId> {
+        use std::fmt::Write;
+
+        let mut scratch = std::mem::take(&mut self.scratch);
+        scratch.clear();
+        // Writing to a String cannot fail.
+        let _ = scratch.write_fmt(args);
+        let id = self.push_str(&scratch);
+        self.scratch = scratch;
+        id
+    }
+
+    /// [`Cx::push_str`] of text built in [`Cx::scratch`] by `build`, which
+    /// gets the context's strings to read: `psprintf("%s.%s", $1, $3)` is
+    ///
+    /// ```ignore
+    /// let s = cx.push_built(|strs, out| {
+    ///     out.push_str(strs.get(a));
+    ///     out.push('.');
+    ///     out.push_str(strs.get(b));
+    /// })?;
+    /// ```
+    ///
+    /// so the operands are copied once, into the scratch buffer, and the
+    /// result once, into the heap.
+    pub fn push_built(
+        &mut self,
+        build: impl FnOnce(&pg_ast::StrHeap, &mut String),
+    ) -> PgResult<StrId> {
+        let mut scratch = std::mem::take(&mut self.scratch);
+        scratch.clear();
+        build(self.ast.strs(), &mut scratch);
+        let id = self.push_str(&scratch);
+        self.scratch = scratch;
+        id
     }
 }
 
@@ -225,5 +272,28 @@ mod tests {
         assert_eq!(cx.ast.strs().get(a), "pg_catalog");
         assert_eq!(cx.ast.strs().get(b), "-1.5");
         assert_eq!(cx.ast.source(), "SELECT 1");
+        // A literal is stored once and shared, as C shares it by pointer.
+        assert_eq!(cx.const_str("pg_catalog"), a);
+    }
+
+    /// gram.y L17611 `psprintf("$%d", $1)` and L1809 `psprintf("%s.%s",
+    /// $1, $3)`.
+    #[test]
+    fn computed_strings_format_through_the_scratch_buffer() {
+        let mut cx = Cx::new(Ast::new("SET a.b = 1"));
+        let p = cx.push_fmt(format_args!("${}", 12)).unwrap();
+        assert_eq!(cx.ast.strs().get(p), "$12");
+        let a = cx.push_str("a").unwrap();
+        let b = cx.push_str("b").unwrap();
+        let ab = cx
+            .push_built(|strs, out| {
+                out.push_str(strs.get(a));
+                out.push('.');
+                out.push_str(strs.get(b));
+            })
+            .unwrap();
+        assert_eq!(cx.ast.strs().get(ab), "a.b");
+        assert_eq!(cx.ast.strs().get(p), "$12");
+        assert!(cx.scratch.capacity() >= 3);
     }
 }
