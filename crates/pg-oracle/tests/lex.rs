@@ -181,9 +181,10 @@ fn scanner_settings_reach_postgresql() {
     assert_eq!(run.tokens.len(), 3, "SELECT, the first string and ','");
 }
 
-/// The claims of `crates/pg-lexer/tests/spec_lexer.rs`, which the golden
-/// format cannot hold yet (notices, settings other than the defaults, NUL),
-/// checked against PostgreSQL. Keep the two files in step.
+/// Claims that `crates/pg-lexer/tests/spec_lexer.rs` made before the
+/// golden format could hold notices, other settings and NUL. They are
+/// golden lines now (`crates/pg-lexer/tests/golden/`, decision D32);
+/// these tests check the same claims field by field.
 mod spec_lexer {
     use super::*;
 

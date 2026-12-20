@@ -17,9 +17,10 @@
 //! | `bench` | M5 | same-run ratio against the C parser: rotated order, report median and p25-p75 |
 //! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, depth limits) with a real server built from the same commit; not written yet |
 //!
-//! Every command but `golden` is a stub today; the milestone column says
-//! when each is written. Commands that run the oracle need the `oracle`
-//! feature: `cargo run -p pg-difftest --features oracle -- <command>`.
+//! Every command but `golden` and `lexcheck` is a stub today; the milestone
+//! column says when each is written. Commands that run the oracle need the
+//! `oracle` feature: `cargo run -p pg-difftest --features oracle --
+//! <command>`.
 //!
 //! The oracle runs in a pool of subprocesses, so a crash inside PostgreSQL
 //! (deep input on an unguarded path, for instance) is reported as "not

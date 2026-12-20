@@ -1,6 +1,8 @@
 # cargo-fuzz targets (nightly). Excluded from the workspace; run with
 #   cargo +nightly fuzz run lex
-# from the repository root. TODO(M2): fill in the targets.
+# from the repository root. `lex` is done (AGENT.md, "Environment", says
+# how to build it on stable); TODO(M2): run it on nightly with
+# -dict=fuzz/dict/sql.dict. The parse and diff targets come in M3.
 [package]
 name = "turso-pg-parser-fuzz"
 version = "0.0.0"
