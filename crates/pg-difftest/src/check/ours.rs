@@ -21,36 +21,39 @@ use super::inputs::Input;
 /// Parse `input`; `want_text` says whether L2 needs our tree's text
 /// (`compare::wants_text`). `Err` holds a panic's message and location.
 pub fn parse(input: &Input, want_text: bool) -> Result<Ours, String> {
+    catching(|| render(input, want_text))
+}
+
+/// [`parse`], without catching a panic.
+pub fn render(input: &Input, want_text: bool) -> Ours {
     // Like the oracle, the parser stops at the first NUL (decision D6);
     // cursors count from there.
     let source = input.sql.split('\0').next().unwrap_or("");
     let opts = input.parse_options();
-    catching(|| {
-        let (verdict, notices) = match Parser::new().parse(&input.sql, &opts) {
-            Ok(out) => {
-                let verdict = OurVerdict::Accept {
-                    text: want_text.then(|| pg_node_text::list_to_string(&out.ast, out.stmts)),
-                    spans: out.stmt_spans(),
-                    class: classes::of_tree(&out.ast, out.stmts),
-                };
-                (verdict, out.notices)
-            }
-            Err(failure) => {
-                let mut error = String::new();
-                write_error(&mut error, &failure.error, source);
-                (OurVerdict::Reject { error }, failure.notices)
-            }
-        };
-        let notices = notices
-            .iter()
-            .map(|notice| {
-                let mut line = String::new();
-                write_notice(&mut line, notice, source);
-                line
-            })
-            .collect();
-        Ours { verdict, notices }
-    })
+    let (verdict, notices) = match Parser::new().parse(&input.sql, &opts) {
+        Ok(out) => {
+            let verdict = OurVerdict::Accept {
+                text: want_text.then(|| pg_node_text::list_to_string(&out.ast, out.stmts)),
+                spans: out.stmt_spans(),
+                class: classes::of_tree(&out.ast, out.stmts),
+            };
+            (verdict, out.notices)
+        }
+        Err(failure) => {
+            let mut error = String::new();
+            write_error(&mut error, &failure.error, source);
+            (OurVerdict::Reject { error }, failure.notices)
+        }
+    };
+    let notices = notices
+        .iter()
+        .map(|notice| {
+            let mut line = String::new();
+            write_notice(&mut line, notice, source);
+            line
+        })
+        .collect();
+    Ours { verdict, notices }
 }
 
 thread_local! {
