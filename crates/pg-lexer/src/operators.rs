@@ -2,36 +2,105 @@
 //!
 //! scan.l L841-L884 (fixed tokens), L886-L992 (`{operator}` action).
 
+use crate::NAMEDATALEN;
+use crate::classes::{is_op_char, is_self};
 use crate::diag::PgResult;
 use crate::lexer::Lexer;
-use crate::token::{Sink, Token};
+use crate::token::{StrSpan, Token, TokenValue};
+use pg_grammar_tables::TokenCode;
+use pg_grammar_tables::pg18::tok;
 
 impl Lexer<'_> {
-    /// Lex at an `op_chars` or `self` byte.
+    /// Lex at an `{op_chars}` byte that does not start a comment (`--` and
+    /// `/*` were consumed as whitespace before this is called; at the same
+    /// length, scan.l lists the comment rules first).
     ///
-    /// TODO(M2):
-    /// * Fixed tokens first: `::` TYPECAST, `..` DOT_DOT, `:=` COLON_EQUALS,
-    ///   `=>` EQUALS_GREATER, `<=` LESS_EQUALS, `>=` GREATER_EQUALS, `<>` and
-    ///   `!=` NOT_EQUALS. They only win when `{operator}` does not match
-    ///   longer (flex longest match): `<=-` is an `{operator}` match of length
-    ///   3 that the post-processing below cuts back to LESS_EQUALS + `'-'`.
-    /// * `{operator}` = `{op_chars}+`, then the C post-processing on the slice:
-    ///   1. Cut at the first `/*` or `--` inside it.
-    ///   2. If length > 1 and it ends in `+` or `-`, strip **all** trailing
-    ///      `+`/`-` unless the remaining prefix contains one of
-    ///      ``~ ! @ # ^ & | ` ? %``.
-    ///   3. If anything was cut (`yyless`): one remaining char in
-    ///      `,()[].;:+-*/%^<>=` returns that char; two remaining chars `=>`,
-    ///      `>=`, `<=`, `<>`, `!=` return the special token.
-    ///   4. Length >= NAMEDATALEN: `yyerror("operator too long")`.
-    ///   5. Otherwise `Op` with the operator text as value.
-    /// * A lone `{self}` byte returns itself as the token code.
+    /// flex compares three matches here: a fixed two-character token, a
+    /// `{self}` byte, and `{operator}` = `{op_chars}+`, which is never
+    /// shorter. So the fixed token or `{self}` wins only when the whole run
+    /// of operator characters is that token (equal length, earlier rule).
+    /// Otherwise the `{operator}` action post-processes the run:
+    ///
+    /// 1. Cut at the first `/*` or `--` inside it: a comment starts there.
+    /// 2. If more than one character is left and it ends in `+` or `-`,
+    ///    strip **all** trailing `+`/`-`, unless the part before the last
+    ///    character contains one of ``~ ! @ # ^ & | ` ? %`` (operators that
+    ///    could not be a sequence of SQL operators keep them).
+    /// 3. If anything was cut (`yyless(nchars)`): one remaining `{self}`
+    ///    character returns itself; two remaining characters `=>`, `>=`,
+    ///    `<=`, `<>`, `!=` return the fixed token.
+    /// 4. Length >= `NAMEDATALEN`: `yyerror("operator too long")`.
+    /// 5. Otherwise `Op` with the operator text as value.
     ///
     /// Verified (golden files): `a=-b` gives `'='`, `'-'`; `<=-` gives
     /// LESS_EQUALS, `'-'`; `!=-` is Op "!=-" (the `!` blocks stripping); `%-`
     /// is Op "%-"; `+-` gives `'+'`, `'-'`; `*/` is Op "*/"; `-->` is a
     /// comment; `x *-- c` gives IDENT, `'*'`.
-    pub(crate) fn lex_operator(&mut self, start: usize, sink: &mut Sink<'_>) -> PgResult<Token> {
-        unimplemented!("M2: operators")
+    pub(crate) fn lex_operator(&mut self, start: usize) -> PgResult<Token> {
+        let mut yyleng = 1;
+        while is_op_char(self.byte(start + yyleng)) {
+            yyleng += 1;
+        }
+        let text = self.bytes().get(start..start + yyleng).unwrap_or_default();
+        match *text {
+            [c] if is_self(c) => return Ok(self.simple(TokenCode::from(c), start, 1)),
+            [a, b] => {
+                if let Some(code) = fixed_operator(a, b) {
+                    return Ok(self.simple(code, start, 2));
+                }
+            }
+            _ => {}
+        }
+
+        // scan.l L894-L909: `strstr` for both, keeping the first.
+        let mut nchars = text
+            .windows(2)
+            .position(|w| w == b"/*" || w == b"--")
+            .unwrap_or(yyleng);
+        // scan.l L911-L940
+        if nchars > 1
+            && matches!(text[nchars - 1], b'+' | b'-')
+            && !text[..nchars - 1].iter().any(|c| b"~!@#^&|`?%".contains(c))
+        {
+            loop {
+                nchars -= 1;
+                if !(nchars > 1 && matches!(text[nchars - 1], b'+' | b'-')) {
+                    break;
+                }
+            }
+        }
+        // scan.l L944-L975
+        if nchars < yyleng {
+            match text[..nchars] {
+                [c] if is_self(c) => return Ok(self.simple(TokenCode::from(c), start, 1)),
+                [a, b] => {
+                    if let Some(code) = fixed_operator(a, b) {
+                        return Ok(self.simple(code, start, 2));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if nchars >= NAMEDATALEN {
+            return Err(self.yyerror("operator too long", start, start + nchars));
+        }
+        let value = StrSpan::Source {
+            start: start as u32,
+            len: nchars as u32,
+        };
+        Ok(self.token(tok::Op, start, start + nchars, TokenValue::Str(value)))
+    }
+}
+
+/// The two-character operators with their own tokens (scan.l L345-L351
+/// definitions; `::`, `..` and `:=` contain bytes that are not
+/// `{op_chars}`, so the lexer's dispatch handles them).
+fn fixed_operator(a: u8, b: u8) -> Option<TokenCode> {
+    match (a, b) {
+        (b'=', b'>') => Some(tok::EQUALS_GREATER),
+        (b'<', b'=') => Some(tok::LESS_EQUALS),
+        (b'>', b'=') => Some(tok::GREATER_EQUALS),
+        (b'<', b'>') | (b'!', b'=') => Some(tok::NOT_EQUALS),
+        _ => None,
     }
 }
