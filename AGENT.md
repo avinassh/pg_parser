@@ -51,15 +51,16 @@ working around it.
    | Path | Produced by |
    |---|---|
    | `crates/pg-grammar-tables/generated/` | `cargo xtask gen-grammar --pg 18` (M0, done) |
-   | `crates/pg-lexer/src/generated/` | `cargo xtask gen-keywords --pg 18` (M2) |
+   | `crates/pg-lexer/src/generated/` | `cargo xtask gen-keywords --pg 18` (M2, done) |
    | `crates/pg-ast/generated/` | `cargo xtask gen-ast --pg 18` (M3, done) |
    | `crates/pg-node-text/generated/` | `cargo xtask gen-node-text --pg 18` (M3) |
    | `crates/pg-parser/src/actions/generated/` | `cargo xtask gen-actions --pg 18` (M3) |
    | `vendor/postgres/` | `cargo xtask vendor --pg 18`, after editing `vendor/postgres/FILES` or `pins.tsv` (needs network) |
 
-   `gen-grammar` and `gen-ast` exist so far. Until the others do, their
-   output is a hand-written stand-in marked `PLACEHOLDER(Mx)`, which you may
-   edit and which the generator will replace. The `README.md` files inside
+   `gen-grammar`, `gen-keywords` and `gen-ast` exist so far. Until the
+   others do, their output is a hand-written stand-in marked
+   `PLACEHOLDER(Mx)`, which you may edit and which the generator will
+   replace. The `README.md` files inside
    `generated/` folders are hand-written. `spike/` is frozen: read it and
    port from it, but do not change it or import it.
 5. **No recursion over the input or over trees.** A tree is as deep as its
@@ -146,13 +147,13 @@ milestone is done, those fail because the stubs panic, and cargo stops at the
 first failing test binary unless you add `--no-fail-fast`:
 
 ```bash
-cargo test -p pg-lexer -- --include-ignored
+cargo test -p pg-parser -- --include-ignored
 ```
 
 Run one test file:
 
 ```bash
-cargo test -p pg-lexer --test golden -- --include-ignored
+cargo test -p pg-parser --test golden -- --include-ignored
 ```
 
 Find the work for one milestone:
@@ -217,6 +218,28 @@ case gets its result:
 cargo run -p pg-difftest --features oracle -- golden
 ```
 
+Compare the lexer and the filter with the oracle's `core_yylex` and
+`base_yylex`, token by token, then the error and the notices (decision
+D32). Every input runs at both levels under the default settings, and
+inputs that contain a quote also run under six other combinations of the
+three scanner settings. Without flags it runs every input set, in about
+6 minutes (release build):
+
+- the golden inputs;
+- PostgreSQL's regression scripts at the pin (from the oracle's source
+  tree in the cache), whole and line by line;
+- every string of up to 4 of 43 symbols;
+- sequences of 77 fragments.
+
+`--golden`, `--regress`, `--exhaustive [--max-len N]` and `--fragments`
+pick sets; files given as arguments are checked whole and line by line. A
+difference prints the input as an `INPUT` line that a golden file takes as
+it is:
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- lexcheck
+```
+
 ## Picking a task
 
 ### Milestone dependencies
@@ -244,8 +267,11 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   automaton without actions, with errors and notices from its own elog.c.
   Every golden file is its output. The splitter depends on nothing else
   here, and the corpus needs only the splitter.
-- **M2** needs M0's token codes. The golden files test it, and
-  `pg-difftest lexcheck` compares whole token streams with the oracle's.
+- **The M2 lexer and filter are done** (`pg_lexer::{Lexer, Filter}`,
+  decisions D30-D32). `pg-difftest lexcheck` finds no difference from the
+  oracle's `core_yylex` and `base_yylex` on any input it tries, and the
+  golden files hold notices and settings. What M2 still owes is a long
+  fuzz run under cargo-fuzz and the speed comparison with flex (M5).
 - **M3** needs M1, M2, the oracle (for level L2) and the M3 generators. It
   proceeds one statement class at a time, in this order: expressions and
   SELECT; DML; MERGE and WITH; table DDL; other DDL; utility statements
@@ -262,24 +288,23 @@ These need nothing that is unbuilt:
 | `recognizer-check`: replay the oracle's filtered tokens (`pg_oracle::lex`) through `Parser::recognize` and compare with `pg_oracle::recognize` | M1 | `crates/pg-difftest/src/check.rs` | agreement on the golden inputs and on statements you add; then on the corpus once it exists |
 | The oracle subprocess pool, so that a crash inside PostgreSQL is "not comparable" instead of the end of the run (decision D22) | M1 | `crates/pg-difftest/src/` | a test that sends the 2,500,000-term `exprLocation` case from decision D27, which aborts the oracle, and sees the run go on |
 | `gen-node-text`: the `nodeToStringWithLocations` writer, generated from `pg_ast::NODES` and `gen_ast::Model`, plus the hand-written `_outA_Expr`, `_outBoolExpr`, `_outA_Const`, value nodes and lists | M3 | `xtask/src/gen_node_text.rs`, `crates/pg-node-text/` | trees whose expected text the oracle prints for the SQL that builds them; nothing may recurse |
-| `gen-actions`: the template translator from `actions.manifest` to Rust, over `gen_ast::Model` | M3 | `xtask/src/gen_actions.rs`, `crates/pg-parser/src/actions/` | the generated code compiles within decision D24's budget; trees need the lexer (M2) |
-| Lexer helpers: Unicode escapes, identifier downcasing and truncation, character classes, integer parsing, and the rest of the encoding checks. `PgError::cursor`, `errposition`, `scanner_yyerror`, `utf8_mblen`, `char_count` and the invalid-byte-sequence report are done | M2 | `crates/pg-lexer/src/{encoding,uescape,idents,classes,numbers}.rs` (only the free functions) | unit tests that cite scan.l, scansup.c, mbutils.c and wchar.c, reusing expected lines from the golden files where they apply (they include multibyte cursors) |
-| The keyword table: `gen-keywords`, with PostgreSQL's perfect hash | M2 | `xtask/src/gen_keywords.rs`, `crates/pg-lexer/src/{keywords.rs,generated/}` | unit tests against `kwlist.h`; the token codes come from `pg_grammar_tables::pg18::tok` |
-| The lexer and the filter (`core_yylex`, `base_yylex`), after the helpers and keywords | M2 | the rest of `crates/pg-lexer/src/` | the ignored tests in `crates/pg-lexer/tests/golden.rs` and `tests/spec_lexer.rs` |
+| `gen-actions`: the template translator from `actions.manifest` to Rust, over `gen_ast::Model` | M3 | `xtask/src/gen_actions.rs`, `crates/pg-parser/src/actions/` | the generated code compiles within decision D24's budget, and the trees it builds equal the oracle's |
+| Fuzz the `lex` target with cargo-fuzz on nightly, using `fuzz/dict/sql.dict`, and add a short fuzz run to CI | M2 | `fuzz/`, `.github/workflows/ci.yml` | hours of `cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict` without a finding |
+| Check the hand-tokenized streams of pg-parser's tests against the lexer | M2 | `crates/pg-parser/tests/common/mod.rs` | `tokenize` compares each stream it builds with `pg_lexer::Filter`'s tokens for the same SQL (codes and spans) |
 
 Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when the M3 node types and walkers were
-finished, on 2026-12-20. To recount, run the `grep` commands under
+Counts are a snapshot taken when the M2 lexer was finished, on
+2026-12-20. To recount, run the `grep` commands under
 [Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
 |---|---|---|---|---|
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
 | M1 | 10 | 4 | 3 | `pg-psql-split`, `pg-difftest` (`corpus`, `baseline`, `recognizer-check`, the subprocess pool), CI's `recognizer-check` step; the driver and the oracle are done |
-| M2 | 41 | 41 | 8 | `pg-lexer` (all but the helpers listed as done above), `xtask/src/gen_keywords.rs`, `pg-difftest lexcheck`, `fuzz/fuzz_targets/lex.rs` |
+| M2 | 3 | 0 | 0 | the `lex` fuzz run on nightly and its CI job (`fuzz/Cargo.toml`, `.github/workflows/ci.yml`), checking `pg-parser`'s hand-tokenized test streams against the lexer (`tests/common/mod.rs`); the lexer, the filter, `gen-keywords`, `lexcheck` and the `lex` target are done |
 | M3 | 33 | 32 | 6 | `pg-node-text`, `pg-parser` (`actions/`, `runtime/`, `coverage.rs`, `Parser::parse`, `errors::action_error`), `xtask` (`gen_node_text`, `gen_actions`), `pg-difftest` (`check`, `sentences`, `coverage`), fuzz `parse` and `diff`, `pg-ast/src/strs.rs` (strings the actions add); node types, walkers, `copy_subtree`, `max_depth` and `stmt_spans` are done |
 | M4 | 5 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, `pg-difftest server-check` (decision D22) |
 | M5 | 4 | 1 | 0 | `pg-difftest bench`, token layout, filter |
@@ -383,9 +408,11 @@ crates/
                             README.md describes them
     tests/pg18_tables.rs    the tables equal Bison's C output for gram.y (needs Bison 3.8.2)
   pg-lexer/                 lexer.rs (core_yylex), filter.rs (base_yylex), one module per scan.l
-                            rule family, keywords.rs, diag.rs (PgError, Notice), dump.rs (golden format)
-    tests/golden/           token-stream golden files (from the oracle; `pg-difftest golden`)
-    tests/spec_lexer.rs     behaviours the golden format cannot hold yet, confirmed by the oracle
+                            rule family, keywords.rs, diag.rs (PgError, Notice), dump.rs (golden
+                            format) (done)
+    generated/pg18/         keywords.rs from gen-keywords; README.md describes it
+    tests/golden/           token-stream golden files, notices and settings included (from the
+                            oracle; `pg-difftest golden`)
   pg-ast/                   ids.rs, values.rs (value nodes, A_Const, List), list.rs, strs.rs, ast.rs,
                             walk.rs (iterative children, equal, copy, depth), meta.rs (done);
                             pg18.rs wraps the generated modules; view.rs (NodeRef, M6)
@@ -406,14 +433,15 @@ crates/
                             csrc/ (entry points, stubs for unreachable code), lib.rs (safe API);
                             feature `oracle`; tests/ hold what the oracle confirmed
   pg-psql-split/            psql-faithful statement splitter
-  pg-difftest/              golden (done), corpus, baseline, recognizer-check, lexcheck, check,
+  pg-difftest/              golden and lexcheck (done), corpus, baseline, recognizer-check, check,
                             sentences, coverage, bench
   alloc-count/              dev-only counting global allocator for allocation tests
-xtask/                      generators (gen_*.rs; gen_grammar.rs and gen_ast.rs done), c_header.rs
-                            (reads node headers as gen_node_support.pl does, done), skeleton/rust.m4
-                            (done), fresh.rs (check-fresh, done for gen-grammar and gen-ast),
+xtask/                      generators (gen_*.rs; gen_grammar.rs, gen_keywords.rs and gen_ast.rs
+                            done), c_header.rs (reads node headers as gen_node_support.pl does,
+                            done), skeleton/rust.m4 (done), fresh.rs (check-fresh, done for
+                            gen-grammar, gen-keywords and gen-ast),
                             bison.rs, vendored.rs, sha256.rs, tmp.rs, pin.rs
-fuzz/                       cargo-fuzz targets: lex, parse, diff
+fuzz/                       cargo-fuzz targets: lex (done), parse, diff; dict/sql.dict
 spike/                      frozen prototype; README.md maps each file to where it goes
 docs/                       design.md, decisions.md, research/, reviews/
 ```
@@ -462,7 +490,17 @@ sources were copied to `spike/bisonrust2/`.
   network.
 - **Fuzzing:** nightly Rust (`rustup toolchain install nightly`) and
   `cargo-fuzz` (`cargo install cargo-fuzz`). `fuzz/` is outside the
-  workspace.
+  workspace. Without nightly, the `lex` target still builds on stable
+  with libFuzzer's coverage instrumentation (no sanitizer), which is how
+  it was first run:
+
+  ```bash
+  RUSTFLAGS="-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4 -Cllvm-args=-sanitizer-coverage-inline-8bit-counters -Cllvm-args=-sanitizer-coverage-pc-table -Cllvm-args=-sanitizer-coverage-trace-compares --cfg fuzzing -Cdebug-assertions -Coverflow-checks" cargo build --release --manifest-path fuzz/Cargo.toml --bin lex --target x86_64-unknown-linux-gnu
+  ```
+
+  Then run `fuzz/target/x86_64-unknown-linux-gnu/release/lex <corpus dir>
+  -dict=fuzz/dict/sql.dict`. The `--target` keeps the flags off build
+  scripts; libfuzzer-sys comes from crates.io.
 - **Generated files:** to see whether they are stale, run
   `cargo xtask check-fresh`. It regenerates into a temporary directory and
   compares byte for byte, so it needs Bison but no git history.
@@ -478,7 +516,6 @@ finished, you can narrow it to the modules that still have stubs.
 | xtask | `src/main.rs` | `unused_variables, dead_code` | M3, when the last generators (`gen-node-text`, `gen-actions`) are written |
 | pg-psql-split | `src/lib.rs` | `unused_variables, dead_code` | M1 |
 | pg-difftest | `src/main.rs` | `unused_variables, dead_code` | when its commands are written (M1 to M5) |
-| pg-lexer | `src/lib.rs` | `unused_variables, dead_code, clippy::ptr_arg` | M2 |
 | pg-parser | `src/lib.rs` | `unused_variables, dead_code` | M3 |
 | pg-node-text | `src/lib.rs` | `unused_variables, dead_code, clippy::ptr_arg` | M3 |
 
@@ -495,10 +532,18 @@ Settle these with evidence, then update the test or doc that cites them.
    WARNING from an action that runs with the current token as lookahead
    (`crates/pg-oracle/tests/messages.rs`,
    `the_filter_lexes_ahead_before_the_parser_reduces`). The port has to
-   reproduce that order (M2, M4).
-3. **UTF-8 validation.** Rust's validator and PostgreSQL's `pg_utf8_islegal`
-   may disagree on edge cases such as overlong forms and surrogates
-   (`crates/pg-lexer/src/encoding.rs`).
+   reproduce that order (M2, M4). The filter reproduces the lexing side: a
+   golden case in `base_yylex_filter_cases.txt` shows the NOTICE from the
+   token it peeks before the one for the token it returns. The parser side
+   is M4.
+3. **UTF-8 validation.** Answered: for sequences of the length
+   `pg_utf_mblen` gives their lead byte, `pg_utf8_islegal` accepts exactly
+   what Rust's `str::from_utf8` accepts, overlong forms and surrogates
+   included (`islegal_agrees_with_std_on_mblen_sized_sequences` in
+   `crates/pg-lexer/src/encoding.rs` tries every lead byte with
+   continuation bytes at each class boundary). The lexer ports
+   PostgreSQL's checks anyway (`encoding::verify_literal`), and `lexcheck`
+   found no difference.
 4. **Error positions inside a multibyte character.** Answered: at the pin,
    computing such a cursor raises "invalid byte sequence" (22021), and
    vanilla's elog.c reports that error instead of the one being finished
@@ -517,7 +562,12 @@ Settle these with evidence, then update the test or doc that cites them.
    2.4 s (dev) and 2.7 s (release), decisions D24 and D28.
 8. **How many actions the template translator can port.** The estimate is
    85-90%. If it is much lower, M3 grows by weeks.
-9. **Lexer throughput** compared with flex is unmeasured (M5).
+9. **Lexer throughput** compared with flex is unmeasured (M5). A first
+   number, not a comparison: `pg_lexer::Filter` lexes PostgreSQL's
+   regression scripts (4.75 MB, 735,000 tokens) at about 38 ns per token
+   on a shared 4-CPU machine, against the design's estimate of about 40 ns
+   per token for PostgreSQL. Timing the C scanner needs a timer on the C
+   side of the oracle, since `pg_oracle::lex` also copies every token.
 10. **turso's translator recurses** (`translate_expr` calls
    `translate_a_expr`, which calls `translate_expr`). It needs an explicit
    stack, or a depth check with `ParseOutput::max_depth` before deep trees
