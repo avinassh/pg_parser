@@ -6,9 +6,9 @@
 //!
 //! `FORMAT JSON` relies on the filter's `FORMAT_LA` rewrite.
 //!
-//! TODO(M3): every action here is translated or ported below; what is
-//! left is equality with the oracle at L2 and L3 for this class
-//! (`pg-difftest check`).
+//! Every action here is translated or ported below. `pg-difftest check`
+//! compares these statements with the oracle at L0-L3 and in the notices,
+//! class by class, and finds no difference (M3's gate).
 
 use crate::actions::support::*;
 
