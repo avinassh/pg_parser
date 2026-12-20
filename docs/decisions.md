@@ -130,12 +130,14 @@ root `Cargo.toml` and records it here. Expected:
 | Crate | Dependency | Milestone | For |
 |---|---|---|---|
 | pg-lexer | `memchr` | M2 | NUL truncation, skipping string and comment bodies |
-| pg-oracle (build) | `cc` | M1 | compiling the PostgreSQL backend subset |
 | pg-difftest | `serde`, `serde_json` | M1 | baselines |
 | fuzz (outside the workspace) | `libfuzzer-sys` | M2 | fuzz targets |
 
 The parser crates themselves (`pg-grammar-tables`, `pg-lexer`, `pg-ast`,
 `pg-parser`) should stay dependency-free or nearly so: they ship inside turso.
+
+The table first listed `cc` for pg-oracle's build script. It needs none:
+the script drives PostgreSQL's own make and compiler (D27).
 
 ## D11. Rust names follow pg_query.rs's protobuf naming
 
@@ -375,6 +377,10 @@ small stacks. And the elog stub replaces the code L1 compares, so nothing
 else would catch a stub that differs from `elog.c` (independent review A4;
 self-review finding 7).
 
+D27 links the real `elog.c` instead of a stub. The server check stays: it
+now guards the oracle's settings, its stubs for unreachable code and its
+stack size, which a server could still disagree with.
+
 ## D23. The Bison skeleton dumps data; xtask writes the Rust
 
 **Decision.** `xtask/skeleton/rust.m4` writes no Rust. It dumps what Bison
@@ -459,8 +465,11 @@ the lexer's rewritten token strings, which are never longer than their
 tokens) stays under 2 GiB. Strings that actions add can outgrow the input;
 that is a TODO(M3) at `StrHeap`'s offset conversion.
 
-The error text is UNVERIFIED: mcxt.c is not vendored. Confirm it with the
-oracle and a 1 GiB input (M1).
+The error is PostgreSQL's: `MemoryContextSizeFailure` (mcxt.c L1178-L1181
+at the pin; mcxt.c is not vendored). Confirmed with `pg-oracle` on
+2026-12-20: 1,073,741,822 bytes give exactly this error, and 1,073,741,821
+bytes parse. The check needs about 4 GiB of memory and 15 seconds, so it is
+not in the test suite.
 
 ## D26. Errors travel boxed on the hot paths
 
@@ -482,3 +491,78 @@ prototype, which beat C, boxed its errors too
 so the allocation costs nothing that matters. Both reviews asked for this
 before M2 and M3 write their bodies (self 5, m2), since changing it later
 touches every lexer function and action. M5 confirms it with measurements.
+
+## D27. The oracle links PostgreSQL's own build, elog.c included
+
+**Decision.** `pg-oracle` builds PostgreSQL at the pin with its own
+`configure` and `make` (`scripts/build-pg.sh`, once per pin, into
+`$TURSO_PG_PARSER_CACHE`, by default `~/.cache/turso-pg-parser`). It links
+the objects of that build that a parse needs: the scanner and the grammar,
+the node functions, the memory contexts, `elog.c`, `mbutils.c`,
+`stack_depth.c`, `globals.c`, and the server builds of `libpgcommon` and
+`libpgport` (`build.rs`, `BACKEND_OBJECTS`). Only three parts are ours:
+
+* `csrc/backend_stubs.c` stands in for functions those objects reference
+  but a parse never reaches: the client protocol, the server log, catalog
+  lookups, conversions for encodings other than UTF-8, detoasting. Each one
+  aborts with its name if called, and says why it is unreachable. `build.rs`
+  links a small program against the archive, so a new reference after a pin
+  bump fails the build with the linker's list.
+* gram.y's actions do reach two functions, `NameListToString` (namespace.c)
+  and `defGetInt32` (define.c), whose files would pull in the catalog.
+  `build.rs` copies them verbatim from the pinned source.
+* `csrc/oracle.c` sets up what a server sets up before it parses: a UTF-8
+  database encoding, `set_stack_base()` and `max_stack_depth` = 2048 kB
+  (D22). It also captures messages. With `whereToSendOutput = DestNone` and
+  `log_min_messages = INFO`, elog.c builds the messages that a server with
+  default settings builds. An `emit_log_hook` keeps, in order, the INFO,
+  NOTICE and WARNING messages a client would receive. ERRORs are caught with
+  `PG_TRY` and copied with `CopyErrorData`.
+
+The recognizer (`pg_oracle::recognize`) is gram.y's automaton without its
+actions. `build.rs` runs the same Bison 3.8.2 with `csrc/yacc-noact.c`, a
+skeleton that includes the stock `yacc.c` minus the actions and the
+epilogue, and links the result under another name. There is no `cc` crate.
+The build script runs PostgreSQL's make and Bison, and the compiler and
+flags that PostgreSQL's configure chose, read from `Makefile.global` by
+`csrc/flags.mk`. Our few files therefore compile as PostgreSQL's own did.
+
+**Why.** The design and D22's reasoning assumed pgtk's layout: about 30
+backend files compiled by `build.rs`, plus a hand-written elog stub. But
+level L1 compares exactly what the stub would replace, and pgtk's stub got
+it wrong twice. Its `errsave` hard-errored, which rejected 131 regression
+statements, and it drops details, hints, notices and warnings. Linking
+elog.c removes that class of bug. Soft errors, details, hints, cursors,
+notices, and errors raised while another is being reported all behave as on
+a server. Open question 4 shows the difference: an error position inside a
+multibyte character raises a second error while the first is being
+finished. The real elog.c settled what happens (it reports the second,
+`tests/messages.rs`); a stub would have answered with whatever its author
+assumed. PostgreSQL's own make also leaves no list of files, defines or
+generated headers to keep in step with the pin. The first build takes about
+two minutes and 260 MB of disk, and a rebuild of the crate a few seconds.
+
+**What it showed** (2026-12-20). Tests in CI's `oracle` job keep checking
+all of these except D25's, which was run once by hand.
+
+* Every line of the four golden files, first produced through libpg_query,
+  is vanilla PostgreSQL's output (`pg-difftest golden`).
+* The depth thresholds, "memory exhausted" texts and cursors in
+  `spec_depth.rs` and `driver.rs` hold for both `raw_parser` and the
+  recognizer (open question 1).
+* The filter's lookahead puts a NOTICE from lexing the next token before a
+  WARNING from the current reduction (open question 2).
+* An error position inside a multibyte character becomes the 22021 error
+  (open question 4).
+* `raw_parser` accepts a tree too deep for `outNode`'s `check_stack_depth`,
+  so level L2 must report it as not comparable (open question 6).
+* Every claim in `crates/pg-lexer/tests/spec_lexer.rs` holds, and so does
+  D25's error for oversized input (with a 1 GiB input).
+
+It also showed that `exprLocation`'s missing stack check (D21) aborts the
+oracle itself: 2,500,000 levels overflow its 64 MiB thread. So `pg-difftest`
+needs the subprocess pool that D22 calls for.
+
+**Revisit if** a pin bump makes the link check report a function that a
+parse can reach (copy it as above, or link its file), or PostgreSQL moves the
+parser's error reporting out of elog.c.
