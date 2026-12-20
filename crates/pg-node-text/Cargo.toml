@@ -8,10 +8,14 @@ publish.workspace = true
 
 [features]
 default = ["pg18"]
-pg18 = ["pg-ast/pg18"]
+pg18 = ["pg-ast/pg18", "pg-lexer/pg18"]
 
 [dependencies]
 pg-ast = { workspace = true }
+
+# Test-only: the golden-file format (pg_lexer::dump).
+[dev-dependencies]
+pg-lexer = { workspace = true }
 
 [lints]
 workspace = true

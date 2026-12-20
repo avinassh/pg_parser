@@ -42,6 +42,7 @@ name = "pg-node-text"
 version = "0.0.0"
 dependencies = [
  "pg-ast",
+ "pg-lexer",
 ]
 
 [[package]]
