@@ -4,15 +4,53 @@
 //!
 //! Compiled only with the `coverage` feature; `pg-difftest coverage` reads
 //! the counters after a corpus run and fails if any set shrinks relative to
-//! the checked-in baseline.
+//! the checked-in baseline. Report rules by `Grammar::rule_signature`, never
+//! by rule number: numbers change between PostgreSQL versions.
+//!
+//! TODO(M4): a parallel table for `ereport` sites, keyed by gram.y line
+//! (the `// gram.y L<line>` comments of [`crate::errors`]).
 
-/// Per-rule reduction counts, indexed by rule number.
-///
-/// TODO(M3): a `static` array of `AtomicU32` sized `YYNRULES + 1`, bumped by
-/// the action dispatcher under `cfg(feature = "coverage")`, plus a parallel
-/// table for `ereport` sites keyed by gram.y line. Report by
-/// `Grammar::rule_signature`, never by rule number (numbers change between
-/// PostgreSQL versions).
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use pg_grammar_tables::Grammar;
+use pg_grammar_tables::active::Pg18;
+
+/// Reductions per rule, indexed by rule number (`1..=YYNRULES`).
+static RULES: [AtomicU32; Pg18::YYNRULES as usize + 1] =
+    [const { AtomicU32::new(0) }; Pg18::YYNRULES as usize + 1];
+
+/// Count one reduction of `rule`; the action dispatcher calls this under
+/// `cfg(feature = "coverage")`.
+#[inline]
+pub fn hit_rule(rule: u16) {
+    if let Some(c) = RULES.get(usize::from(rule)) {
+        c.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+/// `(rule, reductions)` for every rule reduced at least once since the
+/// process started, in rule order.
 pub fn snapshot() -> Vec<(u16, u32)> {
-    unimplemented!("M3: coverage snapshot")
+    RULES
+        .iter()
+        .enumerate()
+        .filter_map(|(rule, c)| {
+            let n = c.load(Ordering::Relaxed);
+            (n > 0).then(|| (u16::try_from(rule).unwrap_or(u16::MAX), n))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_rules() {
+        hit_rule(3);
+        hit_rule(3);
+        hit_rule(u16::MAX);
+        let snap = snapshot();
+        assert!(snap.iter().any(|&(r, n)| r == 3 && n >= 2));
+    }
 }
