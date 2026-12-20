@@ -20,7 +20,7 @@ use pg_oracle::Gucs;
 use pg_parser::{ParseOptions, RawParseMode};
 
 use super::{Item, depth_items, golden_items, input_items, lex_config, path_arg, statement_items};
-use crate::corpus;
+use crate::corpus::{self, Corpus};
 use crate::paths;
 use crate::pool::Oracle;
 use crate::sentences::{self, Mode, Set};
@@ -81,6 +81,9 @@ pub struct Inputs {
     /// How long reading each set took: the depth inputs are found with the
     /// oracle, and the sentences generated.
     pub read: Vec<(&'static str, Duration)>,
+    /// The regression corpus, when `--corpus` selected it. Its statements
+    /// are the first inputs of set `corpus`, in order.
+    pub regress: Option<Corpus>,
 }
 
 /// Which sets to read.
@@ -144,6 +147,7 @@ impl Selection {
 pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs, String> {
     let mut items: Vec<Item> = Vec::new();
     let mut times = Vec::new();
+    let mut regress = None;
     let mut started = Instant::now();
     let mut lap = |set: &'static str, times: &mut Vec<(&'static str, Duration)>| {
         times.push((set, started.elapsed()));
@@ -171,7 +175,9 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
     }
     if selection.corpus || selection.corpus_file.is_some() {
         if selection.corpus {
-            statement_items("corpus", &corpus::regress()?.statements, &mut items);
+            let corpus = corpus::regress()?;
+            statement_items("corpus", &corpus.statements, &mut items);
+            regress = Some(corpus);
         }
         if let Some(path) = &selection.corpus_file {
             statement_items("corpus", &corpus::read_jsonl(path)?, &mut items);
@@ -219,7 +225,11 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
         }
         lap(name, &mut times);
     }
-    Ok(Inputs { list, read: times })
+    Ok(Inputs {
+        list,
+        read: times,
+        regress,
+    })
 }
 
 /// Decision D27's crash: `exprLocation` recursing without a stack check at
@@ -296,6 +306,7 @@ mod tests {
         assert!(last_golden < first_inputs);
         let sets: Vec<&str> = inputs.read.iter().map(|(set, _)| *set).collect();
         assert_eq!(sets, ["golden", "inputs"]);
+        assert!(inputs.regress.is_none());
     }
 
     #[test]

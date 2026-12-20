@@ -45,12 +45,19 @@
 //! the listing and the exit status, so `check --class NAME` succeeding is
 //! what "class NAME is at 100%" means.
 //!
+//! With the regression corpus, the run also checks it against its
+//! baseline (decision D37): the corpus and the oracle's outcomes on it, as
+//! `baseline` writes them, must have the digests that
+//! `baselines/<corpus>.tsv` records. So a run without differences says
+//! that our parser gives the recorded outcomes.
+//!
 //! The run lists the first `--limit` (20) failing differences, each with
 //! its statement as a golden `INPUT` line, and for L2 the path to the
 //! first difference; `--failures FILE` writes every one as a JSON line
-//! ([`report`]). It fails on any failing difference, on any panic, and,
-//! in a full run (no input flag, no script, no `--class`), on a stale
-//! entry of `known-differences.tsv` ([`known`]).
+//! ([`report`]). It fails on any failing difference, on any panic, on a
+//! corpus or oracle that is not the baseline's, and, in a full run (no
+//! input flag, no script, no `--class`), on a stale entry of
+//! `known-differences.tsv` ([`known`]).
 //!
 //! ## Baselines
 //!
