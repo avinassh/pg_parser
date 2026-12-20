@@ -1,7 +1,8 @@
 //! `sentences`: generate test statements from the automaton itself.
 //!
 //! ```text
-//! cargo run -p pg-difftest -- sentences [--set rules|actions|depth] [--out FILE|-] [--check]
+//! cargo run -p pg-difftest -- sentences [--set rules|actions|depth] [--out FILE|-]
+//!     [--check] [--jobs N]
 //! ```
 //!
 //! Because the parser *is* Bison's automaton, the best generator is the
@@ -88,12 +89,14 @@
 //!
 //! Without the `oracle` feature, `--check` runs our driver over every
 //! sentence and compares its verdict and reductions with the plan's. With
-//! it, the sentences also go through the oracle (`validate` module docs):
-//! the run fails if any sentence lexes to other tokens than intended, if
-//! the oracle and our driver disagree on a verdict, or if, where both
-//! reject, their errors differ (SQLSTATE, message, detail, hint or
-//! cursor); errors that actions raise for accepted sentences are counted
-//! and listed, not failures.
+//! it, the sentences also go through the oracle (`validate` module docs),
+//! in the pool of `--jobs` oracle processes (one per CPU by default;
+//! decision D22), where a sentence whose process dies is "not
+//! comparable": listed, but not a failure. The run fails if any sentence
+//! lexes to other tokens than intended, if the oracle and our driver
+//! disagree on a verdict, or if, where both reject, their errors differ
+//! (SQLSTATE, message, detail, hint or cursor); errors that actions raise
+//! for accepted sentences are counted and listed, not failures.
 //!
 //! What is left: token-level mutation of corpus statements (swapping
 //! keywords across the four keyword categories), which belongs with the
@@ -115,6 +118,7 @@ use pg_grammar_tables::active::Pg18;
 pub use generate::{Sentence, Set, Target};
 pub use render::Mode;
 
+use crate::pool::Pool;
 use automaton::Automaton;
 use generate::{Generator, Miss};
 
@@ -135,7 +139,6 @@ pub struct Record {
 
 impl Mode {
     /// The oracle's name for the mode.
-    #[cfg(feature = "oracle")]
     pub fn oracle(self) -> pg_oracle::RawParseMode {
         match self {
             Mode::Default => pg_oracle::RawParseMode::Default,
@@ -169,6 +172,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
     let mut set = Set::Rules;
     let mut out: Option<String> = None;
     let mut check = false;
+    let mut jobs = Pool::default_jobs();
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -192,6 +196,12 @@ pub fn run(args: &[String]) -> super::CmdResult {
                 );
             }
             "--check" => check = true,
+            "--jobs" => {
+                jobs = it
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .ok_or("sentences: --jobs needs a number")?;
+            }
             other => return Err(format!("sentences: unknown argument {other:?}")),
         }
     }
@@ -227,10 +237,11 @@ pub fn run(args: &[String]) -> super::CmdResult {
     }
 
     let started = Instant::now();
-    #[cfg(feature = "oracle")]
-    let report = validate::with_oracle(&a, sentences);
-    #[cfg(not(feature = "oracle"))]
-    let report = validate::without_oracle(&a, sentences);
+    let report = if cfg!(feature = "oracle") {
+        validate::with_oracle(&a, sentences, &Pool::new(jobs)?)
+    } else {
+        validate::without_oracle(&a, sentences)
+    };
     let mut text = String::new();
     let failed = describe(&a, set, sentences, &report, &mut text);
     let _ = writeln!(text, "checked in {:.2?}", started.elapsed());
@@ -333,9 +344,10 @@ fn describe(
     if oracle {
         let _ = writeln!(
             out,
-            "  lexed as intended: {} (dropped: {})",
-            report.checked - report.lex_mismatch.len(),
-            report.lex_mismatch.len()
+            "  lexed as intended: {} (dropped: {}; not comparable: {})",
+            report.checked - report.lex_mismatch.len() - report.not_comparable.len(),
+            report.lex_mismatch.len(),
+            report.not_comparable.len()
         );
         let actions: usize = report.action_errors.values().map(Vec::len).sum();
         let _ = writeln!(
@@ -388,18 +400,25 @@ fn describe(
         }
     }
     let mut failed = false;
+    // A sentence whose oracle process died is listed, but is not a
+    // failure (decision D22).
     let lists = [
-        ("lexed otherwise", &report.lex_mismatch),
-        ("recognizer disagrees", &report.recognizer_mismatch),
-        ("raw_parser disagrees", &report.parse_mismatch),
-        ("driver disagrees", &report.driver_mismatch),
-        ("errors differ", &report.error_mismatch),
+        (
+            "not comparable (the oracle's process died)",
+            &report.not_comparable,
+            false,
+        ),
+        ("lexed otherwise", &report.lex_mismatch, true),
+        ("recognizer disagrees", &report.recognizer_mismatch, true),
+        ("raw_parser disagrees", &report.parse_mismatch, true),
+        ("driver disagrees", &report.driver_mismatch, true),
+        ("errors differ", &report.error_mismatch, true),
     ];
-    for (what, list) in lists {
+    for (what, list, fails) in lists {
         if list.is_empty() {
             continue;
         }
-        failed = true;
+        failed |= fails;
         let _ = writeln!(out, "  {what}: {}", list.len());
         for (n, why) in list.iter().take(LIST) {
             let s = &sentences[*n];
