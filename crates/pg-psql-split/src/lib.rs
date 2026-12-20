@@ -40,6 +40,7 @@
 // Skeleton allowance. TODO(M1): remove once implemented.
 #![allow(unused_variables, dead_code)]
 
+mod copy;
 mod scan;
 mod slash;
 mod vars;
