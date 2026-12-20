@@ -4,8 +4,7 @@
 //! checked-in files, naming the stale files and the command that regenerates
 //! them. It needs no git history, only the pinned Bison.
 //!
-//! TODO(M3): add `gen-node-text` and `gen-actions`, each with its output
-//! directory and file list.
+//! TODO(M3): add `gen-actions`, with its output directory and file list.
 
 use std::path::Path;
 
@@ -52,6 +51,16 @@ pub fn run(root: &Path) -> super::CmdResult {
                 "cargo xtask gen-ast --pg {}",
                 pin.feature.trim_start_matches("pg")
             ),
+        ));
+
+        let tmp = TempDir::new("check-fresh-node-text")?;
+        crate::gen_node_text::generate(root, pin, tmp.path())?;
+        problems.extend(compare(
+            root,
+            tmp.path(),
+            &crate::gen_node_text::output_dir(root, &pin.feature),
+            crate::gen_node_text::OUTPUTS,
+            &format!("cargo xtask gen-node-text --pg {major}"),
         ));
     }
     if problems.is_empty() {

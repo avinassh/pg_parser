@@ -1,14 +1,326 @@
-//! `gen-node-text --pg 18` (milestone **M3**).
+//! `gen-node-text --pg 18` (milestone **M3**): field access by position
+//! for pg-node-text's writer and reader, from gen-ast's [`Model`].
 //!
-//! TODO(M3): from the same header metadata as `gen-ast`, emit one writer per
-//! node type, choosing the `WRITE_*_FIELD` macro per field exactly as
-//! `gen_node_support.pl` does for outfuncs (honour `read_write_ignore`,
-//! `custom_read_write`, and the label rules: the struct name upper-cased
-//! without underscores, e.g. `A_Expr` is `A_EXPR`, `SelectStmt` is
-//! `SELECTSTMT`; check the script for exceptions).
+//! outfuncs.c is itself generated (gen_node_support.pl L917-L1200): per
+//! node type, `WRITE_NODE_TYPE` with the label `uc $n` (L927), then one
+//! `WRITE_*_FIELD` per field in header order, skipping `read_write_ignore`
+//! ones. pg-node-text keeps that format in one hand-written place
+//! (`src/write.rs`, `src/read.rs`), driven by `pg_ast::NODES`, which holds
+//! the same labels, field names, order and macros (gen-ast's test checks
+//! them against the oracle's generated outfuncs). What Rust cannot do from
+//! a table is reach a struct field by its position, so this generates
+//! exactly that, in `fields.rs`:
+//!
+//! * `get(ast, id, i)`: field `i` of a node, as a `Field` value;
+//! * `make(ast, tag, fields)`: a node built from all its fields, with a
+//!   struct literal, so a field that the model forgets fails to compile.
+//!
+//! Node types whose outfuncs.c function is hand-written are not generated:
+//! the value nodes and `List` (`special_read_write`) and `A_Const`
+//! (`custom_read_write`, and hand-written in pg-ast too). `A_Expr` and
+//! `BoolExpr` are `custom_read_write` as well, but their custom functions
+//! write the generated fields in header order and differ only in how they
+//! write the enum field; `src/special.rs` does that part, and [`generate`]
+//! checks the order its port relies on.
 
-use std::path::Path;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use crate::gen_ast::{FieldKind, FieldModel, Model, NodeModel};
+use crate::pin::Pin;
+
+/// The files `gen-node-text` writes. `README.md` beside them is
+/// hand-written.
+pub const OUTPUTS: &[&str] = &["fields.rs"];
+
+/// outfuncs.c's hand-written output functions for raw-tree node types:
+/// `outNode` (L729-L772) writes `List` and the value nodes itself, and
+/// `_outA_Const` (L709-L722) is custom. pg-node-text's `src/special.rs`
+/// ports them.
+const HAND_WRITTEN: &[&str] = &["List", "Integer", "Float", "Boolean", "String", "BitString", "A_Const"];
+
+/// Custom output functions that write the header's fields in header
+/// order, with only the first (an enum) written differently: `_outA_Expr`
+/// (outfuncs.c L587-L659) and `_outBoolExpr` (L407-L432).
+const CUSTOM_GENERATED: &[(&str, &[&str])] = &[
+    (
+        "A_Expr",
+        &["kind", "name", "lexpr", "rexpr", "rexpr_list_start", "rexpr_list_end", "location"],
+    ),
+    ("BoolExpr", &["boolop", "args", "location"]),
+];
+
+/// The `WRITE_*_FIELD` macros the writer implements.
+const MACROS: &[&str] = &[
+    "WRITE_BOOL_FIELD",
+    "WRITE_CHAR_FIELD",
+    "WRITE_ENUM_FIELD",
+    "WRITE_INT_FIELD",
+    "WRITE_INT64_FIELD",
+    "WRITE_LOCATION_FIELD",
+    "WRITE_LONG_FIELD",
+    "WRITE_NODE_FIELD",
+    "WRITE_OID_FIELD",
+    "WRITE_STRING_FIELD",
+    "WRITE_UINT_FIELD",
+    "WRITE_UINT64_FIELD",
+];
+
+/// `crates/pg-node-text/generated/<feature>`.
+pub fn output_dir(root: &Path, feature: &str) -> PathBuf {
+    root.join("crates/pg-node-text/generated").join(feature)
+}
 
 pub fn run(root: &Path, feature: &str) -> super::CmdResult {
-    unimplemented!("M3: gen-node-text")
+    let pin = crate::pin::load(root, feature)?;
+    let out = output_dir(root, feature);
+    let (generated, fields) = generate(root, &pin, &out)?;
+    println!(
+        "gen-node-text: wrote {} for {} {}: field access for {generated} node types \
+         ({fields} fields); hand-written in src/special.rs: {}",
+        out.strip_prefix(root).unwrap_or(&out).display(),
+        pin.feature,
+        pin.tag,
+        HAND_WRITTEN.join(", "),
+    );
+    Ok(())
+}
+
+/// Load gen-ast's model and write [`OUTPUTS`] into `out`. Returns the
+/// number of node types and of fields generated.
+pub fn generate(root: &Path, pin: &Pin, out: &Path) -> Result<(usize, usize), String> {
+    let model = Model::load(root, &pin.feature)?;
+    let nodes = check(&model)?;
+    let text = format!("{}{}", header(pin), render(&model, &nodes)?);
+    std::fs::create_dir_all(out).map_err(|e| format!("creating {}: {e}", out.display()))?;
+    let path = out.join("fields.rs");
+    std::fs::write(&path, text).map_err(|e| format!("writing {}: {e}", path.display()))?;
+    let fields = nodes.iter().map(|n| n.fields.len()).sum();
+    Ok((nodes.len(), fields))
+}
+
+/// The comment that starts the generated file.
+fn header(pin: &Pin) -> String {
+    format!(
+        "// @generated by `cargo xtask gen-node-text --pg {major}`. Do not edit.\n\
+         //\n\
+         // Source: PostgreSQL {tag} ({commit}),\n\
+         // through the model of `cargo xtask gen-ast --pg {major}`: the node\n\
+         // headers vendored in vendor/postgres/{f}/src/include/nodes, read as\n\
+         // gen_node_support.pl reads them.\n\n",
+        major = pin.feature.trim_start_matches("pg"),
+        f = pin.feature,
+        tag = pin.tag,
+        commit = pin.commit,
+    )
+}
+
+/// Check that every node type is one the writer handles, and return the
+/// ones to generate.
+fn check(m: &Model) -> Result<Vec<&NodeModel>, String> {
+    let mut nodes = Vec::new();
+    for n in &m.nodes {
+        let kind = n.write_kind();
+        let hand = HAND_WRITTEN.contains(&n.c_name.as_str());
+        let custom = CUSTOM_GENERATED.iter().find(|(c, _)| *c == n.c_name);
+        match kind {
+            "Generated" if !hand && !n.hand_written => {}
+            "Special" | "Custom" if hand => continue,
+            "Custom" if custom.is_some() => {}
+            "Custom" => {
+                return Err(format!(
+                    "{}: outfuncs.c writes it with a custom _out{} (custom_read_write); port \
+                     it in crates/pg-node-text/src/special.rs and list it in \
+                     xtask/src/gen_node_text.rs",
+                    n.c_name, n.c_name
+                ));
+            }
+            _ => {
+                return Err(format!(
+                    "{}: gen-node-text does not know how outfuncs.c writes it ({kind}{})",
+                    n.c_name,
+                    if hand { ", listed as hand-written" } else { "" }
+                ));
+            }
+        }
+        if let Some((_, order)) = custom {
+            let names: Vec<&str> = n.fields.iter().map(|f| f.c_name.as_str()).collect();
+            if names != *order {
+                return Err(format!(
+                    "{}: fields are {names:?}, but its custom _out function writes {order:?}; \
+                     update crates/pg-node-text/src/special.rs",
+                    n.c_name
+                ));
+            }
+        }
+        for f in &n.fields {
+            check_field(n, f)?;
+        }
+        nodes.push(n);
+    }
+    for c in HAND_WRITTEN {
+        if m.node(c).is_none() {
+            return Err(format!("hand-written type {c} is not in gen-ast's model"));
+        }
+    }
+    Ok(nodes)
+}
+
+fn check_field(n: &NodeModel, f: &FieldModel) -> Result<(), String> {
+    let at = format!("{}.{}", n.c_name, f.c_name);
+    for a in &f.attrs {
+        // gen_node_support.pl L998-L1011: a read_write_ignore field is read
+        // as its `read_as` value, or stays zero; the reader supplies zero.
+        if a.starts_with("read_as(") && (a != "read_as(0)" || f.write_macro().is_some()) {
+            return Err(format!("{at}: attribute {a} is not supported"));
+        }
+    }
+    if let Some(w) = f.write_macro() {
+        if !MACROS.contains(&w) {
+            return Err(format!("{at}: {w} is not supported by pg-node-text's writer"));
+        }
+    }
+    if let FieldKind::Scalar(s) = &f.kind {
+        if s.rust == "f64" {
+            // outDouble (outfuncs.c L216-L223) prints the shortest exact
+            // decimal; no raw-tree field needs it yet.
+            return Err(format!("{at}: double fields (outDouble) are not supported"));
+        }
+    }
+    Ok(())
+}
+
+/// The generated module.
+fn render(m: &Model, nodes: &[&NodeModel]) -> Result<String, String> {
+    let mut out = String::new();
+    out.push_str(
+        "//! Field access by position, for the node types whose outfuncs.c\n\
+         //! function is generated (and `A_Expr` and `BoolExpr`, whose custom\n\
+         //! ones write the same fields). Position `i` is `NODES[tag].fields[i]`.\n\n",
+    );
+    out.push_str("use pg_ast::*;\n\nuse crate::fields::{Field, FieldError, Fields};\n\n");
+
+    out.push_str(
+        "/// Field `i` of `id`; `None` past its last field, and for the types\n\
+         /// written by hand (`List`, `A_Const` and the value nodes).\n",
+    );
+    out.push_str("pub(crate) fn get(ast: &Ast, id: NodeId, i: usize) -> Option<Field> {\n");
+    out.push_str("    Some(match ast.tag(id) {\n");
+    for n in nodes {
+        if n.fields.is_empty() {
+            continue;
+        }
+        let _ = writeln!(out, "        NodeTag::{} => {{", n.variant);
+        let _ = writeln!(out, "            let n = ast.try_get::<{}>(id)?;", n.rust_name);
+        out.push_str("            match i {\n");
+        for (i, f) in n.fields.iter().enumerate() {
+            let _ = writeln!(out, "                {i} => {},", get_expr(f));
+        }
+        out.push_str("                _ => return None,\n            }\n        }\n");
+    }
+    out.push_str("        _ => return None,\n    })\n}\n\n");
+
+    out.push_str(
+        "/// Build a node of type `tag` from all its fields, in order.\n\
+         pub(crate) fn make(ast: &mut Ast, tag: NodeTag, v: Fields<'_>) -> Result<NodeId, FieldError> {\n",
+    );
+    out.push_str("    Ok(match tag {\n");
+    for n in nodes {
+        let _ = writeln!(out, "        NodeTag::{} => {{", n.variant);
+        if n.members.is_empty() {
+            let _ = writeln!(out, "            let n = {} {{}};", n.rust_name);
+        } else {
+            let _ = writeln!(out, "            let n = {} {{", n.rust_name);
+            for mem in &n.members {
+                let value = match mem.field {
+                    Some(i) => make_expr(m, &n.fields[i], i)?,
+                    None => supertype(m, n, &mem.c_name, &mem.rust_type, "                ")?,
+                };
+                let _ = writeln!(out, "                {}: {value},", mem.rust_name);
+            }
+            out.push_str("            };\n");
+        }
+        out.push_str("            ast.alloc(n).node()\n        }\n");
+    }
+    out.push_str("        _ => return Err(FieldError::no_fields(tag)),\n    })\n}\n");
+    Ok(out)
+}
+
+/// `get`'s expression for one field of `n`.
+fn get_expr(f: &FieldModel) -> String {
+    let p = &f.rust_path;
+    match &f.kind {
+        FieldKind::Node => format!("Field::Node(n.{p})"),
+        FieldKind::NodeOf(_) => format!("Field::Node(n.{p}.map(Id::node))"),
+        FieldKind::List => format!("Field::List(n.{p})"),
+        FieldKind::Str => format!("Field::Str(n.{p})"),
+        FieldKind::Loc => format!("Field::Int(n.{p}.0.into())"),
+        FieldKind::Bool => format!("Field::Bool(n.{p})"),
+        FieldKind::Scalar(s) => match s.rust {
+            "u8" => format!("Field::Char(n.{p})"),
+            "u64" => format!("Field::UInt(n.{p})"),
+            _ => format!("Field::Int(n.{p}.into())"),
+        },
+        FieldKind::Enum(_) => format!("Field::Int(n.{p} as i64)"),
+    }
+}
+
+/// `make`'s expression for field `i`.
+fn make_expr(m: &Model, f: &FieldModel, i: usize) -> Result<String, String> {
+    Ok(match &f.kind {
+        FieldKind::Node => format!("v.node({i})?"),
+        FieldKind::NodeOf(_) => format!("v.node_of(ast, {i})?"),
+        FieldKind::List => format!("v.list({i})?"),
+        FieldKind::Str => format!("v.str({i})?"),
+        FieldKind::Loc => format!("v.loc({i})?"),
+        FieldKind::Bool => format!("v.bool({i})?"),
+        FieldKind::Scalar(s) => match s.rust {
+            "u8" => format!("v.char({i})?"),
+            "u64" => format!("v.uint({i})?"),
+            _ => format!("v.int({i})?"),
+        },
+        FieldKind::Enum(c) => {
+            let e = m
+                .enums
+                .iter()
+                .find(|e| &e.c_name == c)
+                .ok_or_else(|| format!("{}: enum {c} is not in gen-ast's model", f.c_name))?;
+            format!("v.enumerator({i}, {}::from_c)?", e.rust_name)
+        }
+    })
+}
+
+/// The struct literal of a supertype member (`base_stmt: CreateStmt {
+/// ... }`), from the fields gen_node_support.pl lists as `base.relation`;
+/// its members go one per line at `indent`.
+fn supertype(
+    m: &Model,
+    n: &NodeModel,
+    member: &str,
+    rust: &str,
+    indent: &str,
+) -> Result<String, String> {
+    let sup = m
+        .nodes
+        .iter()
+        .find(|s| s.rust_name == rust)
+        .ok_or_else(|| format!("{}.{member}: supertype {rust} is not in the model", n.c_name))?;
+    let mut parts = Vec::new();
+    for mem in &sup.members {
+        let j = mem.field.ok_or_else(|| {
+            format!("{}.{member}: supertypes nested two deep are not supported", n.c_name)
+        })?;
+        let name = format!("{member}.{}", sup.fields[j].c_name);
+        let i = n
+            .fields
+            .iter()
+            .position(|f| f.c_name == name)
+            .ok_or_else(|| format!("{}: no field {name}", n.c_name))?;
+        parts.push(format!(
+            "{indent}    {}: {},\n",
+            mem.rust_name,
+            make_expr(m, &n.fields[i], i)?
+        ));
+    }
+    Ok(format!("{rust} {{\n{}{indent}}}", parts.concat()))
 }
