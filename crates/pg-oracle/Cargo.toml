@@ -1,0 +1,29 @@
+[package]
+name = "pg-oracle"
+description = "Vanilla PostgreSQL's parser and scanner as a test oracle (dev-only, C FFI)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+build = "build.rs"
+links = "pgoracle"
+
+[features]
+default = ["pg18"]
+pg18 = []
+# Build and link the C oracle. Off by default so `cargo build --workspace`
+# needs no C toolchain, PostgreSQL checkout or Bison. TODO(M1): implement
+# build.rs, then enable it in CI's oracle job.
+oracle = []
+
+[dependencies]
+# TODO(M1): none needed at runtime.
+
+[build-dependencies]
+# TODO(M1): `cc = { workspace = true }` to compile the backend subset.
+
+# pg-oracle is the only crate allowed to use `unsafe` (FFI), so it does not
+# inherit the workspace lints. `unsafe` is denied everywhere except the
+# `ffi` module, which opts in explicitly.
+[lints.rust]
+unsafe_code = "deny"
