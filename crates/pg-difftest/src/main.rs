@@ -43,6 +43,7 @@ mod golden;
 mod hash;
 mod json;
 mod lexcheck;
+mod paths;
 mod sentences;
 
 use std::process::ExitCode;
