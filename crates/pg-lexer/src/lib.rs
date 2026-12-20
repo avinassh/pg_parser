@@ -25,11 +25,10 @@
 //! | [`Filter`] (`base_yylex`): `_LA` rewrites, `UESCAPE`, mode tokens | M2 | done; golden files, `pg-difftest lexcheck` |
 //! | [`keywords`]: `ScanKeywordLookup` over the table `gen-keywords` generates (PostgreSQL's perfect hash) | M2 | done; tested against kwlist.h and kwlist_d.h |
 //! | Helpers: character classes, identifier folding and truncation, `pg_strtoint32_safe`, `str_udeescape` | M2 | done, unit-tested |
-//! | Golden-file format: `dump::{dump, write_token, write_error, token_name, write_quoted, read_quoted, read_golden}` | M2 | done, tested against the golden files |
+//! | Golden-file format, with NOTICEs and settings: `dump::{dump, write_token, write_error, write_notice, write_message, token_name, write_quoted, read_quoted, read_golden, read_input, write_input}` | M2 | done, tested against the golden files |
 //! | [`LexConfig`] defaults | M2 | done |
 //! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25) | M2 | done, unit-tested |
 //! | Encoding ([`encoding`]): `utf8_mblen`, `char_count`, `invalid_byte_sequence`, `verify_literal`, `mbcliplen`, `is_valid_codepoint`, `push_utf8` | M2 | done, unit-tested |
-//! | NOTICEs and non-default settings in the golden format (`dump`) | M2 | not yet: `tests/spec_lexer.rs` holds those cases |
 //! | [`diag::SqlState`]: the full table from errcodes.txt | M4 | partial |
 //! | Token layout and filter cost | M5 | unmeasured (TODOs on [`Token`] and [`Filter::next_token`]) |
 //! | Golden files in `tests/golden/` | M1 | done: every line is the oracle's (`pg-difftest golden`) |

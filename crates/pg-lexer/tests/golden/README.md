@@ -20,12 +20,25 @@ cargo test -p pg-lexer --test golden
 
 ```text
 # two header lines saying where the data came from
-INPUT "<input, quoted like dump values>"
+INPUT "<input, quoted like dump values>"[ <setting>=<value>...]
   <expected dump line, indented by two spaces>
 ```
 
 `pg_lexer::dump::read_golden` parses this; `pg-parser/tests/golden/parse.txt`
 uses the same layout with a different result syntax.
+
+A case runs with PostgreSQL's default settings unless its `INPUT` line
+names others after the input. The scanner reads three:
+`standard_conforming_strings` and `escape_string_warning` (`on` or `off`),
+and `backslash_quote` (`on`, `off` or `safe_encoding`). An input may
+contain a NUL, written `\x00`; PostgreSQL and the lexer stop reading there
+(decision D6). The expected line ends with the NOTICEs and WARNINGs the
+run raised, in the order PostgreSQL raised them:
+
+```text
+INPUT "'a\\nb'" standard_conforming_strings=off
+  SCONST@0..6 s="a\nb" EOF@6..6 WARNING 22P06 "nonstandard use of escape in a string literal" cursor=1 hint="Use the escape string syntax for escapes, e.g., E'\\r\\n'."
+```
 
 ## Provenance
 
@@ -62,8 +75,7 @@ IDENT, so the probe could not have produced them.
   `base_yylex*`).
 * After a pin bump, run the same command, review each changed line as a
   change in PostgreSQL, and update the pin in the header lines.
-* Every case runs with PostgreSQL's default settings, and inputs cannot
-  contain NUL (decision D6 truncates there). A case that needs a notice,
-  another setting or a NUL goes to `tests/spec_lexer.rs`, with a twin in
-  `crates/pg-oracle/tests/lex.rs` that checks the claim against PostgreSQL,
-  until the format can hold it (TODO(M2), `pg_lexer::dump`).
+* The format holds tokens, the first error, NOTICEs and WARNINGs, the
+  three scanner settings and inputs with a NUL. A behaviour it cannot
+  express goes to a spec test (`tests/spec_*.rs`), with a twin in
+  `crates/pg-oracle/tests/` that checks the claim against PostgreSQL.
