@@ -1,10 +1,37 @@
 # Oracle baselines
 
-`pg-difftest baseline` writes one file per (PostgreSQL version, corpus) here:
-the oracle's L0-L3 outcome for every statement, so pull-request CI can run the
-Rust side without building PostgreSQL. A nightly job rebuilds the oracle from
-the pin and regenerates them; any change must be explained in the commit.
+`pg-difftest baseline` runs the oracle's `raw_parser` over every statement of
+a corpus and records its outcome: the tuple of levels L0-L3 described in
+`crates/pg-difftest/src/check.rs`. What is checked in here is one summary per
+(PostgreSQL version, corpus), such as `pg18-regress.tsv` for the regression
+corpus of `crates/pg-difftest/corpus/`.
 
-Empty until milestone M1. Format: TODO(M1), JSON lines with `corpus`,
-`blob`, `line`, `verdict`, `sqlstate`, `message`, `cursor`, `detail`, `hint`,
-`notices`, `node_text_sha256`, `stmts`.
+The outcomes themselves, one JSON line per statement (about 9 MB for the
+regression corpus), go to `target/pg-difftest/baselines/<name>.jsonl`, like
+the corpus they come from. The summary pins them by SHA-256 and holds what a
+reviewer reads: the pin, how many statements were accepted, rejected and not
+comparable, the SQLSTATEs of the rejected, and the same counts per script, by
+git blob id.
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- baseline
+```
+
+fails if a fresh run differs from the summary, and prints the lines that
+changed; `--write` replaces it. Any change must be explained in the commit: a
+new pin, a corpus bump, or a change to the oracle.
+
+## The outcomes
+
+One JSON object per line, in corpus order:
+
+| Member | When | What |
+|---|---|---|
+| `blob`, `n` | always | the statement, as the corpus keys it: its script's git blob id and its ordinal there |
+| `verdict` | always | `accept`, `reject` or `not_comparable` |
+| `stmts` | accept | `[stmt_location, stmt_len]` of each RawStmt (L3) |
+| `node_text_sha256` | accept | the SHA-256 of `nodeToStringWithLocations` (L2) |
+| `node_text_error` | accept | instead of the hash, the error the oracle's tree writer raised (54001 on a very deep tree); L2 is not comparable |
+| `error` | reject | `severity`, `sqlstate`, `message`, `cursor`, `detail`, `hint` (L1) |
+| `notices` | if any | the NOTICEs and WARNINGs in order, shaped like `error` |
+| `reason` | not_comparable | how the oracle's process ended, such as `was killed by signal 6 (SIGABRT)` (decision D22) |
