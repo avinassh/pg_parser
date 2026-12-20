@@ -401,3 +401,38 @@ against `yacc.c` costs about two seconds per run and turns "the tables are
 Bison's" from a claim about our skeleton into something checked on every
 generation.
 
+## D24. Compile time: the tables are cheap, and the actions get a budget
+
+**Measured** on the 4-core cloud VM used for M0 (rustc 1.97), median of three
+builds from clean, with dependencies already built:
+
+| What | Our release profile (fat LTO, 1 codegen unit) | turso's `release` (thin LTO, 4 units) | dev |
+|---|---|---|---|
+| `pg-grammar-tables` alone (2.3 MB of generated tables) | 0.7 s | not measured | 0.8 s |
+| The spike's parser with its 1,117 ported actions | 8.5 s | 5.5 s | 2.4 s |
+| The same with every action arm removed | 6.4 s | 4.8 s | 1.8 s |
+| So the 1,117 actions cost | 2.1 s | 0.7 s | 0.6 s |
+| Linear projection to all 2,279 actions | +4.3 s | +1.4 s | +1.2 s |
+
+The spike's sources were regenerated in a scratch copy as
+`spike/bisonrust2/README.txt` describes, reading the vendored gram.y. Its
+dispatch is the one the design recommends: a `match` that calls one function
+per rule, `#[inline(always)]` only for a few hot rules.
+
+**Decision.** M3 keeps the actions' share of a from-clean build, measured the
+same way (all actions minus no actions, same machine), under twice the linear
+projection: 9 s with our release profile and 2.5 s in dev on a 4-core
+machine. Whoever lands a statement class re-measures and updates this table
+if the share moves by more than a second. Past the budget, change the
+dispatch (fewer `#[inline(always)]`, action modules spread over codegen units)
+before adding more actions.
+
+**Why.** The design named compile time of real actions as the largest risk,
+because inlining every action into one function took the prototype's build
+from about 6 s to 26.5 s. With the recommended dispatch the per-action cost
+is about 2 ms in the slowest profile, so the whole grammar projects to about
+11 s from clean, and the generated tables are not a factor. The projection
+is linear and the ported actions are the SELECT family's; DDL actions build
+other node types, and the generated node types add their own cost, so the
+budget leaves a factor of two.
+
