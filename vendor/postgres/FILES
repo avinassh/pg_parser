@@ -35,6 +35,8 @@ src/backend/nodes/outfuncs.c
 src/backend/nodes/gen_node_support.pl
 src/include/utils/datetime.h
 src/include/datatype/timestamp.h
+# INTERVAL_MASK() and INTERVAL_FULL_RANGE, which gram.y's interval actions use
+src/include/utils/timestamp.h
 # --- errors, encodings, numbers (M2, M4)
 src/backend/utils/errcodes.txt
 src/common/wchar.c
