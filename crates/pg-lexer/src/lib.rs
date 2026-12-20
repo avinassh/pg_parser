@@ -26,7 +26,7 @@
 //! | `dump::token_name` | M2 | done (delegates to the generated grammar), tested against the golden files |
 //! | `dump::{dump, write_token}` | M2 | stub |
 //! | [`LexConfig`] defaults | M2 | done |
-//! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at` | M2 | done, unit-tested |
+//! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25) | M2 | done, unit-tested |
 //! | Encoding ([`encoding`]): `utf8_mblen`, `char_count`, `invalid_byte_sequence` | M2 | done, unit-tested |
 //! | Encoding: `verify_literal`, `mbcliplen`, `is_valid_codepoint`, `push_utf8` | M2 | stub |
 //! | [`diag::SqlState`]: the full table from errcodes.txt | M4 | partial |
@@ -130,6 +130,17 @@ pub use token::{Sink, StrSpan, Token, TokenValue};
 /// PostgreSQL's `NAMEDATALEN` (`pg_config_manual.h`): identifiers are
 /// truncated to `NAMEDATALEN - 1` bytes, at a character boundary.
 pub const NAMEDATALEN: usize = 64;
+
+/// PostgreSQL's `MaxAllocSize` (`utils/memutils.h`, not vendored): the
+/// largest `palloc` request, 1 GiB - 1.
+pub const MAX_ALLOC_SIZE: usize = 0x3fff_ffff;
+
+/// The longest input PostgreSQL's scanner accepts, in bytes after NUL
+/// truncation: `scanner_init` copies the input with `palloc(slen + 2)`
+/// (scan.l L1254-L1272), so anything longer fails there with
+/// [`diag::input_too_long`] (decision D25). The limit also keeps every
+/// offset within an `i32` location.
+pub const MAX_INPUT_LEN: usize = MAX_ALLOC_SIZE - 2;
 
 /// Anything the LR driver can pull tokens from.
 ///

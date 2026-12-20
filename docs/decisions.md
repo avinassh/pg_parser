@@ -436,3 +436,29 @@ is linear and the ported actions are the SELECT family's; DDL actions build
 other node types, and the generated node types add their own cost, so the
 budget leaves a factor of two.
 
+## D25. Inputs longer than PostgreSQL's allocation limit fail up front
+
+**Decision.** An input longer than `pg_lexer::MAX_INPUT_LEN` bytes, counted
+after NUL truncation (D6), fails before the first token with PostgreSQL's own
+error for it: SQLSTATE XX000, `invalid memory alloc request size N` with
+N = length + 2, no cursor (`pg_lexer::diag::input_too_long`). The limit is
+`MaxAllocSize - 2` (0x3ffffffd), because `scanner_init` copies the input with
+`palloc(slen + 2)` (scan.l L1254-L1272) and `palloc` refuses anything over
+`MaxAllocSize` (1 GiB - 1).
+
+`driver::parse` checks this itself, so the recognizer and the full parser
+both get it. TODO(M2): the lexer returns the same error from its first
+`next_token`. TODO(M3): `Parser::parse` checks before copying the source
+into the arena.
+
+**Why.** Both reviews found that no input size was defined (self 8, m7).
+Token offsets are `u32` and locations `i32` (D12), so past 2 GiB locations
+would wrap silently, and `StrHeap` panicked past 4 GiB, against rule 6. With
+the limit, every offset fits an `i32`, and the string heap (the source plus
+the lexer's rewritten token strings, which are never longer than their
+tokens) stays under 2 GiB. Strings that actions add can outgrow the input;
+that is a TODO(M3) at `StrHeap`'s offset conversion.
+
+The error text is UNVERIFIED: mcxt.c is not vendored. Confirm it with the
+oracle and a 1 GiB input (M1).
+

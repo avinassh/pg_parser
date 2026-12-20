@@ -46,7 +46,8 @@
 //! above `YYMAXUTOK` become `YYUNDEF`, as in yacc.c.
 
 use pg_grammar_tables::{Grammar, RuleId, StateId, SymbolKind};
-use pg_lexer::{Notice, PgResult, Sink, Token, TokenSource, TokenValue};
+use pg_lexer::diag::input_too_long;
+use pg_lexer::{MAX_INPUT_LEN, Notice, PgResult, Sink, Token, TokenSource, TokenValue};
 
 use crate::errors;
 use crate::slot::Slot;
@@ -134,10 +135,14 @@ impl Reducer for Recognizer {
 /// `let tok = tokens.next_token(&mut reducer.sink())?; reducer.fetched(&tok);`
 /// so the sink's borrow ends at once (decision D18).
 ///
-/// Errors (all SQLSTATE 42601, built by [`crate::errors`]):
+/// Errors (all SQLSTATE 42601, built by [`crate::errors`], except the input
+/// limit):
 /// * syntax error at the lookahead: [`crate::errors::syntax_error`];
 /// * depth: [`crate::errors::memory_exhausted`];
-/// * lexer and action errors pass through unchanged.
+/// * lexer and action errors pass through unchanged;
+/// * a source longer than [`MAX_INPUT_LEN`] bytes fails before the first
+///   fetch, as PostgreSQL's scanner does (decision D25). Every token offset
+///   is then small enough for an `i32` location.
 ///
 /// Indexing stays bounds-checked. The prototype measured unchecked reads at
 /// 3-10% faster; revisit only in M5, with measurements. Indices into the
@@ -148,6 +153,10 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
     tokens: &mut T,
     reducer: &mut R,
 ) -> PgResult<()> {
+    let input_len = tokens.source().len();
+    if input_len > MAX_INPUT_LEN {
+        return Err(input_too_long(input_len).into());
+    }
     let Stacks {
         states,
         values,
@@ -201,7 +210,7 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
                 if (0..=G::YYLAST).contains(&i) && G::check(i as usize) == i32::from(kind) {
                     let action = G::table(i as usize);
                     if action > 0 {
-                        // Shift.
+                        // Shift. `start` fits in an i32 (checked above).
                         values.push(reducer.shift(&last));
                         locs.push(last.start as i32);
                         lookahead = None;

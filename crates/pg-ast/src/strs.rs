@@ -83,7 +83,14 @@ pub struct StrHeap {
     entries: Vec<Span>,
 }
 
-/// Offsets are `u32`; inputs are limited well below 4 GiB (decision D19).
+/// Offsets are `u32` (decision D19). Inputs are at most 1 GiB (decision
+/// D25), and lexer rewrites never make a token's text longer, so the source
+/// copy plus token strings stay below 2 GiB.
+///
+/// TODO(M3): strings that actions add (`SystemTypeName`'s "pg_catalog" and
+/// "int4" for a five-byte `::int`) can outgrow the input. Keep such
+/// constants out of the heap, or make overflow an error rather than a panic
+/// (AGENT.md rule 6), before actions write here.
 fn to_u32(n: usize) -> u32 {
     u32::try_from(n).expect("string heap exceeds u32 offsets")
 }

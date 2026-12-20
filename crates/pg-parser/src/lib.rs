@@ -53,6 +53,8 @@
 //!
 //! * No recursion anywhere: the parser stack is a heap `Vec` capped at
 //!   [`driver::YYMAXDEPTH`], and every tree walk is iterative.
+//! * Inputs longer than [`pg_lexer::MAX_INPUT_LEN`] fail before lexing, as in
+//!   PostgreSQL (decision D25).
 //! * Per-token and per-reduction code returns [`PgResult`], whose error is
 //!   boxed; the public entry points return a plain [`PgError`] (decision
 //!   D26).
@@ -191,7 +193,9 @@ impl Parser {
 
     /// `raw_parser(str, mode)`.
     ///
-    /// TODO(M3): take `self.spare` (`std::mem::take`) into
+    /// TODO(M3): after NUL truncation, fail with
+    /// `pg_lexer::diag::input_too_long` past `pg_lexer::MAX_INPUT_LEN`
+    /// before copying anything (decision D25). Then take `self.spare` (`std::mem::take`) into
     /// `Ast::with_buffers(sql, ..)` (after NUL truncation, decision D6), wrap
     /// it in a `Cx`, build `Lexer` + `Filter` (with the mode token) over
     /// `sql`, run `driver::parse::<active::Pg18, _, _>` with the action

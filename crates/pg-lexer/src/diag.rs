@@ -33,6 +33,8 @@ impl SqlState {
     pub const UNTRANSLATABLE_CHARACTER: Self = Self(*b"22P05");
     pub const NAME_TOO_LONG: Self = Self(*b"42622");
     pub const INVALID_PARAMETER_VALUE: Self = Self(*b"22023");
+    /// `elog(ERROR, ...)` without an `errcode`, such as a failed `palloc`.
+    pub const INTERNAL_ERROR: Self = Self(*b"XX000");
 
     /// The code as text.
     pub fn as_str(&self) -> &str {
@@ -146,6 +148,25 @@ pub fn errposition(source: &str, location: i32) -> Result<Option<u32>, PgError> 
         &bytes[start..limit],
         utf8_mblen(bytes[start]),
     ))
+}
+
+/// The error for input longer than [`crate::MAX_INPUT_LEN`] bytes (decision
+/// D25): scan.l's `palloc(slen + 2)` (L1272) asks for more than
+/// `MaxAllocSize`, and mcxt.c raises
+/// `elog(ERROR, "invalid memory alloc request size %zu", size)`: SQLSTATE
+/// XX000, no cursor.
+///
+/// UNVERIFIED: mcxt.c is not vendored, so the text is from PostgreSQL's
+/// source as remembered. Confirm it with the oracle and a 1 GiB input (M1).
+pub fn input_too_long(len: usize) -> PgError {
+    error_at(
+        SqlState::INTERNAL_ERROR,
+        format!(
+            "invalid memory alloc request size {}",
+            len.saturating_add(2)
+        ),
+        None,
+    )
 }
 
 impl fmt::Display for PgError {
@@ -288,6 +309,28 @@ mod tests {
         let err = scanner_yyerror("SELEC 1", "syntax error", 0, 5);
         assert_eq!(err.message, "syntax error at or near \"SELEC\"");
         assert_eq!(err.cursor("SELEC 1"), 1);
+    }
+
+    /// Our own wiring of D25; the message text itself is UNVERIFIED (see
+    /// [`input_too_long`]).
+    #[test]
+    fn input_too_long_reports_the_allocation_size() {
+        let err = input_too_long(crate::MAX_INPUT_LEN + 1);
+        assert_eq!(err.sqlstate, SqlState::INTERNAL_ERROR);
+        assert_eq!(
+            err.message,
+            format!(
+                "invalid memory alloc request size {}",
+                crate::MAX_ALLOC_SIZE + 1
+            )
+        );
+        assert_eq!(err.position, None);
+        assert_eq!(err.cursor("x"), 0);
+        let err = input_too_long(usize::MAX);
+        assert_eq!(
+            err.message,
+            format!("invalid memory alloc request size {}", usize::MAX)
+        );
     }
 
     #[test]
