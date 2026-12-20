@@ -157,7 +157,6 @@ const LIST: usize = 40;
 
 /// One statement of the generated corpus.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "for `check` (M3); nothing calls it yet")]
 pub struct Record {
     pub mode: Mode,
     /// Whether gram.y's automaton accepts the statement.
@@ -185,7 +184,6 @@ impl Mode {
 /// [`Set::Mutations`] reads the regression corpus from the oracle's
 /// source tree ([`crate::corpus::regress`]) and uses the default seed and
 /// count; [`mutations`] takes others.
-#[allow(dead_code, reason = "for `check` (M3); nothing calls it yet")]
 pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
     if set == Set::Mutations {
         return mutations(mutate::SEED, mutate::default_count());
@@ -197,7 +195,6 @@ pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
 
 /// `count` mutants of the regression corpus, made with `seed`
 /// (`--set mutations --seed N --count N`).
-#[allow(dead_code, reason = "for `check` (M3); nothing calls it yet")]
 pub fn mutations(seed: u64, count: usize) -> Result<Vec<Record>, String> {
     let a = Automaton::from_grammar::<Pg18>()?;
     let statements = crate::corpus::regress()?.statements;
@@ -205,7 +202,6 @@ pub fn mutations(seed: u64, count: usize) -> Result<Vec<Record>, String> {
     Ok(to_records(&a, &m.sentences))
 }
 
-#[allow(dead_code, reason = "for `check` (M3); nothing calls it yet")]
 fn to_records(a: &Automaton, sentences: &[Sentence]) -> Vec<Record> {
     sentences
         .iter()
