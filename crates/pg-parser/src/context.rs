@@ -13,6 +13,7 @@
 use pg_ast::{Ast, ListId, Loc, StrId};
 use pg_lexer::{Notice, PgError, PgResult, Severity, Sink, SqlState, Token};
 
+use crate::errors::{self, out_of_memory};
 use crate::runtime::gram_private::{KeyAction, SelectLimit};
 
 /// Action context for one parse.
@@ -80,7 +81,7 @@ impl Cx {
         hint: Option<&str>,
         location: Loc,
     ) -> PgError {
-        unimplemented!("M3: Cx::error")
+        errors::action_error(self.ast.source(), sqlstate, message, detail, hint, location)
     }
 
     /// `ereport(WARNING, ...)` or `ereport(NOTICE, ...)`: append the message
@@ -103,32 +104,119 @@ impl Cx {
         hint: Option<&str>,
         location: Loc,
     ) -> PgResult<()> {
-        unimplemented!("M3: Cx::notice")
+        let notice = errors::action_notice(
+            self.ast.source(),
+            severity,
+            sqlstate,
+            message,
+            detail,
+            hint,
+            location,
+        )?;
+        self.notices.push(notice);
+        Ok(())
     }
 
     /// `parser_yyerror(message)`: a 42601 error "at or near" the last token
     /// the driver fetched ([`Cx::last_token`]); see
     /// [`crate::errors::parser_yyerror`].
     pub fn parser_yyerror(&self, message: &str) -> PgError {
-        unimplemented!("M3: Cx::parser_yyerror")
+        errors::parser_yyerror(self.ast.source(), message, self.last_token.as_ref())
     }
 
     /// A C string literal that an action or helper stores in the tree:
     /// `n->name = "client_encoding"`, `makeString("pg_catalog")`,
-    /// `pstrdup($1)` of a keyword's text. It is copied into the arena once
-    /// per parse and shared by every use, so it cannot fail.
+    /// `pstrdup($1)` of a keyword's text. Strings are immutable here, so
+    /// `pstrdup` needs no copy, and a literal needs none per use.
     ///
-    /// TODO(M3): switch to the StrHeap constant API of the pg-ast follow-up;
-    /// until then each call appends a copy.
+    /// TODO(M3): store each literal once per parse through the string heap's
+    /// API for constants (the pg-ast follow-up), so that this cannot fail.
+    /// Until then each call appends a copy, and `StrHeap::push` panics past
+    /// 4 GiB of strings.
     pub fn const_str(&mut self, s: &'static str) -> StrId {
-        unimplemented!("M3: Cx::const_str")
+        self.ast.strs_mut().push(s)
     }
 
     /// A string an action or helper computes (`psprintf`, `pstrdup` of
-    /// built text): appended to the arena's string heap. Fails instead of
-    /// panicking when the heap's `u32` offsets would overflow (AGENT.md
-    /// rule 6; decision D25 bounds the input, not what actions add).
+    /// built text): appended to the arena's string heap. Fails with
+    /// [`crate::errors::out_of_memory`] instead of panicking when the heap's
+    /// `u32` offsets would overflow (AGENT.md rule 6; decision D25 bounds
+    /// the input, not what actions add).
     pub fn push_str(&mut self, s: &str) -> PgResult<StrId> {
-        unimplemented!("M3: Cx::push_str")
+        let strs = self.ast.strs_mut();
+        let end = strs.buf_mut().len().checked_add(s.len());
+        if end.is_none_or(|end| u32::try_from(end).is_err()) {
+            return Err(out_of_memory().into());
+        }
+        Ok(strs.push(s))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pg_lexer::TokenValue;
+
+    use super::*;
+    use crate::errors::{ERRCODE_SYNTAX_ERROR, ERRCODE_WARNING};
+
+    #[test]
+    fn errors_and_notices_use_the_arena_source() {
+        let mut cx = Cx::new(Ast::new("SELECT é, x FROM t"));
+        let e = cx.error(ERRCODE_SYNTAX_ERROR, "m", None, None, Loc(11));
+        assert_eq!(e.cursor(cx.ast.source()), 11);
+        cx.notice(
+            Severity::Notice,
+            ERRCODE_WARNING,
+            "first",
+            None,
+            None,
+            Loc(0),
+        )
+        .unwrap();
+        cx.notice(
+            Severity::Warning,
+            ERRCODE_WARNING,
+            "second",
+            Some("d"),
+            None,
+            Loc::UNKNOWN,
+        )
+        .unwrap();
+        let got: Vec<_> = cx
+            .notices
+            .iter()
+            .map(|n| (n.message.as_str(), n.position, n.detail.as_deref()))
+            .collect();
+        assert_eq!(got, [("first", Some(0), None), ("second", None, Some("d"))]);
+        // A failing position appends nothing.
+        assert!(
+            cx.notice(Severity::Warning, ERRCODE_WARNING, "x", None, None, Loc(8))
+                .is_err()
+        );
+        assert_eq!(cx.notices.len(), 2);
+    }
+
+    #[test]
+    fn parser_yyerror_uses_the_last_fetched_token() {
+        let mut cx = Cx::new(Ast::new("SELECT a.*.b FROM t"));
+        cx.last_token = Some(Token {
+            code: 0,
+            start: 13,
+            end: 17,
+            value: TokenValue::None,
+        });
+        let e = cx.parser_yyerror("improper use of \"*\"");
+        assert_eq!(e.message, "improper use of \"*\" at or near \"FROM\"");
+        assert_eq!(e.cursor(cx.ast.source()), 14);
+    }
+
+    #[test]
+    fn strings_go_to_the_arena() {
+        let mut cx = Cx::new(Ast::new("SELECT 1"));
+        let a = cx.const_str("pg_catalog");
+        let b = cx.push_str("-1.5").unwrap();
+        assert_eq!(cx.ast.strs().get(a), "pg_catalog");
+        assert_eq!(cx.ast.strs().get(b), "-1.5");
+        assert_eq!(cx.ast.source(), "SELECT 1");
     }
 }
