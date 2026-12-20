@@ -404,8 +404,10 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 - **The M2 lexer and filter are done** (`pg_lexer::{Lexer, Filter}`,
   decisions D30-D32). `pg-difftest lexcheck` finds no difference from the
   oracle's `core_yylex` and `base_yylex` on any input it tries, and the
-  golden files hold notices and settings. What M2 still owes is a long
-  fuzz run under cargo-fuzz and the speed comparison with flex (M5).
+  golden files hold notices and settings. A two-hour cargo-fuzz run of
+  the `lex` target on nightly, under AddressSanitizer with the SQL
+  dictionary, found nothing in 65.9 million inputs. What M2 still owes
+  is the speed comparison with flex, which M5's `bench` makes.
 - **The M3 actions are done** (`cargo xtask gen-actions`,
   `Parser::parse`, decision D42): the translator handles 2,273 of the
   2,279 actions and 6 are ported by hand. `tests/parse_oracle.rs` finds
@@ -429,7 +431,6 @@ These need nothing that is unbuilt:
 | `pg-difftest check`: `Parser::parse` against the oracle at L0-L3 and in the notices, on the corpus (against the baseline, D37) and the sentences (D41), per statement class, honouring `known-differences.tsv` | M3 | `crates/pg-difftest/src/check.rs` | no difference on any set; a throwaway harness found none on 524,897 inputs (decision D42) |
 | The `diff` fuzz target: our L0-L3 against the oracle's through a worker process | M3 | `fuzz/fuzz_targets/diff.rs` | a run of an hour without a finding |
 | Fuzz the `parse` target with cargo-fuzz on nightly for hours | M3 | `fuzz/` | no finding; a 15-minute run on stable (13.6 million inputs) found none after the two fixes in decision D42 |
-| Fuzz the `lex` target with cargo-fuzz on nightly, using `fuzz/dict/sql.dict` (CI's `fuzz` job runs it for a minute) | M2 | `fuzz/` | hours of `cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict` without a finding |
 
 Several of these can run in parallel; they touch different files.
 
@@ -443,7 +444,7 @@ D46), on 2026-12-20. To recount, run the `grep` commands under
 |---|---|---|---|---|
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
 | M1 | 0 | 0 | 0 | done: the driver, the oracle, the splitter, `corpus`, `baseline`, `recognizer-check`, the pool (with `lexcheck` on it) and CI's `recognizer-check` step |
-| M2 | 1 | 0 | 0 | a long `lex` fuzz run on nightly (`fuzz/Cargo.toml`); the lexer, the filter, `gen-keywords`, `lexcheck`, `recognizer-check` on `pg_lexer::Filter`'s tokens, the `lex` target, CI's minute of fuzzing and the check of `pg-parser`'s hand-tokenized test streams are done |
+| M2 | 0 | 0 | 0 | done but for the speed comparison with flex, which M5's `bench` makes: the lexer, the filter, `gen-keywords`, `lexcheck`, `recognizer-check` on `pg_lexer::Filter`'s tokens, the `lex` target and its two-hour nightly run, CI's minute of fuzzing and the check of `pg-parser`'s hand-tokenized test streams |
 | M3 | 11 | 2 | 0 | `pg-difftest` (`check`, `coverage`), fuzz `diff`, CI's `check` job, and the per-class TODOs in `pg-parser/src/actions/hand/*.rs` that `check` closes; the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences and the corpus mutations are done (D28, D29, D33-D35, D41, D42, D46) |
 | M4 | 6 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, the table of `ereport` sites for the coverage gate (`pg-parser/src/coverage.rs`), `pg-difftest server-check` (decision D22) |
 | M5 | 5 | 1 | 0 | `pg-difftest bench`, token layout, filter |
