@@ -262,6 +262,29 @@ impl StrHeap {
         }
     }
 
+    /// Empty the heap for parsing `source`, in place: the same as
+    /// `*self = StrHeap::with_buffers(source, ..)` with this heap's own
+    /// buffers, without moving the heap.
+    ///
+    /// # Panics
+    /// As [`StrHeap::new`].
+    pub fn reset(&mut self, source: &str) {
+        assert!(
+            source.len() <= Self::MAX_SOURCE_LEN,
+            "source longer than StrHeap::MAX_SOURCE_LEN"
+        );
+        let text = self.buf_mut();
+        text.clear();
+        text.extend_from_slice(source.as_bytes());
+        self.source_len = source.len() as u32;
+        self.entries.clear();
+        self.interned.clear();
+        self.interned_bytes = 0;
+        self.pushed_bytes = 0;
+        self.pushed_strings = 0;
+        self.limit = u32::MAX;
+    }
+
     /// Give the allocations back for reuse.
     pub fn into_buffers(self) -> StrBuffers {
         StrBuffers {
@@ -525,6 +548,29 @@ mod tests {
         let int4_again = h.intern("int4");
         assert_eq!(h.get(int4_again), "int4");
         assert_eq!(h.len(), 1);
+    }
+
+    #[test]
+    fn reset_starts_a_new_parse_in_place() {
+        let mut h = StrHeap::new("SELECT Foo");
+        h.intern("pg_catalog");
+        h.push("a.b").unwrap();
+        h.buf_mut().extend_from_slice(b"foo");
+        h.seal().unwrap();
+        h.set_limit(1 << 20);
+        h.reset("SELECT 2");
+        assert!(h.is_empty());
+        assert_eq!(h.source(), "SELECT 2");
+        assert_eq!(h.buf_mut(), b"SELECT 2");
+        assert_eq!(
+            (h.interned_bytes, h.pushed_bytes, h.pushed_strings),
+            (0, 0, 0)
+        );
+        assert_eq!(h.limit, u32::MAX);
+        // The same ids as in a new heap.
+        let fresh = StrHeap::new("SELECT 2").intern("int4");
+        assert_eq!(h.intern("int4"), fresh);
+        assert_eq!(h.get(fresh), "int4");
     }
 
     /// What `push` may use: the limit, less the source copy, the lexer's

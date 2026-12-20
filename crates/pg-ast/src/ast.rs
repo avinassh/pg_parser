@@ -91,6 +91,19 @@ impl Ast {
         }
     }
 
+    /// Empty the arena for parsing `source`, in place: the same as
+    /// `*self = Ast::with_buffers(source, ..)` with this arena's own
+    /// buffers, without moving the arena (it is several hundred bytes).
+    ///
+    /// # Panics
+    /// As [`Ast::new`].
+    pub fn reset(&mut self, source: &str) {
+        self.nodes.clear();
+        self.big.clear();
+        self.lists.clear();
+        self.strs.reset(source);
+    }
+
     /// Drop the contents and keep the allocations.
     pub fn into_buffers(self) -> AstBuffers {
         AstBuffers {
