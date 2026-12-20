@@ -114,17 +114,15 @@ jobs:
       # skipping (decision D31).
       - run: cargo test -p pg-lexer
       # The lexer and the filter against core_yylex and base_yylex: golden
-      # inputs, the regression scripts and short generated inputs, about
-      # 2.5 minutes. Without flags (the enumeration up to 4 symbols) it
-      # takes about 6.
-      - run: >-
-          cargo run --release -p pg-difftest --features oracle --
-          lexcheck --golden --regress --fragments --exhaustive --max-len 3
+      # inputs, the regression scripts, every string of up to 4 of 43
+      # symbols and 474,397 fragment sequences, on the oracle pool in
+      # batches (decision D45), in one to two minutes on 4 CPUs.
+      - run: cargo run --release -p pg-difftest --features oracle -- lexcheck
       # Milestone M1's gate for the LR driver: Parser::recognize, fed the
-      # oracle's own tokens, against the oracle's recognizer on the golden
-      # inputs, inputs/recognizer.txt, the stack limits of eleven kinds of
-      # nesting and the regression corpus, in about a second (decision
-      # D39). The `cargo test` step above has already run it
+      # oracle's own tokens and then pg_lexer's, against the oracle's
+      # recognizer on the golden inputs, inputs/recognizer.txt, the stack
+      # limits of eleven kinds of nesting and the regression corpus, in
+      # about two seconds (decision D39). The `cargo test` step above has already run it
       # (tests/recognizer.rs), along with `corpus` and `baseline` against
       # their checked-in summaries and the pool's crash test; this step
       # prints the table for each set.
@@ -135,12 +133,15 @@ jobs:
       # one per rule, one per (state, lookahead) action, and both sides of
       # the stack's depth limit for 111 nesting cycles, each through the
       # oracle's lexer, recognizer and raw_parser and through our driver
-      # on the oracle's tokens. About 30 s in all. The `cargo test` step
-      # above has already checked the rules set in a debug build
-      # (tests/sentences.rs).
+      # on the oracle's tokens and on pg_lexer's; then 1,976 corpus
+      # statements with one keyword swapped across the keyword categories
+      # (decision D46). About 30 s in all. The `cargo test` step above has
+      # already checked the rules and mutations sets in a debug build
+      # (tests/sentences.rs); these steps print their tables.
       - run: cargo run --release -p pg-difftest --features oracle -- sentences --check
       - run: cargo run --release -p pg-difftest --features oracle -- sentences --set actions --check
       - run: cargo run --release -p pg-difftest --features oracle -- sentences --set depth --check
+      - run: cargo run --release -p pg-difftest --features oracle -- sentences --set mutations --check
 
   fuzz:
     # One minute of the `lex` target under AddressSanitizer, from an empty
