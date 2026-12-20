@@ -101,10 +101,9 @@ fn names_in(line: &str) -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// The probe that wrote the golden files took its token names from gram.h
-/// (`spike/probe/lexdump.c`); [`token_name`] takes them from the generated
-/// tables. Every name in the golden files must be one that `token_name`
-/// gives for some token code.
+/// Every name in the golden files must be one that [`token_name`] gives for
+/// some token code. `pg-difftest golden` writes them with `token_name` from
+/// the oracle's token numbers; this catches a line edited by hand.
 #[test]
 fn golden_token_names_are_grammar_token_names() {
     let known: HashSet<String> = (0..=Pg18::YYMAXUTOK)

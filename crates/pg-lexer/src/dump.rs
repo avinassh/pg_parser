@@ -24,10 +24,13 @@
 //!   as `\n` and `\t`, other bytes below 0x20 and 0x7f as `\xNN`, and any byte
 //!   that is not part of valid UTF-8 as `\xNN`; everything else is literal.
 //!
-//! The format was fixed by the probe that produced `tests/golden/`; change
-//! both together. NOTICEs are not part of the format yet: TODO(M2) add
-//! ` NOTICE <sqlstate> "<message>"` items in lex order once `pg-oracle`
-//! captures notices (the probe's elog drops them).
+//! The format was fixed by the probe that first produced `tests/golden/`;
+//! `pg-difftest golden` writes it from the oracle (`src/golden.rs` there), so
+//! change the two together. NOTICEs are not part of the format yet:
+//! TODO(M2) add ` NOTICE <sqlstate> "<message>"` items in lex order
+//! (`pg_oracle::LexRun::notices` has them), and a way to state settings
+//! other than the defaults, then move `tests/spec_lexer.rs` into golden
+//! files.
 
 use std::borrow::Cow;
 use std::fmt::Write as _;

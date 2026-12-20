@@ -30,23 +30,6 @@ fn lex_all(src: &str, cfg: LexConfig) -> (String, Vec<pg_lexer::Notice>) {
     (dump(src, DumpLevel::Core, cfg), notices)
 }
 
-/// scan.l L1004-L1008 `{param_junk}`; libpg_query's patch 09 removes the
-/// rule, so the probe accepts these. UNVERIFIED.
-#[test]
-#[ignore = "M2: lexer not implemented"]
-fn param_junk_is_an_error_in_vanilla() {
-    for (src, near) in [("$1abc", "$1abc"), ("$1_000", "$1_000"), ("$1_", "$1_")] {
-        let got = dump(src, DumpLevel::Filtered, LexConfig::default());
-        assert_eq!(
-            got,
-            format!(
-                "ERROR 42601 \"trailing junk after parameter at or near \\\"{near}\\\"\" cursor=1"
-            ),
-            "{src}"
-        );
-    }
-}
-
 /// scansup.c `truncate_identifier` L93-L105: identifiers of NAMEDATALEN
 /// (64) bytes or more are clipped to 63 bytes at a character boundary and a
 /// NOTICE without position is raised. UNVERIFIED (the probe drops notices).
