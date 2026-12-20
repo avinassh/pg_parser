@@ -3,8 +3,6 @@
 //! into a temporary directory and fail on any byte difference from the
 //! checked-in files, naming the stale files and the command that regenerates
 //! them. It needs no git history, only the pinned Bison.
-//!
-//! TODO(M3): add `gen-actions`, with its output directory and file list.
 
 use std::path::Path;
 
@@ -61,6 +59,19 @@ pub fn run(root: &Path) -> super::CmdResult {
             &crate::gen_node_text::output_dir(root, &pin.feature),
             crate::gen_node_text::OUTPUTS,
             &format!("cargo xtask gen-node-text --pg {major}"),
+        ));
+
+        // gen-actions writes one file per group of actions, so its list of
+        // outputs comes from the run.
+        let tmp = TempDir::new("check-fresh-actions")?;
+        let generated = crate::gen_actions::generate(root, pin, tmp.path())?;
+        let files: Vec<&str> = generated.files.iter().map(String::as_str).collect();
+        problems.extend(compare(
+            root,
+            tmp.path(),
+            &crate::gen_actions::output_dir(root, &pin.feature),
+            &files,
+            &format!("cargo xtask gen-actions --pg {major}"),
         ));
     }
     if problems.is_empty() {
