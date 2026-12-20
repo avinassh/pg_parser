@@ -168,14 +168,15 @@ Run one test file:
 cargo test -p pg-parser --test golden -- --include-ignored
 ```
 
-Find the work for one milestone:
+Find the work for one milestone (`fuzz/corpus`, `fuzz/artifacts` and
+`fuzz/target`, which local fuzzing fills, are left out):
 
 ```bash
-grep -rn "TODO(M2)" crates xtask fuzz scripts .github Cargo.toml
+grep -rn "TODO(M2)" crates xtask fuzz/fuzz_targets fuzz/Cargo.toml scripts .github Cargo.toml
 ```
 
 ```bash
-grep -rn 'unimplemented!("M2' crates xtask fuzz
+grep -rn 'unimplemented!("M2' crates xtask fuzz/fuzz_targets
 ```
 
 ```bash
