@@ -44,6 +44,7 @@ mod hash;
 mod json;
 mod lexcheck;
 mod paths;
+mod pool;
 mod sentences;
 
 use std::process::ExitCode;
@@ -66,6 +67,7 @@ fn main() -> ExitCode {
         "sentences" => sentences::run(rest),
         "coverage" => coverage::run(rest),
         "bench" => bench::run(rest),
+        pool::WORKER_COMMAND => pool::worker(rest),
         "help" | "--help" | "-h" => {
             println!("{}", USAGE);
             Ok(())
