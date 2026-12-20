@@ -1,0 +1,16 @@
+[package]
+name = "rec"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+memchr = "2"
+
+[features]
+checked = []
+
+[profile.release]
+debug = false
+lto = "fat"
+codegen-units = 1
+panic = "abort"
