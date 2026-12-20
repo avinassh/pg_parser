@@ -255,6 +255,42 @@ it is:
 cargo run --release -p pg-difftest --features oracle -- lexcheck
 ```
 
+Build the regression corpus: the statements psql sends for each script of
+`src/test/regress/sql` at the pin, split by `pg-psql-split` the way
+pg_regress runs psql (decision D36), from the oracle's source tree
+in the cache or from `--tree DIR`. It writes
+`target/pg-difftest/corpus/pg18-regress.jsonl` (51,936 statements) and
+fails unless the checked-in manifest
+`crates/pg-difftest/corpus/pg18-regress.tsv` still describes it;
+`--write` replaces the manifest, which is a corpus bump. It needs no
+`oracle` feature:
+
+```bash
+cargo run --release -p pg-difftest -- corpus
+```
+
+Record the oracle's outcome (levels L0-L3) for every corpus statement in
+`target/pg-difftest/baselines/pg18-regress.jsonl`, and compare their
+summary with the checked-in `crates/pg-difftest/baselines/pg18-regress.tsv`
+(`--write` replaces it). Both commands take about a second in a release
+build:
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- baseline
+```
+
+Replay the oracle's filtered tokens through `Parser::recognize` and
+compare its verdicts with the oracle's recognizer: the golden inputs,
+`crates/pg-difftest/inputs/recognizer.txt`, the stack limits of eleven
+kinds of nesting and the regression corpus, in about a second (release
+build). `--golden`, `--inputs`, `--depth`, `--corpus` and `--corpus-file
+FILE` pick sets, and psql scripts given as arguments are split and
+checked. A difference prints the input as an `INPUT` line:
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- recognizer-check
+```
+
 Level L2 without actions (decision D35): the oracle parses the golden
 inputs, inputs for the other parse modes and the regression scripts. Each
 tree it prints is read back with `pg_node_text::read_list` and written
@@ -285,14 +321,23 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 - **The M1 driver is done** (`pg_parser::driver`, `Parser::recognize`).
   `tests/driver.rs` feeds it hand-tokenized SQL, and
   `tests/driver_vs_yacc.rs` checks it against Bison's own C parser on about
-  9,500 token streams. What M1 still owes for it is the check against
-  PostgreSQL, `pg-difftest recognizer-check`, which replays the oracle's
-  tokens. It can be written now; its full run needs the corpus, not M2.
+  9,500 token streams. `pg-difftest recognizer-check` replays the oracle's
+  tokens through it and finds no difference from PostgreSQL's recognizer
+  on 52,397 inputs: the golden inputs, 263 chosen statements, the depth at
+  which the stack is exhausted for eleven kinds of nesting, and the
+  regression corpus (decision D39).
 - **The M1 oracle is done** (`pg-oracle`, decision D27): vanilla
   PostgreSQL's `raw_parser`, both scanner entry points and gram.y's
   automaton without actions, with errors and notices from its own elog.c.
-  Every golden file is its output. The splitter depends on nothing else
-  here, and the corpus needs only the splitter.
+  Every golden file is its output. `pg-difftest` runs it in a pool of
+  subprocesses, so that a crash inside PostgreSQL makes one statement "not
+  comparable" (decisions D22 and D38); `lexcheck` still calls it in
+  process (TODO(M1)).
+- **The M1 splitter, corpus and baseline are done** (`pg-psql-split`,
+  `pg-difftest corpus` and `baseline`, decisions D36 and D37). psql's own
+  statement log of a regression run confirms the split. The corpus (51,936
+  statements from 237 scripts) and the oracle's outcome for each are
+  rebuilt on demand and pinned by summaries in git.
 - **The M2 lexer and filter are done** (`pg_lexer::{Lexer, Filter}`,
   decisions D30-D32). `pg-difftest lexcheck` finds no difference from the
   oracle's `core_yylex` and `base_yylex` on any input it tries, and the
@@ -310,9 +355,8 @@ These need nothing that is unbuilt:
 
 | Task | Milestone | Files | Proved by |
 |---|---|---|---|
-| Split psql scripts into statements as psql does | M1 | `crates/pg-psql-split/src/lib.rs` | the 3 ignored tests in `crates/pg-psql-split/tests/spec_split.rs` |
-| `recognizer-check`: replay the oracle's filtered tokens (`pg_oracle::lex`) through `Parser::recognize` and compare with `pg_oracle::recognize` | M1 | `crates/pg-difftest/src/check.rs` | agreement on the golden inputs and on statements you add; then on the corpus once it exists |
-| The oracle subprocess pool, so that a crash inside PostgreSQL is "not comparable" instead of the end of the run (decision D22) | M1 | `crates/pg-difftest/src/` | a test that sends the 2,500,000-term `exprLocation` case from decision D27, which aborts the oracle, and sees the run go on |
+| Move `lexcheck` onto the oracle subprocess pool (`pool::Oracle::lex` returns the same `LexRun`), so that a crash inside PostgreSQL ends one input, not the run | M1 | `crates/pg-difftest/src/lexcheck.rs` | `lexcheck` reports what it reports today, and an input that crashes the oracle is reported as not comparable, as `tests/pool.rs` shows for `baseline` |
+| `recognizer-check` on our own tokens too: replay `pg_lexer::Filter`'s tokens through `Parser::recognize` ("then on ours") | M2 | `crates/pg-difftest/src/check.rs` | no difference on any input set; a throwaway run found none on all 52,397 inputs |
 | `gen-actions`: the template translator from `actions.manifest` to Rust, over `gen_ast::Model` | M3 | `xtask/src/gen_actions.rs`, `crates/pg-parser/src/actions/` | the generated code compiles within decision D24's budget, and the trees it builds equal the oracle's at level L2 (`pg_node_text::list_to_string` against the oracle's `node_text`, D35) |
 | Fuzz the `lex` target with cargo-fuzz on nightly, using `fuzz/dict/sql.dict` (CI's `fuzz` job runs it for a minute) | M2 | `fuzz/` | hours of `cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict` without a finding |
 
@@ -327,11 +371,11 @@ node-text writer (D35) had landed, on 2026-12-20. To recount, run the
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
 |---|---|---|---|---|
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
-| M1 | 10 | 4 | 3 | `pg-psql-split`, `pg-difftest` (`corpus`, `baseline`, `recognizer-check`, the subprocess pool), CI's `recognizer-check` step; the driver and the oracle are done |
-| M2 | 1 | 0 | 0 | a long `lex` fuzz run on nightly (`fuzz/Cargo.toml`); the lexer, the filter, `gen-keywords`, `lexcheck`, the `lex` target, CI's minute of fuzzing and the check of `pg-parser`'s hand-tokenized test streams are done |
-| M3 | 25 | 12 | 6 | `pg-parser` (`actions/`, `coverage.rs`, `Parser::parse`), `xtask` (`gen_actions`), `pg-difftest` (`check`, `sentences`, `coverage`), fuzz `parse` and `diff`; node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers and the node-text writer, its reader and `first_difference` are done (D28, D29, D33-D35) |
+| M1 | 1 | 0 | 0 | `pg-difftest`: move `lexcheck` onto the oracle pool; the driver, the oracle, the splitter, `corpus`, `baseline`, `recognizer-check`, the pool and CI's `recognizer-check` step are done |
+| M2 | 2 | 0 | 0 | a long `lex` fuzz run on nightly (`fuzz/Cargo.toml`), `recognizer-check` on `pg_lexer::Filter`'s tokens (`pg-difftest/src/check.rs`); the lexer, the filter, `gen-keywords`, `lexcheck`, the `lex` target, CI's minute of fuzzing and the check of `pg-parser`'s hand-tokenized test streams are done |
+| M3 | 28 | 12 | 6 | `pg-parser` (`actions/`, `coverage.rs`, `Parser::parse`), `xtask` (`gen_actions`), `pg-difftest` (`check`, `sentences`, `coverage`), fuzz `parse` and `diff`; node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers and the node-text writer, its reader and `first_difference` are done (D28, D29, D33-D35) |
 | M4 | 5 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, `pg-difftest server-check` (decision D22) |
-| M5 | 4 | 1 | 0 | `pg-difftest bench`, token layout, filter |
+| M5 | 5 | 1 | 0 | `pg-difftest bench`, token layout, filter |
 | M6 | 2 | 0 | 0 | `pg-ast/src/view.rs` (`NodeRef`), license in `Cargo.toml`; decision D20 lists the rest of what turso uses |
 | M7 | 1 | 0 | 0 | `cargo xtask bump-pin` |
 
@@ -464,9 +508,13 @@ crates/
   pg-oracle/                vanilla PostgreSQL at the pin (done, D27): scripts/build-pg.sh, build.rs,
                             csrc/ (entry points, stubs for unreachable code), lib.rs (safe API);
                             feature `oracle`; tests/ hold what the oracle confirmed
-  pg-psql-split/            psql-faithful statement splitter
-  pg-difftest/              golden and lexcheck (done), corpus, baseline, recognizer-check, check,
-                            sentences, coverage, bench
+  pg-psql-split/            psql-faithful statement splitter (done): scan.rs (psqlscan.l),
+                            slash.rs (psqlscanslash.l), vars.rs, copy.rs (\copy), mainloop.rs
+                            (MainLoop, SendQuery); checked against psql's own log
+  pg-difftest/              golden, lexcheck, corpus, baseline, recognizer-check and the oracle
+                            pool (done); check, sentences, coverage, bench; corpus/ and
+                            baselines/ hold the checked-in summaries, inputs/ the recognizer's
+                            chosen statements
   alloc-count/              dev-only counting global allocator for allocation tests
 xtask/                      generators (gen_*.rs; gen_grammar.rs, gen_keywords.rs, gen_ast.rs and
                             gen_node_text.rs done), c_header.rs (reads node headers as
@@ -517,6 +565,9 @@ sources were copied to `spike/bisonrust2/`.
   runs PostgreSQL's own `configure` and `make`, once per pin: about two
   minutes and 260 MB. `crates/pg-oracle/scripts/build-pg.sh` documents the
   steps; `TURSO_PG_PARSER_PG_URL` points the fetch at a mirror.
+  `pg-difftest corpus` reads the regression scripts from the source tree
+  that this build leaves in the cache (`postgres/<tag>-<commit>/`), or
+  from `--tree DIR`.
 - **Network:** vendoring fetches from `raw.githubusercontent.com`, and the
   oracle's first build fetches PostgreSQL from GitHub. Nothing else needs the
   network.
@@ -546,8 +597,7 @@ finished, you can narrow it to the modules that still have stubs.
 | Crate | File | Allowance | Remove at |
 |---|---|---|---|
 | xtask | `src/main.rs` | `unused_variables, dead_code` | M3, when the last generator (`gen-actions`) is written |
-| pg-psql-split | `src/lib.rs` | `unused_variables, dead_code` | M1 |
-| pg-difftest | `src/main.rs` | `unused_variables, dead_code` | when its commands are written (M1 to M5) |
+| pg-difftest | `src/sentences.rs`, `src/coverage.rs` and `check::run` in `src/check.rs`; `src/bench.rs` | `unused_variables` | M3; M5 for `bench.rs` |
 | pg-parser | `src/lib.rs` | `unused_variables, dead_code` | M3 |
 
 ## Open questions and unverified claims
