@@ -83,6 +83,7 @@ pub(crate) const PGO_BENCH_RAW_PARSER: c_int = 0;
 pub(crate) const PGO_BENCH_RAW_PARSER_NEW_CONTEXT: c_int = 1;
 pub(crate) const PGO_BENCH_CORE_YYLEX: c_int = 2;
 pub(crate) const PGO_BENCH_BASE_YYLEX: c_int = 3;
+pub(crate) const PGO_BENCH_RECOGNIZE: c_int = 4;
 
 unsafe extern "C" {
     fn pgo_init();

@@ -272,6 +272,10 @@ pub enum BenchTarget {
     CoreYylex,
     /// The same with `base_yylex`, the lookahead filter.
     BaseYylex,
+    /// `raw_parser` with gram.y's automaton without actions in place of
+    /// `base_yyparse`, as [`recognize`] runs it: the LR driver and the
+    /// lexer, without building trees.
+    Recognize,
 }
 
 /// Statements prepared for [`bench`]: copied once, before any timing, into
@@ -326,7 +330,8 @@ pub struct BenchRun {
     /// it meant to time: for [`BenchTarget::RawParser`] and
     /// [`BenchTarget::RawParserNewContext`], the sum of `list_length` of
     /// the results; for the scanners, the wrapping sum of
-    /// `(code << 32) + location` over every token before end of input.
+    /// `(code << 32) + location` over every token before end of input; for
+    /// [`BenchTarget::Recognize`], the number of statements accepted.
     pub checksum: u64,
 }
 
@@ -355,6 +360,7 @@ pub fn bench(batch: &BenchBatch, target: BenchTarget) -> Result<BenchRun, Box<Be
             BenchTarget::RawParserNewContext => ffi::PGO_BENCH_RAW_PARSER_NEW_CONTEXT,
             BenchTarget::CoreYylex => ffi::PGO_BENCH_CORE_YYLEX,
             BenchTarget::BaseYylex => ffi::PGO_BENCH_BASE_YYLEX,
+            BenchTarget::Recognize => ffi::PGO_BENCH_RECOGNIZE,
         };
         let result = worker::run(move || ffi::bench(target, &batch.data.texts, &batch.data.gucs));
         match result {

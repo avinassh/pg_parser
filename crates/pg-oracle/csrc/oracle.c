@@ -603,6 +603,24 @@ pgo_bench_lex(const char *sql, bool filtered)
 	return sum;
 }
 
+/* pgo_recognize_one with yyextra on the stack, as raw_parser has it
+ * (parser.c L41-L86): 1 if the automaton accepts. */
+static uint64_t
+pgo_bench_recognize(const char *sql)
+{
+	base_yy_extra_type yyextra;
+	core_yyscan_t yyscanner;
+	int			result;
+
+	yyscanner = scanner_init(sql, &yyextra.core_yy_extra,
+							 &ScanKeywords, ScanKeywordTokens);
+	yyextra.have_lookahead = false;
+	parser_init(&yyextra);
+	result = pgo_noact_yyparse(yyscanner);
+	scanner_finish(yyscanner);
+	return result == 0;
+}
+
 void
 pgo_bench(int target, const char *texts, size_t len, size_t n,
 		  const PgoGucs *gucs, PgoBenchResult *out)
@@ -615,7 +633,7 @@ pgo_bench(int target, const char *texts, size_t len, size_t n,
 
 	memset(out, 0, sizeof(*out));
 	pgo_check_thread("pgo_bench");
-	if (target < PGO_BENCH_RAW_PARSER || target > PGO_BENCH_BASE_YYLEX)
+	if (target < PGO_BENCH_RAW_PARSER || target > PGO_BENCH_RECOGNIZE)
 		pgo_fatal("pgo_bench", "unknown target");
 	stmts = pgo_malloc(n * sizeof(char *));
 	for (size_t k = 0; k < n; k++)
@@ -664,6 +682,9 @@ pgo_bench(int target, const char *texts, size_t len, size_t n,
 					break;
 				case PGO_BENCH_BASE_YYLEX:
 					sum += pgo_bench_lex(stmts[i], true);
+					break;
+				case PGO_BENCH_RECOGNIZE:
+					sum += pgo_bench_recognize(stmts[i]);
 					break;
 			}
 			MemoryContextReset(cxt);

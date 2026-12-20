@@ -66,6 +66,17 @@ fn the_scanners_see_every_token() {
 }
 
 #[test]
+fn the_recognizer_counts_the_statements_it_accepted() {
+    let b = batch(STATEMENTS, Gucs::default());
+    assert_eq!(bench(&b, BenchTarget::Recognize).unwrap().checksum, 5);
+    // A syntax error is the automaton's, so the recognizer raises it too.
+    let b = batch(&["SELECT 1", "SELECT 1 +"], Gucs::default());
+    let err = bench(&b, BenchTarget::Recognize).unwrap_err();
+    assert_eq!(err.statement, 1);
+    assert_eq!(err.error.message, "syntax error at end of input");
+}
+
+#[test]
 fn an_error_ends_the_loop_at_its_statement() {
     let b = batch(&["SELECT 1", "SELECT 1 +", "SELECT 2"], Gucs::default());
     let Err(failed) = bench(&b, BenchTarget::RawParser) else {

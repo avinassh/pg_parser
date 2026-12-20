@@ -138,11 +138,15 @@ void		pgo_free_message(PgoMessage *msg);
  *    statement and deleted after it, instead of the reset;
  *  PGO_BENCH_CORE_YYLEX: raw_parser's scanner setup (scanner_init,
  *    parser_init), core_yylex until end of input, scanner_finish;
- *  PGO_BENCH_BASE_YYLEX: the same with base_yylex, the lookahead filter.
+ *  PGO_BENCH_BASE_YYLEX: the same with base_yylex, the lookahead filter;
+ *  PGO_BENCH_RECOGNIZE: raw_parser with the action-free automaton in place
+ *    of base_yyparse, as pgo_recognize runs it: the LR driver and the
+ *    lexer without the trees.
  *
- * checksum adds up list_length of every raw_parser result, or
- * (code << 32) + location of every token before end of input, so that the
- * caller can check that the loop did the work it meant to time. An ERROR
+ * checksum adds up list_length of every raw_parser result, (code << 32) +
+ * location of every token before end of input, or 1 per statement the
+ * recognizer accepts, so that the caller can check that the loop did the
+ * work it meant to time. An ERROR
  * ends the loop: failed is set, failed_at is the statement's index, error
  * holds the ERROR (release it with pgo_free_message) and elapsed_ns is 0.
  * Notices are not captured.
@@ -151,6 +155,7 @@ void		pgo_free_message(PgoMessage *msg);
 #define PGO_BENCH_RAW_PARSER_NEW_CONTEXT	1
 #define PGO_BENCH_CORE_YYLEX				2
 #define PGO_BENCH_BASE_YYLEX				3
+#define PGO_BENCH_RECOGNIZE					4
 
 typedef struct PgoBenchResult
 {
