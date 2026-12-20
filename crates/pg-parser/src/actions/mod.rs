@@ -92,12 +92,13 @@ pub fn unported(rule: u16) -> Box<PgError> {
     ))
 }
 
-/// The driver's [`Reducer`] that runs the actions and owns the [`Cx`].
-pub struct ActionReducer {
-    pub cx: Cx,
+/// The driver's [`Reducer`] that runs the actions on a [`Cx`] it borrows
+/// (`Parser` keeps its `Cx` from one parse to the next).
+pub struct ActionReducer<'a> {
+    pub cx: &'a mut Cx,
 }
 
-impl Reducer for ActionReducer {
+impl Reducer for ActionReducer<'_> {
     fn sink(&mut self) -> Sink<'_> {
         self.cx.sink()
     }
@@ -128,7 +129,7 @@ impl Reducer for ActionReducer {
 
     fn reduce(&mut self, rule: u16, values: &[Slot], locs: &[i32], loc: i32) -> PgResult<Slot> {
         let _ = loc;
-        dispatch(rule, &mut self.cx, Rhs { values, locs })
+        dispatch(rule, self.cx, Rhs { values, locs })
     }
 }
 

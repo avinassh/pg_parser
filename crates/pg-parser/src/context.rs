@@ -73,6 +73,24 @@ impl Cx {
         }
     }
 
+    /// Start a new parse of `source` in place, keeping every allocation:
+    /// the same as `*self = Cx::new(Ast::new(source))`, but a context that
+    /// is reused this way stops allocating once its buffers have grown
+    /// (decision D19), and nothing of its several hundred bytes moves.
+    pub fn reset(&mut self, source: &str) {
+        self.ast.reset(source);
+        self.parsetree = ListId::NIL;
+        self.notices.clear();
+        self.last_token = None;
+        self.select_limits.clear();
+        self.key_actions.clear();
+        self.priv_targets.clear();
+        self.import_quals.clear();
+        self.group_clauses.clear();
+        self.key_action_pairs.clear();
+        self.scratch.clear();
+    }
+
     /// The lexer's output channels for one `next_token` call: the arena's
     /// string buffer and the notice list (decision D18).
     pub fn sink(&mut self) -> Sink<'_> {

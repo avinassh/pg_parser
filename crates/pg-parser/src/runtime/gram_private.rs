@@ -20,9 +20,9 @@
 //!
 //! Fields keep C's types, except that an enum is stored as its C value
 //! (`i32`, as C stores it), since gram.y assigns them from enumerators of
-//! several enums. The vectors belong to one parse: [`Buffers`] moves them
-//! out of a finished [`Cx`] and into the next one, cleared, so that a
-//! reused `Parser` stops allocating.
+//! several enums. The vectors belong to one parse: [`Cx::reset`] clears
+//! them for the next one and keeps their allocations, so that a reused
+//! `Parser` stops allocating.
 
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
@@ -208,53 +208,6 @@ fn null_private() -> Box<pg_lexer::PgError> {
     ))
 }
 
-/// The side vectors of one parse, and [`Cx::scratch`], kept between
-/// parses by `Parser` so that a warmed-up parser does not allocate them
-/// again (decision D19).
-#[derive(Default)]
-pub struct Buffers {
-    priv_targets: Vec<PrivTarget>,
-    import_quals: Vec<ImportQual>,
-    select_limits: Vec<SelectLimit>,
-    group_clauses: Vec<GroupClause>,
-    key_actions: Vec<KeyAction>,
-    key_action_pairs: Vec<KeyActions>,
-    scratch: String,
-}
-
-impl Buffers {
-    /// Move the (cleared) vectors into `cx`.
-    pub fn install(mut self, cx: &mut Cx) {
-        self.priv_targets.clear();
-        self.import_quals.clear();
-        self.select_limits.clear();
-        self.group_clauses.clear();
-        self.key_actions.clear();
-        self.key_action_pairs.clear();
-        self.scratch.clear();
-        cx.priv_targets = self.priv_targets;
-        cx.import_quals = self.import_quals;
-        cx.select_limits = self.select_limits;
-        cx.group_clauses = self.group_clauses;
-        cx.key_actions = self.key_actions;
-        cx.key_action_pairs = self.key_action_pairs;
-        cx.scratch = self.scratch;
-    }
-
-    /// Take the vectors out of a finished `cx`.
-    pub fn take(cx: &mut Cx) -> Buffers {
-        Buffers {
-            priv_targets: std::mem::take(&mut cx.priv_targets),
-            import_quals: std::mem::take(&mut cx.import_quals),
-            select_limits: std::mem::take(&mut cx.select_limits),
-            group_clauses: std::mem::take(&mut cx.group_clauses),
-            key_actions: std::mem::take(&mut cx.key_actions),
-            key_action_pairs: std::mem::take(&mut cx.key_action_pairs),
-            scratch: std::mem::take(&mut cx.scratch),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,15 +233,13 @@ mod tests {
     }
 
     #[test]
-    fn buffers_move_between_parses() {
+    fn a_reset_keeps_the_side_vectors_allocated_and_empty() {
         let mut cx = Cx::new(Ast::new(""));
         let k = priv_new::<KeyAction>(&mut cx);
         let pair = priv_new::<KeyActions>(&mut cx);
         priv_mut(&mut cx, pair).unwrap().update_action = k;
-        let buffers = Buffers::take(&mut cx);
-        let mut next = Cx::new(Ast::new(""));
-        buffers.install(&mut next);
-        assert!(next.key_actions.is_empty() && next.key_action_pairs.is_empty());
-        assert!(next.key_actions.capacity() > 0);
+        cx.reset("SELECT 1");
+        assert!(cx.key_actions.is_empty() && cx.key_action_pairs.is_empty());
+        assert!(cx.key_actions.capacity() > 0);
     }
 }
