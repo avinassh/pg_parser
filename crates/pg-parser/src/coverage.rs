@@ -2,10 +2,12 @@
 //! and coverage counters"): every rule reduced, every action arm executed,
 //! every ported `ereport` site hit with an oracle-matching message.
 //!
-//! Compiled only with the `coverage` feature; `pg-difftest coverage` reads
-//! the counters after a corpus run and fails if any set shrinks relative to
-//! the checked-in baseline. Report rules by `Grammar::rule_signature`, never
-//! by rule number: numbers change between PostgreSQL versions.
+//! They count only with the `coverage` feature, which compiles in the
+//! action dispatcher's call. `pg-difftest coverage` reads them after
+//! parsing its inputs and fails when a rule is not reduced that
+//! `crates/pg-difftest/baselines/coverage.txt` does not list. Report rules
+//! by `Grammar::rule_signature`, never by rule number: numbers change
+//! between PostgreSQL versions.
 //!
 //! TODO(M4): a parallel table for `ereport` sites, keyed by gram.y line
 //! (the `// gram.y L<line>` comments of [`crate::errors`]).

@@ -1,12 +1,474 @@
-//! `coverage`: run a corpus with `pg-parser`'s `coverage` feature and report
-//! which rules were reduced, which action arms ran, which ported `ereport`
-//! sites fired with an oracle-matching message, and which keywords were lexed
-//! in each category position. Fails if any of these sets shrinks relative to
-//! the checked-in counts (`baselines/coverage.txt`, keyed by rule signature).
+//! `coverage`: which of gram.y's rules `Parser::parse` reduces, against
+//! the checked-in record of the rules it reduced before.
+//!
+//! ```text
+//! cargo run --release -p pg-difftest --features coverage -- coverage \
+//!     [--write] [--jobs N] [--golden] [--inputs] [--corpus]
+//!     [--corpus-file FILE] [--sentences rules|actions|depth|mutations|all]
+//!     [SCRIPT...]
+//! ```
+//!
+//! With `pg-parser`'s `coverage` feature, the action dispatcher counts
+//! the reductions of every rule ([`pg_parser::coverage`]). The dispatcher
+//! runs one action arm per reduction, the default `$$ = $1` included, so
+//! a rule reduced is an action arm run. The command parses input sets
+//! ([`inputs`]; `--depth` needs the oracle, and only `check` runs it)
+//! with `Parser::parse` in this process, on `--jobs` threads, and reads
+//! the counters after each set. It prints, for each set, the rules it
+//! reduces and those only it reduces, then the rules no set reduces. A
+//! panic in our parser fails the run (AGENT.md rule 6).
+//!
+//! Without flags it parses its default inputs, the golden inputs,
+//! `inputs/recognizer.txt`, the regression corpus and the statements
+//! derived from the automaton for every rule ([`DEFAULT_SETS`]), and
+//! compares the rules reduced with `baselines/coverage.txt`. That file
+//! lists the rules of gram.y that the default inputs do not reduce, one
+//! `not_reduced` line each, in gram.y's order, by signature
+//! (`Grammar::rule_signature`; rule numbers change between PostgreSQL
+//! versions, signatures rarely). The run fails when any other rule of
+//! gram.y is not reduced, so every rule a run once reduced stays reduced,
+//! and a rule that a new pin adds has to be reduced or listed. A listed
+//! rule that is reduced now is reported, and `--write` drops it.
+//! `--write` rewrites the file from the default inputs; the commit has to
+//! say why a rule joins the list. With flags, nothing is compared.
+//!
+//! TODO(M4): the other two counters of docs/design.md's coverage gate.
+//! Every ported `ereport` site hit with an oracle-matching message needs
+//! the table of sites that `pg_parser::coverage` still lacks. Every keyword
+//! lexed in each category position needs pairs of counts: the rule that
+//! reduced a keyword to its category (`unreserved_keyword: ABORT_P`)
+//! with the rule that then used the category (`ColId:
+//! unreserved_keyword`); the counters here only say that each keyword
+//! rule was reduced somewhere.
 
-// Skeleton allowance. TODO(M3): remove once `coverage` is written.
-#![allow(unused_variables)]
+use std::collections::HashSet;
+use std::fmt::Write as _;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
-pub fn run(args: &[String]) -> super::CmdResult {
-    unimplemented!("M3: coverage")
+use pg_grammar_tables::Grammar;
+use pg_grammar_tables::active::Pg18;
+use pg_parser::Parser;
+
+use crate::check::inputs::{self, Input, Selection};
+use crate::check::ours::catching;
+use crate::paths;
+use crate::pool::Pool;
+use crate::sentences::Set;
+
+/// The checked-in record, relative to the workspace root.
+const PATH: &str = "crates/pg-difftest/baselines/coverage.txt";
+
+/// The input sets of a run without flags, whose rules [`PATH`] records.
+pub const DEFAULT_SETS: &str = "golden, inputs, corpus, sentences-rules";
+
+/// How many panics and rules not reduced the run prints.
+const SHOWN: usize = 20;
+
+pub fn run(args: &[String]) -> crate::CmdResult {
+    if !cfg!(feature = "coverage") {
+        return Err(
+            "coverage needs pg-parser's counters: cargo run --release -p pg-difftest \
+             --features coverage -- coverage"
+                .into(),
+        );
+    }
+    let mut selection = Selection::default();
+    let mut write = false;
+    let mut jobs = Pool::default_jobs();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if selection.take(arg, &mut args)? {
+            continue;
+        }
+        match arg.as_str() {
+            "--write" => write = true,
+            "--jobs" => {
+                jobs = args
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .ok_or("--jobs needs a number")?;
+            }
+            other if other.starts_with("--") => {
+                return Err(format!("coverage: unknown argument {other:?}"));
+            }
+            script => selection.scripts.push(PathBuf::from(script)),
+        }
+    }
+    let default = selection.is_empty();
+    if write && !default {
+        return Err(format!(
+            "coverage --write records the default inputs ({DEFAULT_SETS}); name no input set"
+        ));
+    }
+    if default {
+        selection = Selection {
+            golden: true,
+            inputs: true,
+            corpus: true,
+            sentences: vec![Set::Rules],
+            ..Selection::default()
+        };
+    }
+    let started = Instant::now();
+    let read = inputs::read(&selection, None)?;
+    let pool = Pool::new(jobs)?;
+    let mut sets = Vec::new();
+    let mut panics = Vec::new();
+    let mut before = counts();
+    for run in read.list.chunk_by(|a, b| a.set == b.set) {
+        let set = run[0].set;
+        let parse_started = Instant::now();
+        // The pool's threads only: nothing here asks for an oracle, so no
+        // worker process starts.
+        let results = pool.map(run, |_, input| parse(input));
+        let after = counts();
+        for (input, result) in run.iter().zip(results) {
+            if let Err(message) = result {
+                panics.push(format!("PANIC {} {}: {message}", input.set, input.label));
+            }
+        }
+        sets.push(SetRules {
+            set,
+            statements: run.len(),
+            reduced: after.iter().zip(&before).map(|(a, b)| a > b).collect(),
+            read: read
+                .read
+                .iter()
+                .find(|(s, _)| *s == set)
+                .map(|&(_, time)| time)
+                .unwrap_or_default(),
+            parse: parse_started.elapsed(),
+        });
+        before = after;
+    }
+    let rules = Rules::of_grammar();
+    let reduced: Vec<bool> = (0..rules.signatures.len())
+        .map(|i| sets.iter().any(|s| s.reduced[i]))
+        .collect();
+    let mut out = String::new();
+    for panic in panics.iter().take(SHOWN) {
+        let _ = writeln!(out, "{panic}");
+    }
+    table(&mut out, &sets, &reduced);
+    let not_reduced: Vec<usize> = (0..reduced.len()).filter(|&i| !reduced[i]).collect();
+    for &i in not_reduced.iter().take(SHOWN) {
+        let _ = writeln!(out, "NOT REDUCED {}", rules.describe(i));
+    }
+    if not_reduced.len() > SHOWN {
+        let _ = writeln!(
+            out,
+            "... and {} more not reduced ({PATH} lists them all)",
+            not_reduced.len() - SHOWN
+        );
+    }
+    print!("{out}");
+    println!(
+        "coverage: {} statements in {:.1?}; {} of {} rules reduced; {} panicked",
+        read.list.len(),
+        started.elapsed(),
+        reduced.iter().filter(|&&r| r).count(),
+        reduced.len(),
+        panics.len()
+    );
+    let mut problems = Vec::new();
+    if !panics.is_empty() {
+        problems.push(format!("our parser panicked on {}", panics.len()));
+    }
+    let path = paths::workspace_root()?.join(PATH);
+    if write {
+        let (_, tag, commit) = paths::pin()?;
+        paths::write_file(&path, record(&tag, &commit, &rules, &reduced).as_bytes())?;
+        println!("wrote {PATH}");
+    } else if default {
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let listed = read_record(&text).map_err(|e| format!("{PATH}:{e}"))?;
+        let change = compare(&listed, &rules, &reduced);
+        print!("{}", change.text);
+        if change.lost > 0 {
+            problems.push(format!(
+                "{} rule(s) not reduced that {PATH} does not list; if that is intended, run \
+                 `coverage --write` and say why in the commit",
+                change.lost
+            ));
+        }
+    } else {
+        println!("coverage: some input sets only; not compared with {PATH}");
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("; "))
+    }
+}
+
+/// `Parser::parse` on one input, in a fresh parser, catching a panic.
+fn parse(input: &Input) -> Result<(), String> {
+    catching(|| {
+        // The verdict does not matter: a statement that fails after a
+        // reduction has still reduced the rule.
+        let _ = Parser::new().parse(&input.sql, &input.parse_options());
+    })
+}
+
+/// The reductions so far of gram.y's rules, `2..=YYNRULES`, in rule order
+/// (rule 1, Bison's `$accept`, is never reduced).
+fn counts() -> Vec<u32> {
+    let mut counts = vec![0; usize::from(Pg18::YYNRULES) - 1];
+    for (rule, n) in pg_parser::coverage::snapshot() {
+        if let Some(count) = usize::from(rule)
+            .checked_sub(2)
+            .and_then(|i| counts.get_mut(i))
+        {
+            *count = n;
+        }
+    }
+    counts
+}
+
+/// gram.y's rules, `2..=YYNRULES`, in rule order.
+struct Rules {
+    signatures: Vec<&'static str>,
+    lines: Vec<u32>,
+}
+
+impl Rules {
+    fn of_grammar() -> Rules {
+        let rules = 2..=Pg18::YYNRULES;
+        Rules {
+            signatures: rules.clone().map(Pg18::rule_signature).collect(),
+            lines: rules.map(Pg18::rule_line).collect(),
+        }
+    }
+
+    fn describe(&self, i: usize) -> String {
+        format!("gram.y L{}: {}", self.lines[i], self.signatures[i])
+    }
+}
+
+/// What one input set reduced.
+struct SetRules {
+    set: &'static str,
+    statements: usize,
+    /// By rule, as in [`Rules`].
+    reduced: Vec<bool>,
+    read: Duration,
+    parse: Duration,
+}
+
+/// The table of input sets: the rules each reduces, and those no other
+/// set reduces.
+fn table(out: &mut String, sets: &[SetRules], reduced: &[bool]) {
+    let _ = writeln!(
+        out,
+        "{:<19} {:>10} {:>8} {:>9}  read s  parse s",
+        "set", "statements", "reduced", "only here"
+    );
+    for (k, set) in sets.iter().enumerate() {
+        let only = (0..reduced.len())
+            .filter(|&i| {
+                set.reduced[i]
+                    && sets
+                        .iter()
+                        .enumerate()
+                        .all(|(j, other)| j == k || !other.reduced[i])
+            })
+            .count();
+        let _ = writeln!(
+            out,
+            "{:<19} {:>10} {:>8} {only:>9} {:>7.2} {:>8.2}",
+            set.set,
+            set.statements,
+            set.reduced.iter().filter(|&&r| r).count(),
+            set.read.as_secs_f64(),
+            set.parse.as_secs_f64()
+        );
+    }
+    let _ = writeln!(
+        out,
+        "{:<19} {:>10} {:>8} {:>9} {:>7.2} {:>8.2}",
+        "all",
+        sets.iter().map(|s| s.statements).sum::<usize>(),
+        reduced.iter().filter(|&&r| r).count(),
+        "",
+        sets.iter().map(|s| s.read).sum::<Duration>().as_secs_f64(),
+        sets.iter().map(|s| s.parse).sum::<Duration>().as_secs_f64()
+    );
+    let _ = writeln!(
+        out,
+        "of {} rules of gram.y; only here: reduced by no other set",
+        reduced.len()
+    );
+}
+
+/// The text of [`PATH`].
+fn record(tag: &str, commit: &str, rules: &Rules, reduced: &[bool]) -> String {
+    let mut out = String::new();
+    let _ = write!(
+        out,
+        "# The rules of gram.y that Parser::parse does not reduce on the default\n\
+         # inputs of `pg-difftest coverage` ({DEFAULT_SETS}).\n\
+         # Written by `cargo run --release -p pg-difftest --features coverage --\n\
+         # coverage --write`; do not edit. One line per rule, in gram.y's order,\n\
+         # by signature. `coverage` fails when any other rule is not reduced.\n"
+    );
+    let _ = writeln!(out, "pin\t{tag}\t{commit}");
+    let _ = writeln!(out, "rules\t{}", reduced.len());
+    let _ = writeln!(out, "reduced\t{}", reduced.iter().filter(|&&r| r).count());
+    for (signature, &reduced) in rules.signatures.iter().zip(reduced) {
+        if !reduced {
+            let _ = writeln!(out, "not_reduced\t{signature}");
+        }
+    }
+    out
+}
+
+/// The signatures of the rules [`PATH`] lists as not reduced.
+fn read_record(text: &str) -> Result<Vec<&str>, String> {
+    let mut listed = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.starts_with('#') {
+            continue;
+        }
+        let (key, value) = line
+            .split_once('\t')
+            .ok_or_else(|| format!("{}: no tab in {line:?}", n + 1))?;
+        match key {
+            "pin" | "rules" | "reduced" => {}
+            "not_reduced" => listed.push(value),
+            _ => return Err(format!("{}: {key:?} is not a line of this file", n + 1)),
+        }
+    }
+    Ok(listed)
+}
+
+/// What changed against the record.
+struct Change {
+    text: String,
+    /// Rules not reduced that the record does not list.
+    lost: usize,
+}
+
+fn compare(listed: &[&str], rules: &Rules, reduced: &[bool]) -> Change {
+    let mut change = Change {
+        text: String::new(),
+        lost: 0,
+    };
+    let listed: HashSet<&str> = listed.iter().copied().collect();
+    let mut dropped = 0;
+    for (i, &signature) in rules.signatures.iter().enumerate() {
+        match (reduced[i], listed.contains(signature)) {
+            (false, false) => {
+                change.lost += 1;
+                let _ = writeln!(change.text, "LOST {}", rules.describe(i));
+            }
+            (true, true) => {
+                dropped += 1;
+                let _ = writeln!(change.text, "REDUCED NOW {}", rules.describe(i));
+            }
+            _ => {}
+        }
+    }
+    let known: HashSet<&str> = rules.signatures.iter().copied().collect();
+    for &signature in listed.iter().filter(|s| !known.contains(*s)) {
+        dropped += 1;
+        let _ = writeln!(change.text, "GONE {signature}: no longer in gram.y");
+    }
+    let _ = writeln!(
+        change.text,
+        "coverage: against {PATH}: {} rule(s) lost, {dropped} listed rule(s) to drop{}",
+        change.lost,
+        if dropped > 0 {
+            " (`coverage --write` drops them)"
+        } else {
+            ""
+        }
+    );
+    change
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules() -> Rules {
+        Rules {
+            signatures: vec!["a: b", "a: %empty", "b: B"],
+            lines: vec![10, 11, 20],
+        }
+    }
+
+    #[test]
+    fn signatures_name_every_rule_once() {
+        let rules = Rules::of_grammar();
+        assert_eq!(rules.signatures.len(), usize::from(Pg18::YYNRULES) - 1);
+        let mut sorted = rules.signatures.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), rules.signatures.len());
+        assert_eq!(rules.signatures[0], "parse_toplevel: stmtmulti");
+        assert_eq!(counts().len(), rules.signatures.len());
+    }
+
+    #[test]
+    fn the_record_reads_back() {
+        let text = record("REL_18_7", "f5c41f66", &rules(), &[true, false, true]);
+        assert!(
+            text.ends_with(
+                "\npin\tREL_18_7\tf5c41f66\nrules\t3\nreduced\t2\nnot_reduced\ta: %empty\n"
+            ),
+            "{text}"
+        );
+        assert_eq!(read_record(&text), Ok(vec!["a: %empty"]));
+        assert!(read_record("not_reduced a: b").is_err_and(|e| e.starts_with("1: no tab")));
+        assert!(read_record("# x\nreduced_rules\t2").is_err_and(|e| e.starts_with("2: ")));
+    }
+
+    #[test]
+    fn only_rules_neither_reduced_nor_listed_fail() {
+        let change = compare(&["a: %empty", "c: C"], &rules(), &[false, true, false]);
+        assert_eq!(change.lost, 2, "{}", change.text);
+        assert_eq!(
+            change.text,
+            format!(
+                "LOST gram.y L10: a: b\n\
+                 REDUCED NOW gram.y L11: a: %empty\n\
+                 LOST gram.y L20: b: B\n\
+                 GONE c: C: no longer in gram.y\n\
+                 coverage: against {PATH}: 2 rule(s) lost, 2 listed rule(s) to drop \
+                 (`coverage --write` drops them)\n"
+            )
+        );
+        let same = compare(&["a: %empty"], &rules(), &[true, false, true]);
+        assert_eq!(same.lost, 0);
+        assert!(
+            same.text
+                .ends_with(": 0 rule(s) lost, 0 listed rule(s) to drop\n")
+        );
+    }
+
+    #[test]
+    fn the_table_counts_rules_only_one_set_reduces() {
+        let set = |set, reduced: [bool; 3]| SetRules {
+            set,
+            statements: 2,
+            reduced: reduced.to_vec(),
+            read: Duration::from_millis(10),
+            parse: Duration::from_millis(20),
+        };
+        let sets = [
+            set("golden", [true, false, false]),
+            set("corpus", [true, true, false]),
+        ];
+        let mut out = String::new();
+        table(&mut out, &sets, &[true, true, false]);
+        let rows: Vec<Vec<&str>> = out
+            .lines()
+            .map(|l| l.split_whitespace().collect())
+            .collect();
+        assert_eq!(rows[1], ["golden", "2", "1", "0", "0.01", "0.02"]);
+        assert_eq!(rows[2], ["corpus", "2", "2", "1", "0.01", "0.02"]);
+        assert_eq!(rows[3], ["all", "4", "2", "0.02", "0.04"]);
+    }
 }
