@@ -11,7 +11,7 @@
 //! | `recognizer-check` | M1, M2 | `Parser::recognize` vs the oracle's action-free parser, on the oracle's own tokens, then on `pg_lexer`'s |
 //! | `golden` | M1 | check the golden files of `pg-lexer` and `pg-parser` against the oracle, or write their expected lines from it (`--write`) |
 //! | `lexcheck` | M2 | token streams of `pg-lexer` vs the oracle (`core_yylex` and `base_yylex`) |
-//! | `check` | M3/M4 | full parse vs baseline at levels L0-L3 (`--level`), honouring `known-differences.tsv` |
+//! | `check` | M3/M4 | `Parser::parse` vs the oracle at levels L0-L3 and in the notices, per statement class, on every input set (the corpus against its baseline), honouring `known-differences.tsv`; L1 fails the run only when `--level` names it (M4) |
 //! | `sentences` | M3 | generate the automaton-derived sentence corpus: one short statement per rule (`--set rules`), per (state, lookahead) action, resolved conflicts included (`--set actions`), or on either side of the stack's depth limit for each nesting cycle (`--set depth`); or corpus statements with one keyword swapped for another (`--set mutations [--seed N] [--count N]`); `--out` writes it, `--check` runs it through the oracle and our driver, on the oracle's tokens and on ours |
 //! | `coverage` | M3 | rule, action-arm and ereport-site coverage; fails if any set shrinks vs the checked-in counts |
 //! | `bench` | M5 | same-run ratio against the C parser: rotated order, report median and p25-p75 |
@@ -27,8 +27,8 @@
 //! PostgreSQL (deep input on an unguarded path, for instance) is reported as
 //! "not comparable" for that statement instead of ending the run (decision
 //! D22). Each worker is this same binary, started with the hidden command
-//! `oracle-worker`. `baseline`, `recognizer-check`, `lexcheck` and
-//! `sentences --check` run on the pool; `check` (M3) will too.
+//! `oracle-worker`. `baseline`, `recognizer-check`, `lexcheck`,
+//! `sentences --check` and `check` run on the pool.
 //! TODO(M4): `server-check` (decision D22).
 //!
 //! Exit status 0 means "no new differences". Every difference prints the
