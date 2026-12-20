@@ -100,6 +100,9 @@
 //! feature. Entries that no longer reproduce fail the run (so the file
 //! cannot rot). `recognizer-check` has none: nothing in the file concerns
 //! the automaton.
+//!
+//! [`known`] defines the file's format and how `check` matches an entry
+//! to a statement.
 
 use std::fmt::Write as _;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -877,6 +880,7 @@ fn number_arg(args: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<usi
 mod classes;
 mod compare;
 pub(crate) mod inputs;
+mod known;
 pub(crate) mod ours;
 
 /// `check --level L0|L1|L2|L3`: full comparison against a baseline.
