@@ -1,0 +1,102 @@
+//! `cargo xtask <command>`: code generation and repository maintenance.
+//!
+//! | Command | Milestone | Writes |
+//! |---|---|---|
+//! | `gen-grammar --pg 18` | M0 (done) | `crates/pg-grammar-tables/generated/pg18/*` by running the pinned Bison 3.8.2 with `xtask/skeleton/rust.m4` on the vendored gram.y |
+//! | `gen-keywords --pg 18` | M2 | `crates/pg-lexer/src/generated/pg18/keywords.rs` from kwlist.h, with PostgreSQL's own perfect hash (`PerfectHash.pm` algorithm) |
+//! | `gen-ast --pg 18` | M3 | `crates/pg-ast/generated/pg18/*` from parsenodes.h, primnodes.h, value.h |
+//! | `gen-node-text --pg 18` | M3 | `crates/pg-node-text/generated/pg18/writers.rs` |
+//! | `gen-actions --pg 18` | M3 | `crates/pg-parser/src/actions/generated/pg18/*` from `actions.manifest` |
+//! | `check-fresh` | M0 (done for `gen-grammar`) | nothing: checks `vendor/` against its SHA256SUMS, regenerates everything into a temp dir and fails on any diff (CI) |
+//! | `vendor --pg 18` | done | runs `scripts/vendor-pg.sh pg18` |
+//! | `bump-pin --pg 18 <tag>` | M7 | updates `pins.tsv` to the tag's commit, re-vendors, regenerates, and prints the actions whose C hash changed |
+//!
+//! Generators must be deterministic (sorted output, no timestamps, no
+//! absolute paths) so `check-fresh` can diff byte for byte.
+
+// Skeleton allowance. TODO(M3): remove once the last generators (gen-ast,
+// gen-node-text, gen-actions) are implemented.
+#![allow(unused_variables, dead_code)]
+
+mod bison;
+mod c_header;
+mod fresh;
+mod gen_actions;
+mod gen_ast;
+mod gen_grammar;
+mod gen_keywords;
+mod gen_node_text;
+mod pin;
+mod sha256;
+mod tmp;
+mod vendored;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+type CmdResult = Result<(), String>;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some((cmd, rest)) = args.split_first() else {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    };
+    let root = repo_root();
+    let result = match cmd.as_str() {
+        "gen-grammar" => pg_feature(rest).and_then(|pg| gen_grammar::run(&root, &pg)),
+        "gen-keywords" => pg_feature(rest).and_then(|pg| gen_keywords::run(&root, &pg)),
+        "gen-ast" => pg_feature(rest).and_then(|pg| gen_ast::run(&root, &pg)),
+        "gen-node-text" => pg_feature(rest).and_then(|pg| gen_node_text::run(&root, &pg)),
+        "gen-actions" => pg_feature(rest).and_then(|pg| gen_actions::run(&root, &pg)),
+        "check-fresh" => fresh::run(&root),
+        "vendor" => pg_feature(rest).and_then(|pg| vendor(&root, &pg)),
+        "bump-pin" => Err("bump-pin: TODO(M7), see the table in xtask/src/main.rs".into()),
+        "help" | "--help" | "-h" => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        other => Err(format!("unknown command {other:?}\n{USAGE}")),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("xtask: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+const USAGE: &str = "usage: cargo xtask <gen-grammar|gen-keywords|gen-ast|gen-node-text|gen-actions|check-fresh|vendor|bump-pin> [--pg 18]";
+
+/// The repository root (the parent of `xtask/`).
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask lives in the repository root")
+        .to_path_buf()
+}
+
+/// Parse `--pg <major>` (default 18) into a feature name such as `pg18`.
+fn pg_feature(args: &[String]) -> Result<String, String> {
+    match args {
+        [] => Ok("pg18".into()),
+        [flag, major] if flag == "--pg" && major.chars().all(|c| c.is_ascii_digit()) => {
+            Ok(format!("pg{major}"))
+        }
+        _ => Err(format!("expected `--pg <major>`, got {args:?}")),
+    }
+}
+
+/// `vendor --pg 18`: refresh `vendor/postgres/pg18` from the pin.
+fn vendor(root: &Path, feature: &str) -> CmdResult {
+    let status = std::process::Command::new(root.join("scripts/vendor-pg.sh"))
+        .arg(feature)
+        .status()
+        .map_err(|e| format!("running scripts/vendor-pg.sh: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("scripts/vendor-pg.sh failed: {status}"))
+    }
+}
