@@ -396,10 +396,9 @@ pub struct EnumModel {
     pub file: String,
     pub line: usize,
     pub comment: Option<String>,
+    /// The C enumerators in order, after a synthetic `Undefined = 0` when C
+    /// has no enumerator with value 0 ([`enum_model`]).
     pub variants: Vec<VariantModel>,
-    /// C has no enumerator with value 0, so `makeNode`'s zero fill needs
-    /// one: a synthetic `Undefined = 0`, as pg_query.rs names it.
-    pub synthetic_zero: bool,
 }
 
 pub struct VariantModel {
@@ -919,8 +918,9 @@ fn field_doc(f: &FieldModel) -> String {
 fn enum_model(e: &c_header::CEnum) -> Result<EnumModel, String> {
     let rust_name = upper_camel(&e.name);
     let mut variants = Vec::with_capacity(e.variants.len() + 1);
-    let synthetic_zero = !e.variants.iter().any(|v| v.value == 0);
-    if synthetic_zero {
+    // C has no enumerator with value 0, so `makeNode`'s zero fill needs
+    // one: a synthetic `Undefined = 0`, as pg_query.rs names it.
+    if !e.variants.iter().any(|v| v.value == 0) {
         variants.push(VariantModel {
             c_name: String::new(),
             rust_name: "Undefined".into(),
@@ -960,7 +960,6 @@ fn enum_model(e: &c_header::CEnum) -> Result<EnumModel, String> {
         line: e.line,
         comment: e.comment.clone(),
         variants,
-        synthetic_zero,
     })
 }
 

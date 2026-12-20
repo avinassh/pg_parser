@@ -14,10 +14,6 @@
 //! Generators must be deterministic (sorted output, no timestamps, no
 //! absolute paths) so `check-fresh` can diff byte for byte.
 
-// Skeleton allowance. TODO(M3): remove once the last generator
-// (gen-actions) is implemented.
-#![allow(unused_variables, dead_code)]
-
 mod bison;
 mod c_header;
 mod fresh;

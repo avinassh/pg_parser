@@ -119,13 +119,13 @@ impl Reducer for Recognizer {
         }
     }
 
-    fn fetched(&mut self, token: &Token) {}
+    fn fetched(&mut self, _token: &Token) {}
 
-    fn shift(&mut self, token: &Token) -> Slot {
+    fn shift(&mut self, _token: &Token) -> Slot {
         Slot::UNSET
     }
 
-    fn reduce(&mut self, rule: u16, values: &[Slot], locs: &[i32], loc: i32) -> PgResult<Slot> {
+    fn reduce(&mut self, _rule: u16, _values: &[Slot], _locs: &[i32], _loc: i32) -> PgResult<Slot> {
         Ok(Slot::UNSET)
     }
 }

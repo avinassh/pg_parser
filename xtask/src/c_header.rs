@@ -133,7 +133,6 @@ pub struct Headers {
 /// node type, or a `typedef` of a node type.
 #[derive(Clone, Debug, Default)]
 pub struct NodeType {
-    pub name: String,
     /// The header, as in [`ALL_INPUT_FILES`].
     pub file: String,
     /// The line of `typedef struct Name`, or of the alias `typedef`.
@@ -143,6 +142,8 @@ pub struct NodeType {
     pub attrs: NodeAttrs,
     /// `typedef OpExpr DistinctExpr;` (L551-L564): the type this one copies
     /// its fields from. Node attributes are not copied, as in the script.
+    /// No generator needs it; the tests check it.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub alias_of: Option<String>,
     /// `Expr xpr;` or `CreateStmt base;` as the first member (L297-L303):
     /// the supertype and the member's name.
@@ -152,6 +153,7 @@ pub struct NodeType {
     pub fields: Vec<Field>,
 }
 
+#[cfg(test)]
 impl NodeType {
     /// The field named `name` (`base.relation` for an inherited one).
     pub fn field(&self, name: &str) -> Option<&Field> {
@@ -201,6 +203,7 @@ pub struct Field {
     pub comment: Option<String>,
 }
 
+#[cfg(test)]
 impl Field {
     /// Whether the field has attribute `attr`.
     pub fn has_attr(&self, attr: &str) -> bool {
@@ -740,7 +743,6 @@ fn outside_line(
                 h.nodes.insert(
                     name.to_owned(),
                     NodeType {
-                        name: name.to_owned(),
                         file: file.to_owned(),
                         line: lineno,
                         comment: stripped.comment_ending_on(lineno - 1).map(str::to_owned),
@@ -1018,10 +1020,9 @@ fn finish_struct(
 
     h.node_types.push(s.name.clone());
     h.nodes.insert(
-        s.name.clone(),
+        s.name,
         NodeType {
             comment: stripped.comment_ending_on(s.line - 1).map(str::to_owned),
-            name: s.name,
             file: file.to_owned(),
             line: s.line,
             attrs,
