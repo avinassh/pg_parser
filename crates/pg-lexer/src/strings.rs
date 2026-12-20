@@ -6,9 +6,16 @@
 //! scan.l L218-L239 (quote continuation), L487-L742 (rules), L1379-L1460
 //! (`addunicode`, `unescape_single_char`, escape warnings).
 
-use crate::diag::PgResult;
-use crate::lexer::Lexer;
-use crate::token::{Sink, Token};
+use crate::classes::{is_newline, is_non_newline_space, is_space};
+use crate::config::BackslashQuote;
+use crate::diag::{Notice, PgResult, Severity, SqlState, error_at};
+use crate::encoding::{
+    is_utf16_surrogate_first, is_utf16_surrogate_second, is_valid_codepoint,
+    surrogate_pair_to_codepoint, verify_literal,
+};
+use crate::lexer::{Lexer, Literal};
+use crate::token::{Sink, Token, TokenValue};
+use pg_grammar_tables::pg18::tok;
 
 /// Which start condition a literal is lexed in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,56 +34,59 @@ pub(crate) enum Quote {
     Hex,
 }
 
+/// `yyextra` fields that live while one escape string is lexed.
+struct Escapes {
+    /// `warn_on_first_escape`: set by `{xqstart}`, cleared by `{xestart}`
+    /// and by the first escape (scan.l L545-L560).
+    warn_on_first_escape: bool,
+    /// `saw_non_ascii`: an escape produced a NUL or high-bit byte, so the
+    /// value must be verified when the string ends.
+    saw_non_ascii: bool,
+}
+
 impl Lexer<'_> {
+    /// `{xusstart}` (scan.l L562-L572): `U&'`, an error unless
+    /// `standard_conforming_strings` is on.
+    pub(crate) fn lex_unicode_string(
+        &mut self,
+        start: usize,
+        sink: &mut Sink<'_>,
+    ) -> PgResult<Token> {
+        if !self.cfg.standard_conforming_strings {
+            let mut err = error_at(
+                SqlState::FEATURE_NOT_SUPPORTED,
+                "unsafe use of string constant with Unicode escapes",
+                Some(start as u32),
+            );
+            err.detail = Some(
+                "String constants with Unicode escapes cannot be used when \
+                 \"standard_conforming_strings\" is off."
+                    .into(),
+            );
+            return Err(Box::new(err));
+        }
+        self.lex_quoted(start, start + 3, Quote::Unicode, sink)
+    }
+
     /// Lex a literal whose opening quote ends at `body_start`; `start` is the
-    /// token start (the `B`, `X`, `E`, `U` or the quote).
+    /// token start (the `B`, `X`, `E`, `U` or the quote), where every rule of
+    /// the literal leaves `yylloc` (scan.l L487-L742).
     ///
-    /// TODO(M2), in scan.l order:
-    /// * `{xqstart}` sets `warn_on_first_escape = true`, `saw_non_ascii = false`;
-    ///   with SCS off it enters `xe`. `{xestart}` enters `xe` with
-    ///   `warn_on_first_escape = false`. `{xusstart}` with SCS off is
-    ///   ERROR 0A000 "unsafe use of string constant with Unicode escapes",
-    ///   detail "String constants with Unicode escapes cannot be used when
-    ///   \"standard_conforming_strings\" is off.", at the token start.
-    /// * Bodies: `''` adds `'` (xq, xe, xus); `[^']+` appends (xq, xus; use
-    ///   `memchr`); in xe `[^\\']+` appends (`memchr2`).
-    /// * `xe` escapes: `\b \f \n \r \t \v` via `unescape_single_char`, any
-    ///   other char passes through; `\'` is checked against `backslash_quote`
-    ///   (ERROR 22P06 "unsafe use of \\' in a string literal" when Off);
-    ///   octal `\[0-7]{1,3}` and hex `\x[0-9A-Fa-f]{1,2}` add a raw byte and set
-    ///   `saw_non_ascii` if it is 0 or >= 0x80; `\u` + 4 hex / `\U` + 8 hex:
-    ///   PUSH the location to the escape, surrogate handling (first half saved
-    ///   and `xeu` entered; a lone second half is ERROR 42601 "invalid Unicode
-    ///   surrogate pair"), `addunicode` (`yyerror("invalid Unicode escape
-    ///   value")` for an invalid code point), then POP the location.
-    ///   `{xeunicodefail}` is ERROR 22025 "invalid Unicode escape", hint
-    ///   "Unicode escapes must be \\uXXXX or \\UXXXXXXXX.", positioned at the
-    ///   escape (`e'\u12'` gives cursor 3, no "at or near").
-    /// * In `xeu`: another `\u` must be the second half; `.`, newline or EOF
-    ///   give "invalid Unicode surrogate pair" at that char
-    ///   (`e'\ud83dx'` reports `at or near "x"`, cursor 9).
-    /// * Escape WARNINGs (PG <= 18 only, SQLSTATE 22P06, each with its own
-    ///   hint, at most once per string, only when `warn_on_first_escape &&
-    ///   escape_string_warning`, positioned at the string start):
-    ///   "nonstandard use of \\' in a string literal",
-    ///   "nonstandard use of \\\\ in a string literal",
-    ///   "nonstandard use of escape in a string literal". Push to
-    ///   `sink.notices`.
-    /// * Closing quote: enter `xqs`. `{quotecontinue}` (whitespace containing
-    ///   at least one newline, possibly with `--` comments, then `'`) resumes
-    ///   the same literal: `'a' -- c⏎ 'b'` is one SCONST "ab" spanning 0..13.
-    ///   `{quotecontinuefail}` (`{whitespace}*"-"?`), `{other}` and EOF do
-    ///   `yyless(0)` and emit the token: `'a'⏎-'b'` is SCONST, `'-'`, SCONST;
-    ///   `'a' 'b'` (no newline) is two SCONSTs.
-    /// * When the literal is done: xq/xe with `saw_non_ascii` must pass
-    ///   `encoding::verify_utf8` (ERROR 22021 `invalid byte sequence for
-    ///   encoding "UTF8": 0xff`, no cursor, for `E'\xff'`).
+    /// * Bodies (L633-L641): `''` adds `'` in xq, xe and xus (but not in xb
+    ///   and xh, where `b'a''b'` is BCONST "ba" then SCONST "b"); xq, xus,
+    ///   xb and xh append everything else up to a quote; xe stops at
+    ///   backslashes too, for [`Lexer::lex_escape`].
+    /// * A closing quote enters `xqs` (L574-L632): `{quotecontinue}`
+    ///   resumes the same literal ([`Lexer::quote_continue`]: `'a' -- c⏎
+    ///   'b'` is one SCONST "ab" spanning 0..13); anything else does
+    ///   `yyless(0)` and emits the token, so it ends right after its last
+    ///   quote. xq and xe values that an escape may have made invalid
+    ///   (`saw_non_ascii`) must pass `pg_verifymbstr` then
+    ///   ([`verify_literal`]: 22021 with no cursor for `E'\xff'`).
     /// * EOF inside a literal: `yyerror("unterminated quoted string")` (xq,
     ///   xe, xus), "unterminated bit string literal" (xb), "unterminated
-    ///   hexadecimal string literal" (xh); "at or near" runs from the literal
-    ///   start to end of input (`'abc` gives `at or near "'abc"`).
-    /// * Values: borrow a source span when the body has no doubled quotes,
-    ///   escapes or continuation; otherwise write to `sink.buf`.
+    ///   hexadecimal string literal" (xh); "at or near" runs from the
+    ///   literal start to end of input (`'abc` gives `at or near "'abc"`).
     pub(crate) fn lex_quoted(
         &mut self,
         start: usize,
@@ -84,12 +94,395 @@ impl Lexer<'_> {
         quote: Quote,
         sink: &mut Sink<'_>,
     ) -> PgResult<Token> {
-        unimplemented!("M2: quoted literals")
+        let s = self.bytes();
+        let mut lit = Literal::new(body_start);
+        // startlit(), and the marker byte xb and xh begin with.
+        match quote {
+            Quote::Bit => lit.add_byte(s, b'b', sink.buf),
+            Quote::Hex => lit.add_byte(s, b'x', sink.buf),
+            _ => {}
+        }
+        let extended = matches!(quote, Quote::Extended { .. });
+        let doubling = !matches!(quote, Quote::Bit | Quote::Hex);
+        let mut esc = Escapes {
+            warn_on_first_escape: matches!(
+                quote,
+                Quote::Extended {
+                    from_plain_quote: true
+                }
+            ),
+            saw_non_ascii: false,
+        };
+        let mut pos = body_start;
+        loop {
+            match s.get(pos) {
+                None => {
+                    let message = match quote {
+                        Quote::Bit => "unterminated bit string literal",
+                        Quote::Hex => "unterminated hexadecimal string literal",
+                        _ => "unterminated quoted string",
+                    };
+                    return Err(self.yyerror(message, start, s.len()));
+                }
+                Some(b'\'') => {
+                    // {xqdouble} is longer than {quote}.
+                    if doubling && s.get(pos + 1) == Some(&b'\'') {
+                        lit.add_byte(s, b'\'', sink.buf);
+                        pos += 2;
+                        continue;
+                    }
+                    match self.quote_continue(pos + 1) {
+                        Some(resume) => pos = resume,
+                        None => {
+                            pos += 1;
+                            break;
+                        }
+                    }
+                }
+                Some(b'\\') if extended => {
+                    pos = self.lex_escape(start, pos, &mut lit, &mut esc, sink)?;
+                }
+                Some(_) => {
+                    // {xqinside} [^']+, {xeinside} [^\\']+, {xbinside} [^']*
+                    let mut end = pos + 1;
+                    while s
+                        .get(end)
+                        .is_some_and(|&b| b != b'\'' && !(extended && b == b'\\'))
+                    {
+                        end += 1;
+                    }
+                    lit.add_src(s, pos, end, sink.buf);
+                    pos = end;
+                }
+            }
+        }
+        let code = match quote {
+            Quote::Bit => tok::BCONST,
+            Quote::Hex => tok::XCONST,
+            Quote::Unicode => tok::USCONST,
+            Quote::Standard | Quote::Extended { .. } => {
+                if esc.saw_non_ascii {
+                    verify_literal(lit.bytes(s, sink.buf))?;
+                }
+                tok::SCONST
+            }
+        };
+        Ok(self.token(code, start, pos, TokenValue::Str(lit.span())))
+    }
+
+    /// `<xqs>{quotecontinue}` at `pos`, just after a closing quote
+    /// (scan.l L224-L230):
+    ///
+    /// ```text
+    /// quotecontinue           {whitespace_with_newline}{quote}
+    /// whitespace_with_newline {non_newline_whitespace}*{newline}{special_whitespace}*
+    /// non_newline_whitespace  {non_newline_space}|{comment}
+    /// special_whitespace      {space}+|{comment}{newline}
+    /// ```
+    ///
+    /// Returns the offset after the continuing quote, where the literal
+    /// resumes in the state it was in. When this does not match, the longest
+    /// match is `{quotecontinuefail}`, `{other}` or `<<EOF>>`, all of which
+    /// end the literal: a match of `{quotecontinue}` is always the longest,
+    /// as no comment can cover its final quote.
+    fn quote_continue(&self, mut pos: usize) -> Option<usize> {
+        let s = self.bytes();
+        let comment_end = |mut p: usize| {
+            while s.get(p).is_some_and(|&b| !is_newline(b)) {
+                p += 1;
+            }
+            p
+        };
+        loop {
+            match s.get(pos) {
+                Some(&b) if is_non_newline_space(b) => pos += 1,
+                Some(b'-') if s.get(pos + 1) == Some(&b'-') => pos = comment_end(pos + 2),
+                _ => break,
+            }
+        }
+        if !s.get(pos).is_some_and(|&b| is_newline(b)) {
+            return None;
+        }
+        pos += 1;
+        loop {
+            match s.get(pos) {
+                Some(&b) if is_space(b) => pos += 1,
+                Some(b'-') if s.get(pos + 1) == Some(&b'-') => {
+                    // Only a comment that a newline ends is special_whitespace.
+                    let end = comment_end(pos + 2);
+                    if end >= s.len() {
+                        return None;
+                    }
+                    pos = end + 1;
+                }
+                _ => break,
+            }
+        }
+        (s.get(pos) == Some(&b'\'')).then_some(pos + 1)
+    }
+
+    /// The `xe` rules at a backslash at `pos` (scan.l L642-L741); returns
+    /// where the literal continues. In flex's longest-match terms:
+    ///
+    /// ```text
+    /// \u + 4 hex, \U + 8 hex       {xeunicode}       L642
+    /// \u, \U + fewer hex digits    {xeunicodefail}   L697 (beats {xeescape} on a tie)
+    /// \x + 1-2 hex                 {xehexesc}        L730
+    /// \ + 1-3 octal digits         {xeoctesc}        L722
+    /// \ + any other byte           {xeescape}        L706 ([^0-7] includes newline)
+    /// \ at end of input            <xe>.             L738
+    /// ```
+    fn lex_escape(
+        &self,
+        start: usize,
+        pos: usize,
+        lit: &mut Literal,
+        esc: &mut Escapes,
+        sink: &mut Sink<'_>,
+    ) -> PgResult<usize> {
+        let s = self.bytes();
+        let Some(&c) = s.get(pos + 1) else {
+            // "This is only needed for \ just before EOF"
+            lit.add_byte(s, b'\\', sink.buf);
+            return Ok(pos + 1);
+        };
+        match c {
+            b'u' | b'U' => {
+                let digits = if c == b'u' { 4 } else { 8 };
+                match hex_value(s, pos + 2, digits) {
+                    Some(value) => {
+                        self.xeunicode(start, pos, pos + 2 + digits, value, lit, esc, sink)
+                    }
+                    None => Err(Box::new(xeunicodefail(pos))),
+                }
+            }
+            b'x' if s.get(pos + 2).is_some_and(u8::is_ascii_hexdigit) => {
+                let len = if s.get(pos + 3).is_some_and(u8::is_ascii_hexdigit) {
+                    2
+                } else {
+                    1
+                };
+                let value = hex_value(s, pos + 2, len).unwrap_or(0);
+                self.check_escape_warning(start, esc, sink);
+                add_escaped_byte(s, value as u8, lit, esc, sink);
+                Ok(pos + 2 + len)
+            }
+            b'0'..=b'7' => {
+                let mut end = pos + 1;
+                let mut value: u32 = 0;
+                while end < pos + 4 && s.get(end).is_some_and(|b| (b'0'..=b'7').contains(b)) {
+                    value = value * 8 + u32::from(s[end] - b'0');
+                    end += 1;
+                }
+                self.check_escape_warning(start, esc, sink);
+                // `unsigned char c = strtoul(...)` keeps the low 8 bits.
+                add_escaped_byte(s, value as u8, lit, esc, sink);
+                Ok(end)
+            }
+            _ => {
+                // {xeescape}
+                if c == b'\'' && self.cfg.backslash_quote == BackslashQuote::Off {
+                    // BACKSLASH_QUOTE_SAFE_ENCODING errs only for client-only
+                    // encodings, and the client encoding is UTF-8.
+                    let mut err = error_at(
+                        SqlState::NONSTANDARD_USE_OF_ESCAPE_CHARACTER,
+                        "unsafe use of \\' in a string literal",
+                        Some(start as u32),
+                    );
+                    err.hint = Some(
+                        "Use '' to write quotes in strings. \\' is insecure in client-only \
+                         encodings."
+                            .into(),
+                    );
+                    return Err(Box::new(err));
+                }
+                self.check_string_escape_warning(c, start, esc, sink);
+                add_escaped_byte(s, unescape_single_char(c), lit, esc, sink);
+                Ok(pos + 2)
+            }
+        }
+    }
+
+    /// `<xe>{xeunicode}` (scan.l L642-L668) for the escape at `pos..end`
+    /// with code point `c`, including the `xeu` state its first half of a
+    /// surrogate pair enters (L670-L696). Errors point at the escape
+    /// (`PUSH_YYLLOC`, `SET_YYLLOC`), with the escape as "at or near" text.
+    #[allow(clippy::too_many_arguments)]
+    fn xeunicode(
+        &self,
+        start: usize,
+        pos: usize,
+        end: usize,
+        c: u32,
+        lit: &mut Literal,
+        esc: &mut Escapes,
+        sink: &mut Sink<'_>,
+    ) -> PgResult<usize> {
+        let s = self.bytes();
+        self.check_escape_warning(start, esc, sink);
+        if is_utf16_surrogate_second(c) {
+            return Err(self.yyerror("invalid Unicode surrogate pair", pos, end));
+        }
+        if !is_utf16_surrogate_first(c) {
+            // addunicode (L1379-L1395)
+            if !is_valid_codepoint(c) {
+                return Err(self.yyerror("invalid Unicode escape value", pos, end));
+            }
+            lit.add_utf8(s, c, sink.buf);
+            return Ok(end);
+        }
+        // BEGIN(xeu): the only way on is the second half.
+        let p = end;
+        let second = match (s.get(p), s.get(p + 1)) {
+            (Some(b'\\'), Some(&u @ (b'u' | b'U'))) => {
+                let digits = if u == b'u' { 4 } else { 8 };
+                match hex_value(s, p + 2, digits) {
+                    Some(value) => Some((value, p + 2 + digits)),
+                    // <xe,xeu>{xeunicodefail} beats <xeu>. on length.
+                    None => return Err(Box::new(xeunicodefail(p))),
+                }
+            }
+            _ => None,
+        };
+        match second {
+            Some((c2, end2)) => {
+                if !is_utf16_surrogate_second(c2) {
+                    return Err(self.yyerror("invalid Unicode surrogate pair", p, end2));
+                }
+                lit.add_utf8(s, surrogate_pair_to_codepoint(c, c2), sink.buf);
+                Ok(end2)
+            }
+            // <xeu>. | <xeu>\n | <xeu><<EOF>>: one byte, or the end.
+            None => {
+                let match_end = (p + 1).min(s.len());
+                Err(self.yyerror("invalid Unicode surrogate pair", p, match_end))
+            }
+        }
+    }
+
+    /// `check_string_escape_warning` (scan.l L1423-L1448).
+    fn check_string_escape_warning(
+        &self,
+        c: u8,
+        start: usize,
+        esc: &mut Escapes,
+        sink: &mut Sink<'_>,
+    ) {
+        let (message, hint) = match c {
+            b'\'' => (
+                "nonstandard use of \\' in a string literal",
+                "Use '' to write quotes in strings, or use the escape string syntax (E'...').",
+            ),
+            b'\\' => (
+                "nonstandard use of \\\\ in a string literal",
+                "Use the escape string syntax for backslashes, e.g., E'\\\\'.",
+            ),
+            _ => return self.check_escape_warning(start, esc, sink),
+        };
+        self.escape_warning(message, hint, start, esc, sink);
+    }
+
+    /// `check_escape_warning` (scan.l L1450-L1460).
+    fn check_escape_warning(&self, start: usize, esc: &mut Escapes, sink: &mut Sink<'_>) {
+        self.escape_warning(
+            "nonstandard use of escape in a string literal",
+            "Use the escape string syntax for escapes, e.g., E'\\r\\n'.",
+            start,
+            esc,
+            sink,
+        );
+    }
+
+    /// The WARNING both functions raise, at most once per string, positioned
+    /// at the string start (`lexer_errposition()`).
+    fn escape_warning(
+        &self,
+        message: &str,
+        hint: &str,
+        start: usize,
+        esc: &mut Escapes,
+        sink: &mut Sink<'_>,
+    ) {
+        if esc.warn_on_first_escape && self.cfg.escape_string_warning {
+            sink.notices.push(Notice {
+                severity: Severity::Warning,
+                sqlstate: SqlState::NONSTANDARD_USE_OF_ESCAPE_CHARACTER,
+                message: message.into(),
+                detail: None,
+                hint: Some(hint.into()),
+                position: Some(start as u32),
+            });
+        }
+        esc.warn_on_first_escape = false;
     }
 }
 
-/// `unescape_single_char` (scan.l L1396-L1420): `b f n r t v` map to their
-/// control bytes; anything else maps to itself.
+/// The value of `digits` hex digits at `s[from..]`, if they are all there.
+fn hex_value(s: &[u8], from: usize, digits: usize) -> Option<u32> {
+    (from..from + digits).try_fold(0u32, |acc, i| {
+        let d = (*s.get(i)? as char).to_digit(16)?;
+        Some((acc << 4) | d)
+    })
+}
+
+/// `<xe,xeu>{xeunicodefail}` (scan.l L697-L705): 22025 at the escape, with
+/// no "at or near" text.
+fn xeunicodefail(pos: usize) -> crate::diag::PgError {
+    let mut err = error_at(
+        SqlState::INVALID_ESCAPE_SEQUENCE,
+        "invalid Unicode escape",
+        Some(pos as u32),
+    );
+    err.hint = Some("Unicode escapes must be \\uXXXX or \\UXXXXXXXX.".into());
+    err
+}
+
+/// `addlitchar` of a byte an escape produced, noting `saw_non_ascii` for a
+/// NUL or high-bit byte (scan.l L726-L736, and `unescape_single_char`).
+fn add_escaped_byte(s: &[u8], b: u8, lit: &mut Literal, esc: &mut Escapes, sink: &mut Sink<'_>) {
+    lit.add_byte(s, b, sink.buf);
+    if b == 0 || b >= 0x80 {
+        esc.saw_non_ascii = true;
+    }
+}
+
+/// `unescape_single_char` (scan.l L1397-L1421): `b f n r t v` map to their
+/// control bytes; anything else maps to itself. The C also sets
+/// `saw_non_ascii` for a NUL or high-bit byte; callers do that.
 pub(crate) fn unescape_single_char(c: u8) -> u8 {
-    unimplemented!("M2: unescape_single_char")
+    match c {
+        b'b' => 0x08,
+        b'f' => 0x0c,
+        b'n' => b'\n',
+        b'r' => b'\r',
+        b't' => b'\t',
+        b'v' => 0x0b,
+        _ => c,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_char_escapes() {
+        for (c, out) in [
+            (b'b', 8),
+            (b'f', 12),
+            (b'n', 10),
+            (b'r', 13),
+            (b't', 9),
+            (b'v', 11),
+            (b'a', b'a'),
+            (b'\\', b'\\'),
+            (b'\'', b'\''),
+            (b'x', b'x'),
+            (b'u', b'u'),
+            (b'\n', b'\n'),
+            (0xc3, 0xc3),
+        ] {
+            assert_eq!(unescape_single_char(c), out, "{c:#04x}");
+        }
+    }
 }
