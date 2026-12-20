@@ -2,9 +2,8 @@
 //! `tests/golden/README.md`): accept with statement spans (level L3), or the
 //! exact error (level L1).
 //!
-//! The well-formedness test runs today; the comparison is ignored until the
-//! parser builds trees (milestone M3). Run it with
-//! `cargo test -p pg-parser --test golden -- --include-ignored`.
+//! The trees themselves (level L2) are compared with the oracle's in
+//! `tests/parse_oracle.rs`.
 
 use pg_lexer::dump::{read_golden, write_error};
 use pg_parser::{ParseOptions, parse};
@@ -45,7 +44,6 @@ fn golden_file_is_well_formed() {
 }
 
 #[test]
-#[ignore = "M3: parser does not build trees yet"]
 fn parse_verdicts() {
     let mut failures = Vec::new();
     for case in read_golden(PARSE).expect("malformed golden file") {

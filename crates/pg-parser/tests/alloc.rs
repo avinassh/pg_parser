@@ -5,8 +5,8 @@
 //! its per-statement cost is a few bump allocations. The prototype measured
 //! arena reuse at about a quarter of parse time. To pass, every buffer a
 //! parse touches has to be recycled: the driver stacks, the arena
-//! (`Parser::recycle`), and `Cx`'s side vectors (`select_limits`,
-//! `key_actions`).
+//! (`Parser::recycle`), and `Cx`'s side vectors for gram.y's private
+//! structs (`runtime::gram_private::Buffers`).
 
 #[global_allocator]
 static ALLOC: alloc_count::Counting = alloc_count::Counting;
@@ -20,10 +20,11 @@ const BATCH: &[&str] = &[
     "UPDATE t SET a = a + 1 WHERE b IN (1, 2, 3) RETURNING *",
     "DELETE FROM t WHERE NOT (a IS NULL OR b BETWEEN 1 AND 2)",
     "CREATE TABLE \"T\" (id int PRIMARY KEY, r int REFERENCES s ON DELETE SET NULL (r))",
+    // psprintf("%s.%s", ..) formats in Cx::scratch.
+    "SET my.setting = 'on'",
 ];
 
 #[test]
-#[ignore = "M3: needs Parser::parse"]
 fn a_reused_parser_does_not_allocate_per_statement() {
     let opts = ParseOptions::default();
     let mut parser = Parser::new();

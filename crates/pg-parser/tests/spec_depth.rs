@@ -21,10 +21,10 @@
 //! through both `raw_parser` and the action-free automaton:
 //! `crates/pg-oracle/tests/depth.rs` checks them against the oracle.
 //!
-//! These tests go through [`parse`], so they wait for the lexer (M2) and the
-//! actions (M3). The driver alone already meets the same thresholds, texts
-//! and cursors on hand-tokenized input (`tests/driver.rs`), and Bison's own C
-//! parser agrees with it (`tests/driver_vs_yacc.rs`).
+//! These tests go through [`parse`]: the lexer, the driver and the
+//! actions. The driver alone meets the same thresholds, texts and cursors
+//! on hand-tokenized input (`tests/driver.rs`), and Bison's own C parser
+//! agrees with it (`tests/driver_vs_yacc.rs`).
 
 use pg_ast::walk;
 use pg_parser::{ParseOptions, SqlState, parse};
@@ -96,7 +96,6 @@ fn assert_exhausted(sql: &str, near: &str, cursor: i32) {
 }
 
 #[test]
-#[ignore = "M3: needs `parse`; tests/driver.rs checks the same on replayed tokens"]
 fn parentheses_exhaust_at_9994() {
     assert_accepts(&parens(9_993));
     assert_exhausted(&parens(9_994), ")", 10_003);
@@ -106,7 +105,6 @@ fn parentheses_exhaust_at_9994() {
 }
 
 #[test]
-#[ignore = "M3: needs `parse`; tests/driver.rs checks the same on replayed tokens"]
 fn not_exhausts_at_9996() {
     assert_accepts(&nots(9_995));
     assert_exhausted(&nots(9_996), "TRUE", 39_992);
@@ -114,7 +112,6 @@ fn not_exhausts_at_9996() {
 }
 
 #[test]
-#[ignore = "M3: needs `parse`; tests/driver.rs checks the same on replayed tokens"]
 fn minus_exhausts_at_9996() {
     assert_accepts(&minuses(9_995));
     assert_exhausted(&minuses(9_996), "1", 20_000);
@@ -129,7 +126,6 @@ fn minus_exhausts_at_9996() {
 /// a lower bound on `max_depth()` (it counts nodes and lists on the way
 /// down, so it is at least the nesting depth).
 #[test]
-#[ignore = "M3: needs the tree"]
 fn deep_trees_do_not_use_the_native_stack() {
     let handle = std::thread::Builder::new()
         .stack_size(256 * 1024)
