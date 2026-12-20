@@ -1,0 +1,12 @@
+[package]
+name = "pg-psql-split"
+description = "Splits psql scripts into submissions exactly as psql does (psqlscan.l), to build test corpora"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
