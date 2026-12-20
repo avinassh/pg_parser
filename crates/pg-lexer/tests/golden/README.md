@@ -9,10 +9,11 @@ the canonical dump format documented in `src/dump.rs` (`pg_lexer::dump`).
 | `base_yylex_core_cases.txt` | `base_yylex` (parser.c), inputs that exercise scan.l rules | `Filter` (`DumpLevel::Filtered`) | 57 |
 | `base_yylex_filter_cases.txt` | `base_yylex`, inputs that exercise the lookahead filter and UESCAPE | `Filter` | 31 |
 
-`tests/golden.rs` runs them (ignored until milestone M2):
+`tests/golden.rs` runs them against `Lexer` and `Filter`, as part of
+`cargo test --workspace`:
 
 ```bash
-cargo test -p pg-lexer --test golden -- --include-ignored
+cargo test -p pg-lexer --test golden
 ```
 
 ## File format
