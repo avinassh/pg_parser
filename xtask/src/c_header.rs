@@ -273,6 +273,13 @@ pub fn defines(file: &str, text: &str) -> Vec<Define> {
     defines_of_stripped(file, &strip_comments(text))
 }
 
+/// `text` with every `/* comment */` replaced by the newlines it held, as
+/// the script strips headers (L223-L234); for scanning gram.y and
+/// makefuncs.c for calls.
+pub fn without_comments(text: &str) -> String {
+    strip_comments(text).content
+}
+
 /// The text with comments blanked out, and the comments.
 struct Stripped {
     /// The file with every comment replaced by the newlines it contained
