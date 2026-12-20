@@ -129,7 +129,6 @@ root `Cargo.toml` and records it here. Expected:
 
 | Crate | Dependency | Milestone | For |
 |---|---|---|---|
-| pg-difftest | `serde`, `serde_json` | M1 | baselines |
 | fuzz (outside the workspace) | `libfuzzer-sys` | M2 | fuzz targets |
 
 The parser crates themselves (`pg-grammar-tables`, `pg-lexer`, `pg-ast`,
@@ -137,7 +136,9 @@ The parser crates themselves (`pg-grammar-tables`, `pg-lexer`, `pg-ast`,
 
 The table first listed `cc` for pg-oracle's build script. It needs none:
 the script drives PostgreSQL's own make and compiler (D27). It also listed
-`memchr` for pg-lexer, which does not use it either (D30).
+`memchr` for pg-lexer, which does not use it either (D30), and `serde` and
+`serde_json` for pg-difftest, which writes and reads its JSON lines itself
+(D40).
 
 ## D11. Rust names follow pg_query.rs's protobuf naming
 
@@ -364,7 +365,8 @@ a 64 MiB stack. On that thread it calls `set_stack_base()` and sets
 `max_stack_depth` to the server default of 2048 kB through its assign hook,
 and it records that value. `pg-difftest` and fuzzing run the oracle in a
 pool of subprocesses, so an oracle crash is reported as "not comparable"
-instead of ending the run. Once per pin, a sample of level-L1 verdicts
+instead of ending the run (D38 describes the pool,
+`crates/pg-difftest/src/pool.rs`). Once per pin, a sample of level-L1 verdicts
 (errors, cursors, details and hints, including the golden error cases, the
 depth thresholds and the multibyte cursor cases) is checked against a real
 server built from the same source.
@@ -995,3 +997,180 @@ C literally.
 
 **Revisit if** the writer has to be fast (it is test-only; turso does not
 print node text), or raw trees gain a `double` or `uint64` field.
+
+## D36. The corpus is what psql sends, checked against psql's own log
+
+**Decision.** `pg-difftest corpus` builds the regression corpus from
+`src/test/regress/sql` at the pin with `pg-psql-split`, which ports psql's
+scanner (`psqlscan.l`, `psqlscanslash.l`), its variables and their hooks,
+`\copy`, and `MainLoop`/`SendQuery` (`mainloop.c`, `common.c`). Each
+script is split under the variables and environment pg_regress gives
+psql (pg_regress_main.c L74-L84, pg_regress.c L734-L737), with fixed
+values where a real run puts the machine's own (`PG_ABS_SRCDIR` and the
+other paths become `/postgres/src/test/regress`, the connection variables
+fixed too), so the corpus is the same on every machine. One record per
+statement psql sends, keyed by the script's git blob id and the
+statement's ordinal, with its line, protocol (simple, extended, parse,
+describe), the settings psql ran it under, and notes.
+
+The splitter does not invent what only a server can tell:
+
+* a statement that uses a `\gset` result (or `ROW_COUNT` and the like)
+  keeps the reference as written, `:datoid`, with a note in its record.
+  Both parsers still get the same text; 155 of the baseline's 322 syntax
+  errors are such statements;
+* an `\if` on such a value takes the branch psql takes for the text as
+  written. At `\if :skip_test` that is the branch where the test applies,
+  so the corpus holds the 1,347 statements of collate.icu.utf8,
+  collate.linux.utf8, collate.windows.win1252, xml and numa that a server
+  without ICU, those locales, libxml or NUMA never sees;
+* statements psql makes up itself (the queries of `\d`, `\gexec` output,
+  `\lo_*` calls, the savepoints of `ON_ERROR_ROLLBACK`) are not in it.
+
+**Why.** docs/design.md asks for the corpus "split exactly as psql splits
+it", and pgtk's psql-faithful split found a grammar bug that a lenient
+split hid. The strongest evidence is psql itself: PostgreSQL 18.7's
+regression suite ran against a server with `log_statement = all`, and its
+log was aligned with the splitter's output. Of 51,936 submissions, 50,421
+were logged with the same text, 152 with a `\gset` value where the corpus
+keeps `:var`, 1,347 were not sent because the real run quit at `\if
+:skip_test`, and 16 were skipped by the server after an earlier error in
+the same pipeline. The server also logged 7,287 statements psql made up
+itself. Nothing else differed. `pg-psql-split`'s crate docs ("Checked
+against psql") say how to repeat the check.
+
+**Revisit if** a pin bump changes psql's scanner or main loop (repeat the
+log comparison), or a statement class needs the `\gset` values (the
+corpus could then take them from a recorded run).
+
+## D37. Corpora and baselines are rebuilt, and pinned by summaries in git
+
+**Decision.** The corpus (11.5 MB of JSON lines for the regression
+scripts) and the oracle's outcome for each statement (9.5 MB) are written
+under `target/pg-difftest/` and are not checked in. Each has a checked-in
+summary that pins it:
+
+* `crates/pg-difftest/corpus/pg18-regress.tsv`: the pin, each script's
+  blob id, its statements, those with notes and what the splitter did not
+  model, and the SHA-256 of the JSON lines;
+* `crates/pg-difftest/baselines/pg18-regress.tsv`: the pin, the corpus's
+  SHA-256, the counts of each verdict (accept, reject, not comparable,
+  node text not printable, with notices) and of each SQLSTATE, each
+  script's counts, and the SHA-256 of the outcomes.
+
+`corpus` and `baseline` rebuild everything and fail, printing the changed
+lines, unless the summary is the same; `--write` replaces it, and the
+commit says why (a new pin, a corpus bump, a change to the oracle). An
+outcome is one JSON line: the statement's blob id and ordinal, the
+verdict, the statement spans (L3) and the SHA-256 of
+`nodeToStringWithLocations` (L2) when accepted, the error (L1) when
+rejected, the NOTICEs and WARNINGs, `node_text_error` when outNode's stack
+check fails, and the reason when the oracle's process died.
+
+**Why.** Both files are deterministic and rebuild in about a second from
+the pinned tree and the oracle (release build: corpus 0.3 s, baseline
+0.7 s). Kept in git, 21 MB would be rewritten by every pin or corpus bump
+and would dwarf the code, while a reviewer reads a change better as counts
+per script and SQLSTATE; the digests catch any change the counts miss.
+This departs from docs/design.md, which puts the per-statement outcomes in
+git so that most pull requests can run without the oracle. Here a check
+against the baseline runs where the oracle is built: CI's `oracle` job,
+which caches the build per pin.
+
+**Revisit if** CI time without the oracle matters more than repository
+size: check the outcomes in compressed, or publish them as a CI artifact
+keyed by the summary's digest.
+
+## D38. The oracle pool: workers are pg-difftest itself, one statement per request
+
+**Decision.** This implements D22's pool (`crates/pg-difftest/src/pool.rs`).
+`pg-difftest` starts N copies of its own executable with the hidden
+command `oracle-worker` (N is the machine's available parallelism, or
+`--jobs N`). A request is one statement and one operation (`parse`,
+`lex`, `recognize` or `pin`, as in `pg_oracle`, with the scanner
+settings), sent as a length-prefixed binary message on the worker's
+stdin; the reply on stdout starts with `PGO1`. The worker calls
+`pg_oracle` on its 64 MiB oracle thread. When a worker dies, or breaks
+the protocol (then it is killed), the statement is "not comparable", with
+the reason ("was killed by signal 6 (SIGABRT)") and the tail of the
+worker's stderr, and the next request starts a new worker. `Pool::map`
+gives statements to workers in order and returns the results in the
+statements' order, so output does not depend on N. `baseline` and
+`recognizer-check` run on the pool and `check` (M3) will; `lexcheck`
+still calls the oracle in process (TODO(M1)).
+
+**Why.** A crash needs process isolation, and one statement per request
+limits it to that statement. Using the same binary leaves nothing else to
+build or find (`std::env::current_exe`). Results in statement order keep
+baselines reproducible: `baseline --jobs 1`, `--jobs 2` and the default 4
+write the same summary.
+
+`tests/pool.rs` sends decision D27's crash, `(SELECT 1 ORDER BY 1) ORDER
+BY 1+1+...+1` with 2,500,000 terms, between two plain statements, with one
+job: the worker aborts (SIGABRT from Rust's stack overflow handler, since
+`exprLocation` recurses without a stack check), the statement is not
+comparable, and the next statement is accepted by a new worker, in about
+1.2 s.
+
+## D39. `recognizer-check` replays the oracle's filtered tokens
+
+**Decision.** For each input, a pool worker runs `pg_oracle::lex(sql,
+Filtered, settings)` and `pg_oracle::recognize(sql, settings)`.
+`Parser::recognize` then reads the oracle's tokens (codes and spans; the
+values are dropped, since an automaton without actions does not read
+them), then its lexer error if there was one, then end of input. Both
+verdicts are compared as golden lines: `OK`, or severity, SQLSTATE,
+message, cursor, detail and hint. The input sets are the `INPUT` lines of
+every golden file; `crates/pg-difftest/inputs/recognizer.txt` (263
+statements for the grammar's corners); for eleven kinds of nesting the
+depth at which the stack is exhausted, found by bisection against the
+oracle, with the depths around it and 10,000, and a 1,000,000-term `+`
+chain; the regression corpus, each statement under its settings; and any
+psql script given as an argument. A difference fails the run; an input
+whose worker died is not comparable and does not. No known difference is
+needed.
+
+**Why.** M1's exit criterion is stated on the C lexer's tokens: it
+isolates the driver and the tables. Replaying a token list is sound
+because PostgreSQL's scanner takes nothing from the parser: what
+`base_yylex` returns on its k-th call depends only on the text and the
+three scanner settings, and both parsers stop asking for tokens at their
+first error. With 0 differences on 52,397 inputs (131
+golden, 263 chosen, 67 depth, 51,936 corpus), the depths at which the
+stack is exhausted are:
+
+| Nesting | Example | Levels |
+|---|---|---|
+| parentheses | `SELECT ((1))` | 9,994 |
+| `NOT` | `SELECT NOT NOT TRUE` | 9,996 |
+| unary minus | `SELECT - - 1` | 9,996 |
+| function calls | `SELECT f(f(1))` | 4,997 |
+| scalar subqueries | `SELECT (SELECT (SELECT 1))` | 3,330 |
+| parenthesized SELECT | `((SELECT 1))` | 9,990 |
+| `CASE` | `SELECT CASE WHEN TRUE THEN 1 END` | 2,000 |
+| `ARRAY` | `SELECT ARRAY[ARRAY[1]]` | 4,998 |
+| `ROW` | `SELECT ROW(ROW(1))` | 4,998 |
+| exponent | `SELECT 2 ^ (2 ^ (2))` | 3,332 |
+| `IN` lists | `SELECT 1 IN ((1))` | 9,991 |
+
+The automaton rejects 311 corpus statements where `raw_parser` rejects
+341: the other 30 fail in grammar actions (7 with 0A000, 4 with 22023, 19
+with 42601, such as "cannot use multiple ORDER BY clauses with WITHIN
+GROUP"), which no recognizer runs.
+
+**Left.** TODO(M2) in `check.rs`: replay `pg_lexer::Filter`'s tokens as
+well ("then on ours"). A throwaway run that did so found no difference on
+all 52,397 inputs.
+
+## D40. pg-difftest reads and writes JSON and computes digests itself
+
+**Decision.** pg-difftest has no dependencies (D10). `src/json.rs` writes
+and parses the JSON lines of corpora and baselines with explicit stacks,
+no recursion (rule 5; a test parses 200,000 levels of nesting on a 64 KiB
+thread). `src/hash.rs` computes SHA-1 for git blob ids and SHA-256 for
+the summaries' digests (FIPS 180-4), tested on the standard's vectors and
+on ids git itself gives.
+
+**Why.** serde and serde_json would have been the crate's only
+dependencies, for flat records it writes itself, and the workspace keeps
+building offline. The two modules are 878 lines with their tests.
