@@ -818,6 +818,17 @@ impl<'a, 'm> Fx<'a, 'm> {
     fn assign(&mut self, op: &str, lhs: &Expr, rhs: &Expr, stmt: bool) -> R<Val> {
         let place = self.place(lhs)?;
         let target = self.place_ty(&place)?;
+        // `x |= v` on an int stays a compound assignment (clippy's
+        // assign_op_pattern); the arithmetic ones wrap and cannot.
+        if matches!(op, "|" | "&" | "^") && matches!(target, Ty::Int(_)) && stmt {
+            if let Place::Local(rust, _) = &place {
+                let v = self.expr(rhs)?;
+                let v = self.conv(v, &target)?;
+                let rust = rust.clone();
+                self.line(format!("{rust} {op}= {};", bare(&v)));
+                return Ok(Val::new(rust, target));
+            }
+        }
         let value = if op.is_empty() {
             let v = match rhs {
                 // `a = b = v`: the inner assignment first.
@@ -1192,7 +1203,11 @@ impl<'a, 'm> Fx<'a, 'm> {
             "|" | "&" | "^" => format!("({ca} {op} {cb})"),
             // gcc shifts a signed int as its bits (`frameOptions << 1`).
             "<<" | ">>" => {
-                let method = if op == "<<" { "wrapping_shl" } else { "wrapping_shr" };
+                let method = if op == "<<" {
+                    "wrapping_shl"
+                } else {
+                    "wrapping_shr"
+                };
                 let by = match b_lit {
                     Some(n) => n.to_string(),
                     None => format!("{} as u32", paren(&cb)),

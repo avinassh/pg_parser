@@ -630,8 +630,8 @@ pub(crate) fn frame_extent_2246(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = nn(n1)?;
     let mut frame_options: i32 = cx.ast.get(tmp1).frame_options;
     let tmp2 = nn(n2)?;
-    frame_options = frame_options | cx.ast.get(tmp2).frame_options.wrapping_shl(1);
-    frame_options = frame_options | FRAMEOPTION_BETWEEN;
+    frame_options |= cx.ast.get(tmp2).frame_options.wrapping_shl(1);
+    frame_options |= FRAMEOPTION_BETWEEN;
     if (frame_options & FRAMEOPTION_START_UNBOUNDED_FOLLOWING) != 0 {
         return Err(cx.error(ERRCODE_WINDOWING_ERROR, "frame start cannot be UNBOUNDED FOLLOWING", None, None, rhs.loc(2)).into());
     }
