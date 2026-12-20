@@ -47,8 +47,9 @@
 //! | Value-stack slot ([`slot`]) | M1 | done, unit-tested; the debug tag is M3 |
 //! | LR driver ([`driver`]), [`Parser::recognize`], [`RawParseMode::mode_token`] | M1 | done; `tests/driver.rs`, and `tests/driver_vs_yacc.rs` against Bison's C parser |
 //! | Errors ([`errors`]): `syntax_error`, `memory_exhausted` | M1 | done |
-//! | Errors ([`errors`]): `action_error`, `parser_yyerror` | M3, M4 | stub |
-//! | Actions ([`actions`]), runtime helpers ([`runtime`]), context ([`context`]), [`parse`] | M3 | stub |
+//! | Errors ([`errors`]): `action_error`, `action_notice`, `parser_yyerror`, `out_of_memory` | M3, M4 | done, unit-tested; the coverage gate over the `// gram.y L<line>` tags is M4 |
+//! | Runtime helpers ([`runtime`]: makefuncs, gram.y's epilogue, `exprLocation`, backend helpers) and the services of [`context::Cx`] | M3 | done; unit tests on hand-built trees, and `tests/runtime_oracle.rs` (feature `oracle`) checks every error reachable from SQL against PostgreSQL. `runtime::gram_private`'s slot packing is the actions' |
+//! | Actions ([`actions`]), [`parse`] | M3 | stub |
 //! | Coverage counters ([`coverage`]) | M3 | stub |
 //! | [`ParseOutput::stmt_spans`], [`ParseOutput::max_depth`] | M3 | done, unit-tested on hand-built trees |
 //!
