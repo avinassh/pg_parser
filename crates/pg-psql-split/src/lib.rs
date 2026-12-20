@@ -42,6 +42,7 @@
 
 mod scan;
 mod slash;
+mod vars;
 
 /// What psql does with one piece of the script.
 #[derive(Clone, Debug, PartialEq, Eq)]
