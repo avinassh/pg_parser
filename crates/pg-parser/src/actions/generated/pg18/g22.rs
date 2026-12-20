@@ -971,9 +971,8 @@ pub(crate) fn plassign_target_2466(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //
 //     { «$$:str» = psprintf("$%d", «$1:ival»); }
 pub(crate) fn plassign_target_2467(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = format!("${}", rhs.ival(1));
-    let tmp2 = cx.push_str(&tmp1)?;
-    let yyval = Slot::str(Some(tmp2));
+    let tmp1 = cx.push_fmt(format_args!("${}", rhs.ival(1)))?;
+    let yyval = Slot::str(Some(tmp1));
     Ok(yyval)
 }
 
