@@ -30,7 +30,9 @@
 //!
 //! * **M1** recognizer: [`driver`] + generated tables accept/reject exactly
 //!   like PostgreSQL, using tokens replayed from the C lexer
-//!   ([`Parser::recognize`]).
+//!   ([`Parser::recognize`]). The driver is done and agrees with Bison's own
+//!   C parser; the check against PostgreSQL on the corpus
+//!   (`pg-difftest recognizer-check`) waits for the oracle.
 //! * **M2** the Rust lexer replaces the replayed tokens.
 //! * **M3** actions and the tree, class by class (L2/L3).
 //! * **M4** errors and notices (L1).
@@ -41,8 +43,9 @@
 //! | Part | Milestone | State |
 //! |---|---|---|
 //! | Value-stack slot ([`slot`]) | M1 | done, unit-tested; the debug tag is M3 |
-//! | LR driver ([`driver`]), [`Parser::recognize`] | M1 | stub |
-//! | Errors ([`errors`]) | M1, M4 | stub |
+//! | LR driver ([`driver`]), [`Parser::recognize`], [`RawParseMode::mode_token`] | M1 | done; `tests/driver.rs`, and `tests/driver_vs_yacc.rs` against Bison's C parser |
+//! | Errors ([`errors`]): `syntax_error`, `memory_exhausted` | M1 | done |
+//! | Errors ([`errors`]): `action_error`, `parser_yyerror` | M3, M4 | stub |
 //! | Actions ([`actions`]), runtime helpers ([`runtime`]), context ([`context`]), [`parse`] | M3 | stub |
 //! | Coverage counters ([`coverage`]) | M3 | stub |
 //!
@@ -97,12 +100,18 @@ pub enum RawParseMode {
 }
 
 impl RawParseMode {
-    /// The token `raw_parser` injects (parser.c L42-L90), or `None` for
+    /// The token `raw_parser` injects (parser.c L53-L68), or `None` for
     /// [`RawParseMode::Default`].
     pub fn mode_token(self) -> Option<TokenCode> {
-        // TODO(M1): map to `pg_grammar_tables::active::tok::MODE_TYPE_NAME`
-        // etc. once tokens are generated.
-        unimplemented!("M1: RawParseMode::mode_token")
+        use pg_grammar_tables::active::tok;
+        match self {
+            RawParseMode::Default => None,
+            RawParseMode::TypeName => Some(tok::MODE_TYPE_NAME),
+            RawParseMode::PlpgsqlExpr => Some(tok::MODE_PLPGSQL_EXPR),
+            RawParseMode::PlpgsqlAssign1 => Some(tok::MODE_PLPGSQL_ASSIGN1),
+            RawParseMode::PlpgsqlAssign2 => Some(tok::MODE_PLPGSQL_ASSIGN2),
+            RawParseMode::PlpgsqlAssign3 => Some(tok::MODE_PLPGSQL_ASSIGN3),
+        }
     }
 }
 
@@ -209,8 +218,12 @@ impl Parser {
     /// verdicts with the oracle's yacc-noact build (`pg-oracle`, recognizer
     /// mode), not with real PostgreSQL.
     pub fn recognize(&mut self, tokens: &mut dyn TokenSource) -> Result<(), PgError> {
-        // TODO(M1): `driver::parse` with `driver::Recognizer`.
-        unimplemented!("M1: Parser::recognize")
+        driver::parse::<pg_grammar_tables::active::Pg18, _, _>(
+            &mut self.stacks,
+            tokens,
+            &mut driver::Recognizer::default(),
+        )
+        .map_err(|e| *e)
     }
 }
 
