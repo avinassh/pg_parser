@@ -80,9 +80,11 @@
 //! Without the `oracle` feature, `--check` runs our driver over every
 //! sentence and compares its verdict and reductions with the plan's. With
 //! it, the sentences also go through the oracle (`validate` module docs):
-//! the run fails if any sentence lexes to other tokens than intended, or
-//! if the oracle and our driver disagree; errors that actions raise for
-//! accepted sentences are counted and listed, not failures.
+//! the run fails if any sentence lexes to other tokens than intended, if
+//! the oracle and our driver disagree on a verdict, or if, where both
+//! reject, their errors differ (SQLSTATE, message, detail, hint or
+//! cursor); errors that actions raise for accepted sentences are counted
+//! and listed, not failures.
 //!
 //! What is left: token-level mutation of corpus statements (swapping
 //! keywords across the four keyword categories), which belongs with the
@@ -356,6 +358,14 @@ fn describe(
             );
         }
     }
+    if oracle {
+        let _ = writeln!(
+            out,
+            "  rejected by both: our driver's error equals the recognizer's for {} of {}",
+            report.errors_compared - report.error_mismatch.len(),
+            report.errors_compared
+        );
+    }
     let unreduced = validate::unreduced(a, report);
     let _ = writeln!(
         out,
@@ -372,6 +382,7 @@ fn describe(
         ("recognizer disagrees", &report.recognizer_mismatch),
         ("raw_parser disagrees", &report.parse_mismatch),
         ("driver disagrees", &report.driver_mismatch),
+        ("errors differ", &report.error_mismatch),
     ];
     for (what, list) in lists {
         if list.is_empty() {
