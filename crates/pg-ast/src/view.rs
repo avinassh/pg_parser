@@ -1,40 +1,157 @@
-//! `NodeRef`: the borrow-based view turso's translator will consume.
+//! The view turso's translator reads trees through: [`NodeRef`], [`View`]
+//! and [`ListRef`] (milestone M6; `docs/design.md`, last part of "The flat
+//! AST").
 //!
-//! Milestone **M6** (`docs/design.md`, last part of "The flat AST"). turso's
-//! translator (`postgres/parser/translator.rs` in tursodatabase/turso, about
-//! 18k lines) matches on pg_query.rs's protobuf enum, e.g.
-//! `Some(NodeEnum::AExpr(e))`, and reads snake_case fields. The generated view
-//! mirrors that surface so the port is mostly a codemod:
+//! turso's translator (`postgres/parser/translator.rs` in
+//! tursodatabase/turso, about 18k lines) and nine other files of its parser
+//! crate read pg_query.rs's protobuf tree: they match on `NodeEnum` and
+//! `NodeRef`, e.g. `Some(NodeEnum::AExpr(e))`, and read snake_case fields.
+//! The view uses the same names (decision D11): the variants of [`NodeRef`]
+//! are `NodeEnum`'s, and a field's accessor is named as pg_query.rs names
+//! the field, so that the port is mostly mechanical:
 //!
-//! ```ignore
-//! match ast.view(id) {
-//!     NodeRef::AExpr(e) => { let op = e.name(); let l = e.lexpr(); ... }
-//!     NodeRef::ColumnRef(c) => { for f in c.fields() { ... } }
-//!     _ => ...
-//! }
+//! ```
+//! use pg_ast::view::NodeRef;
+//! use pg_ast::{Ast, ColumnRef, Loc, PgString};
+//!
+//! // `t.a`, built by hand here; the parser builds the same.
+//! let mut ast = Ast::new("SELECT t.a");
+//! let (t, a) = (ast.strs_mut().intern("t"), ast.strs_mut().intern("a"));
+//! let t = ast.alloc(PgString { sval: t }).node();
+//! let a = ast.alloc(PgString { sval: a }).node();
+//! let fields = ast.lists_mut().list_make(&[Some(t), Some(a)]);
+//! let column = ast.alloc(ColumnRef { fields, location: Loc(7) }).node();
+//!
+//! // pg_query.rs: `Some(NodeEnum::ColumnRef(c))`, `c.fields`, `n.node`,
+//! // `Some(NodeEnum::String(s))`, `s.sval`, `c.location`.
+//! let Some(NodeRef::ColumnRef(c)) = ast.view(column) else { panic!() };
+//! let names: Vec<&str> = c
+//!     .fields()
+//!     .iter()
+//!     .filter_map(|n| match n {
+//!         Some(NodeRef::String(s)) => Some(s.sval()),
+//!         _ => None,
+//!     })
+//!     .collect();
+//! assert_eq!(names, ["t", "a"]);
+//! assert_eq!(c.location(), 7);
 //! ```
 //!
-//! * `View<'a, T>` wraps `(&'a Ast, Id<T>)`; its generated accessors return
-//!   `Option<NodeRef<'a>>` for node fields, `ListRef<'a>` (an iterator of
-//!   `NodeRef<'a>`) for lists, `Option<&'a str>` for strings, and plain
-//!   values otherwise.
-//! * The storage layout stays private: changing the arena never touches
-//!   turso.
-//! * Enum integers must be re-checked against PostgreSQL's C values (turso
-//!   may compare them numerically today).
+//! ## What an accessor returns
 //!
-//! TODO(M6): generate `NodeRef`/`View` accessors (`generated/pg18/view.rs`)
-//! and list the ~54 variants turso uses today in a compatibility test.
+//! The accessors are generated (`generated/pg18/view.rs`), one per field
+//! of every node type, except for the value nodes, `A_Const` and `List`,
+//! whose accessors are written below. Each returns:
+//!
+//! | C field | pg_query.rs | here |
+//! |---|---|---|
+//! | `Node *`, or a pointer to an abstract type (`Expr *`) | `Option<Box<Node>>`, then `.node` | `Option<NodeRef<'a>>` |
+//! | `T *` for a node type `T` (`RangeVar *relation`) | `Option<Box<T>>` | `Option<View<'a, T>>` |
+//! | `List *` | `Vec<Node>` | [`ListRef<'a>`], whose elements are `Option<NodeRef<'a>>` |
+//! | `char *` | `String`, `""` for NULL | `Option<&'a str>` |
+//! | `ParseLoc` | `i32` | `i32` |
+//! | `bool`, `int`, `int16`, ... | the same | the same |
+//! | `char` (`RangeVar.relpersistence`) | `String` of one character, `""` for `'\0'` | `u8` |
+//! | a C enum (`SetOperation op`) | `i32`; the getter `op()` gives the protobuf enum | the enum, with C's values: `op()` |
+//! | `A_Const`'s value | `Option<a_const::Val>`, holding value nodes | `Option<a_const::Val<'a>>`, holding the values |
+//! | the supertype (`CreateForeignTableStmt.base`) | `Option<CreateStmt>` | `&'a CreateStmt` |
+//!
+//! A `View` reads nodes, lists and strings of its own [`Ast`] and nothing
+//! else. The arena's layout stays private ([`crate::BigNodes`], the list
+//! pool's slices, the string heap's spans), so changing it never touches
+//! code that reads through the view.
+//!
+//! ## NULL list elements
+//!
+//! A C list cell can hold NULL (decision D33): `SELECT DISTINCT` has a
+//! `distinctClause` of one NULL, and pg_query.rs has `Node { node: None }`
+//! there. A [`ListRef`]'s element is therefore an `Option<NodeRef<'a>>`,
+//! `None` exactly where pg_query.rs has `node: None`: [`ListRef::len`] is
+//! `list_length` and counts it, [`ListRef::iter`] yields it, and
+//! [`ListRef::get`], [`ListRef::first`] and [`ListRef::last`] return
+//! `Option<Option<NodeRef>>`, as `Vec<Node>::get` and then `.node` do.
+//! `.iter().flatten()` skips NULLs, which is right for a search and wrong
+//! wherever a position or the length means something:
+//!
+//! ```text
+//! SELECT DISTINCT a   distinct_clause() = [None]            len 1
+//! SELECT DISTINCT ON  distinct_clause() = [Some(ColumnRef)] len 1
+//! SELECT a            distinct_clause() = []                len 0
+//! ```
+//!
+//! ## Enums
+//!
+//! An enum accessor returns the generated enum, whose discriminants are
+//! PostgreSQL's C values (decision D28; `tests/enum_values.rs` compares
+//! every one with what a C compiler makes of the headers). pg_query.rs's
+//! protobuf enums number the enumerators from 1 in declaration order,
+//! after an `UNDEFINED = 0`, so they differ: C's `SETOP_NONE` is 0,
+//! protobuf's `SetopNone` is 1. What that changes for code that reads
+//! them:
+//!
+//! * a comparison through the enum, `x.op == SetOperation::SetopNone as
+//!   i32` or `x.op() == SetOperation::SetopNone`, becomes
+//!   `x.op() == SetOperation::SetopNone`; `E::try_from(x.field)` becomes
+//!   `x.field()`, which cannot fail;
+//! * the protobuf-only `Undefined` variants are gone, except where C has
+//!   no enumerator with value 0 (`PartitionStrategy`,
+//!   `FunctionParameterMode`), and so are libpg_query's own additions:
+//!   `LimitOption::Default` (`LIMIT_OPTION_DEFAULT`, "no limit present") is
+//!   not PostgreSQL's; a `SelectStmt` without `LIMIT` has
+//!   `LimitOption::Count`, which is 0, so whether there is a limit is
+//!   whether `limit_count()` or `limit_offset()` is `Some`;
+//! * `x.op() as i32` is C's value, not the protobuf number: only code that
+//!   prints or stores the number sees a difference.
+//!
+//! ## Building trees
+//!
+//! The view only reads. To build or change a tree, allocate with
+//! [`Ast::alloc`], copy with [`Ast::copy_subtree`] and change a node with
+//! [`Ast::get_mut`], using the ids the view gives ([`View::id`],
+//! [`NodeRef::id`], [`ListRef::id`]); then read the result through the view
+//! again.
+//!
+//! ## No panics, no recursion
+//!
+//! Nothing here panics on any tree: an id that does not name a node of the
+//! tree (one from another tree, or made up), a list or a string that the
+//! tree does not have, reads as absent (`None`, an empty list, an empty
+//! string). [`NodeRef::descendants`] walks a subtree with an explicit
+//! stack, so a million-level chain such as `1 + 1 + ... + 1` needs no
+//! native stack (decision D21); code that reads a tree through the view
+//! has to do the same.
+//!
+//! ## Text instead of deparse
+//!
+//! turso turns parts of a tree back into SQL with pg_query.rs's `deparse`
+//! in three places. None of them needs a deparser: the text is in the
+//! source, found with the statement's span, pg-lexer's tokens and node
+//! locations. pg-parser's `tests/turso_slices.rs` does each one that way.
+//!
+//! TODO(M6): what turso reads besides the tree: its statements as views
+//! (`ParseOutput` in pg-parser; `ListRef::new(&out.ast, out.stmts)` today)
+//! and a whole input's tokens with their keyword categories (pg-lexer), for
+//! its `scan` sites (decision D20).
 
-use std::marker::PhantomData;
+use std::fmt;
+use std::iter::FusedIterator;
 
+use crate::NodeKind;
 use crate::ast::Ast;
-use crate::ids::Id;
+use crate::ids::{Id, ListId, NodeId, StrId};
+use crate::values::{AConst, BitString, Boolean, Float, Integer, List, PgString, Value};
+use crate::walk::{Child, for_each_child};
 
-/// A typed node plus the arena it lives in.
+pub use crate::NodeRef;
+
+/// A node of type `T`, read through its [`Ast`]: C's `T *`, for reading.
+///
+/// It is `Copy` and borrows the tree; the accessors for `T`'s fields are
+/// generated (module docs, "What an accessor returns").
 pub struct View<'a, T> {
-    pub ast: &'a Ast,
-    pub id: Id<T>,
+    ast: &'a Ast,
+    id: Id<T>,
+    node: &'a T,
 }
 
 impl<T> Clone for View<'_, T> {
@@ -44,9 +161,599 @@ impl<T> Clone for View<'_, T> {
 }
 impl<T> Copy for View<'_, T> {}
 
-/// One variant per node type, each holding a [`View`].
-#[non_exhaustive]
-pub enum NodeRef<'a> {
-    /// PLACEHOLDER(M6): removed when the generator emits the real variants.
-    Placeholder(PhantomData<&'a ()>),
+impl<'a, T> View<'a, T> {
+    /// A view of `node`, which is the node `id` of `ast`. Only the arena's
+    /// lookups make one, so `id` always names a `T`.
+    pub(crate) fn from_parts(ast: &'a Ast, id: NodeId, node: &'a T) -> Self {
+        View {
+            ast,
+            id: Id::new_unchecked(id),
+            node,
+        }
+    }
+
+    /// The tree the node is in.
+    pub fn ast(self) -> &'a Ast {
+        self.ast
+    }
+
+    /// The node's id, for [`Ast::get_mut`] and friends.
+    pub fn id(self) -> Id<T> {
+        self.id
+    }
+
+    /// The stored struct, for the generated accessors.
+    pub(crate) fn raw(self) -> &'a T {
+        self.node
+    }
+}
+
+impl<'a, T: NodeKind> View<'a, T> {
+    /// The node `id` of `ast`; `None` if `ast` has no node `id` of type `T`
+    /// (an id from another tree).
+    pub fn new(ast: &'a Ast, id: Id<T>) -> Option<Self> {
+        let node = T::get(ast.try_node(id.node())?, ast.big())?;
+        Some(View::from_parts(ast, id.node(), node))
+    }
+}
+
+impl<T> fmt::Debug for View<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let name = std::any::type_name::<T>();
+        let name = name.rsplit("::").next().unwrap_or(name);
+        write!(f, "View<{name}>({:?})", self.id)
+    }
+}
+
+impl Ast {
+    /// The node `id`, through the view; `None` if this tree has no node
+    /// `id`.
+    pub fn view(&self, id: NodeId) -> Option<NodeRef<'_>> {
+        NodeRef::new(self, id)
+    }
+}
+
+/// A `List *` field, read through its [`Ast`]: C's `List *`, for reading.
+/// NIL is the empty list.
+///
+/// Its elements are `Option<NodeRef<'a>>`: `None` is a NULL element (module
+/// docs, "NULL list elements").
+#[derive(Clone, Copy)]
+pub struct ListRef<'a> {
+    ast: &'a Ast,
+    id: ListId,
+    items: &'a [Option<NodeId>],
+}
+
+impl<'a> ListRef<'a> {
+    /// The list `id` of `ast`; empty for NIL, and for a list `ast` does not
+    /// have.
+    pub fn new(ast: &'a Ast, id: ListId) -> Self {
+        let items = ast.lists().try_items(id).unwrap_or(&[]);
+        ListRef { ast, id, items }
+    }
+
+    /// The list's id, for [`crate::ListPool`]'s `lappend` and friends.
+    pub fn id(self) -> ListId {
+        self.id
+    }
+
+    /// `list_length(list)`: NULL elements count.
+    pub fn len(self) -> usize {
+        self.items.len()
+    }
+
+    /// `list == NIL`.
+    pub fn is_empty(self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Element `i`: `None` past the end, `Some(None)` for a NULL element.
+    pub fn get(self, i: usize) -> Option<Option<NodeRef<'a>>> {
+        self.items.get(i).map(|&e| node_ref(self.ast, e))
+    }
+
+    /// `linitial(list)`, as [`ListRef::get`] gives it.
+    pub fn first(self) -> Option<Option<NodeRef<'a>>> {
+        self.get(0)
+    }
+
+    /// `llast(list)`, as [`ListRef::get`] gives it.
+    pub fn last(self) -> Option<Option<NodeRef<'a>>> {
+        self.items.last().map(|&e| node_ref(self.ast, e))
+    }
+
+    /// The elements in order, `None` for a NULL element.
+    pub fn iter(self) -> ListIter<'a> {
+        ListIter {
+            ast: self.ast,
+            items: self.items.iter(),
+        }
+    }
+
+    /// The elements' ids, `None` for a NULL element.
+    pub fn ids(self) -> &'a [Option<NodeId>] {
+        self.items
+    }
+}
+
+impl fmt::Debug for ListRef<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.items).finish()
+    }
+}
+
+impl<'a> IntoIterator for ListRef<'a> {
+    type Item = Option<NodeRef<'a>>;
+    type IntoIter = ListIter<'a>;
+
+    fn into_iter(self) -> ListIter<'a> {
+        self.iter()
+    }
+}
+
+/// The elements of a [`ListRef`], in order; `None` for a NULL element.
+#[derive(Clone)]
+pub struct ListIter<'a> {
+    ast: &'a Ast,
+    items: std::slice::Iter<'a, Option<NodeId>>,
+}
+
+impl fmt::Debug for ListIter<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.items.as_slice()).finish()
+    }
+}
+
+impl<'a> Iterator for ListIter<'a> {
+    type Item = Option<NodeRef<'a>>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.items.next().map(|&e| node_ref(self.ast, e))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.items.size_hint()
+    }
+}
+
+impl DoubleEndedIterator for ListIter<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        self.items.next_back().map(|&e| node_ref(self.ast, e))
+    }
+}
+
+impl ExactSizeIterator for ListIter<'_> {}
+impl FusedIterator for ListIter<'_> {}
+
+impl<'a> NodeRef<'a> {
+    /// The node and every node below it, parent before children, children
+    /// in C field order and list elements in order, with an explicit
+    /// stack: [`crate::walk::preorder`] as an iterator. NULL list elements
+    /// are skipped, and a node reachable twice is visited twice.
+    ///
+    /// pg_query.rs's `nodes()` differs: it goes breadth first, through a
+    /// chosen subset of each type's fields, and gives the depth and a
+    /// context with each node. To search a subtree for a node type, either
+    /// does; to take the statement a parse gave, read its statement list.
+    pub fn descendants(self) -> Descendants<'a> {
+        Descendants {
+            ast: self.ast(),
+            stack: vec![self.id()],
+        }
+    }
+}
+
+/// The iterator [`NodeRef::descendants`] returns.
+#[derive(Clone)]
+pub struct Descendants<'a> {
+    ast: &'a Ast,
+    /// Nodes still to visit, the next one last.
+    stack: Vec<NodeId>,
+}
+
+impl fmt::Debug for Descendants<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Descendants")
+            .field("stack", &self.stack)
+            .finish()
+    }
+}
+
+impl<'a> Iterator for Descendants<'a> {
+    type Item = NodeRef<'a>;
+
+    fn next(&mut self) -> Option<NodeRef<'a>> {
+        let ast = self.ast;
+        while let Some(id) = self.stack.pop() {
+            // Only ids that name a node get their children read.
+            let Some(node) = NodeRef::new(ast, id) else {
+                continue;
+            };
+            let start = self.stack.len();
+            let stack = &mut self.stack;
+            for_each_child(ast, id, &mut |c| match c {
+                Child::Node(n) => stack.push(n),
+                Child::List(l) => {
+                    let items = ast.lists().try_items(l).unwrap_or(&[]);
+                    stack.extend(items.iter().flatten());
+                }
+            });
+            self.stack[start..].reverse();
+            return Some(node);
+        }
+        None
+    }
+}
+
+impl FusedIterator for Descendants<'_> {}
+
+/// A `Node *` field.
+pub(crate) fn node_ref(ast: &Ast, id: Option<NodeId>) -> Option<NodeRef<'_>> {
+    NodeRef::new(ast, id?)
+}
+
+/// A `T *` field.
+pub(crate) fn node_view<T: NodeKind>(ast: &Ast, id: Option<Id<T>>) -> Option<View<'_, T>> {
+    View::new(ast, id?)
+}
+
+/// A `char *` field.
+pub(crate) fn str_of(ast: &Ast, id: Option<StrId>) -> Option<&str> {
+    ast.strs().try_get(id?)
+}
+
+/// A string C never leaves NULL; empty if the tree does not have it.
+fn text(ast: &Ast, id: StrId) -> &str {
+    ast.strs().try_get(id).unwrap_or_default()
+}
+
+/// `List`: a `List *` stored where C has a `Node *`.
+impl<'a> View<'a, List> {
+    /// The elements (pg_query.rs: `List.items`).
+    pub fn items(self) -> ListRef<'a> {
+        ListRef::new(self.ast, self.node.items)
+    }
+}
+
+/// `Integer`.
+impl View<'_, Integer> {
+    /// `int ival`.
+    pub fn ival(self) -> i32 {
+        self.node.ival
+    }
+}
+
+/// `Float`.
+impl<'a> View<'a, Float> {
+    /// `char *fval`: the literal as written (C never leaves it NULL).
+    pub fn fval(self) -> &'a str {
+        text(self.ast, self.node.fval)
+    }
+}
+
+/// `Boolean`.
+impl View<'_, Boolean> {
+    /// `bool boolval`.
+    pub fn boolval(self) -> bool {
+        self.node.boolval
+    }
+}
+
+/// `String` (pg_query.rs's `String` message, `NodeRef::String`).
+impl<'a> View<'a, PgString> {
+    /// `char *sval` (C never leaves it NULL).
+    pub fn sval(self) -> &'a str {
+        text(self.ast, self.node.sval)
+    }
+}
+
+/// `BitString`.
+impl<'a> View<'a, BitString> {
+    /// `char *bsval`: `b` or `x`, then the digits (C never leaves it
+    /// NULL).
+    pub fn bsval(self) -> &'a str {
+        text(self.ast, self.node.bsval)
+    }
+}
+
+/// `A_Const`'s value, as pg_query.rs's `protobuf::a_const` has it.
+pub mod a_const {
+    /// The value of an `A_Const`: C's `union ValUnion val`, read. Where
+    /// pg_query.rs's variants hold value messages (`Ival(Integer)`, read
+    /// as `i.ival`), these hold the values.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub enum Val<'a> {
+        /// `Integer`.
+        Ival(i32),
+        /// `Float`: the literal as written.
+        Fval(&'a str),
+        /// `Boolean`.
+        Boolval(bool),
+        /// `String`.
+        Sval(&'a str),
+        /// `BitString`.
+        Bsval(&'a str),
+    }
+}
+
+/// `A_Const`.
+impl<'a> View<'a, AConst> {
+    /// The value; `None` for `NULL` (`isnull`).
+    pub fn val(self) -> Option<a_const::Val<'a>> {
+        let ast = self.ast;
+        Some(match self.node.val? {
+            Value::Integer(v) => a_const::Val::Ival(v.ival),
+            Value::Float(v) => a_const::Val::Fval(text(ast, v.fval)),
+            Value::Boolean(v) => a_const::Val::Boolval(v.boolval),
+            Value::String(v) => a_const::Val::Sval(text(ast, v.sval)),
+            Value::BitString(v) => a_const::Val::Bsval(text(ast, v.bsval)),
+        })
+    }
+
+    /// `bool isnull`: the constant is `NULL`.
+    pub fn isnull(self) -> bool {
+        self.node.isnull()
+    }
+
+    /// `ParseLoc location`.
+    pub fn location(self) -> i32 {
+        self.node.location.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AExpr, AExprKind, ColumnRef, Loc, NodeTag, RangeVar, ResTarget, SelectStmt};
+
+    /// `SELECT DISTINCT t.a + 1 FROM s.t`, built as gram.y builds it.
+    fn select(ast: &mut Ast) -> Id<SelectStmt> {
+        let t = ast.strs_mut().intern("t");
+        let a = ast.strs_mut().intern("a");
+        let s = ast.strs_mut().intern("s");
+        let plus = ast.strs_mut().intern("+");
+        let t_node = ast.alloc(PgString { sval: t }).node();
+        let a_node = ast.alloc(PgString { sval: a }).node();
+        let fields = ast.lists_mut().list_make(&[Some(t_node), Some(a_node)]);
+        let col = ast.alloc(ColumnRef {
+            fields,
+            location: Loc(16),
+        });
+        let one = ast.alloc(AConst {
+            val: Some(Value::Integer(Integer { ival: 1 })),
+            location: Loc(22),
+        });
+        let op = ast.alloc(PgString { sval: plus }).node();
+        let name = ast.lists_mut().list_make(&[Some(op)]);
+        let sum = ast.alloc(AExpr {
+            kind: AExprKind::AexprOp,
+            name,
+            lexpr: Some(col.node()),
+            rexpr: Some(one.node()),
+            location: Loc(20),
+            ..AExpr::default()
+        });
+        let target = ast.alloc(ResTarget {
+            val: Some(sum.node()),
+            location: Loc(16),
+            ..ResTarget::default()
+        });
+        let target_list = ast.lists_mut().list_make(&[Some(target.node())]);
+        let rel = ast.alloc(RangeVar {
+            schemaname: Some(s),
+            relname: Some(t),
+            inh: true,
+            relpersistence: b'p',
+            location: Loc(29),
+            ..RangeVar::default()
+        });
+        let from_clause = ast.lists_mut().list_make(&[Some(rel.node())]);
+        let distinct_clause = ast.lists_mut().list_make(&[None]);
+        ast.alloc(SelectStmt {
+            distinct_clause,
+            target_list,
+            from_clause,
+            ..SelectStmt::default()
+        })
+    }
+
+    #[test]
+    fn accessors_read_fields_values_and_lists() {
+        let mut ast = Ast::new("SELECT DISTINCT t.a + 1 FROM s.t");
+        let id = select(&mut ast);
+        let s = View::new(&ast, id).unwrap();
+        assert_eq!(s.id(), id);
+        assert_eq!(NodeRef::from(s).tag(), NodeTag::SelectStmt);
+        assert_eq!(s.op(), crate::SetOperation::SetopNone);
+        assert_eq!(s.limit_option(), crate::LimitOption::Count);
+        assert!(s.where_clause().is_none());
+        assert_eq!(s.distinct_clause().len(), 1);
+        assert!(s.distinct_clause().first().unwrap().is_none());
+
+        let Some(Some(NodeRef::ResTarget(target))) = s.target_list().first() else {
+            panic!("a ResTarget");
+        };
+        assert_eq!(target.name(), None);
+        let Some(NodeRef::AExpr(sum)) = target.val() else {
+            panic!("an A_Expr");
+        };
+        assert_eq!(sum.kind(), AExprKind::AexprOp);
+        assert_eq!(sum.location(), 20);
+        let Some(Some(NodeRef::String(op))) = sum.name().first() else {
+            panic!("an operator name");
+        };
+        assert_eq!(op.sval(), "+");
+        let Some(NodeRef::ColumnRef(col)) = sum.lexpr() else {
+            panic!("a ColumnRef");
+        };
+        let names: Vec<_> = col
+            .fields()
+            .iter()
+            .flatten()
+            .filter_map(|f| match f {
+                NodeRef::String(s) => Some(s.sval()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(names, ["t", "a"]);
+        let Some(NodeRef::AConst(one)) = sum.rexpr() else {
+            panic!("an A_Const");
+        };
+        assert_eq!(one.val(), Some(a_const::Val::Ival(1)));
+        assert!(!one.isnull());
+
+        let Some(Some(NodeRef::RangeVar(rel))) = s.from_clause().last() else {
+            panic!("a RangeVar");
+        };
+        assert_eq!(rel.schemaname(), Some("s"));
+        assert_eq!(rel.relname(), Some("t"));
+        assert_eq!(rel.catalogname(), None);
+        assert_eq!(rel.relpersistence(), b'p');
+        assert!(rel.inh());
+        assert!(rel.alias().is_none());
+    }
+
+    #[test]
+    fn descendants_go_depth_first_and_skip_null_elements() {
+        let mut ast = Ast::new("SELECT DISTINCT t.a + 1 FROM s.t");
+        let id = select(&mut ast);
+        let root = ast.view(id.node()).unwrap();
+        let tags: Vec<NodeTag> = root.descendants().map(NodeRef::tag).collect();
+        assert_eq!(
+            tags,
+            [
+                NodeTag::SelectStmt,
+                NodeTag::ResTarget,
+                NodeTag::AExpr,
+                NodeTag::String,
+                NodeTag::ColumnRef,
+                NodeTag::String,
+                NodeTag::String,
+                NodeTag::AConst,
+                NodeTag::RangeVar,
+            ]
+        );
+        let mut ids = Vec::new();
+        crate::walk::preorder(&ast, id.node(), &mut |n| ids.push(n));
+        let ours: Vec<NodeId> = root.descendants().map(NodeRef::id).collect();
+        assert_eq!(ours, ids);
+    }
+
+    #[test]
+    fn ids_the_tree_does_not_have_read_as_absent() {
+        let mut ast = Ast::new("SELECT 1");
+        let id = select(&mut ast);
+        let other = Ast::new("");
+        assert!(other.view(id.node()).is_none());
+        assert!(View::new(&other, id).is_none());
+        let made_up = NodeId::from_index(1 << 20);
+        assert!(ast.view(made_up).is_none());
+        // `View::new` checks the type, too.
+        assert!(View::new(&ast, Id::<RangeVar>::new_unchecked(id.node())).is_none());
+        let list = ListRef::new(&ast, ListId::from_raw(1 << 20));
+        assert!(list.is_empty());
+        assert!(list.first().is_none());
+        assert_eq!(str_of(&ast, StrId::from_raw(1 << 20)), None);
+        assert_eq!(text(&ast, StrId::from_raw(1 << 20).unwrap()), "");
+
+        // A tree whose fields point outside it: the view reads them as
+        // absent, and walks it without a panic.
+        let mut bad = Ast::new("");
+        let fields = bad
+            .lists_mut()
+            .list_make(&[Some(made_up), None, Some(made_up)]);
+        let col = bad.alloc(ColumnRef {
+            fields,
+            location: Loc(0),
+        });
+        let target = bad.alloc(ResTarget {
+            val: Some(col.node()),
+            name: StrId::from_raw(1 << 20),
+            indirection: ListId::from_raw(1 << 20),
+            ..ResTarget::default()
+        });
+        let t = View::new(&bad, target).unwrap();
+        assert_eq!(t.name(), None);
+        assert!(t.indirection().is_empty());
+        let Some(NodeRef::ColumnRef(c)) = t.val() else {
+            panic!("a ColumnRef");
+        };
+        assert_eq!(c.fields().len(), 3);
+        assert!(c.fields().iter().all(|f| f.is_none()));
+        assert_eq!(NodeRef::from(t).descendants().count(), 2);
+    }
+
+    #[test]
+    fn a_const_values() {
+        let mut ast = Ast::new("");
+        let f = ast.strs_mut().intern("1.5");
+        let cases = [
+            (
+                Some(Value::Integer(Integer { ival: -3 })),
+                Some(a_const::Val::Ival(-3)),
+            ),
+            (
+                Some(Value::Float(Float { fval: f })),
+                Some(a_const::Val::Fval("1.5")),
+            ),
+            (
+                Some(Value::Boolean(Boolean { boolval: true })),
+                Some(a_const::Val::Boolval(true)),
+            ),
+            (
+                Some(Value::String(PgString { sval: f })),
+                Some(a_const::Val::Sval("1.5")),
+            ),
+            (
+                Some(Value::BitString(BitString { bsval: f })),
+                Some(a_const::Val::Bsval("1.5")),
+            ),
+            (None, None),
+        ];
+        for (val, expected) in cases {
+            let id = ast.alloc(AConst {
+                val,
+                location: Loc(4),
+            });
+            let c = View::new(&ast, id).unwrap();
+            assert_eq!(c.val(), expected);
+            assert_eq!(c.isnull(), expected.is_none());
+            assert_eq!(c.location(), 4);
+        }
+    }
+
+    /// `descendants` on a 1,000,000-level `A_Expr` chain, on a thread with
+    /// a 256 KiB stack (decision D21).
+    #[test]
+    fn descendants_need_no_native_stack() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let mut ast = Ast::new("");
+                let mut top = ast
+                    .alloc(AConst {
+                        val: Some(Value::Integer(Integer { ival: 1 })),
+                        location: Loc(0),
+                    })
+                    .node();
+                for _ in 0..1_000_000 {
+                    top = ast
+                        .alloc(AExpr {
+                            lexpr: Some(top),
+                            ..AExpr::default()
+                        })
+                        .node();
+                }
+                let root = ast.view(top).unwrap();
+                assert_eq!(root.descendants().count(), 1_000_001);
+                assert_eq!(
+                    root.descendants().last().map(NodeRef::tag),
+                    Some(NodeTag::AConst)
+                );
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 }
