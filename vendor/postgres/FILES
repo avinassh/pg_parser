@@ -40,9 +40,20 @@ src/include/utils/datetime.h
 src/include/datatype/timestamp.h
 # INTERVAL_MASK() and INTERVAL_FULL_RANGE, which gram.y's interval actions use
 src/include/utils/timestamp.h
+# nodeRead() and the raw-tree readers, which pg-node-text's strict reader ports
+src/backend/nodes/read.c
+src/backend/nodes/readfuncs.c
+# defGetInt32(), NameListToString() and RELPERSISTENCE_*, which actions call
+src/backend/commands/define.c
+src/backend/catalog/namespace.c
+src/include/catalog/pg_class.h
 # --- errors, encodings, numbers (M2, M4)
 src/backend/utils/errcodes.txt
 src/common/wchar.c
 src/backend/utils/mb/mbutils.c
 src/backend/utils/adt/numutils.c
 src/include/pg_config_manual.h
+# MaxAllocSize, the out-of-memory error, and %s of a NULL string
+src/include/utils/memutils.h
+src/backend/utils/mmgr/mcxt.c
+src/port/snprintf.c
