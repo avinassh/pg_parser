@@ -356,7 +356,71 @@ pub fn translate(
     rec: &Record,
 ) -> Result<emit::ActionCode, String> {
     let body = cparse::parse_action(&rec.text, &|n| env.is_type(n))?;
-    emit::Fx::new(env, members, rec.rhs.len()).action(&body)
+    let sites = error_sites(&env.gram, rec)?;
+    emit::Fx::new(env, members, rec.rhs.len())
+        .with_error_sites(sites)
+        .action(&body)
+}
+
+/// The gram.y lines of the `ereport(` and `parser_yyerror(` calls in an
+/// action, in order: each gets a `// gram.y L<line>` comment, as the
+/// runtime's sites do, for the coverage gate of milestone M4.
+///
+/// The manifest has the line of the rule (`yyrline`), not of the action,
+/// and the action's text with `$$`, `$n` and `@n` as placeholders. So the
+/// action is found in gram.y: the first line at or after the rule's that
+/// ends with the text's first line, followed by the rest of the text.
+fn error_sites(gram: &str, rec: &Record) -> Result<Vec<u32>, String> {
+    let is_site = |l: &str| l.contains("ereport(") || l.contains("parser_yyerror(");
+    let text: Vec<String> = rec.text.lines().map(unplaceholder).collect();
+    if !text.iter().any(|l| is_site(l)) {
+        return Ok(Vec::new());
+    }
+    let gram: Vec<&str> = gram.lines().collect();
+    let (first, rest) = text.split_first().ok_or("an empty action")?;
+    let first = first.trim();
+    let from = (rec.yyrline as usize).saturating_sub(1);
+    let start = (from..gram.len().min(from + 64))
+        .find(|&i| {
+            gram[i].trim_end().ends_with(first)
+                && rest.iter().enumerate().all(|(k, l)| {
+                    gram.get(i + 1 + k)
+                        .is_some_and(|g| g.trim_end() == l.trim_end())
+                })
+        })
+        .ok_or_else(|| {
+            format!(
+                "rule {}: its action is not in gram.y after L{}",
+                rec.rule, rec.yyrline
+            )
+        })?;
+    // `start` is 0-based: line k of the text is gram.y line start + k + 1.
+    Ok(text
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| is_site(l))
+        .map(|(k, _)| (start + k + 1) as u32)
+        .collect())
+}
+
+/// An action line as gram.y has it: `«$$:node»` is `$$`, `«$2:str»` is
+/// `$2`, `«@1»` is `@1`.
+fn unplaceholder(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(open) = rest.find('«') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + '«'.len_utf8()..];
+        let Some(close) = after.find('»') else {
+            out.push_str(&rest[open..]);
+            return out;
+        };
+        let inner = &after[..close];
+        out.push_str(inner.split_once(':').map_or(inner, |(v, _)| v));
+        rest = &after[close + '»'.len_utf8()..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Translate every action and write the output files into `out`.
@@ -553,16 +617,42 @@ mod tests {
         // The hash does not match: refused.
         assert!(read_manifest(text).is_err());
         let body = "  { x; }";
+        let hash = crate::sha256::hex(body.as_bytes());
         let text = format!(
-            "# header\n=== 7 a: b '(' %empty\nyyrline 9\nsha256 {}\n{body}\n",
-            crate::sha256::hex(body.as_bytes())
+            "# header\n=== 7 a: b '('\nyyrline 9\nsha256 {hash}\n{body}\n\
+             === 8 a: %empty\nyyrline 10\nsha256 {hash}\n{body}\n"
         );
         let recs = read_manifest(&text).unwrap();
-        assert_eq!(recs.len(), 1);
+        assert_eq!(recs.len(), 2);
         assert_eq!(recs[0].rule, 7);
         assert_eq!(recs[0].lhs, "a");
-        assert_eq!(recs[0].rhs, ["b", "'('", "%empty"]);
+        assert_eq!(recs[0].rhs, ["b", "'('"]);
         assert_eq!(recs[0].text, body);
+        assert!(recs[1].rhs.is_empty());
+    }
+
+    #[test]
+    fn finds_error_sites_in_gram_y() {
+        assert_eq!(
+            unplaceholder("«$$:node» = f(«$2:str», «@1»);"),
+            "$$ = f($2, @1);"
+        );
+        let gram =
+            "a: B\n\t{\n\t\t$$ = $1;\n\t\tif (x)\n\t\t\tereport(ERROR, (errmsg(\"m\")));\n\t}\n";
+        let text = "        {\n\t\t«$$:node» = «$1:node»;\n\t\tif (x)\n\t\t\tereport(ERROR, \
+                    (errmsg(\"m\")));\n\t}";
+        let rec = Record {
+            rule: 2,
+            signature: "a: B".into(),
+            lhs: "a".into(),
+            rhs: vec!["B".into()],
+            yyrline: 1,
+            sha256: String::new(),
+            text: text.into(),
+        };
+        assert_eq!(error_sites(gram, &rec).unwrap(), [5]);
+        let moved = Record { yyrline: 3, ..rec };
+        assert!(error_sites(gram, &moved).is_err());
     }
 
     #[test]

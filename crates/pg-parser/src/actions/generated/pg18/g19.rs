@@ -694,14 +694,17 @@ pub(crate) fn func_expr_2133(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     if !rhs.list(2).is_nil() {
         let tmp1 = nn(n)?;
         if !cx.ast.get(tmp1).agg_order.is_nil() {
+            // gram.y L15762
             return Err(cx.error(ERRCODE_SYNTAX_ERROR, "cannot use multiple ORDER BY clauses with WITHIN GROUP", None, None, rhs.loc(2)).into());
         }
         let tmp2 = nn(n)?;
         if cx.ast.get(tmp2).agg_distinct {
+            // gram.y L15767
             return Err(cx.error(ERRCODE_SYNTAX_ERROR, "cannot use DISTINCT with WITHIN GROUP", None, None, rhs.loc(2)).into());
         }
         let tmp3 = nn(n)?;
         if cx.ast.get(tmp3).func_variadic {
+            // gram.y L15772
             return Err(cx.error(ERRCODE_SYNTAX_ERROR, "cannot use VARIADIC with WITHIN GROUP", None, None, rhs.loc(2)).into());
         }
         let tmp4 = nn(n)?;

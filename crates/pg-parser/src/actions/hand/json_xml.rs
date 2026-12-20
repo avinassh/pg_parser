@@ -33,6 +33,7 @@ pub fn json_table_1921(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         None
     };
     let Some(pathstring) = pathstring else {
+        // gram.y L14317
         return Err(cx
             .error(
                 ERRCODE_FEATURE_NOT_SUPPORTED,

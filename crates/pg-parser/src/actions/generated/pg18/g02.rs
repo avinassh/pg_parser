@@ -1264,6 +1264,7 @@ pub(crate) fn alter_table_cmd_312(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 pub(crate) fn alter_table_cmd_313(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<AlterTableCmd> = cx.ast.alloc(AlterTableCmd::default());
     if (rhs.ival(3) <= 0) || (rhs.ival(3) > PG_INT16_MAX) {
+        // gram.y L2498
         let tmp1 = format!("column number must be in range from 1 to {}", PG_INT16_MAX);
         return Err(cx.error(ERRCODE_INVALID_PARAMETER_VALUE, tmp1, None, None, rhs.loc(3)).into());
     }
@@ -1597,6 +1598,7 @@ pub(crate) fn alter_table_cmd_327(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         cx.ast.get_mut(c).alter_inheritability = true;
     }
     if (rhs.ival(4) & CAS_NOT_VALID) != 0 {
+        // gram.y L2673
         return Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "constraints cannot be altered to be NOT VALID", None, None, rhs.loc(4)).into());
     }
     let mut tmp1 = cx.ast.get(c).deferrable;

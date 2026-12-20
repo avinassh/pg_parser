@@ -131,6 +131,8 @@ pub struct Env<'m> {
     /// The `ERRCODE_*` constants of `crate::errors`.
     pub errcode_consts: BTreeSet<String>,
     pub helpers: BTreeMap<String, Helper>,
+    /// The vendored gram.y, for the lines of error sites.
+    pub gram: String,
 }
 
 impl<'m> Env<'m> {
@@ -162,6 +164,7 @@ impl<'m> Env<'m> {
             private: read_private_structs(&gram)?,
             errcode_consts: read_errcode_consts(&errors_rs),
             helpers: read_helpers(root)?,
+            gram,
         };
         for e in &model.enums {
             for v in &e.variants {

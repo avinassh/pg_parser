@@ -377,6 +377,7 @@ pub(crate) fn alter_opt_role_elem_157(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //                  parser_errposition(«@1»)));
 //     }
 pub(crate) fn alter_opt_role_elem_158(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    // gram.y L1220
     Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "UNENCRYPTED PASSWORD is no longer supported", None, Some("Remove UNENCRYPTED to store the password in encrypted form instead."), rhs.loc(1)).into())
 }
 
@@ -541,6 +542,7 @@ pub(crate) fn alter_opt_role_elem_163(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
                                                         let tmp26 = make_boolean(cx, false);
                                                         yyval = Slot::defelt(Some(make_def_elem(cx, Some(tmp25), Some(tmp26.node()), rhs.loc(1)).node()));
                                                     } else {
+                                                        // gram.y L1283
                                                         let tmp27 = format!("unrecognized role option \"{}\"", cx.percent_s(rhs.str(1)));
                                                         return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp27, None, None, rhs.loc(1)).into());
                                                     }
@@ -1032,6 +1034,7 @@ pub(crate) fn create_schema_stmt_191(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
     cx.ast.get_mut(n).schemaname = rhs.str(6);
     cx.ast.get_mut(n).authrole = cast_opt::<RoleSpec>(cx, rhs.rolespec(8))?;
     if !rhs.list(9).is_nil() {
+        // gram.y L1548
         return Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "CREATE SCHEMA IF NOT EXISTS cannot include schema elements", None, None, rhs.loc(9)).into());
     }
     cx.ast.get_mut(n).schema_elts = rhs.list(9);
@@ -1062,6 +1065,7 @@ pub(crate) fn create_schema_stmt_192(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
     cx.ast.get_mut(n).schemaname = rhs.str(6);
     cx.ast.get_mut(n).authrole = None;
     if !rhs.list(7).is_nil() {
+        // gram.y L1564
         return Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "CREATE SCHEMA IF NOT EXISTS cannot include schema elements", None, None, rhs.loc(7)).into());
     }
     cx.ast.get_mut(n).schema_elts = rhs.list(7);
@@ -1347,6 +1351,7 @@ pub(crate) fn set_rest_more_213(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:vsetstmt» = NULL; /*not reached*/
 //     }
 pub(crate) fn set_rest_more_214(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    // gram.y L1725
     Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "current database cannot be changed", None, None, rhs.loc(2)).into())
 }
 

@@ -640,6 +640,7 @@ pub(crate) fn col_constraint_elem_506(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
     cx.ast.get_mut(n).generated_kind = rhs.ival(7) as u8;
     cx.ast.get_mut(n).location = rhs.loc(1);
     if rhs.ival(2) != (ATTRIBUTE_IDENTITY_ALWAYS as i32) {
+        // gram.y L4043
         return Err(cx.error(ERRCODE_SYNTAX_ERROR, "for a generated column, GENERATED ALWAYS must be specified", None, None, rhs.loc(2)).into());
     }
     let yyval = Slot::node(Some(n.node()));
@@ -1605,6 +1606,7 @@ pub(crate) fn key_match_565(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //         «$$:ival» = FKCONSTR_MATCH_PARTIAL;
 //     }
 pub(crate) fn key_match_566(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    // gram.y L4452
     Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "MATCH PARTIAL not yet implemented", None, None, rhs.loc(1)).into())
 }
 

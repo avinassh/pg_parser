@@ -1096,9 +1096,11 @@ pub(crate) fn a_expr_2060(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     }
 pub(crate) fn a_expr_2061(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     if list_length(cx, rhs.list(1)) != 2 {
+        // gram.y L15165
         return Err(cx.error(ERRCODE_SYNTAX_ERROR, "wrong number of parameters on left side of OVERLAPS expression", None, None, rhs.loc(1)).into());
     }
     if list_length(cx, rhs.list(3)) != 2 {
+        // gram.y L15170
         return Err(cx.error(ERRCODE_SYNTAX_ERROR, "wrong number of parameters on right side of OVERLAPS expression", None, None, rhs.loc(3)).into());
     }
     let tmp1 = cx.const_str("overlaps");
@@ -1466,6 +1468,7 @@ pub(crate) fn a_expr_2079(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                  parser_errposition(«@1»)));
 //     }
 pub(crate) fn a_expr_2080(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    // gram.y L15348
     Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "UNIQUE predicate is not yet implemented", None, None, rhs.loc(1)).into())
 }
 
