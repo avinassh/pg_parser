@@ -55,13 +55,20 @@
 //!     [--jobs N] [--show N] [SCRIPT...]
 //! ```
 //!
-//! Milestone M1's gate for the LR driver: for every input, the oracle's
-//! filtered tokens (`pg_oracle::lex` at [`LexLevel::Filtered`], its lexer
-//! error included) are replayed through [`Parser::recognize`], and the
-//! verdict, accept or the error with its SQLSTATE, message, cursor, detail
-//! and hint, must equal `pg_oracle::recognize` on the same text: gram.y's
-//! automaton without actions, fed by `base_yylex`. Using the oracle's own
-//! tokens isolates the driver and the tables from the lexer.
+//! Milestone M1's gate for the LR driver, and M2's for the lexer with it.
+//! For every input, [`Parser::recognize`] runs twice, and each verdict,
+//! accept or the error with its SQLSTATE, message, cursor, detail and
+//! hint, must equal `pg_oracle::recognize` on the same text: gram.y's
+//! automaton without actions, fed by `base_yylex`.
+//!
+//! 1. On the oracle's filtered tokens (`pg_oracle::lex` at
+//!    [`LexLevel::Filtered`], its lexer error included), replayed. Using
+//!    the oracle's own tokens isolates the driver and the tables from the
+//!    lexer.
+//! 2. On our own: [`pg_lexer::Filter`] over [`pg_lexer::Lexer`], with the
+//!    input's scanner settings. That checks the lexer, the filter and the
+//!    driver together, lexer errors and their cursors included; `lexcheck`
+//!    compares the token streams on their own.
 //!
 //! The input sets (all four when none is named and no script is given):
 //!
@@ -79,14 +86,12 @@
 //!   psql sent it with; `--corpus-file FILE` reads one written by `corpus`;
 //! * `SCRIPT...`: psql scripts, split as the corpus splits them.
 //!
-//! Each difference prints the input as an `INPUT` line, settings
-//! included, and both verdicts; `--show` caps how many (20). The run fails
-//! on any difference. An input whose oracle process died is "not
-//! comparable": counted and printed, but not a failure.
-//!
-//! TODO(M2): replay `pg_lexer::Filter`'s tokens as well ("then on ours"),
-//! so the same check covers the lexer; until then `lexcheck` compares the
-//! token streams on their own.
+//! The table counts, per set, the inputs, the oracle's verdicts, and the
+//! differences of each run. Each difference prints the input as an `INPUT`
+//! line, settings included, which tokens the driver read, and both
+//! verdicts; `--show` caps how many (20). The run fails on any difference
+//! in either run. An input whose oracle process died is "not comparable":
+//! counted and printed, but not a failure.
 //!
 //! ## Known differences
 //!
@@ -102,7 +107,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use pg_lexer::dump::{read_input, write_error, write_input, write_message};
-use pg_lexer::{LexConfig, PgError, PgResult, Sink, SqlState, TokenSource};
+use pg_lexer::{Filter, LexConfig, Lexer, PgError, PgResult, Sink, SqlState, TokenSource};
 use pg_oracle::{Gucs, LexLevel, LexRun, Message, ParseVerdict, RawParseMode};
 use pg_parser::Parser;
 
@@ -387,19 +392,23 @@ struct Item {
 }
 
 enum Verdict {
-    /// Both accept (`true`) or both reject with the same error.
-    Same(bool),
-    Differ {
+    Compared {
+        /// Whether the oracle's recognizer accepts.
+        accepted: bool,
+        /// Its verdict as a golden line: `OK`, or the error.
         oracle: String,
-        ours: String,
+        /// `Parser::recognize`'s verdict where it differs: on the oracle's
+        /// tokens, and on ours.
+        replayed: Option<String>,
+        lexed: Option<String>,
     },
     NotComparable(String),
 }
 
 const SETS: [&str; 5] = ["golden", "inputs", "depth", "corpus", "scripts"];
 
-/// `recognizer-check`: `Parser::recognize` on the oracle's tokens against
-/// the oracle's own recognizer.
+/// `recognizer-check`: `Parser::recognize`, on the oracle's tokens and on
+/// ours, against the oracle's own recognizer.
 pub fn recognizer(args: &[String]) -> super::CmdResult {
     require_oracle("recognizer-check")?;
     let mut sets: Vec<&'static str> = Vec::new();
@@ -455,20 +464,32 @@ pub fn recognizer(args: &[String]) -> super::CmdResult {
 
     let started = Instant::now();
     let verdicts = pool.map(&items, check_one);
-    let mut differences = 0;
+    // Differences on the oracle's tokens, and on ours.
+    let mut differences = [0usize; 2];
     let mut not_comparable = 0;
     for (item, verdict) in items.iter().zip(&verdicts) {
         match verdict {
-            Verdict::Same(_) => {}
-            Verdict::Differ { oracle, ours } => {
-                differences += 1;
-                if differences <= show {
-                    let mut input = String::new();
-                    write_input(&mut input, &item.sql, lex_config(item.gucs));
-                    println!(
-                        "DIFFERENCE {} {}\nINPUT {input}\n  oracle: {oracle}\n  ours:   {ours}",
-                        item.set, item.label
-                    );
+            Verdict::Compared {
+                oracle,
+                replayed,
+                lexed,
+                ..
+            } => {
+                let runs = [
+                    ("the oracle's tokens", replayed),
+                    ("pg_lexer's tokens", lexed),
+                ];
+                for (n, (tokens, ours)) in runs.into_iter().enumerate() {
+                    let Some(ours) = ours else { continue };
+                    differences[n] += 1;
+                    if differences[0] + differences[1] <= show {
+                        let mut input = String::new();
+                        write_input(&mut input, &item.sql, lex_config(item.gucs));
+                        println!(
+                            "DIFFERENCE {} {} on {tokens}\nINPUT {input}\n  oracle: {oracle}\n  ours:   {ours}",
+                            item.set, item.label
+                        );
+                    }
                 }
             }
             Verdict::NotComparable(reason) => {
@@ -477,39 +498,57 @@ pub fn recognizer(args: &[String]) -> super::CmdResult {
             }
         }
     }
+    // The verdicts are the oracle's; each run's differences have their
+    // own column.
     println!(
-        "{:<8} {:>8} {:>9} {:>9} {:>12} {:>15}",
-        "set", "inputs", "accepted", "rejected", "differences", "not comparable"
+        "{:<8} {:>8} {:>9} {:>9} {:>22} {:>18} {:>15}",
+        "set",
+        "inputs",
+        "accepted",
+        "rejected",
+        "diff (oracle tokens)",
+        "diff (our tokens)",
+        "not comparable"
     );
     for set in SETS {
-        let mut row = [0usize; 5];
+        let mut row = [0usize; 6];
         for (item, verdict) in items.iter().zip(&verdicts) {
             if item.set != set {
                 continue;
             }
             row[0] += 1;
             match verdict {
-                Verdict::Same(true) => row[1] += 1,
-                Verdict::Same(false) => row[2] += 1,
-                Verdict::Differ { .. } => row[3] += 1,
-                Verdict::NotComparable(_) => row[4] += 1,
+                Verdict::Compared {
+                    accepted,
+                    replayed,
+                    lexed,
+                    ..
+                } => {
+                    row[if *accepted { 1 } else { 2 }] += 1;
+                    row[3] += usize::from(replayed.is_some());
+                    row[4] += usize::from(lexed.is_some());
+                }
+                Verdict::NotComparable(_) => row[5] += 1,
             }
         }
         if row[0] > 0 {
             println!(
-                "{set:<8} {:>8} {:>9} {:>9} {:>12} {:>15}",
-                row[0], row[1], row[2], row[3], row[4]
+                "{set:<8} {:>8} {:>9} {:>9} {:>22} {:>18} {:>15}",
+                row[0], row[1], row[2], row[3], row[4], row[5]
             );
         }
     }
+    let [replayed, lexed] = differences;
     println!(
-        "recognizer-check: {} inputs in {:.1?}, {differences} difference(s), {not_comparable} not comparable",
+        "recognizer-check: {} inputs in {:.1?}, {replayed} difference(s) on the oracle's tokens, \
+         {lexed} on ours, {not_comparable} not comparable",
         items.len(),
         started.elapsed()
     );
-    if differences > 0 {
+    if replayed + lexed > 0 {
         return Err(format!(
-            "{differences} difference(s) between Parser::recognize and the oracle"
+            "{} difference(s) between Parser::recognize and the oracle",
+            replayed + lexed
         ));
     }
     Ok(())
@@ -526,10 +565,25 @@ fn check_one(oracle: &mut Oracle, item: &Item) -> Verdict {
     };
     // Like the oracle, the parser stops at the first NUL (decision D6).
     let source = item.sql.split('\0').next().unwrap_or("");
-    let ours = catch_unwind(AssertUnwindSafe(|| {
-        Parser::new().recognize(&mut Replay::new(source, &lexed))
-    }));
-    let ours = match ours {
+    let replayed = recognize(source, &mut Replay::new(source, &lexed));
+    let lexer = Lexer::new(&item.sql, lex_config(item.gucs));
+    let ours = recognize(lexer.source(), &mut Filter::new(lexer));
+    let oracle = match &expected {
+        Ok(()) => "OK".to_owned(),
+        Err(m) => render_message(m),
+    };
+    Verdict::Compared {
+        accepted: expected.is_ok(),
+        replayed: (replayed != oracle).then_some(replayed),
+        lexed: (ours != oracle).then_some(ours),
+        oracle,
+    }
+}
+
+/// [`Parser::recognize`] over `tokens`, as a golden line: `OK`, or the
+/// error with its cursor in `source`.
+fn recognize(source: &str, tokens: &mut dyn TokenSource) -> String {
+    match catch_unwind(AssertUnwindSafe(|| Parser::new().recognize(tokens))) {
         Ok(Ok(())) => "OK".to_owned(),
         Ok(Err(error)) => {
             let mut line = String::new();
@@ -537,15 +591,6 @@ fn check_one(oracle: &mut Oracle, item: &Item) -> Verdict {
             line
         }
         Err(_) => "PANIC (see stderr)".to_owned(),
-    };
-    let oracle = match &expected {
-        Ok(()) => "OK".to_owned(),
-        Err(m) => render_message(m),
-    };
-    if ours == oracle {
-        Verdict::Same(expected.is_ok())
-    } else {
-        Verdict::Differ { oracle, ours }
     }
 }
 
