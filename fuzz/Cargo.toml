@@ -1,0 +1,37 @@
+# cargo-fuzz targets (nightly). Excluded from the workspace; run with
+#   cargo +nightly fuzz run lex
+# from the repository root. TODO(M2): fill in the targets.
+[package]
+name = "turso-pg-parser-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+pg-lexer = { path = "../crates/pg-lexer" }
+pg-parser = { path = "../crates/pg-parser" }
+
+[[bin]]
+name = "lex"
+path = "fuzz_targets/lex.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "parse"
+path = "fuzz_targets/parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "diff"
+path = "fuzz_targets/diff.rs"
+test = false
+doc = false
+bench = false
