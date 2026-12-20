@@ -6,10 +6,13 @@
 
 #![cfg(feature = "oracle")]
 
-use pg_oracle::{Gucs, ParseVerdict, parse};
+use pg_oracle::{Gucs, ParseVerdict, RawParseMode, parse};
 
 fn accepted(sql: &str) -> bool {
-    matches!(parse(sql, 0, Gucs::default()), ParseVerdict::Accept { .. })
+    matches!(
+        parse(sql, RawParseMode::Default, Gucs::default()),
+        ParseVerdict::Accept { .. }
+    )
 }
 
 #[test]
