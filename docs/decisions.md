@@ -849,3 +849,149 @@ gone: each of its claims is now a golden line the oracle wrote.
 **Revisit if** the lexer ever writes more than twice the input, or an action
 needs part of a string without a copy. `doNegateFloat` strips a `-` with
 `oldval + 1` (gram.y L19185); through `push` that is a copy.
+
+## D34. The runtime helpers are the actions' contract
+
+**Decision.** The functions gram.y's actions call (makefuncs.c and
+value.c constructors, gram.y's epilogue, `exprLocation`, `defGetInt32`,
+`NameListToString`, `INTERVAL_MASK`) live in `pg_parser::runtime`, and
+their signatures follow fixed rules, so that `gen-actions` can translate
+calls without knowing each helper (`runtime` module docs):
+
+* **Names.** PostgreSQL's name in snake_case (`makeColumnRef` is
+  `make_column_ref`). The first doc line names the C function and cites
+  the vendored lines: ``/// `makeColumnRef` (gram.y L18724-L18774).``
+* **Parameters.** `cx: &mut Cx` (or `&Cx` for checks) first, then C's
+  parameters in C's order without `yyscanner`, typed as D28 types fields:
+  `Node *` is `Option<NodeId>`, `T *` is `Option<Id<T>>`, `List *` is
+  `ListId`, `char *` is `Option<StrId>`, locations are `Loc`; `bool *`
+  out-parameters are `&mut bool`, or `Option<&mut bool>` where C accepts
+  NULL. The `runtime` module docs list the seven kinds of departure from
+  this, and each helper that departs says how.
+* **Returns.** `PgResult<T>` exactly where C can raise an ERROR (an
+  `ereport`, `parser_yyerror`, or a computed string that may not fit the
+  heap); a plain `NodeId`, `Id<T>` or `ListId` where C never returns NULL.
+* **Behaviour.** A constructor sets exactly the fields C sets (D12 for
+  the rest). Where C changes a node or list it was given, the port changes
+  the same id. Where C casts without checking, a mismatch (an action bug)
+  reads as NULL or zero, and debug builds assert. No recursion (D21).
+* **Errors and notices** go through `Cx::error`, `Cx::notice` and
+  `Cx::parser_yyerror`, with C's text, SQLSTATE, detail, hint and position.
+  Each ported `ereport` and `parser_yyerror` site carries a line comment
+  `// gram.y L<line>` (the line of `ereport(`) for the coverage gate (M4).
+* **Strings.** `Cx::const_str` interns a C literal; `Cx::push_str`,
+  `push_fmt` and `push_built` store a computed one, formatting through
+  `Cx::scratch` so that a warmed-up parser does not allocate, and report a
+  full heap as 53200 "out of memory" (D33). `Cx::percent_s` prints a NULL
+  `char *` as `(null)`, as PostgreSQL's own `snprintf` does.
+
+**Why.** gram.y's actions call these helpers about 1,600 times (1,575
+calls to the helpers' C names between gram.y L200 and L18683). Uniform
+rules let the translator emit the calls mechanically, and the citations
+let a reviewer check each body against the C. Tests: unit tests on
+hand-built trees for every helper (75, 42 of them for the epilogue), and
+`tests/runtime_oracle.rs` (feature `oracle`), which compares every error
+that SQL can reach, 27 sites, with PostgreSQL's: SQLSTATE, message,
+detail, hint and cursor.
+
+**Known differences, none visible in a tree or message.**
+* `SplitColQualList` builds a new list of the Constraints instead of
+  deleting cells of `qualList` in place: pg-ast's `ListPool` cannot delete,
+  and no caller reads `qualList` again.
+* `doNegateFloat` copies the text after a `-` where C keeps a pointer
+  into the same string (D33).
+* The internal errors "unexpected node type %d" print the C type name, not
+  its number, since pg-ast does not number tags as C does. SQL cannot
+  reach them.
+* `insertSelectOptions` leaves out C's `Assert(!stmt->limitOption)`, as a
+  build without assertions does. The oracle confirms that
+  `(... FETCH FIRST 1 ROW WITH TIES) OFFSET 1` ends with
+  `:limitOption 0`.
+
+**Unreachable sites.** Two error sites cannot be reached from SQL, and the
+coverage gate (M4) should count them as unreachable, not as missed:
+gram.y L19479 (`processCASbits`, INITIALLY DEFERRED without
+`initdeferred`: every caller passes both), and `defGetInt32`'s error
+(define.c, called at gram.y L3166 and L3175: `hash_partbound_elem` takes
+only an `Iconst`).
+
+**Revisit if** an action needs a helper that the rules cannot express, or
+pg-ast gains in-place deletion of list cells or a `StrId` for a suffix of a
+stored string; with those, `SplitColQualList` and `doNegateFloat` can follow
+C literally.
+
+## D35. The node-text writer is table-driven, and a strict reader tests it without actions
+
+**Decision.**
+
+* **One writer, driven by `pg_ast::NODES`.**
+  * `gen-node-text` generates field access by position only:
+    `generated/pg18/fields.rs`, with `get(ast, id, i)` and
+    `make(ast, tag, fields)`, from gen-ast's model.
+  * The writer (`src/write.rs`) and the reader (`src/read.rs`) are written
+    once. They loop over `NODES[tag].fields` and treat each field by its
+    Rust shape: node or list, string, bool, char, or integer (which covers
+    enums and locations).
+  * Written by hand in `src/special.rs`: `List`, the value nodes and
+    `A_Const`. `A_Expr`'s `kind` and `BoolExpr`'s `boolop` are the only
+    fields where those types' custom outfuncs differ from the generated
+    form. The generator checks that both types still have the fields, in
+    the order, that the port expects.
+  * The generator refuses `double` (outDouble) and `uint64` fields, and
+    unknown `WRITE_*_FIELD` macros. Raw trees have none.
+* **What the writer prints, beyond D33's NULL elements.**
+  * A string ends at its first NUL, as a C string does.
+  * Bytes that are not UTF-8 are replaced as `String::from_utf8_lossy`
+    does, which is what pg-oracle does with the oracle's text.
+  * The writer is iterative. It writes a 1,000,000-level `A_Expr` chain on
+    a 256 KiB thread (`tests/depth.rs`).
+* **Testing L2 before the actions.**
+  * `read_list` and `read_node` port read.c's `nodeRead` and the raw-tree
+    part of readfuncs.c, but strictly: a label must name a type written
+    field by field, field names must come exactly in `NODES` order, each
+    value must fit its field, and `()`, integer, OID and XID lists,
+    bitmapsets and trailing tokens are errors.
+  * So any text the reader accepts is one the writer has to reproduce byte
+    for byte. The oracle round trip (`tests/oracle_roundtrip.rs`, feature
+    `oracle`) does this on every tree the oracle prints for its inputs.
+* **L2 verdicts.**
+  * The oracle prints a tree, and its text equals
+    `list_to_string(&out.ast, out.stmts)`: pass.
+  * The oracle accepts the input, but its `node_text` is `Err` with SQLSTATE
+    54001 (`check_stack_depth` in outNode): not comparable.
+  * Any other writer error: a failure.
+* **Reports.** `first_difference(expected, actual)` takes the oracle's text
+  first. It names the first difference as a path through the tree, such as
+  `[0] {RAWSTMT :stmt {SELECTSTMT :targetList[0] {RESTARGET :val {A_CONST :location: 7 != 8`.
+  `[i]` marks element `i` of a list; a top-level index comes first, and for
+  a list field it follows the field name. A label that differs is shown as
+  `{LABEL`, the end of a text as `<end>`, and a difference only in spacing
+  as such. It works on the two texts alone.
+* **Golden file.** `crates/pg-node-text/tests/golden/node_text.txt` uses
+  the `pg_lexer::dump` layout; its `README.md` describes it. Only the oracle
+  writes expected lines:
+  `TURSO_PG_NODE_TEXT_WRITE=1 cargo test -p pg-node-text --features oracle --test oracle_roundtrip golden_file`.
+
+**Why.**
+* outfuncs.c's 214 generated functions all apply one format, field by
+  field. Writing the format once keeps it in one place, and gen-ast's test
+  already checks `NODES` against the oracle's `outfuncs.funcs.c`. One
+  generated writer and one reader per type would be 428 functions. The
+  table costs one `match` per field, which does not matter for a test-only
+  writer; the crate builds from clean in 1.1-1.8 s (dev) and 1.9-2.7 s
+  (release), and `fields.rs` is 4,473 lines for 214 types and 1,051 fields.
+* Without actions there is no tree of ours to compare. Reading the oracle's
+  text into an `Ast` and writing it back tests every formatting rule on
+  real trees. On 51,996 statements (the golden inputs, 12 inputs for the
+  parse modes TypeName, PlpgsqlExpr and PlpgsqlAssign1-3, and the 237
+  regression scripts), the oracle prints 51,286 trees (42.8 MB of text) and
+  rejects 710; all 51,286 read back and print byte for byte. 211 of the 215
+  node types written with braces appear; the other four (FuncExpr,
+  FromExpr, OnConflictExpr, Query) never occur in raw trees, and unit
+  tests cover every type.
+* PostgreSQL's own writer fails on deep trees that the parser accepts
+  (AGENT.md, open question 6), so L2 needs a third outcome besides pass
+  and fail.
+
+**Revisit if** the writer has to be fast (it is test-only; turso does not
+print node text), or raw trees gain a `double` or `uint64` field.
