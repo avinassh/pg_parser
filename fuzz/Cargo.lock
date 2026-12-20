@@ -74,6 +74,19 @@ name = "pg-ast"
 version = "0.0.0"
 
 [[package]]
+name = "pg-difftest"
+version = "0.0.0"
+dependencies = [
+ "pg-ast",
+ "pg-grammar-tables",
+ "pg-lexer",
+ "pg-node-text",
+ "pg-oracle",
+ "pg-parser",
+ "pg-psql-split",
+]
+
+[[package]]
 name = "pg-grammar-tables"
 version = "0.0.0"
 
@@ -92,6 +105,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pg-oracle"
+version = "0.0.0"
+
+[[package]]
 name = "pg-parser"
 version = "0.0.0"
 dependencies = [
@@ -99,6 +116,10 @@ dependencies = [
  "pg-grammar-tables",
  "pg-lexer",
 ]
+
+[[package]]
+name = "pg-psql-split"
+version = "0.0.0"
 
 [[package]]
 name = "r-efi"
@@ -117,6 +138,7 @@ name = "turso-pg-parser-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
+ "pg-difftest",
  "pg-lexer",
  "pg-node-text",
  "pg-parser",
