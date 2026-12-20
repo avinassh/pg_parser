@@ -1,0 +1,111 @@
+//! Milestone M3's gate: `Parser::parse` against the oracle's `raw_parser`
+//! at L0-L3 and in the notices (`pg-difftest check`), class by class, on
+//! a psql script, on the golden inputs, `inputs/recognizer.txt` and the
+//! sentences for every rule, and on the regression corpus, which must
+//! also be the one its baseline was recorded on.
+//!
+//! The full run, every input set with the depth inputs and the sentences
+//! for every action, takes about 18 s in a release build:
+//! `cargo run --release -p pg-difftest --features oracle -- check`.
+//!
+//! `cargo test -p pg-difftest --features oracle --test check`
+
+#![cfg(feature = "oracle")]
+
+use std::path::Path;
+use std::process::Command;
+
+/// Run `check` with `args`: whether it succeeded, and what it printed.
+fn check(args: &[&str]) -> (bool, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_pg-difftest"))
+        .arg("check")
+        .args(args)
+        .output()
+        .expect("run pg-difftest");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.success(), text)
+}
+
+/// The counts of the row `name` of the first table that has one.
+fn row<'a>(out: &'a str, name: &str) -> Vec<&'a str> {
+    let line = out
+        .lines()
+        .find(|l| l.split_whitespace().next() == Some(name))
+        .unwrap_or_else(|| panic!("no row {name}:\n{out}"));
+    line.split_whitespace().skip(1).collect()
+}
+
+#[test]
+fn a_script_is_counted_class_by_class() {
+    let script = Path::new(env!("CARGO_TARGET_TMPDIR")).join("check-classes.sql");
+    std::fs::write(
+        &script,
+        "SELECT 1;\n\
+         SELECT 1 +;\n\
+         INSERT INTO t VALUES (1);\n\
+         WITH x AS (SELECT 1) SELECT * FROM x;\n\
+         CREATE TABLE t (a int);\n\
+         CREATE VIEW v AS SELECT 1;\n\
+         GRANT SELECT ON t TO u;\n\
+         SELECT '{}'::json IS JSON;\n",
+    )
+    .expect("write the script");
+    let script = script.to_str().expect("a UTF-8 path");
+    let (ok, out) = check(&[script]);
+    assert!(ok, "{out}");
+    // statements, accepted and rejected by both, differences at L0-L3
+    // and in the notices, not comparable, panicked, known, failing
+    let zeros = ["0"; 9];
+    let counts = |statements, accepted, rejected| {
+        let mut row = vec![statements, accepted, rejected];
+        row.extend(zeros);
+        row
+    };
+    assert_eq!(row(&out, "select"), counts("2", "1", "1"));
+    for class in [
+        "dml",
+        "merge_with",
+        "table_ddl",
+        "other_ddl",
+        "utility",
+        "json_xml",
+    ] {
+        assert_eq!(row(&out, class), counts("1", "1", "0"), "{class}");
+    }
+    assert_eq!(row(&out, "all"), counts("8", "7", "1"));
+    assert!(
+        out.contains("(a partial run: stale entries are not checked)"),
+        "{out}"
+    );
+
+    // One class: the others leave every table.
+    let (ok, out) = check(&["--class", "json_xml", script]);
+    assert!(ok, "{out}");
+    assert!(!out.contains("\nselect "), "{out}");
+    assert_eq!(row(&out, "all"), counts("1", "1", "0"));
+}
+
+#[test]
+fn the_golden_inputs_and_a_sentence_per_rule_agree() {
+    let (ok, out) = check(&["--golden", "--inputs", "--sentences", "rules"]);
+    assert!(ok, "{out}");
+    assert!(out.contains("; 0 failing, 0 panicked"), "{out}");
+}
+
+#[test]
+fn the_corpus_agrees_and_is_the_baselines() {
+    let (ok, out) = check(&["--corpus"]);
+    assert!(ok, "{out}");
+    assert!(
+        out.contains(
+            "baseline: the corpus and the oracle's outcomes on it are those of \
+             crates/pg-difftest/baselines/pg18-regress.tsv"
+        ),
+        "{out}"
+    );
+    assert_eq!(row(&out, "corpus")[..2], ["51936", "51595"], "{out}");
+}
