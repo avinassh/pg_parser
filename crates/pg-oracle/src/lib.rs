@@ -47,9 +47,10 @@
 //!   appear where a server's would ([`max_stack_depth_kb`]);
 //! * an oracle crash still ends the process, so `pg-difftest` and fuzzing run
 //!   the oracle in a pool of subprocesses and report a crash as "not
-//!   comparable" (TODO(M1), in `pg-difftest`). Deep input can crash it:
-//!   `exprLocation` has no stack check at the pin, and 2,500,000 levels
-//!   overflow even this thread's stack (decision D27).
+//!   comparable" (`crates/pg-difftest/src/pool.rs`). Deep input can crash
+//!   it: `exprLocation` has no stack check at the pin, and 2,500,000 levels
+//!   overflow even this thread's stack (decision D27; `tests/pool.rs` in
+//!   pg-difftest shows the run going on).
 //!
 //! ## Status
 //!
