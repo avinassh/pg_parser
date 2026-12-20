@@ -1,0 +1,28 @@
+# Research notes behind docs/design.md
+
+These are the working notes from the December 2026 design research, copied
+unchanged. `docs/design.md` is the synthesis; read the notes when a TODO points
+at one, or when you need the evidence behind a number.
+
+| Note | Covers | Read it before working on |
+|---|---|---|
+| `bison_tables_and_driver.md` | Bison 3.8 table semantics, the exact `yyparse` control flow, the Rust skeleton, value-slot and dispatch experiments | `xtask` gen-grammar, `pg-grammar-tables`, `pg-parser/src/driver.rs` |
+| `lexer_and_filter.md` | Every scan.l rule and quirk, error texts and cursors, keyword hashing, the `base_yylex` filter, token-level oracle design | `pg-lexer` |
+| `actions_and_ast.md` | Inventory of the 2,279 gram.y actions, node generation from headers, flat AST layout, how turso's translator consumes trees | `pg-ast`, `pg-parser/src/actions`, `pg-parser/src/runtime`, `xtask gen-ast` |
+| `verification_and_project.md` | The pgtk-style oracle, nodeToString comparison, corpora, fuzzing, CI gates, version tracking, benchmarking, milestones | `pg-oracle`, `pg-difftest`, `pg-psql-split`, `fuzz/`, CI |
+| `postgres_parser_exactness.md` | gram.y facts (conflicts, precedence, IELR difference), libpg_query patches, version churn | anything that claims "PostgreSQL does X" |
+| `prototype_select_benchmark.md` | The SELECT prototype: what was built, parity results, benchmark numbers and caveats | performance work (M5) and anyone porting from `spike/` |
+
+Notes on reading them:
+
+- Absolute paths such as `/tmp/claude-0/.../scratchpad/research/bisonrust2/`
+  refer to the research sandbox. The prototype sources were copied to
+  `spike/bisonrust2/`; the other scratch files (probes, benchmarks, corpora)
+  are not in this repository.
+- PostgreSQL line numbers refer to REL_18_STABLE at `0c7f4f62c144`. The
+  vendored files are REL_18_7 (`f5c41f6681c9`); gram.y, scan.l, parser.c,
+  scansup.c and kwlist.h are byte-identical between the two, so the line
+  numbers hold for them. Other files can differ: nodeFuncs.c gained a
+  `check_stack_depth()` in `exprLocation` after the pin (decision D21).
+- Items marked **UNVERIFIED** in the notes are still unverified unless a test
+  in this repository says otherwise.
