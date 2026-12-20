@@ -99,18 +99,17 @@ pub fn memory_exhausted(source: &str, last_fetched: &Token) -> PgError {
     )
 }
 
-/// The error for a parse whose computed strings would take the arena's
-/// string heap past its `u32` offsets (decision D19): 53200 "out of
-/// memory", as `MemoryContextAllocationFailure` raises it (mcxt.c
-/// L1163-L1167 at the pin, not vendored), but without its detail ("Failed
-/// on request of size %zu in memory context \"%s\"."), which names C's
-/// allocation.
+/// The error for a parse whose computed strings would pass the string
+/// heap's `u32` bound (`StrHeapFull`, decision D33): 53200 "out of memory",
+/// as a failed `palloc` raises it (`MemoryContextAllocationFailure`, mcxt.c
+/// L1163-L1167 at the pin, not vendored).
 ///
-/// PostgreSQL has no such limit and fails only when memory runs out, so the
-/// two do not fail on the same inputs. Reaching it takes about 4 GiB of
-/// computed strings from at most 1 GiB of input (decision D25), as
-/// `var_name: var_name '.' ColId` builds when it copies its growing prefix at
-/// every step (gram.y L1809).
+/// C adds the detail "Failed on request of size %zu in memory context
+/// \"%s\".", which is left out: the size would be that of C's allocation
+/// (`psprintf` grows its buffer in steps), and the context and the moment
+/// of failure depend on the machine's memory, not on the input. No oracle
+/// run can reach the case (D33, UNVERIFIED), so the code and message are
+/// the part that can be matched.
 pub fn out_of_memory() -> PgError {
     PgError {
         sqlstate: ERRCODE_OUT_OF_MEMORY,

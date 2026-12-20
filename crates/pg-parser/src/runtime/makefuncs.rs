@@ -119,7 +119,7 @@ pub fn make_simple_a_expr(
     location: Loc,
 ) -> Id<AExpr> {
     let s = make_string(cx, name).node();
-    let name = cx.ast.lists_mut().list_make(&[s]);
+    let name = cx.ast.lists_mut().list_make(&[Some(s)]);
     make_a_expr(cx, kind, name, lexpr, rexpr, location)
 }
 
@@ -168,7 +168,7 @@ pub fn make_range_var(
 /// `makeTypeNameFromNameList(list_make1(makeString(typnam)))`.
 pub fn make_type_name(cx: &mut Cx, typnam: Option<StrId>) -> Id<TypeName> {
     let s = make_string(cx, typnam).node();
-    let names = cx.ast.lists_mut().list_make(&[s]);
+    let names = cx.ast.lists_mut().list_make(&[Some(s)]);
     make_type_name_from_name_list(cx, names)
 }
 
@@ -443,7 +443,7 @@ mod tests {
         let got = *cx.ast.get(e);
         let name = cx.ast.lists().items(got.name).to_vec();
         assert_eq!(name.len(), 1);
-        assert_eq!(str_val(&cx, Some(name[0])), Some(op));
+        assert_eq!(str_val(&cx, name[0]), Some(op));
         assert_eq!(
             got,
             AExpr {
@@ -476,7 +476,7 @@ mod tests {
     fn bool_expr_alias_range_var() {
         let mut cx = cx();
         let a = make_boolean(&mut cx, true).node();
-        let args = cx.ast.lists_mut().list_make(&[a]);
+        let args = cx.ast.lists_mut().list_make(&[Some(a)]);
         let b = make_bool_expr(&mut cx, BoolExprType::NotExpr, args, Loc(4));
         assert_eq!(
             *cx.ast.try_get::<BoolExpr>(b).unwrap(),
@@ -521,7 +521,7 @@ mod tests {
         let got = *cx.ast.get(t);
         let names = cx.ast.lists().items(got.names).to_vec();
         assert_eq!(names.len(), 1);
-        assert_eq!(str_val(&cx, Some(names[0])), Some(n));
+        assert_eq!(str_val(&cx, names[0]), Some(n));
         assert_eq!(
             got,
             TypeName {
@@ -596,7 +596,7 @@ mod tests {
         let mut cx = cx();
         let n = cx.const_str("now");
         let s = make_string(&mut cx, Some(n)).node();
-        let name = cx.ast.lists_mut().list_make(&[s]);
+        let name = cx.ast.lists_mut().list_make(&[Some(s)]);
         let f = make_func_call(
             &mut cx,
             name,

@@ -144,8 +144,9 @@ pub(crate) fn text_or_empty(cx: &mut Cx, s: Option<StrId>) -> StrId {
     }
 }
 
-/// `list_nth(list, n)` (`linitial` is n = 0): `None` past the end, where C
-/// would assert, so that a grammar mismatch reads as NULL.
+/// `list_nth(list, n)` (`linitial` is n = 0): the element, `None` for a
+/// NULL element, and `None` past the end too, where C would assert and
+/// `ListPool::nth` panics, so that a grammar mismatch reads as NULL.
 pub(crate) fn nth(ast: &Ast, list: ListId, n: usize) -> Option<NodeId> {
-    ast.lists().items(list).get(n).copied()
+    ast.lists().items(list).get(n).copied().flatten()
 }
