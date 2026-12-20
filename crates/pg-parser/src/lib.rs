@@ -8,7 +8,9 @@
 //!
 //! ```ignore
 //! let out = pg_parser::parse("SELECT 1; SELECT 2", &ParseOptions::default())?;
-//! for stmt in out.ast.lists().items(out.stmts) { /* RawStmt nodes */ }
+//! for stmt in out.ast.lists().items(out.stmts).iter().flatten() {
+//!     // RawStmt nodes
+//! }
 //! ```
 //!
 //! ## Exactness contract
@@ -133,7 +135,9 @@ pub struct ParseOutput {
     pub ast: Ast,
     /// The result list (C's `List *` returned by `raw_parser`): `RawStmt`
     /// nodes in `Default` mode, a single `TypeName` or other node otherwise.
-    /// `NIL` for empty input (`""` and `";"` both give `[]`).
+    /// `NIL` for empty input (`""` and `";"` both give `[]`). No element is
+    /// NULL: `stmtmulti` adds a `RawStmt` only for a statement that is there
+    /// (gram.y L961-L979).
     pub stmts: ListId,
     /// NOTICEs and WARNINGs, in the order PostgreSQL emits them.
     pub notices: Vec<Notice>,
@@ -150,6 +154,7 @@ impl ParseOutput {
             .lists()
             .items(self.stmts)
             .iter()
+            .flatten()
             .filter_map(|&id| self.ast.try_get::<RawStmt>(id))
             .map(|s| (s.stmt_location.0, s.stmt_len.0))
             .collect()
@@ -169,6 +174,7 @@ impl ParseOutput {
             .lists()
             .items(self.stmts)
             .iter()
+            .flatten()
             .map(|&id| pg_ast::walk::depth(&self.ast, id))
             .max()
             .unwrap_or(0)
@@ -265,7 +271,7 @@ mod tests {
             location: Loc(19),
             ..AExpr::default()
         });
-        let list = ast.lists_mut().list_make(&[sum.node()]);
+        let list = ast.lists_mut().list_make(&[Some(sum.node())]);
         let second = ast.alloc(SelectStmt {
             values_lists: list,
             ..SelectStmt::default()
@@ -282,7 +288,9 @@ mod tests {
                 stmt_len: Loc(0),
             }),
         ];
-        let stmts = ast.lists_mut().list_make(&[raw[0].node(), raw[1].node()]);
+        let stmts = ast
+            .lists_mut()
+            .list_make(&[Some(raw[0].node()), Some(raw[1].node())]);
         ParseOutput {
             ast,
             stmts,
@@ -324,7 +332,7 @@ mod tests {
                     stmt: Some(top),
                     ..RawStmt::default()
                 });
-                let stmts = ast.lists_mut().list_make(&[raw.node()]);
+                let stmts = ast.lists_mut().list_make(&[Some(raw.node())]);
                 let out = ParseOutput {
                     ast,
                     stmts,
