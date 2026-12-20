@@ -785,7 +785,7 @@ impl<'a, 'm> Fx<'a, 'm> {
                             (Ty::Str { .. }, 's') => {
                                 let s = self.conv(v, &Ty::Str { null: true })?;
                                 let s = self.guard(s);
-                                format!("text(cx, {s})?")
+                                format!("cx.percent_s({s})")
                             }
                             (Ty::Int(_) | Ty::IntLit(_), 'd' | 'u') => v.code,
                             (Ty::Enum(_), 'd') => format!("({} as i32)", v.code),
@@ -809,6 +809,92 @@ impl<'a, 'm> Fx<'a, 'm> {
             format!("format!({lit}, {})", vals.join(", "))
         };
         Ok(Msg::Owned(self.hoist(code, Ty::Void).code))
+    }
+
+    /// `psprintf(fmt, ...)` into the string heap without a `String` of
+    /// its own: `Cx::push_fmt` for numbers, `Cx::push_built` (which lends
+    /// the heap) when a `%s` copies a string the tree holds. gram.y has
+    /// only `"%s.%s"`, `"%d"` and `"$%d"`.
+    fn psprintf(&mut self, args: &[Expr]) -> R<Val> {
+        let (fmt, rest) = args
+            .split_first()
+            .ok_or("psprintf without a format string")?;
+        let Expr::Str(fmt) = fmt else {
+            return Err("psprintf format is not a literal".into());
+        };
+        let fmt = std::str::from_utf8(fmt).map_err(|_| "non-UTF-8 format")?;
+        // The format split at its conversions: literal text, then `%s` or
+        // `%d` with the argument's code, in order.
+        let mut pieces: Vec<(String, Option<(char, String)>)> = vec![(String::new(), None)];
+        let mut it = rest.iter();
+        let mut chars = fmt.chars();
+        while let Some(c) = chars.next() {
+            if c != '%' {
+                pieces.last_mut().ok_or("no piece")?.0.push(c);
+                continue;
+            }
+            match chars.next() {
+                Some('%') => pieces.last_mut().ok_or("no piece")?.0.push('%'),
+                Some(spec @ ('s' | 'd')) => {
+                    let a = it.next().ok_or("too few psprintf arguments")?;
+                    let v = self.expr(a)?;
+                    let code = match (&v.ty, spec) {
+                        (Ty::Str { .. }, 's') => self.conv(v, &Ty::Str { null: true })?,
+                        (Ty::Int(_) | Ty::IntLit(_), 'd') => v.code,
+                        _ => return Err(format!("psprintf %{spec} of {:?}", v.ty)),
+                    };
+                    // Into a local: the closure below must not use `cx`.
+                    let code = if is_simple(&code) && !mentions(&code, "cx") {
+                        code
+                    } else {
+                        self.hoist(code, Ty::Void).code
+                    };
+                    pieces.last_mut().ok_or("no piece")?.1 = Some((spec, code));
+                    pieces.push((String::new(), None));
+                }
+                other => return Err(format!("psprintf %{other:?}")),
+            }
+        }
+        if it.next().is_some() {
+            return Err("too many psprintf arguments".into());
+        }
+        let strings = pieces.iter().any(|(_, c)| matches!(c, Some(('s', _))));
+        let code = if strings {
+            let mut body = Vec::new();
+            for (lit, conv) in &pieces {
+                let mut lit_chars = lit.chars();
+                match (lit_chars.next(), lit_chars.next()) {
+                    (None, _) => {}
+                    (Some(c), None) if c.is_ascii() => {
+                        body.push(format!("out.push({});", rust_char(c as u8)));
+                    }
+                    _ => body.push(format!("out.push_str({});", rust_str(lit.as_bytes())?)),
+                }
+                match conv {
+                    Some(('s', s)) => body.push(format!("out.push_str(percent_s(strs, {s}));")),
+                    Some((_, _)) => return Err("psprintf mixing %s and %d".into()),
+                    None => {}
+                }
+            }
+            format!("cx.push_built(|strs, out| {{ {} }})?", body.join(" "))
+        } else {
+            let mut lit = String::new();
+            let mut vals = Vec::new();
+            for (text, conv) in &pieces {
+                lit.push_str(&text.replace('{', "{{").replace('}', "}}"));
+                if let Some((_, v)) = conv {
+                    lit.push_str("{}");
+                    vals.push(v.clone());
+                }
+            }
+            let lit = rust_str(lit.as_bytes())?;
+            if vals.is_empty() {
+                format!("cx.push_str({lit})?")
+            } else {
+                format!("cx.push_fmt(format_args!({lit}, {}))?", vals.join(", "))
+            }
+        };
+        Ok(self.hoist(code, Ty::Str { null: false }))
     }
 
     // ---------------------------------------------------------------
@@ -1727,14 +1813,7 @@ impl<'a, 'm> Fx<'a, 'm> {
                     other => Err(format!("pstrdup of {other:?}")),
                 }
             }
-            "psprintf" => {
-                let s = self.format(args)?;
-                let code = match s {
-                    Msg::Lit(l) => format!("cx.push_str({l})?"),
-                    Msg::Owned(t) => format!("cx.push_str(&{t})?"),
-                };
-                Ok(self.hoist(code, Ty::Str { null: false }))
-            }
+            "psprintf" => self.psprintf(args),
             "strcmp" | "pg_strcasecmp" => {
                 let [a, b] = args else {
                     return Err(format!("{name} arity"));

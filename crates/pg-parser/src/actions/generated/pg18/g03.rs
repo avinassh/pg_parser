@@ -302,7 +302,7 @@ pub(crate) fn alter_identity_column_option_387(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
     let tmp1 = cast::<DefElem>(cx, rhs.defelt(2))?;
     if ((strcmp(cx, CStr::Heap(cx.ast.get(tmp1).defname), CStr::Lit("as"))? == 0) || { let tmp2 = cast::<DefElem>(cx, rhs.defelt(2))?; (strcmp(cx, CStr::Heap(cx.ast.get(tmp2).defname), CStr::Lit("restart"))? == 0) }) || { let tmp3 = cast::<DefElem>(cx, rhs.defelt(2))?; (strcmp(cx, CStr::Heap(cx.ast.get(tmp3).defname), CStr::Lit("owned_by"))? == 0) } {
         let tmp4 = cast::<DefElem>(cx, rhs.defelt(2))?;
-        let tmp5 = format!("sequence option \"{}\" not supported here", text(cx, cx.ast.get(tmp4).defname)?);
+        let tmp5 = format!("sequence option \"{}\" not supported here", cx.percent_s(cx.ast.get(tmp4).defname));
         return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp5, None, None, rhs.loc(2)).into());
     }
     let yyval = Slot::defelt(rhs.defelt(2));
@@ -446,7 +446,7 @@ pub(crate) fn partition_bound_spec_393(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
                 cx.ast.get_mut(n).remainder = def_get_int32(cx, opt)?;
             } else {
                 let tmp8 = nn(opt)?;
-                let tmp9 = format!("unrecognized hash partition bound specification \"{}\"", text(cx, cx.ast.get(tmp8).defname)?);
+                let tmp9 = format!("unrecognized hash partition bound specification \"{}\"", cx.percent_s(cx.ast.get(tmp8).defname));
                 let tmp10 = nn(opt)?;
                 return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp9, None, None, cx.ast.get(tmp10).location).into());
             }

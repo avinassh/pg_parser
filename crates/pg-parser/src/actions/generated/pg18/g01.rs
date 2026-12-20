@@ -541,7 +541,7 @@ pub(crate) fn alter_opt_role_elem_163(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
                                                         let tmp26 = make_boolean(cx, false);
                                                         yyval = Slot::defelt(Some(make_def_elem(cx, Some(tmp25), Some(tmp26.node()), rhs.loc(1)).node()));
                                                     } else {
-                                                        let tmp27 = format!("unrecognized role option \"{}\"", text(cx, rhs.str(1))?);
+                                                        let tmp27 = format!("unrecognized role option \"{}\"", cx.percent_s(rhs.str(1)));
                                                         return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp27, None, None, rhs.loc(1)).into());
                                                     }
                                                 }
@@ -1533,9 +1533,8 @@ pub(crate) fn var_name_222(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //
 //     { «$$:str» = psprintf("%s.%s", «$1:str», «$3:str»); }
 pub(crate) fn var_name_223(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = format!("{}.{}", text(cx, rhs.str(1))?, text(cx, rhs.str(3))?);
-    let tmp2 = cx.push_str(&tmp1)?;
-    let yyval = Slot::str(Some(tmp2));
+    let tmp1 = cx.push_built(|strs, out| { out.push_str(percent_s(strs, rhs.str(1))); out.push('.'); out.push_str(percent_s(strs, rhs.str(3))); })?;
+    let yyval = Slot::str(Some(tmp1));
     Ok(yyval)
 }
 

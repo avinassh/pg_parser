@@ -552,9 +552,8 @@ pub(crate) fn trigger_func_args_818(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 //         «$$:node» = (Node *) makeString(psprintf("%d", «$1:ival»));
 //     }
 pub(crate) fn trigger_func_arg_819(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = format!("{}", rhs.ival(1));
-    let tmp2 = cx.push_str(&tmp1)?;
-    let yyval = Slot::node(Some(make_string(cx, Some(tmp2)).node()));
+    let tmp1 = cx.push_fmt(format_args!("{}", rhs.ival(1)))?;
+    let yyval = Slot::node(Some(make_string(cx, Some(tmp1)).node()));
     Ok(yyval)
 }
 

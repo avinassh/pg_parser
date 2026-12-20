@@ -169,14 +169,10 @@ pub fn keyword_str(cx: &mut Cx, k: KeywordId) -> StrId {
     cx.const_str(name)
 }
 
-/// The text of a `char *` for `%s` in a message. PostgreSQL's `snprintf`
-/// prints `(null)` for NULL (src/port/snprintf.c, `fmtstr`); UNVERIFIED
-/// that any gram.y message can reach that.
-pub fn text(cx: &Cx, s: Option<StrId>) -> PgResult<&str> {
-    Ok(match s {
-        Some(s) => cx.ast.strs().get(s),
-        None => "(null)",
-    })
+/// [`Cx::percent_s`] where only the string heap is at hand (inside
+/// [`Cx::push_built`]): the string, or `(null)` for NULL.
+pub fn percent_s(strs: &StrHeap, s: Option<StrId>) -> &str {
+    s.map_or("(null)", |s| strs.get(s))
 }
 
 /// A string operand of `strcmp`: a C literal, or a `char *` of the tree.
@@ -372,6 +368,7 @@ mod tests {
         );
         assert_eq!(str_byte(&cx, s, 1).unwrap(), b'b');
         assert_eq!(str_byte(&cx, s, 3).unwrap(), 0);
-        assert_eq!(text(&cx, None).unwrap(), "(null)");
+        assert_eq!(percent_s(cx.ast.strs(), None), "(null)");
+        assert_eq!(percent_s(cx.ast.strs(), s), "abc");
     }
 }

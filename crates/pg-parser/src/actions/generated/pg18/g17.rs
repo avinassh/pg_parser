@@ -577,7 +577,7 @@ pub(crate) fn xmltable_column_el_1908(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
                 let tmp9 = nn(defel)?;
                 if strcmp(cx, CStr::Heap(cx.ast.get(tmp9).defname), CStr::Lit("__pg__is_not_null"))? == 0 {
                     if nullability_seen {
-                        let tmp10 = format!("conflicting or redundant NULL / NOT NULL declarations for column \"{}\"", text(cx, cx.ast.get(fc).colname)?);
+                        let tmp10 = format!("conflicting or redundant NULL / NOT NULL declarations for column \"{}\"", cx.percent_s(cx.ast.get(fc).colname));
                         let tmp11 = nn(defel)?;
                         return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp10, None, None, cx.ast.get(tmp11).location).into());
                     }
@@ -586,7 +586,7 @@ pub(crate) fn xmltable_column_el_1908(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
                     nullability_seen = true;
                 } else {
                     let tmp13 = nn(defel)?;
-                    let tmp14 = format!("unrecognized column option \"{}\"", text(cx, cx.ast.get(tmp13).defname)?);
+                    let tmp14 = format!("unrecognized column option \"{}\"", cx.percent_s(cx.ast.get(tmp13).defname));
                     let tmp15 = nn(defel)?;
                     return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp14, None, None, cx.ast.get(tmp15).location).into());
                 }
@@ -652,7 +652,7 @@ pub(crate) fn xmltable_column_option_list_1911(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 //     }
 pub(crate) fn xmltable_column_option_el_1912(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     if strcmp(cx, CStr::Heap(rhs.str(1)), CStr::Lit("__pg__is_not_null"))? == 0 {
-        let tmp1 = format!("option name \"{}\" cannot be used in XMLTABLE", text(cx, rhs.str(1))?);
+        let tmp1 = format!("option name \"{}\" cannot be used in XMLTABLE", cx.percent_s(rhs.str(1)));
         return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp1, None, None, rhs.loc(1)).into());
     }
     let yyval = Slot::defelt(Some(make_def_elem(cx, rhs.str(1), rhs.node(2), rhs.loc(1)).node()));

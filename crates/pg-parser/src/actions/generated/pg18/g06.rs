@@ -1606,7 +1606,7 @@ pub(crate) fn row_security_default_permissive_772(cx: &mut Cx, rhs: Rhs<'_>) -> 
         if strcmp(cx, CStr::Heap(rhs.str(2)), CStr::Lit("restrictive"))? == 0 {
             yyval = Slot::boolean(false);
         } else {
-            let tmp1 = format!("unrecognized row security option \"{}\"", text(cx, rhs.str(2))?);
+            let tmp1 = format!("unrecognized row security option \"{}\"", cx.percent_s(rhs.str(2)));
             return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp1, None, Some("Only PERMISSIVE or RESTRICTIVE policies are supported currently."), rhs.loc(2)).into());
         }
     }
