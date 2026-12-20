@@ -22,6 +22,7 @@
 
 mod automaton;
 mod derive;
+mod generate;
 mod render;
 
 pub fn run(args: &[String]) -> super::CmdResult {
@@ -29,7 +30,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
 }
 
 /// What the unit tests share, built once per test binary: gram.y's
-/// automaton.
+/// automaton and the rules set.
 #[cfg(test)]
 pub(crate) mod fixture {
     use std::sync::OnceLock;
@@ -37,9 +38,19 @@ pub(crate) mod fixture {
     use pg_grammar_tables::active::Pg18;
 
     use super::automaton::Automaton;
+    use super::generate::{Generated, Generator, Set};
 
     pub(crate) fn gram_y() -> &'static Automaton {
         static A: OnceLock<Automaton> = OnceLock::new();
         A.get_or_init(|| Automaton::from_grammar::<Pg18>().expect("gram.y's tables"))
+    }
+
+    pub(crate) fn rules() -> &'static Generated {
+        static G: OnceLock<Generated> = OnceLock::new();
+        G.get_or_init(|| {
+            Generator::new(gram_y())
+                .expect("a generator for gram.y")
+                .generate(Set::Rules)
+        })
     }
 }
