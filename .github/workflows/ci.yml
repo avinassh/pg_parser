@@ -107,10 +107,18 @@ jobs:
       # TODO(M1): `cargo run -p pg-difftest --features oracle --
       # recognizer-check` on the corpus, once both exist.
 
-  # TODO(M2): a short fuzz run of the lex target (nightly, cargo-fuzz):
-  #   cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
-  # UNVERIFIED: written without a nightly toolchain. The parse and diff
-  # targets follow in M3.
+  fuzz:
+    # One minute of the `lex` target under AddressSanitizer, from an empty
+    # corpus: every input gives tokens or one error, never a panic, with
+    # spans in bounds and in order (fuzz/fuzz_targets/lex.rs). That finds
+    # regressions, not deep bugs; long runs are done by hand (AGENT.md,
+    # "Environment"). The parse and diff targets join in M3.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo install cargo-fuzz --locked
+      - run: cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
 
   # TODO(M3): `pg-difftest check` at levels L0-L3 plus the coverage counters,
   # honouring crates/pg-difftest/known-differences.tsv.
