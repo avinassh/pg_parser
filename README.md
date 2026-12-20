@@ -138,7 +138,7 @@ Some later steps need more tools:
 | `crates/pg-lexer` | Port of `scan.l` (the core lexer) and of the lookahead filter in `parser.c`, keyword lookup with PostgreSQL's perfect hash (`cargo xtask gen-keywords`), golden token tests |
 | `crates/pg-ast` | Flat arena AST: ids, lists, string heap, iterative walkers, `copyObject` and `equal()`; 221 node types generated from PostgreSQL's headers by `cargo xtask gen-ast` |
 | `crates/pg-parser` | The public `parse` API, the LR driver, grammar actions, ports of the C helpers the actions call, errors and notices |
-| `crates/pg-node-text` | Writes the AST in `nodeToStringWithLocations` format, for L2 comparison (test-only) |
+| `crates/pg-node-text` | Writes the AST in `nodeToStringWithLocations` format and reads it back, for L2 comparison (test-only) |
 | `crates/pg-oracle` | Vanilla PostgreSQL's parser and lexer behind a C FFI (dev-only; the `oracle` feature) |
 | `crates/pg-psql-split` | Splits psql scripts into statements the way psql does, for the test corpus |
 | `crates/pg-difftest` | The differential test runner: corpus, baselines, L0-L3 checks, coverage, benchmark |
@@ -156,7 +156,7 @@ Some later steps need more tools:
 | M0 | Grammar tables: `rust.m4` skeleton, `cargo xtask gen-grammar`, freshness check | Tables regenerate reproducibly and equal Bison's C tables; compile-time budget known | done (decisions D23, D24) |
 | M1 | Oracle and recognizer: `pg-oracle`, corpus splitter, LR driver | Same accept or reject as PostgreSQL on the whole corpus, including the nesting depth limit | in progress: the LR driver and recognizer agree with Bison's own C parser; the oracle is done (decision D27) and confirms the golden files; the splitter, corpus and `recognizer-check` are not started |
 | M2 | Lexer and filter | Token streams equal PostgreSQL's under fuzzing | lexer and filter done (decisions D30-D32): no difference from PostgreSQL (`pg-difftest lexcheck`) on the golden files, all 237 regression scripts whole and line by line, every input of up to 4 of 43 symbols and 474,397 fragment sequences, at both levels and under 7 combinations of the scanner settings; a 10-minute coverage-guided fuzz run of the `lex` target (24 million inputs) found nothing; not yet fuzzed for long with cargo-fuzz or compared with flex (M5) |
-| M3 | Actions and trees, one statement class at a time | L2 and L3 byte equality per class | started: the node types (`gen-ast`, decision D28), walkers, copy and equality (D29) are done; the node-text writer and the actions are not |
+| M3 | Actions and trees, one statement class at a time | L2 and L3 byte equality per class | started: the node types (`gen-ast`, decision D28), walkers, copy and equality (D29), the runtime helpers the actions call (D34) and the node-text writer (`gen-node-text`, D35; byte-equal to PostgreSQL's on all 51,286 trees it prints for the golden inputs and the regression scripts) are done; the actions are not |
 | M4 | Errors from every `ereport` site in gram.y, scan.l and parser.c | L1 equality including detail and hint | not started |
 | M5 | Performance | No slower than PostgreSQL's `raw_parser` in the same run | not started |
 | M6 | turso integration through a borrowed `NodeRef` view | turso's test suites pass | not started |
