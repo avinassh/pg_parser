@@ -208,7 +208,9 @@ fn null_private() -> Box<pg_lexer::PgError> {
     ))
 }
 
-/// The side vectors of one parse, kept between parses by `Parser`.
+/// The side vectors of one parse, and [`Cx::scratch`], kept between
+/// parses by `Parser` so that a warmed-up parser does not allocate them
+/// again (decision D19).
 #[derive(Default)]
 pub struct Buffers {
     priv_targets: Vec<PrivTarget>,
@@ -217,6 +219,7 @@ pub struct Buffers {
     group_clauses: Vec<GroupClause>,
     key_actions: Vec<KeyAction>,
     key_action_pairs: Vec<KeyActions>,
+    scratch: String,
 }
 
 impl Buffers {
@@ -228,12 +231,14 @@ impl Buffers {
         self.group_clauses.clear();
         self.key_actions.clear();
         self.key_action_pairs.clear();
+        self.scratch.clear();
         cx.priv_targets = self.priv_targets;
         cx.import_quals = self.import_quals;
         cx.select_limits = self.select_limits;
         cx.group_clauses = self.group_clauses;
         cx.key_actions = self.key_actions;
         cx.key_action_pairs = self.key_action_pairs;
+        cx.scratch = self.scratch;
     }
 
     /// Take the vectors out of a finished `cx`.
@@ -245,6 +250,7 @@ impl Buffers {
             group_clauses: std::mem::take(&mut cx.group_clauses),
             key_actions: std::mem::take(&mut cx.key_actions),
             key_action_pairs: std::mem::take(&mut cx.key_action_pairs),
+            scratch: std::mem::take(&mut cx.scratch),
         }
     }
 }
