@@ -41,6 +41,7 @@ mod corpus;
 mod coverage;
 mod golden;
 mod hash;
+mod json;
 mod lexcheck;
 mod sentences;
 
