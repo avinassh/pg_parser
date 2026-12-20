@@ -1,0 +1,17 @@
+[package]
+name = "pg-node-text"
+description = "Writes pg-ast trees in PostgreSQL's nodeToStringWithLocations format, for byte-exact comparison with the oracle (test-only)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["pg18"]
+pg18 = ["pg-ast/pg18"]
+
+[dependencies]
+pg-ast = { workspace = true }
+
+[lints]
+workspace = true
