@@ -1,0 +1,140 @@
+//! Errors, warnings and notices come from PostgreSQL's own elog.c (decision
+//! D27): the fields a client receives, in the order a server sends them.
+//!
+//! `cargo test -p pg-oracle --features oracle`
+
+#![cfg(feature = "oracle")]
+
+use pg_oracle::{Gucs, Message, ParseVerdict, RawParseMode, parse, recognize};
+
+fn parse_default(sql: &str) -> ParseVerdict {
+    parse(sql, RawParseMode::Default, Gucs::default())
+}
+
+/// A 70-byte identifier: scansup.c L92-L105 (`truncate_identifier`) cuts it
+/// to `NAMEDATALEN - 1` = 63 bytes with a NOTICE.
+fn long_ident() -> String {
+    "a".repeat(70)
+}
+
+fn truncated() -> Message {
+    Message {
+        severity: "NOTICE",
+        sqlstate: "42622".into(),
+        message: format!(
+            "identifier \"{}\" will be truncated to \"{}\"",
+            "a".repeat(70),
+            "a".repeat(63)
+        ),
+        detail: None,
+        hint: None,
+        cursor: 0,
+    }
+}
+
+/// gram.y L3753-L3766 (OptTemp) and L13165-L13180 (OptTempTableName).
+fn global_deprecated(cursor: i32) -> Message {
+    Message {
+        severity: "WARNING",
+        sqlstate: "01000".into(),
+        message: "GLOBAL is deprecated in temporary table creation".into(),
+        detail: None,
+        hint: None,
+        cursor,
+    }
+}
+
+#[test]
+fn notices_are_kept_in_the_order_they_were_raised() {
+    // OptTemp's action warns before TABLE is shifted, and the identifier
+    // after TABLE is lexed later.
+    let sql = format!("CREATE GLOBAL TEMP TABLE {} (a int)", long_ident());
+    let ParseVerdict::Accept { notices, .. } = parse_default(&sql) else {
+        panic!("rejected");
+    };
+    assert_eq!(notices, [global_deprecated(8), truncated()]);
+}
+
+#[test]
+fn the_filter_lexes_ahead_before_the_parser_reduces() {
+    // AGENT.md open question 2. OptTempTableName is reduced with the token
+    // after `t` as lookahead. FROM needs no lookahead of its own, so the
+    // identifier after it is lexed only once FROM has been shifted.
+    let sql = format!("SELECT 1 INTO GLOBAL TEMP TABLE t FROM {}", long_ident());
+    let ParseVerdict::Accept { notices, .. } = parse_default(&sql) else {
+        panic!("rejected");
+    };
+    assert_eq!(notices, [global_deprecated(15), truncated()]);
+
+    // WITH makes base_yylex read one more token before it returns
+    // (parser.c L149-L151, L181-L184), so the NOTICE for that token comes
+    // first. Then the default reductions on WITH run the action, and WITH
+    // is a syntax error.
+    let sql = format!("SELECT 1 INTO GLOBAL TEMP TABLE t WITH {}", long_ident());
+    assert_eq!(
+        parse_default(&sql),
+        ParseVerdict::Reject {
+            error: Message {
+                severity: "ERROR",
+                sqlstate: "42601".into(),
+                message: "syntax error at or near \"WITH\"".into(),
+                detail: None,
+                hint: None,
+                cursor: 35,
+            },
+            notices: vec![truncated(), global_deprecated(15)],
+        }
+    );
+}
+
+#[test]
+fn recognize_skips_errors_raised_by_actions() {
+    // insertSelectOptions raises this from an action (gram.y L19039-L19044);
+    // the automaton alone accepts.
+    let sql = "(SELECT 1 ORDER BY 1) ORDER BY 2";
+    assert_eq!(recognize(sql, Gucs::default()), Ok(()));
+    let ParseVerdict::Reject { error, .. } = parse_default(sql) else {
+        panic!("accepted");
+    };
+    assert_eq!(error.message, "multiple ORDER BY clauses not allowed");
+    assert_eq!(error.cursor, 32);
+
+    // A syntax error is an error for both.
+    let sql = "CREATE ROLE r SYSID 2147483648";
+    let error = recognize(sql, Gucs::default()).expect_err("rejected");
+    assert_eq!(error.message, "syntax error at or near \"2147483648\"");
+    assert_eq!(
+        parse_default(sql),
+        ParseVerdict::Reject {
+            error,
+            notices: vec![]
+        }
+    );
+}
+
+#[test]
+fn an_error_position_inside_a_multibyte_character_raises_22021() {
+    // AGENT.md open question 4. `str_udeescape` reports "invalid Unicode
+    // escape" at byte 13, the second byte of é, through an error context
+    // callback (parser.c L409-L410, scan.l L1160-L1167). Converting that
+    // position to a character count (scan.l L1148) raises "invalid byte
+    // sequence" while the first error is being finished
+    // (mbutils.c L1106-L1113). elog.c treats it as an error during error
+    // processing, drops the first error (elog.c L423-L443 at the pin) and
+    // reports the second, which has no position.
+    let sql = "SELECT U&'''é\\z'";
+    assert_eq!(
+        parse_default(sql),
+        ParseVerdict::Reject {
+            error: Message {
+                severity: "ERROR",
+                sqlstate: "22021".into(),
+                message: "invalid byte sequence for encoding \"UTF8\": 0xc3".into(),
+                detail: None,
+                hint: None,
+                cursor: 0,
+            },
+            notices: vec![],
+        }
+    );
+}
