@@ -66,6 +66,30 @@ fn a_recycled_arena_allocates_nothing() {
 }
 
 #[test]
+fn a_reset_arena_allocates_nothing() {
+    let mut ast = Ast::new(SQL);
+    // Warm up: let every vector reach its peak size.
+    for _ in 0..2 {
+        ast.reset(SQL);
+        build(&mut ast);
+        ast.seal().expect("valid UTF-8");
+    }
+    let ((), allocations) = alloc_count::count(|| {
+        ast.reset(SQL);
+        let targets = build(&mut ast);
+        assert_eq!(ast.lists().len(targets), 64);
+        ast.seal().expect("valid UTF-8");
+        assert_eq!(ast.source(), SQL);
+    });
+    assert_eq!(allocations, 0, "a warmed-up, reset arena must not allocate");
+    // Nothing of the last parse survives a reset.
+    ast.reset("SELECT 1");
+    assert_eq!(ast.source(), "SELECT 1");
+    assert_eq!(ast.len(), 0);
+    assert!(ast.strs().is_empty());
+}
+
+#[test]
 fn a_fresh_arena_allocates_per_vector_not_per_list() {
     let (_, allocations) = alloc_count::count(|| {
         let mut ast = Ast::new(SQL);
