@@ -162,16 +162,19 @@ impl Ast {
     }
 
     /// `(Node *) list`: a `List *` stored where C has a `Node *`, such as
-    /// `DefElem.arg` or an `IN` list in `A_Expr.rexpr`. In C, NIL is NULL,
-    /// so `NIL` gives `None`. Any other list is wrapped in a new
-    /// [`List`] node holding the same `ListId`, so later `lappend`s to it
-    /// show through the node, as in C.
+    /// `DefElem.arg`, an `IN` list in `A_Expr.rexpr`, or a list element.
+    /// In C, NIL is NULL, so `NIL` gives `None`: gram.y's `list_make1(NIL)`
+    /// is `list_make(&[ast.list_node(ListId::NIL)])`, a list of one NULL
+    /// element. Any other list is wrapped in a new [`List`] node holding the
+    /// same `ListId`, so later `lappend`s to it show through the node, as in
+    /// C.
     pub fn list_node(&mut self, list: ListId) -> Option<NodeId> {
         (!list.is_nil()).then(|| self.alloc(List { items: list }).node())
     }
 
-    /// `(List *) node`: the list a `Node *` holds. NULL is `NIL`; a node
-    /// that is not a [`List`] gives `None` (C would misread it).
+    /// `(List *) node`: the list a `Node *` or a list element holds. NULL is
+    /// `NIL`; a node that is not a [`List`] gives `None` (C would misread
+    /// it).
     pub fn node_list(&self, node: Option<NodeId>) -> Option<ListId> {
         match node {
             None => Some(ListId::NIL),

@@ -20,15 +20,15 @@ fn build(ast: &mut Ast) -> ListId {
         let col = ast.alloc(PgString { sval: name });
         // A `ColumnRef.fields`-like list, made between appends to `targets`,
         // so `targets` keeps moving to the end of the pool.
-        let fields = ast.lists_mut().list_make(&[col.node()]);
+        let fields = ast.lists_mut().list_make(&[Some(col.node())]);
         let catalog = ast.strs_mut().push("pg_catalog");
         let qual = ast.alloc(PgString { sval: catalog });
-        let fields = ast.lists_mut().lcons(qual.node(), fields);
+        let fields = ast.lists_mut().lcons(Some(qual.node()), fields);
         let value = ast.alloc(AConst {
             val: Some(Value::Integer(Integer { ival: i })),
             location: Loc(i),
         });
-        let fields = ast.lists_mut().lappend(fields, value.node());
+        let fields = ast.lists_mut().lappend(fields, Some(value.node()));
         let first = ast.lists().nth(fields, 0);
         targets = ast.lists_mut().lappend(targets, first);
     }

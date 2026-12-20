@@ -11,14 +11,34 @@
 //! the new element. `makeAndExpr` relies on this to flatten `a AND b AND c`
 //! by appending to an existing `BoolExpr`'s `args`.
 //!
+//! ## NULL elements
+//!
+//! An element is an `Option<NodeId>`, because a C list cell holds any
+//! pointer, NULL included: `lappend` stores `datum` unchecked (list.c
+//! L339-L351). gram.y stores NULL: `distinct_clause: DISTINCT` is
+//! `list_make1(NIL)` (gram.y L13212), and `func_alias_clause` without an
+//! alias is `list_make2(NULL, NIL)` (gram.y L13884). Such an element is part
+//! of the tree:
+//!
+//! * `_outList` prints it as `<>` (`outNode(NULL)`, outfuncs.c L730-L736),
+//!   so `SELECT DISTINCT` has `:distinctClause (<>)` where `SELECT` has
+//!   `:distinctClause <>`;
+//! * `equal()` matches it only with NULL (equalfuncs.c L227-L234);
+//! * `copyObject` keeps it (copyfuncs.c L181-L182, through
+//!   `list_copy_deep`, list.c L1650-L1652).
+//!
+//! A `List *` stored as an element is a [`crate::List`] node, and NIL there
+//! is `None` ([`crate::Ast::list_node`]). `Option<NodeId>` is 4 bytes, like
+//! `NodeId`, because `NodeId` wraps a `NonZeroU32`.
+//!
 //! ## Layout (decision D19)
 //!
-//! Every list's elements live in one shared `Vec<NodeId>`, and a list is a
-//! header (start, length, capacity) into it. This is what C does with
-//! `palloc`'d arrays in a memory context: a list that outgrows its capacity
-//! moves to the end of the shared vector, keeps its [`ListId`] (the header's
-//! index), and leaves its old slots behind as garbage until the pool is
-//! cleared. So, once the pool has warmed up:
+//! Every list's elements live in one shared `Vec<Option<NodeId>>`, and a
+//! list is a header (start, length, capacity) into it. This is what C does
+//! with `palloc`'d arrays in a memory context: a list that outgrows its
+//! capacity moves to the end of the shared vector, keeps its [`ListId`] (the
+//! header's index), and leaves its old slots behind as garbage until the pool
+//! is cleared. So, once the pool has warmed up:
 //!
 //! * making a list allocates nothing (C: one bump allocation);
 //! * [`ListPool::items`] is a plain slice, with no compaction pass;
@@ -40,7 +60,7 @@ pub struct ListPool {
     /// List `ListId(k)` is `headers[k - 1]`; `ListId::NIL` has no header.
     headers: Vec<Header>,
     /// Every list's elements, plus spare capacity and garbage from moves.
-    items: Vec<NodeId>,
+    items: Vec<Option<NodeId>>,
 }
 
 /// Offsets into the pool are `u32`. An input would need billions of list
@@ -106,21 +126,21 @@ impl ListPool {
         }
         let new_cap = need.max(h.cap.saturating_mul(2)).max(4);
         if (h.start + h.cap) as usize == self.items.len() {
-            self.items
-                .resize(h.start as usize + new_cap as usize, NodeId::FILLER);
+            self.items.resize(h.start as usize + new_cap as usize, None);
         } else {
             let start = self.items.len();
             self.items
                 .extend_from_within(h.start as usize..(h.start + h.len) as usize);
-            self.items.resize(start + new_cap as usize, NodeId::FILLER);
+            self.items.resize(start + new_cap as usize, None);
             self.headers[idx].start = to_u32(start);
         }
         self.headers[idx].cap = new_cap;
     }
 
     /// `list_make1(x)` .. `list_make4(a, b, c, d)`: a new list. An empty
-    /// slice gives `NIL`.
-    pub fn list_make(&mut self, items: &[NodeId]) -> ListId {
+    /// slice gives `NIL`; `&[None]` is `list_make1(NULL)`, a list of one
+    /// NULL, which is not NIL.
+    pub fn list_make(&mut self, items: &[Option<NodeId>]) -> ListId {
         if items.is_empty() {
             return ListId::NIL;
         }
@@ -130,8 +150,8 @@ impl ListPool {
     }
 
     /// `lappend(list, x)`: `NIL` makes a new list; otherwise append in place
-    /// and return the same id.
-    pub fn lappend(&mut self, list: ListId, item: NodeId) -> ListId {
+    /// and return the same id. `x` may be NULL (`None`).
+    pub fn lappend(&mut self, list: ListId, item: Option<NodeId>) -> ListId {
         let Some(idx) = Self::header_index(list) else {
             return self.list_make(&[item]);
         };
@@ -143,8 +163,8 @@ impl ListPool {
     }
 
     /// `lcons(x, list)`: `NIL` makes a new list; otherwise insert at the
-    /// front in place and return the same id.
-    pub fn lcons(&mut self, item: NodeId, list: ListId) -> ListId {
+    /// front in place and return the same id. `x` may be NULL (`None`).
+    pub fn lcons(&mut self, item: Option<NodeId>, list: ListId) -> ListId {
         let Some(idx) = Self::header_index(list) else {
             return self.list_make(&[item]);
         };
@@ -218,26 +238,27 @@ impl ListPool {
         self.range(list).len()
     }
 
-    /// The elements, in order; empty for NIL.
-    pub fn items(&self, list: ListId) -> &[NodeId] {
+    /// The elements, in order, `None` for a NULL element; empty for NIL.
+    pub fn items(&self, list: ListId) -> &[Option<NodeId>] {
         &self.items[self.range(list)]
     }
 
-    /// `list_nth(list, n)` (`linitial` is n = 0, `lsecond` n = 1).
+    /// `list_nth(list, n)` (`linitial` is n = 0, `lsecond` n = 1): the
+    /// element, `None` if it is NULL.
     ///
     /// # Panics
     /// If `n` is out of range, like C's assertion. gram.y only asks for
     /// elements the grammar guarantees, so a panic here is an action bug,
     /// never a property of the input.
-    pub fn nth(&self, list: ListId, n: usize) -> NodeId {
+    pub fn nth(&self, list: ListId, n: usize) -> Option<NodeId> {
         self.items(list)[n]
     }
 
-    /// `llast(list)`.
+    /// `llast(list)`: the last element, `None` if it is NULL.
     ///
     /// # Panics
     /// On `NIL`, like C's assertion; see [`ListPool::nth`].
-    pub fn last(&self, list: ListId) -> NodeId {
+    pub fn last(&self, list: ListId) -> Option<NodeId> {
         *self.items(list).last().expect("llast of NIL")
     }
 
@@ -251,12 +272,17 @@ impl ListPool {
 mod tests {
     use super::*;
 
-    fn n(i: usize) -> NodeId {
-        NodeId::from_index(i)
+    fn n(i: usize) -> Option<NodeId> {
+        Some(NodeId::from_index(i))
     }
 
+    /// The elements' indexes; NULL elements are left out.
     fn ids(pool: &ListPool, l: ListId) -> Vec<usize> {
-        pool.items(l).iter().map(|id| id.index()).collect()
+        pool.items(l)
+            .iter()
+            .flatten()
+            .map(|id| id.index())
+            .collect()
     }
 
     #[test]
@@ -336,8 +362,40 @@ mod tests {
         let whole = p.list_copy_tail(b, -4);
         assert_eq!(ids(&p, whole), [1, 2, 3]);
         assert_eq!(p.list_copy_tail(b, 3), ListId::NIL);
-        assert_eq!(p.nth(b, 1).index(), 2);
-        assert_eq!(p.last(b).index(), 3);
+        assert_eq!(p.nth(b, 1), n(2));
+        assert_eq!(p.last(b), n(3));
+    }
+
+    #[test]
+    fn null_elements_are_kept_like_any_other() {
+        let mut p = ListPool::new();
+        // `distinct_clause: DISTINCT { $$ = list_make1(NIL); }`: one NULL
+        // element, which is not NIL.
+        let distinct = p.list_make(&[None]);
+        assert!(!distinct.is_nil());
+        assert_eq!(p.items(distinct), [None]);
+        assert_eq!(p.nth(distinct, 0), None);
+        // `func_alias_clause: %empty { $$ = list_make2(NULL, NIL); }`.
+        let alias = p.list_make(&[None, None]);
+        assert_eq!(p.len(alias), 2);
+        // lappend(NIL, NULL) makes a list, as in list.c.
+        let l = p.lappend(ListId::NIL, None);
+        assert_eq!(p.items(l), [None]);
+        assert_eq!(p.lappend(l, n(1)), l);
+        assert_eq!(p.lcons(None, l), l);
+        assert_eq!(p.items(l), [None, None, n(1)]);
+        assert_eq!(p.last(l), n(1));
+        // Moving and copying keep them.
+        let _other = p.list_make(&[n(9)]);
+        for _ in 0..8 {
+            p.lappend(l, None);
+        }
+        assert_eq!(p.len(l), 11);
+        assert_eq!(p.items(l)[..3], [None, None, n(1)]);
+        let tail = p.list_copy_tail(l, 1);
+        assert_eq!(p.items(tail)[..2], [None, n(1)]);
+        let both = p.list_concat(distinct, alias);
+        assert_eq!(p.items(both), [None, None, None]);
     }
 
     #[test]

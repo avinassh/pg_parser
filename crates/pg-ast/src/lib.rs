@@ -33,7 +33,10 @@
 //! * Lists live in one [`ListPool`] and are referred to by [`ListId`] (C
 //!   `List *`, with [`ListId::NIL`] for `NIL`). Actions mutate lists in
 //!   place exactly like C: `lappend` keeps the same `ListId`, even when the
-//!   list has to move to grow. There is no freeze pass.
+//!   list has to move to grow. There is no freeze pass. An element is an
+//!   `Option<NodeId>`, since gram.y puts NULL in lists too (`SELECT
+//!   DISTINCT` is `list_make1(NIL)`, printed `(<>)`); the walkers treat it
+//!   as `equal()` and `copyObject()` do.
 //! * Strings live in one [`StrHeap`] and are referred to by [`StrId`]. The
 //!   heap starts with a copy of the source, so verbatim text is a span of
 //!   it; text PostgreSQL rewrites (de-escaped literals, downcased
