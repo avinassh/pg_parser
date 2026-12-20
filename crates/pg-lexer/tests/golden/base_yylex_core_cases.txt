@@ -1,0 +1,110 @@
+# Golden: base_yylex() token streams from spike/probe/lexdump.c (default mode),
+# libpg_query 18.6. See crates/pg-lexer/tests/golden/README.md.
+INPUT "a=-b"
+  IDENT@0..1 s="a" '='@1..2 '-'@2..3 IDENT@3..4 s="b" EOF@4..4
+INPUT "<=-"
+  LESS_EQUALS@0..2 '-'@2..3 EOF@3..3
+INPUT "!=-"
+  Op@0..3 s="!=-" EOF@3..3
+INPUT "%-"
+  Op@0..2 s="%-" EOF@2..2
+INPUT "+-"
+  '+'@0..1 '-'@1..2 EOF@2..2
+INPUT "*/"
+  Op@0..2 s="*/" EOF@2..2
+INPUT "-->"
+  EOF@3..3
+INPUT "x *-- c"
+  IDENT@0..1 s="x" '*'@2..3 EOF@7..7
+INPUT "b'012'"
+  BCONST@0..6 s="b012" EOF@6..6
+INPUT "x'zz'"
+  XCONST@0..5 s="xzz" EOF@5..5
+INPUT "n'x'"
+  NCHAR@0..1 k="nchar" SCONST@1..4 s="x" EOF@4..4
+INPUT "'a' -- c\n 'b'"
+  SCONST@0..13 s="ab" EOF@13..13
+INPUT "'a'\n-'b'"
+  SCONST@0..3 s="a" '-'@4..5 SCONST@5..8 s="b" EOF@8..8
+INPUT "'a' 'b'"
+  SCONST@0..3 s="a" SCONST@4..7 s="b" EOF@7..7
+INPUT "e'\\ud83dx'"
+  ERROR 42601 "invalid Unicode surrogate pair at or near \"x\"" cursor=9
+INPUT "e'\\u12'"
+  ERROR 22025 "invalid Unicode escape" cursor=3 hint="Unicode escapes must be \\uXXXX or \\UXXXXXXXX."
+INPUT "E'\\xff'"
+  ERROR 22021 "invalid byte sequence for encoding \"UTF8\": 0xff" cursor=0
+INPUT "$a$x$b$y$a$"
+  SCONST@0..11 s="x$b$y" EOF@11..11
+INPUT "$a"
+  '$'@0..1 IDENT@1..2 s="a" EOF@2..2
+INPUT "$2147483648"
+  ERROR 42601 "parameter number too large at or near \"$2147483648\"" cursor=1
+INPUT "$1"
+  PARAM@0..2 i=1 EOF@2..2
+INPUT "0x"
+  ERROR 42601 "invalid hexadecimal integer at or near \"0x\"" cursor=1
+INPUT "0b2"
+  ERROR 42601 "trailing junk after numeric literal at or near \"0b2\"" cursor=1
+INPUT "1_"
+  ERROR 42601 "trailing junk after numeric literal at or near \"1_\"" cursor=1
+INPUT "1__0"
+  ERROR 42601 "trailing junk after numeric literal at or near \"1__0\"" cursor=1
+INPUT "1e"
+  ERROR 42601 "trailing junk after numeric literal at or near \"1e\"" cursor=1
+INPUT "1ea"
+  ERROR 42601 "trailing junk after numeric literal at or near \"1ea\"" cursor=1
+INPUT "123abc"
+  ERROR 42601 "trailing junk after numeric literal at or near \"123abc\"" cursor=1
+INPUT "0x_1F"
+  ICONST@0..5 i=31 EOF@5..5
+INPUT "2147483648"
+  FCONST@0..10 s="2147483648" EOF@10..10
+INPUT "1_000.5e3"
+  FCONST@0..9 s="1_000.5e3" EOF@9..9
+INPUT "1.e5"
+  FCONST@0..4 s="1.e5" EOF@4..4
+INPUT ".5"
+  FCONST@0..2 s=".5" EOF@2..2
+INPUT "1."
+  FCONST@0..2 s="1." EOF@2..2
+INPUT "1...2"
+  ICONST@0..1 i=1 DOT_DOT@1..3 FCONST@3..5 s=".2" EOF@5..5
+INPUT "1..10"
+  ICONST@0..1 i=1 DOT_DOT@1..3 ICONST@3..5 i=10 EOF@5..5
+INPUT "ÄBC"
+  IDENT@0..4 s="Äbc" EOF@4..4
+INPUT "SELECT\\A"
+  SELECT@0..6 k="select" '\'@6..7 IDENT@7..8 s="a" EOF@8..8
+INPUT "/* a /* b */ c"
+  ERROR 42601 "unterminated /* comment at or near \"/* a /* b */ c\"" cursor=1
+INPUT "U&\"\""
+  ERROR 42601 "zero-length delimited identifier at or near \"U&\"\"\"" cursor=1
+INPUT "\"\""
+  ERROR 42601 "zero-length delimited identifier at or near \"\"\"\"" cursor=1
+INPUT "a::int"
+  IDENT@0..1 s="a" TYPECAST@1..3 INT_P@3..6 k="int" EOF@6..6
+INPUT "x := 1"
+  IDENT@0..1 s="x" COLON_EQUALS@2..4 ICONST@5..6 i=1 EOF@6..6
+INPUT "a => 1"
+  IDENT@0..1 s="a" EQUALS_GREATER@2..4 ICONST@5..6 i=1 EOF@6..6
+INPUT "SELECT\x0bA"
+  SELECT@0..6 k="select" IDENT@7..8 s="a" EOF@8..8
+INPUT "E'a\\nb'"
+  SCONST@0..7 s="a\nb" EOF@7..7
+INPUT "E'\\''"
+  SCONST@0..5 s="'" EOF@5..5
+INPUT "'it''s'"
+  SCONST@0..7 s="it's" EOF@7..7
+INPUT "\"a\"\"b\""
+  IDENT@0..6 s="a\"b" EOF@6..6
+INPUT "\"ABC\""
+  IDENT@0..5 s="ABC" EOF@5..5
+INPUT "/* a /* b */ c */ 1"
+  ICONST@18..19 i=1 EOF@19..19
+INPUT "é 'x"
+  IDENT@0..2 s="é" ERROR 42601 "unterminated quoted string at or near \"'x\"" cursor=3
+INPUT "SELECT '日本' \"x"
+  SELECT@0..6 k="select" SCONST@7..15 s="日本" ERROR 42601 "unterminated quoted identifier at or near \"\"x\"" cursor=13
+INPUT "😀 /* x"
+  IDENT@0..4 s="😀" ERROR 42601 "unterminated /* comment at or near \"/* x\"" cursor=3

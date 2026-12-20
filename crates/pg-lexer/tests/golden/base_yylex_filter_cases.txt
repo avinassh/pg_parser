@@ -1,0 +1,64 @@
+# Golden: base_yylex() token streams for lookahead-filter cases (spike/probe/lexdump.c, default mode),
+# libpg_query 18.6. See crates/pg-lexer/tests/golden/README.md.
+INPUT "!=-"
+  Op@0..3 s="!=-" EOF@3..3
+INPUT "U&'d!0061t' UESCAPE '!'"
+  SCONST@0..23 s="dat" EOF@23..23
+INPUT "U&\"d!0061t\" UESCAPE '!'"
+  IDENT@0..23 s="dat" EOF@23..23
+INPUT "U&'\\0061'"
+  SCONST@0..9 s="a" EOF@9..9
+INPUT "U&'x' UESCAPE 'ab'"
+  ERROR 42601 "invalid Unicode escape character at or near \"'ab'\"" cursor=15
+INPUT "U&'x' UESCAPE 1"
+  ERROR 42601 "UESCAPE must be followed by a simple string literal at or near \"1\"" cursor=15
+INPUT "U&'''\\zz'"
+  ERROR 42601 "invalid Unicode escape" cursor=5 hint="Unicode escapes must be \\XXXX or \\+XXXXXX."
+INPUT "U&'ab\\zz'"
+  ERROR 42601 "invalid Unicode escape" cursor=6 hint="Unicode escapes must be \\XXXX or \\+XXXXXX."
+INPUT "U&'\\d800'"
+  ERROR 42601 "invalid Unicode surrogate pair" cursor=9
+INPUT "not /*c*/ like"
+  NOT_LA@0..3 k="not" LIKE@10..14 k="like" EOF@14..14
+INPUT "with time"
+  WITH_LA@0..4 k="with" TIME@5..9 k="time" EOF@9..9
+INPUT "with ordinality"
+  WITH_LA@0..4 k="with" ORDINALITY@5..15 k="ordinality" EOF@15..15
+INPUT "nulls first"
+  NULLS_LA@0..5 k="nulls" FIRST_P@6..11 k="first" EOF@11..11
+INPUT "nulls last"
+  NULLS_LA@0..5 k="nulls" LAST_P@6..10 k="last" EOF@10..10
+INPUT "format json"
+  FORMAT_LA@0..6 k="format" JSON@7..11 k="json" EOF@11..11
+INPUT "without time"
+  WITHOUT_LA@0..7 k="without" TIME@8..12 k="time" EOF@12..12
+INPUT "not between"
+  NOT_LA@0..3 k="not" BETWEEN@4..11 k="between" EOF@11..11
+INPUT "not in"
+  NOT_LA@0..3 k="not" IN_P@4..6 k="in" EOF@6..6
+INPUT "not ilike"
+  NOT_LA@0..3 k="not" ILIKE@4..9 k="ilike" EOF@9..9
+INPUT "not similar"
+  NOT_LA@0..3 k="not" SIMILAR@4..11 k="similar" EOF@11..11
+INPUT "not"
+  NOT@0..3 k="not" EOF@3..3
+INPUT "not x"
+  NOT@0..3 k="not" IDENT@4..5 s="x" EOF@5..5
+INPUT "not 'abc"
+  ERROR 42601 "unterminated quoted string at or near \"'abc\"" cursor=5
+INPUT "E'a\\nb'"
+  SCONST@0..7 s="a\nb" EOF@7..7
+INPUT "E'\\''"
+  SCONST@0..5 s="'" EOF@5..5
+INPUT "'it''s'"
+  SCONST@0..7 s="it's" EOF@7..7
+INPUT "\"a\"\"b\""
+  IDENT@0..6 s="a\"b" EOF@6..6
+INPUT "\"ABC\""
+  IDENT@0..5 s="ABC" EOF@5..5
+INPUT "/* a /* b */ c */ 1"
+  ICONST@18..19 i=1 EOF@19..19
+INPUT "U&'é\\z'"
+  ERROR 42601 "invalid Unicode escape" cursor=5 hint="Unicode escapes must be \\XXXX or \\+XXXXXX."
+INPUT "U&'''é\\z'"
+  ERROR 22021 "invalid byte sequence for encoding \"UTF8\": 0xc3" cursor=0
