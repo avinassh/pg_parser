@@ -41,6 +41,11 @@
 //!   timing. Both Rust variants are compared with the same C loop: a
 //!   backend never parses without a memory context that is already there,
 //!   so the fresh ratio is what a caller pays for not reusing.
+//! * The automaton alone, for finding where the time goes: C runs
+//!   `raw_parser` with gram.y's action-free automaton (the oracle's
+//!   recognizer) in place of `base_yyparse`; Rust runs
+//!   [`pg_parser::driver::parse`] over a [`Filter`] with the
+//!   [`Recognizer`], its stacks and buffers reused.
 //! * Lexing: [`Lexer::new`] and [`Lexer::next_token`] until end of input
 //!   (or the same through [`Filter`]), with one side buffer and notice list
 //!   cleared before each statement. Their per-statement setup counts on
@@ -63,12 +68,15 @@
 //! [`Parser`]: pg_parser::Parser
 //! [`Parser::parse`]: pg_parser::Parser::parse
 //! [`Parser::recycle`]: pg_parser::Parser::recycle
+//! [`Recognizer`]: pg_parser::driver::Recognizer
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use pg_grammar_tables::active::Pg18;
 use pg_lexer::{Filter, LexConfig, Lexer, PgResult, Sink, Token, TokenSource};
 use pg_oracle::{BenchBatch, BenchTarget, Gucs, ParseVerdict, RawParseMode};
+use pg_parser::driver::{self, Recognizer, Stacks};
 use pg_parser::{ParseOptions, Parser};
 
 use crate::corpus::{self, Statement};
@@ -206,6 +214,8 @@ impl Options {
                 Engine::CRawParserNewContext,
                 Engine::RustReused,
                 Engine::RustFresh,
+                Engine::CRecognize,
+                Engine::RustRecognize,
             ]);
         }
         if self.lex {
@@ -325,6 +335,7 @@ impl Set {
     fn checksum(&self, engine: Engine) -> u64 {
         match engine.kind() {
             Kind::Parse => self.parse_checksum,
+            Kind::Recognize => self.stmts.len() as u64,
             Kind::Core => self.core_checksum,
             Kind::Filtered => self.filtered_checksum,
         }
@@ -333,7 +344,7 @@ impl Set {
     fn tokens(&self, engine: Engine) -> u64 {
         match engine.kind() {
             Kind::Core => self.core_tokens,
-            Kind::Parse | Kind::Filtered => self.filtered_tokens,
+            Kind::Parse | Kind::Recognize | Kind::Filtered => self.filtered_tokens,
         }
     }
 }
@@ -394,6 +405,8 @@ enum Engine {
     CRawParserNewContext,
     RustReused,
     RustFresh,
+    CRecognize,
+    RustRecognize,
     CCoreYylex,
     RustLexer,
     CBaseYylex,
@@ -404,6 +417,7 @@ enum Engine {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Parse,
+    Recognize,
     Core,
     Filtered,
 }
@@ -415,6 +429,8 @@ impl Engine {
             Engine::CRawParserNewContext => "C raw_parser, new context",
             Engine::RustReused => "Rust Parser, reused",
             Engine::RustFresh => "Rust parse(), fresh",
+            Engine::CRecognize => "C automaton",
+            Engine::RustRecognize => "Rust automaton",
             Engine::CCoreYylex => "C core_yylex",
             Engine::RustLexer => "Rust Lexer",
             Engine::CBaseYylex => "C base_yylex",
@@ -428,6 +444,7 @@ impl Engine {
             | Engine::CRawParserNewContext
             | Engine::RustReused
             | Engine::RustFresh => Kind::Parse,
+            Engine::CRecognize | Engine::RustRecognize => Kind::Recognize,
             Engine::CCoreYylex | Engine::RustLexer => Kind::Core,
             Engine::CBaseYylex | Engine::RustFilter => Kind::Filtered,
         }
@@ -440,9 +457,12 @@ impl Engine {
             Engine::CRawParserNewContext | Engine::RustReused | Engine::RustFresh => {
                 Some(Engine::CRawParser)
             }
+            Engine::RustRecognize => Some(Engine::CRecognize),
             Engine::RustLexer => Some(Engine::CCoreYylex),
             Engine::RustFilter => Some(Engine::CBaseYylex),
-            Engine::CRawParser | Engine::CCoreYylex | Engine::CBaseYylex => None,
+            Engine::CRawParser | Engine::CRecognize | Engine::CCoreYylex | Engine::CBaseYylex => {
+                None
+            }
         }
     }
 
@@ -464,8 +484,10 @@ impl Engine {
             Engine::CRawParserNewContext => c(BenchTarget::RawParserNewContext),
             Engine::CCoreYylex => c(BenchTarget::CoreYylex),
             Engine::CBaseYylex => c(BenchTarget::BaseYylex),
+            Engine::CRecognize => c(BenchTarget::Recognize),
             Engine::RustReused => parse_reused(&set.stmts),
             Engine::RustFresh => parse_fresh(&set.stmts),
+            Engine::RustRecognize => recognize(&set.stmts),
             Engine::RustLexer => lex_all(&set.stmts, false),
             Engine::RustFilter => lex_all(&set.stmts, true),
         }
@@ -495,6 +517,22 @@ fn parse_fresh(stmts: &[Stmt]) -> Result<(Duration, u64), String> {
         sum += out.ast.lists().len(out.stmts) as u64;
     }
     Ok((start.elapsed(), sum))
+}
+
+fn recognize(stmts: &[Stmt]) -> Result<(Duration, u64), String> {
+    let mut stacks = Stacks::default();
+    let mut recognizer = Recognizer::default();
+    let mut accepted = 0u64;
+    let start = Instant::now();
+    for s in stmts {
+        recognizer.buf.clear();
+        recognizer.notices.clear();
+        let mut tokens = Filter::new(Lexer::new(&s.text, s.opts.lex));
+        driver::parse::<Pg18, _, _>(&mut stacks, &mut tokens, &mut recognizer)
+            .map_err(|e| format!("{:?}: {}", s.text, e.message))?;
+        accepted += 1;
+    }
+    Ok((start.elapsed(), accepted))
 }
 
 fn lex_all(stmts: &[Stmt], filtered: bool) -> Result<(Duration, u64), String> {
@@ -689,7 +727,7 @@ mod tests {
             at.sort();
             assert_eq!(at, (0..8).collect::<Vec<_>>());
         }
-        assert_eq!(Options::parse(&[]).unwrap().engines().len(), 8);
+        assert_eq!(Options::parse(&[]).unwrap().engines().len(), 10);
         let lex_only = Options::parse(&["--only".into(), "lex".into()]).unwrap();
         assert_eq!(lex_only.engines()[0], Engine::CCoreYylex);
         assert!(Options::parse(&["--rounds".into(), "0".into()]).is_err());
