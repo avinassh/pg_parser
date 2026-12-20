@@ -573,10 +573,12 @@ pub(crate) fn frame_extent_2245(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Option<Id<WindowDef>> = cast_opt::<WindowDef>(cx, rhs.windef(1))?;
     let tmp1 = nn(n)?;
     if (cx.ast.get(tmp1).frame_options & FRAMEOPTION_START_UNBOUNDED_FOLLOWING) != 0 {
+        // gram.y L16499
         return Err(cx.error(ERRCODE_WINDOWING_ERROR, "frame start cannot be UNBOUNDED FOLLOWING", None, None, rhs.loc(1)).into());
     }
     let tmp2 = nn(n)?;
     if (cx.ast.get(tmp2).frame_options & FRAMEOPTION_START_OFFSET_FOLLOWING) != 0 {
+        // gram.y L16504
         return Err(cx.error(ERRCODE_WINDOWING_ERROR, "frame starting from following row cannot end with current row", None, None, rhs.loc(1)).into());
     }
     let tmp3 = nn(n)?;
@@ -633,15 +635,19 @@ pub(crate) fn frame_extent_2246(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     frame_options |= cx.ast.get(tmp2).frame_options.wrapping_shl(1);
     frame_options |= FRAMEOPTION_BETWEEN;
     if (frame_options & FRAMEOPTION_START_UNBOUNDED_FOLLOWING) != 0 {
+        // gram.y L16523
         return Err(cx.error(ERRCODE_WINDOWING_ERROR, "frame start cannot be UNBOUNDED FOLLOWING", None, None, rhs.loc(2)).into());
     }
     if (frame_options & FRAMEOPTION_END_UNBOUNDED_PRECEDING) != 0 {
+        // gram.y L16528
         return Err(cx.error(ERRCODE_WINDOWING_ERROR, "frame end cannot be UNBOUNDED PRECEDING", None, None, rhs.loc(4)).into());
     }
     if ((frame_options & FRAMEOPTION_START_CURRENT_ROW) != 0) && ((frame_options & FRAMEOPTION_END_OFFSET_PRECEDING) != 0) {
+        // gram.y L16534
         return Err(cx.error(ERRCODE_WINDOWING_ERROR, "frame starting from current row cannot have preceding rows", None, None, rhs.loc(4)).into());
     }
     if ((frame_options & FRAMEOPTION_START_OFFSET_FOLLOWING) != 0) && ((frame_options & (FRAMEOPTION_END_OFFSET_PRECEDING | FRAMEOPTION_END_CURRENT_ROW)) != 0) {
+        // gram.y L16541
         return Err(cx.error(ERRCODE_WINDOWING_ERROR, "frame starting from following row cannot have preceding rows", None, None, rhs.loc(4)).into());
     }
     let tmp3 = nn(n1)?;

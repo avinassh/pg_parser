@@ -181,3 +181,51 @@ fn every_action_is_translated_or_ported() {
         .collect();
     assert!(unported.is_empty(), "{}", unported.join("\n"));
 }
+
+/// Every `// gram.y L<line>` tag of an error site in the actions, generated
+/// or hand-written, points at a line of gram.y with an `ereport(` or a
+/// `parser_yyerror(` call (the coverage gate of M4 relies on them).
+#[test]
+fn error_site_tags_point_at_error_calls() {
+    let gram_path = crate_dir().join("../../vendor/postgres/pg18/src/backend/parser/gram.y");
+    let gram = std::fs::read_to_string(&gram_path)
+        .unwrap_or_else(|e| panic!("reading {}: {e}", gram_path.display()));
+    let gram: Vec<&str> = gram.lines().collect();
+    let mut files = Vec::new();
+    for dir in ["src/actions/hand", "src/actions/generated/pg18"] {
+        let dir = crate_dir().join(dir);
+        for entry in std::fs::read_dir(&dir).expect("actions directory") {
+            let path = entry.expect("directory entry").path();
+            if path.extension().is_some_and(|x| x == "rs") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    let mut tags = 0;
+    let mut wrong = Vec::new();
+    for path in &files {
+        let text = std::fs::read_to_string(path).expect("action source");
+        for (i, line) in text.lines().enumerate() {
+            let Some(n) = line.trim().strip_prefix("// gram.y L") else {
+                continue;
+            };
+            // Only the bare tag: the generated functions' headers read
+            // `// gram.y L<line>: <signature>`.
+            let Ok(n) = n.parse::<usize>() else {
+                continue;
+            };
+            tags += 1;
+            let at = gram.get(n.wrapping_sub(1)).copied().unwrap_or("");
+            if !at.contains("ereport(") && !at.contains("parser_yyerror(") {
+                let name = path
+                    .file_name()
+                    .map_or_else(String::new, |f| f.to_string_lossy().into_owned());
+                wrong.push(format!("{name}:{}: gram.y L{n} is {at:?}", i + 1));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    // 65 `ereport(` and one `parser_yyerror(` in gram.y's actions.
+    assert_eq!(tags, 66);
+}

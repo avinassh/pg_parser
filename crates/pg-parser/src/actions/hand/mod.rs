@@ -20,7 +20,10 @@
 //!   same helper names (`make_def_elem`, `insert_select_options`,
 //!   `do_negate`), same error text. Do not "improve" the C logic; exactness
 //!   first.
-//! * Errors are returned, never panicked (`return Err(cx.error(..).into())`).
+//! * Errors are returned, never panicked (`return Err(cx.error(..).into())`),
+//!   and each `ereport` or `parser_yyerror` site carries a
+//!   `// gram.y L<line>` comment with the line of the call, for the
+//!   coverage gate (M4), as the generated actions and the runtime's do.
 //! * No recursion over the tree (see `pg_ast::walk`).
 
 pub mod ddl_other;

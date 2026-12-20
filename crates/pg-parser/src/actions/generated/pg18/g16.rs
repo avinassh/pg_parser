@@ -136,6 +136,7 @@ pub(crate) fn limit_clause_1778(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //                  parser_errposition(«@1»)));
 //     }
 pub(crate) fn limit_clause_1779(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    // gram.y L13313
     Err(cx.error(ERRCODE_SYNTAX_ERROR, "LIMIT #,# syntax is not supported", None, Some("Use separate LIMIT and OFFSET clauses."), rhs.loc(1)).into())
 }
 

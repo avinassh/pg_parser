@@ -13,7 +13,7 @@
 //! only sometimes (the right of `&&` and `||`, the arms of `?:`) keep their
 //! calls inside the branch that runs them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 
 use super::cparse::{CType, Expr, Stmt};
@@ -260,6 +260,8 @@ pub struct Fx<'a, 'm> {
     /// `let ` or `let mut `: the next write of `$$` declares `yyval`.
     yyval_let: Option<&'static str>,
     interned: Vec<String>,
+    /// The gram.y lines of the error sites not yet written.
+    error_sites: VecDeque<u32>,
 }
 
 /// Names a C local must not take in Rust: reserved words, and the names
@@ -288,7 +290,26 @@ impl<'a, 'm> Fx<'a, 'm> {
             loops: 0,
             yyval_let: None,
             interned: Vec::new(),
+            error_sites: VecDeque::new(),
         }
+    }
+
+    /// The gram.y lines of the action's `ereport(` and `parser_yyerror(`
+    /// calls, in order; each error site is tagged with its line.
+    pub fn with_error_sites(mut self, lines: Vec<u32>) -> Self {
+        self.error_sites = lines.into();
+        self
+    }
+
+    /// Tag the next error site: `// gram.y L<line>`, which the coverage
+    /// gate of milestone M4 reads, as it reads the runtime's.
+    fn error_site(&mut self) -> R<()> {
+        let line = self
+            .error_sites
+            .pop_front()
+            .ok_or("more error sites than gram.y lines with one")?;
+        self.line(format!("// gram.y L{line}"));
+        Ok(())
     }
 
     /// Translate the action `body` into the statements of a Rust function
@@ -336,6 +357,9 @@ impl<'a, 'm> Fx<'a, 'm> {
                 }
             }
             diverged = self.stmt(s)?;
+        }
+        if !self.error_sites.is_empty() {
+            return Err("fewer error sites than gram.y lines with one".into());
         }
         Ok(ActionCode {
             body: self.out.join("\n"),
@@ -665,6 +689,7 @@ impl<'a, 'm> Fx<'a, 'm> {
                     return Err("parser_yyerror without a literal".into());
                 };
                 let msg = rust_str(msg)?;
+                self.error_site()?;
                 self.line(format!("return Err(cx.parser_yyerror({msg}).into());"));
                 Ok(true)
             }
@@ -687,6 +712,7 @@ impl<'a, 'm> Fx<'a, 'm> {
     // ereport
 
     fn ereport(&mut self, args: &[Expr]) -> R<bool> {
+        self.error_site()?;
         let (level, rest) = args.split_first().ok_or("ereport without arguments")?;
         let Expr::Ident(level) = level else {
             return Err("ereport level".into());
