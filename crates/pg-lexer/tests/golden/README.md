@@ -5,9 +5,9 @@ the canonical dump format documented in `src/dump.rs` (`pg_lexer::dump`).
 
 | File | Entry point | Rust stage | Cases |
 |---|---|---|---|
-| `core_yylex_cases.txt` | `core_yylex` (scan.l) | `Lexer` (`DumpLevel::Core`) | 3 |
-| `base_yylex_core_cases.txt` | `base_yylex` (parser.c), inputs that exercise scan.l rules | `Filter` (`DumpLevel::Filtered`) | 57 |
-| `base_yylex_filter_cases.txt` | `base_yylex`, inputs that exercise the lookahead filter and UESCAPE | `Filter` | 31 |
+| `core_yylex_cases.txt` | `core_yylex` (scan.l) | `Lexer` (`DumpLevel::Core`) | 5 |
+| `base_yylex_core_cases.txt` | `base_yylex` (parser.c), inputs that exercise scan.l rules | `Filter` (`DumpLevel::Filtered`) | 70 |
+| `base_yylex_filter_cases.txt` | `base_yylex`, inputs that exercise the lookahead filter and UESCAPE | `Filter` | 32 |
 
 `tests/golden.rs` runs them against `Lexer` and `Filter`, as part of
 `cargo test --workspace`:
@@ -64,6 +64,16 @@ The three `trailing junk after parameter` cases at the end of
 `base_yylex_core_cases.txt` were added the same day, written by the oracle.
 libpg_query's patch 09 deletes `{param_junk}` and lexes `$1abc` as PARAM,
 IDENT, so the probe could not have produced them.
+
+The cases after those, the last two of `core_yylex_cases.txt` and the last
+of `base_yylex_filter_cases.txt` were added the same day, when the format
+gained notices, settings and NUL; the oracle wrote them. Most restate the
+spec tests of the former `tests/spec_lexer.rs`, which the oracle had already
+confirmed (`crates/pg-oracle/tests/lex.rs`). The one in
+`base_yylex_filter_cases.txt` pins the order of notices across the filter's
+lookahead: after `U&"<64 a>"` the filter lexes the next identifier, which
+raises its truncation NOTICE, before it truncates the `U&` identifier and
+raises that one.
 
 ## Rules for changing these files
 
