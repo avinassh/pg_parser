@@ -20,9 +20,12 @@
 
 use crate::TokenSource;
 use crate::diag::PgResult;
+use crate::idents::truncate_identifier;
 use crate::lexer::Lexer;
-use crate::token::{Sink, Token};
+use crate::token::{Sink, StrSpan, Token, TokenValue};
+use crate::uescape::{check_uescapechar, str_udeescape};
 use pg_grammar_tables::TokenCode;
+use pg_grammar_tables::pg18::tok;
 
 /// The filtered token stream the grammar consumes (`base_yylex`).
 pub struct Filter<'src> {
@@ -35,8 +38,10 @@ pub struct Filter<'src> {
 impl<'src> Filter<'src> {
     /// The default pipeline (`RAW_PARSE_DEFAULT`): no injected token.
     pub fn new(core: Lexer<'src>) -> Self {
-        // TODO(M2): plain constructor.
-        unimplemented!("M2: Filter::new")
+        Filter {
+            core,
+            lookahead: None,
+        }
     }
 
     /// `raw_parser` for the other `RawParseMode`s: the first token returned is
@@ -45,50 +50,166 @@ impl<'src> Filter<'src> {
     /// anything is lexed (parser.c L42-L90). `pg-parser` owns the mapping
     /// from `RawParseMode` to token code.
     ///
-    /// TODO(M2): seed `lookahead` with `Token { code: mode_token, start: 0,
-    /// end: 0, value: None }`. PostgreSQL sets `lookahead_end = NULL`, so the
-    /// injected token never rewrites anything.
+    /// It is the buffered lookahead, spanning `0..0`. PostgreSQL sets
+    /// `lookahead_end = NULL` for it, and no mode token is one the filter
+    /// rewrites, so it passes through unchanged.
     pub fn with_mode_token(core: Lexer<'src>, mode_token: TokenCode) -> Self {
-        unimplemented!("M2: Filter::with_mode_token")
+        Filter {
+            core,
+            lookahead: Some(Token {
+                code: mode_token,
+                start: 0,
+                end: 0,
+                value: TokenValue::None,
+            }),
+        }
     }
 
-    /// `base_yylex`.
+    /// `base_yylex` (parser.c L111-L320).
     ///
-    /// TODO(M2):
     /// 1. Take the buffered lookahead if there is one, else lex a token.
     /// 2. Unless it is FORMAT, NOT, NULLS_P, WITH, WITHOUT, UIDENT or USCONST,
     ///    return it as is.
-    /// 3. Lex the next token into `lookahead`. A lexer error here is returned
-    ///    *now*, while the parser is fetching the current token, and points
-    ///    at the peeked token (`not 'abc` gives cursor 5). Its notices are
-    ///    pushed now too, so they precede anything the current token emits.
+    /// 3. Lex the next token into the lookahead. A lexer error here is
+    ///    returned *now*, while the parser is fetching the current token, and
+    ///    points at the peeked token (`not 'abc` gives cursor 5). Its
+    ///    notices are pushed now too, so they precede anything the current
+    ///    token emits.
     /// 4. Keywords: rewrite per the table in the module docs. The value stays
     ///    the keyword (`WITH_LA` keeps `k="with"`), and `start`/`end` do not
     ///    change.
-    /// 5. UIDENT/USCONST: if the lookahead is `UESCAPE`, lex a third token:
-    ///    * not SCONST: `scanner_yyerror("UESCAPE must be followed by a
-    ///      simple string literal")` at the third token (its start, and its
-    ///      text up to its end; EOF gives "at end of input");
-    ///    * value not exactly one byte, or `!uescape::check_uescapechar`:
-    ///      `scanner_yyerror("invalid Unicode escape character")` at the
-    ///      third token (`U&'x' UESCAPE 'ab'` reports `"'ab'"`, cursor 15);
-    ///    * else de-escape with that character and drop the lookahead (all
-    ///      three tokens are consumed). The merged token keeps the U& token's
-    ///      `start` and takes the **third token's `end`**, so a later grammar
-    ///      error says `at or near "U&'x' UESCAPE '!'"`.
+    /// 5. UIDENT/USCONST: see [`Filter::uescape`].
     ///
-    ///    Otherwise de-escape with `\` and keep the lookahead.
-    ///    De-escaping is `uescape::str_udeescape` into `sink.buf`.
-    /// 6. UIDENT then becomes IDENT after
-    ///    `idents::truncate_identifier(.., warn = true)` (NOTICE 42622 for
-    ///    63+ bytes, pushed after any notice from the lookahead); USCONST
-    ///    becomes SCONST.
+    /// Spans: C reports a token's end as where flex's NUL is when the
+    /// grammar receives it. The filter puts the NUL back at the end of a
+    /// token it peeked past (`lookahead_end`), so every token keeps its own
+    /// end, except the one that absorbs `UESCAPE 'c'`.
     ///
     /// TODO(M5): the prototype's filter cost about 40% on top of core lexing
     /// (C: 2-4%) because of `Option<Token>` copies; keep the fast path (step
     /// 2) a single compare on the token code.
     pub fn next_token(&mut self, sink: &mut Sink<'_>) -> PgResult<Token> {
-        unimplemented!("M2: base_yylex")
+        let mut cur = match self.lookahead.take() {
+            Some(token) => token,
+            None => self.core.next_token(sink)?,
+        };
+        if !matches!(
+            cur.code,
+            tok::FORMAT
+                | tok::NOT
+                | tok::NULLS_P
+                | tok::WITH
+                | tok::WITHOUT
+                | tok::UIDENT
+                | tok::USCONST
+        ) {
+            return Ok(cur);
+        }
+        let next = self.core.next_token(sink)?;
+        self.lookahead = Some(next);
+        cur.code = match (cur.code, next.code) {
+            (tok::FORMAT, tok::JSON) => tok::FORMAT_LA,
+            (tok::NOT, tok::BETWEEN | tok::IN_P | tok::LIKE | tok::ILIKE | tok::SIMILAR) => {
+                tok::NOT_LA
+            }
+            (tok::NULLS_P, tok::FIRST_P | tok::LAST_P) => tok::NULLS_LA,
+            (tok::WITH, tok::TIME | tok::ORDINALITY) => tok::WITH_LA,
+            (tok::WITHOUT, tok::TIME) => tok::WITHOUT_LA,
+            (tok::UIDENT | tok::USCONST, _) => return self.uescape(cur, next, sink),
+            (code, _) => code,
+        };
+        Ok(cur)
+    }
+
+    /// parser.c L247-L316: the UIDENT or USCONST `cur`, whose lookahead
+    /// `next` is already buffered, becomes IDENT or SCONST.
+    ///
+    /// * If `next` is `UESCAPE`, lex a third token:
+    ///   * not SCONST: `scanner_yyerror("UESCAPE must be followed by a
+    ///     simple string literal")` at the third token (its start, and its
+    ///     text up to its end; EOF gives "at end of input");
+    ///   * value not exactly one byte, or `!check_uescapechar`:
+    ///     `scanner_yyerror("invalid Unicode escape character")` at the
+    ///     third token (`U&'x' UESCAPE 'ab'` reports `"'ab'"`, cursor 15);
+    ///   * else de-escape with that character and drop the lookahead (all
+    ///     three tokens are consumed). The C "un-truncates" the current token
+    ///     before lexing the third one and never truncates it again, so the
+    ///     merged token keeps the U& token's `start` and takes the **third
+    ///     token's `end`**: a later grammar error says
+    ///     `at or near "U&'x' UESCAPE '!'"`.
+    ///
+    ///   Otherwise de-escape with `\` and keep the lookahead.
+    /// * De-escaping is [`str_udeescape`] into `sink.buf`; a body without
+    ///   the escape character is its own result and keeps its span.
+    /// * UIDENT then becomes IDENT after `truncate_identifier(.., warn =
+    ///   true)` (NOTICE 42622 for 64+ bytes, pushed after any notice from
+    ///   the lookahead); USCONST becomes SCONST.
+    fn uescape(&mut self, mut cur: Token, next: Token, sink: &mut Sink<'_>) -> PgResult<Token> {
+        let source = self.core.source();
+        let mut escape = b'\\';
+        if next.code == tok::UESCAPE {
+            let third = self.core.next_token(sink)?;
+            let (start, end) = (third.start as usize, third.end as usize);
+            let escstr = match third.value {
+                TokenValue::Str(span) if third.code == tok::SCONST => span.bytes(source, sink.buf),
+                _ => {
+                    return Err(self.core.yyerror(
+                        "UESCAPE must be followed by a simple string literal",
+                        start,
+                        end,
+                    ));
+                }
+            };
+            match *escstr {
+                [c] if check_uescapechar(c) => escape = c,
+                _ => {
+                    return Err(self
+                        .core
+                        .yyerror("invalid Unicode escape character", start, end));
+                }
+            }
+            cur.end = third.end;
+            self.lookahead = None;
+        }
+        let TokenValue::Str(span) = cur.value else {
+            return Ok(cur);
+        };
+        let mut value = span;
+        if span.bytes(source, sink.buf).contains(&escape) {
+            let out_start = sink.buf.len();
+            match span {
+                StrSpan::Source { .. } => {
+                    str_udeescape(source, span.bytes(source, &[]), escape, cur.start, sink.buf)?;
+                }
+                StrSpan::Buffer { .. } => {
+                    // The body is in the buffer the result goes to.
+                    let body = span.bytes(source, sink.buf).to_vec();
+                    str_udeescape(source, &body, escape, cur.start, sink.buf)?;
+                }
+            }
+            value = StrSpan::Buffer {
+                start: out_start as u32,
+                len: (sink.buf.len() - out_start) as u32,
+            };
+        }
+        if cur.code == tok::UIDENT {
+            let keep = truncate_identifier(value.bytes(source, sink.buf), true, sink.notices);
+            value = match value {
+                StrSpan::Source { start, .. } => StrSpan::Source {
+                    start,
+                    len: keep as u32,
+                },
+                StrSpan::Buffer { start, .. } => StrSpan::Buffer {
+                    start,
+                    len: keep as u32,
+                },
+            };
+            cur.code = tok::IDENT;
+        } else {
+            cur.code = tok::SCONST;
+        }
+        cur.value = TokenValue::Str(value);
+        Ok(cur)
     }
 
     /// The wrapped core scanner (for error positions and tests).
