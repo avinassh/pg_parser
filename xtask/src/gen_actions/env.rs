@@ -116,7 +116,6 @@ pub struct Helper {
 
 /// Everything the translator looks names up in.
 pub struct Env<'m> {
-    pub model: &'m Model,
     nodes: HashMap<&'m str, &'m NodeModel>,
     nodes_by_rust: HashMap<&'m str, &'m NodeModel>,
     enums: HashMap<&'m str, &'m EnumModel>,
@@ -141,7 +140,6 @@ impl<'m> Env<'m> {
         let errors_rs = std::fs::read_to_string(root.join(ERRORS_RS))
             .map_err(|e| format!("reading {ERRORS_RS}: {e}"))?;
         let mut env = Env {
-            model,
             nodes: model.nodes.iter().map(|n| (n.c_name.as_str(), n)).collect(),
             nodes_by_rust: model
                 .nodes

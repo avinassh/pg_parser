@@ -66,11 +66,6 @@
 //! * Generated code (`pg-grammar-tables/generated`, `actions/generated`) is
 //!   never edited by hand.
 
-// Skeleton allowance: stubs ignore their parameters and some items are not
-// used yet. TODO(M3): remove once actions are wired up (AGENT.md, "Skeleton
-// lint allowances").
-#![allow(unused_variables, dead_code)]
-
 pub mod actions;
 pub mod context;
 pub mod coverage;
