@@ -127,3 +127,25 @@ pub use backend::*;
 pub use epilogue::*;
 pub use expr_location::*;
 pub use makefuncs::*;
+
+use pg_ast::{Ast, ListId, NodeId, StrId};
+
+use crate::context::Cx;
+
+/// A `char *` that C may store as NULL in a field pg-ast keeps as a plain
+/// [`StrId`] (`String.sval`, `Float.fval`): gram.y never passes NULL there
+/// ([`makefuncs`] module docs), so `None` is an action bug, read as the
+/// empty string.
+pub(crate) fn text_or_empty(cx: &mut Cx, s: Option<StrId>) -> StrId {
+    debug_assert!(s.is_some(), "NULL string where gram.y never passes one");
+    match s {
+        Some(s) => s,
+        None => cx.const_str(""),
+    }
+}
+
+/// `list_nth(list, n)` (`linitial` is n = 0): `None` past the end, where C
+/// would assert, so that a grammar mismatch reads as NULL.
+pub(crate) fn nth(ast: &Ast, list: ListId, n: usize) -> Option<NodeId> {
+    ast.lists().items(list).get(n).copied()
+}
