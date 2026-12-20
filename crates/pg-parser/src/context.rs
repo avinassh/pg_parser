@@ -124,6 +124,13 @@ impl Cx {
         errors::parser_yyerror(self.ast.source(), message, self.last_token.as_ref())
     }
 
+    /// What C's `%s` prints for a `char *` in a message: the string, or
+    /// `(null)` for NULL, as PostgreSQL's own `snprintf` substitutes it
+    /// (snprintf.c L686-L691 at the pin, not vendored).
+    pub fn percent_s(&self, s: Option<StrId>) -> &str {
+        s.map_or("(null)", |s| self.ast.strs().get(s))
+    }
+
     /// A C string literal that an action or helper stores in the tree:
     /// `n->name = "client_encoding"`, `makeString("pg_catalog")`,
     /// `pstrdup($1)` of a keyword's text. Strings are immutable here, so
