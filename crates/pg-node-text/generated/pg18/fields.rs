@@ -326,7 +326,7 @@ pub(crate) fn get(ast: &Ast, id: NodeId, i: usize) -> Option<Field> {
             match i {
                 0 => Field::Int(n.command_type as i64),
                 1 => Field::Int(n.query_source as i64),
-                2 => Field::Int(n.query_id.into()),
+                2 => Field::Int(n.query_id),
                 3 => Field::Bool(n.can_set_tag),
                 4 => Field::Node(n.utility_stmt),
                 5 => Field::Int(n.result_relation.into()),
@@ -1757,7 +1757,7 @@ pub(crate) fn get(ast: &Ast, id: NodeId, i: usize) -> Option<Field> {
             let n = ast.try_get::<FetchStmt>(id)?;
             match i {
                 0 => Field::Int(n.direction as i64),
-                1 => Field::Int(n.how_many.into()),
+                1 => Field::Int(n.how_many),
                 2 => Field::Str(n.portalname),
                 3 => Field::Bool(n.ismove),
                 _ => return None,
