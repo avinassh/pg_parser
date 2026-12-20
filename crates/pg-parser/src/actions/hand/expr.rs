@@ -60,3 +60,39 @@ pub fn opt_interval_2015(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let c = make_int_const(cx, mask, rhs.loc(1));
     Ok(Slot::list(set_linitial(cx, rhs.list(3), c)))
 }
+
+/// Rule `AexprConst: func_name '(' func_arg_list opt_sort_clause ')' Sconst`, sha256 `aeaa09ad6d0b358a751f21118350d493101663b074b941bd6212f30957068755`.
+///
+/// gram.y L17387-L17418. Hand-written because C casts each type modifier
+/// to `NamedArgExpr *` before it tests whether it is one (L17401-L17403),
+/// and an `Id<NamedArgExpr>` cannot hold the other node types.
+pub fn aexpr_const_2445(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
+    let t = make_type_name_from_name_list(cx, rhs.list(1));
+    let typmods = rhs.list(3);
+    for &arg in cx.ast.lists().items(typmods) {
+        // IsA reads the tag, so C would crash on a NULL element.
+        if let Some(arg) = cx.ast.cast::<NamedArgExpr>(nn(arg)?) {
+            // gram.y L17404
+            return Err(cx
+                .error(
+                    ERRCODE_SYNTAX_ERROR,
+                    "type modifier cannot have parameter name",
+                    None,
+                    None,
+                    cx.ast.get(arg).location,
+                )
+                .into());
+        }
+    }
+    if !rhs.list(4).is_nil() {
+        // gram.y L17410
+        return Err(cx
+            .error(ERRCODE_SYNTAX_ERROR, "type modifier cannot have ORDER BY", None, None, rhs.loc(4))
+            .into());
+    }
+    let tn = cx.ast.get_mut(t);
+    tn.typmods = typmods;
+    tn.location = rhs.loc(1);
+    let c = make_string_const_cast(cx, rhs.str(6), rhs.loc(6), Some(t));
+    Ok(Slot::node(Some(c)))
+}

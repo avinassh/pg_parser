@@ -522,64 +522,6 @@ pub(crate) fn aexpr_const_2444(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     Ok(yyval)
 }
 
-// gram.y L17387: AexprConst: func_name '(' func_arg_list opt_sort_clause ')' Sconst
-//
-//                     {
-//         /* generic syntax with a type modifier */
-//         TypeName   *t = makeTypeNameFromNameList(«$1:list»);
-//         ListCell   *lc;
-//
-//         /*
-//          * We must use func_arg_list and opt_sort_clause in the
-//          * production to avoid reduce/reduce conflicts, but we
-//          * don't actually wish to allow NamedArgExpr in this
-//          * context, nor ORDER BY.
-//          */
-//         foreach(lc, «$3:list»)
-//         {
-//             NamedArgExpr *arg = (NamedArgExpr *) lfirst(lc);
-//
-//             if (IsA(arg, NamedArgExpr))
-//                 ereport(ERROR,
-//                         (errcode(ERRCODE_SYNTAX_ERROR),
-//                          errmsg("type modifier cannot have parameter name"),
-//                          parser_errposition(arg->location)));
-//         }
-//         if («$4:list» != NIL)
-//                 ereport(ERROR,
-//                         (errcode(ERRCODE_SYNTAX_ERROR),
-//                          errmsg("type modifier cannot have ORDER BY"),
-//                          parser_errposition(«@4»)));
-//
-//         t->typmods = «$3:list»;
-//         t->location = «@1»;
-//         «$$:node» = makeStringConstCast(«$6:str», «@6», t);
-//     }
-pub(crate) fn aexpr_const_2445(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let t: Id<TypeName> = make_type_name_from_name_list(cx, rhs.list(1));
-    let mut lc: Cell = Cell::default();
-    let tmp1 = rhs.list(3);
-    let mut tmp2 = 0;
-    while tmp2 < cx.ast.lists().len(tmp1) {
-        lc = Cell::new(tmp1, tmp2);
-        tmp2 += 1;
-        let arg: Option<Id<NamedArgExpr>> = cast_opt::<NamedArgExpr>(cx, lfirst(cx, lc)?)?;
-        if is_a::<NamedArgExpr>(cx, arg.map(Id::node))? {
-            // gram.y L17404
-            let tmp3 = nn(arg)?;
-            return Err(cx.error(ERRCODE_SYNTAX_ERROR, "type modifier cannot have parameter name", None, None, cx.ast.get(tmp3).location).into());
-        }
-    }
-    if !rhs.list(4).is_nil() {
-        // gram.y L17410
-        return Err(cx.error(ERRCODE_SYNTAX_ERROR, "type modifier cannot have ORDER BY", None, None, rhs.loc(4)).into());
-    }
-    cx.ast.get_mut(t).typmods = rhs.list(3);
-    cx.ast.get_mut(t).location = rhs.loc(1);
-    let yyval = Slot::node(Some(make_string_const_cast(cx, rhs.str(6), rhs.loc(6), Some(t))));
-    Ok(yyval)
-}
-
 // gram.y L17419: AexprConst: ConstTypename Sconst
 //
 //                     {
