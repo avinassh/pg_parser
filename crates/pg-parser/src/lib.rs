@@ -77,11 +77,10 @@ pub mod errors;
 pub mod runtime;
 pub mod slot;
 
-use pg_ast::{Ast, AstBuffers, ListId, RawStmt};
+use pg_ast::{Ast, ListId, RawStmt};
 use pg_grammar_tables::TokenCode;
 
 use crate::context::Cx;
-use crate::runtime::gram_private;
 
 pub use pg_lexer::{
     BackslashQuote, LexConfig, Notice, PgError, PgResult, Severity, SqlState, TokenSource,
@@ -198,23 +197,32 @@ pub struct ParseFailure {
     pub notices: Vec<Notice>,
 }
 
-/// A reusable parser. It keeps its stacks between statements, and the
-/// arena buffers of every output handed back with [`Parser::recycle`], so a
-/// batch of small statements stops allocating once the buffers have grown
-/// (decision D19). The median statement is under 100 bytes, so fixed cost
-/// per parse matters: the prototype measured arena reuse at about a quarter
-/// of parse time.
-#[derive(Default)]
+/// A reusable parser. It keeps its stacks and its action context between
+/// statements, and the arena of every output handed back with
+/// [`Parser::recycle`], so a batch of small statements stops allocating
+/// once the buffers have grown (decision D19). The median statement is
+/// under 100 bytes, so fixed cost per parse matters: the prototype measured
+/// arena reuse at about a quarter of parse time.
 pub struct Parser {
     stacks: driver::Stacks,
-    /// Buffers from the last recycled output, for the next parse.
-    spare: AstBuffers,
-    /// The side vectors of gram.y's private structs, kept between parses.
-    private: gram_private::Buffers,
+    /// The context of the parse in progress, reset in place by the next
+    /// parse: its arena, gram.y's private structs, the notices. A
+    /// successful parse hands the arena to its output, and
+    /// [`Parser::recycle`] puts it back.
+    cx: Cx,
+}
+
+impl Default for Parser {
+    fn default() -> Self {
+        Parser {
+            stacks: driver::Stacks::default(),
+            cx: Cx::new(Ast::new("")),
+        }
+    }
 }
 
 impl Parser {
-    /// A parser with empty stacks and no spare buffers.
+    /// A parser with empty stacks and no buffers yet.
     pub fn new() -> Self {
         Parser::default()
     }
@@ -236,11 +244,10 @@ impl Parser {
                 notices: Vec::new(),
             });
         }
-        let ast = Ast::with_buffers(sql, std::mem::take(&mut self.spare));
-        // `Cx::new` starts with `parsetree = NIL`, which is all of
-        // `parser_init` (gram.y L19724-L19728).
-        let mut reducer = actions::ActionReducer { cx: Cx::new(ast) };
-        std::mem::take(&mut self.private).install(&mut reducer.cx);
+        // Everything of the last parse is cleared, in place; `Cx::reset`
+        // leaves `parsetree = NIL`, which is all of `parser_init` (gram.y
+        // L19724-L19728).
+        self.cx.reset(sql);
         let lexer = pg_lexer::Lexer::new(sql, opts.lex);
         let mut tokens = match opts.mode.mode_token() {
             Some(code) => pg_lexer::Filter::with_mode_token(lexer, code),
@@ -249,17 +256,17 @@ impl Parser {
         let result = driver::parse::<pg_grammar_tables::active::Pg18, _, _>(
             &mut self.stacks,
             &mut tokens,
-            &mut reducer,
+            &mut actions::ActionReducer { cx: &mut self.cx },
         );
-        let mut cx = reducer.cx;
-        self.private = gram_private::Buffers::take(&mut cx);
         let error = match result {
-            Ok(()) => match cx.ast.seal() {
+            Ok(()) => match self.cx.ast.seal() {
                 Ok(()) => {
                     return Ok(ParseOutput {
-                        ast: cx.ast,
-                        stmts: cx.parsetree,
-                        notices: cx.notices,
+                        // An empty arena takes its place until `recycle`
+                        // brings one back.
+                        ast: std::mem::replace(&mut self.cx.ast, Ast::new("")),
+                        stmts: self.cx.parsetree,
+                        notices: std::mem::take(&mut self.cx.notices),
                     });
                 }
                 // The lexer checks every string it makes (pg-lexer, crate
@@ -272,16 +279,17 @@ impl Parser {
             },
             Err(e) => *e,
         };
-        self.spare = cx.ast.into_buffers();
         Err(ParseFailure {
             error,
-            notices: cx.notices,
+            notices: std::mem::take(&mut self.cx.notices),
         })
     }
 
-    /// Give an output's allocations back for the next [`Parser::parse`].
+    /// Give an output's allocations back for the next [`Parser::parse`]:
+    /// its arena, and its notice list.
     pub fn recycle(&mut self, out: ParseOutput) {
-        self.spare = out.ast.into_buffers();
+        self.cx.ast = out.ast;
+        self.cx.notices = out.notices;
     }
 
     /// Recognizer mode (milestone M1): run the automaton over `tokens` with

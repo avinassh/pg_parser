@@ -4,9 +4,9 @@
 //! C parses each statement in a memory context that is reset afterwards, so
 //! its per-statement cost is a few bump allocations. The prototype measured
 //! arena reuse at about a quarter of parse time. To pass, every buffer a
-//! parse touches has to be recycled: the driver stacks, the arena
+//! parse touches has to be reused: the driver stacks, the arena
 //! (`Parser::recycle`), and `Cx`'s side vectors for gram.y's private
-//! structs (`runtime::gram_private::Buffers`).
+//! structs (`Cx::reset`).
 
 #[global_allocator]
 static ALLOC: alloc_count::Counting = alloc_count::Counting;
