@@ -323,6 +323,11 @@ mod tests {
     }
 
     #[test]
+    fn the_checked_in_file_parses() {
+        read().expect("known-differences.tsv");
+    }
+
+    #[test]
     fn bad_files_say_where() {
         let header = "statement_or_pattern\tlevel\treason\towner\n";
         for (text, error) in [
