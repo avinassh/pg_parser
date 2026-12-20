@@ -296,8 +296,10 @@ Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when the M2 lexer was finished, on
-2026-12-20. To recount, run the `grep` commands under
+Counts are a snapshot taken when the M2 lexer and the runtime helpers'
+signatures had landed, on 2026-12-20. 80 of the M3 stubs are bodies in
+`pg-parser`'s `runtime/`, `errors.rs` and `context.rs`, whose signatures
+are final. To recount, run the `grep` commands under
 [Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
@@ -305,7 +307,7 @@ Counts are a snapshot taken when the M2 lexer was finished, on
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
 | M1 | 10 | 4 | 3 | `pg-psql-split`, `pg-difftest` (`corpus`, `baseline`, `recognizer-check`, the subprocess pool), CI's `recognizer-check` step; the driver and the oracle are done |
 | M2 | 3 | 0 | 0 | the `lex` fuzz run on nightly and its CI job (`fuzz/Cargo.toml`, `.github/workflows/ci.yml`), checking `pg-parser`'s hand-tokenized test streams against the lexer (`tests/common/mod.rs`); the lexer, the filter, `gen-keywords`, `lexcheck` and the `lex` target are done |
-| M3 | 33 | 32 | 6 | `pg-node-text`, `pg-parser` (`actions/`, `runtime/`, `coverage.rs`, `Parser::parse`, `errors::action_error`), `xtask` (`gen_node_text`, `gen_actions`), `pg-difftest` (`check`, `sentences`, `coverage`), fuzz `parse` and `diff`, `pg-ast/src/strs.rs` (strings the actions add); node types, walkers, `copy_subtree`, `max_depth` and `stmt_spans` are done |
+| M3 | 36 | 97 | 6 | `pg-node-text`, `pg-parser` (`actions/`, the bodies of the `runtime/` helpers, whose signatures are final, `coverage.rs`, `Parser::parse`), `xtask` (`gen_node_text`, `gen_actions`), `pg-difftest` (`check`, `sentences`, `coverage`), fuzz `parse` and `diff`; node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements and the string heap's bound are done (D28, D29, D33) |
 | M4 | 5 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, `pg-difftest server-check` (decision D22) |
 | M5 | 4 | 1 | 0 | `pg-difftest bench`, token layout, filter |
 | M6 | 2 | 0 | 0 | `pg-ast/src/view.rs` (`NodeRef`), license in `Cargo.toml`; decision D20 lists the rest of what turso uses |
