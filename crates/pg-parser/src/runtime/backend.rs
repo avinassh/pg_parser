@@ -28,7 +28,7 @@ pub const RELPERSISTENCE_UNLOGGED: u8 = b'u';
 /// `RELPERSISTENCE_TEMP` (pg_class.h L180 at the pin, not vendored).
 pub const RELPERSISTENCE_TEMP: u8 = b't';
 
-/// `INTERVAL_MASK` (timestamp.h L73): `1 << b`, the bit of a datetime
+/// `INTERVAL_MASK` (utils/timestamp.h L73): `1 << b`, the bit of a datetime
 /// field (`YEAR`, `MONTH`, ... from pg_ast) in an interval's typmod.
 ///
 /// Departs from the C signature: a macro over constants, so it takes no
@@ -115,7 +115,7 @@ mod tests {
         Cx::new(Ast::new("SELECT 1"))
     }
 
-    /// timestamp.h L73, over datetime.h L91-L102's field numbers; the
+    /// utils/timestamp.h L73, over datetime.h L91-L102's field numbers; the
     /// `INTERVAL YEAR TO MONTH` typmod is `INTERVAL_MASK(YEAR) |
     /// INTERVAL_MASK(MONTH)`.
     #[test]

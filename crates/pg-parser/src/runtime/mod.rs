@@ -31,7 +31,8 @@
 //!
 //! The range runs from the line of the return type to the closing brace.
 //! Files are named as in the vendored tree (`gram.y`, `makefuncs.c`,
-//! `value.c`, `value.h`, `nodeFuncs.c`, `timestamp.h`); the two functions
+//! `value.c`, `value.h`, `nodeFuncs.c`), with the directory where two
+//! vendored files share a name (`utils/timestamp.h`); the two functions
 //! from files that are not vendored (`define.c`, `namespace.c`) cite the
 //! pinned source that the oracle builds (decision D27).
 //!
@@ -58,15 +59,21 @@
 //! Pointer parameters are `Option` even where gram.y never passes NULL, so
 //! that a `$n` from a slot accessor (`rhs.node(2)`, `rhs.str(1)`) is passed
 //! as it is. Departures from this table are listed in the helper's docs
-//! under "Departs from the C signature"; there are four kinds:
+//! under "Departs from the C signature". They are of these kinds:
 //!
 //! * a `const char *` that only feeds a message (`processCASbits`'s
-//!   `constrType`) is `&str`, since gram.y passes a literal there;
+//!   `constrType`, `base_yyerror`'s `msg`) is `&str`, since gram.y passes a
+//!   literal there;
 //! * a pointer to a gram.y-private struct (`SelectLimit *`) passes the
 //!   struct by value, as [`gram_private`] allows;
 //! * a helper that needs only the tree (`expr_location`) takes `&Ast`, so it
 //!   also works after the parse;
-//! * a macro over constants (`interval_mask`) takes no context.
+//! * a macro over constants (`interval_mask`) takes no context;
+//! * a parameter C ignores (`base_yyerror`'s `yylloc`) is dropped, and
+//!   state C reaches through a pointer to the scanner's extra data
+//!   (`parser_init`'s `base_yy_extra_type *`) is the context's;
+//! * a `char *` result that only goes into an error message
+//!   (`NameListToString`) is a `String`.
 //!
 //! ## Returns
 //!
