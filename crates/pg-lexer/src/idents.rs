@@ -4,52 +4,118 @@
 //! (`{identifier}`); scansup.c L46-L128.
 
 use crate::NAMEDATALEN;
+use crate::classes::is_ident_cont;
 use crate::diag::{Notice, PgResult, Severity, SqlState};
 use crate::encoding::mbcliplen;
-use crate::lexer::Lexer;
-use crate::token::{Sink, Token};
+use crate::keywords;
+use crate::lexer::{Lexer, Literal};
+use crate::token::{Sink, StrSpan, Token, TokenValue};
+use pg_grammar_tables::pg18::tok;
 
 impl Lexer<'_> {
-    /// `{identifier}` = `{ident_start}{ident_cont}*`.
+    /// `{identifier}` = `{ident_start}{ident_cont}*` (scan.l L1072-L1095).
     ///
-    /// TODO(M2):
-    /// * `keywords::lookup` on the raw bytes first; on a hit return the
-    ///   keyword's token with `TokenValue::Keyword` (`a::int` lexes
-    ///   `INT_P@3..6 k="int"`).
-    /// * Otherwise IDENT with `downcase_truncate_identifier(text, warn = true)`.
-    ///   Borrow the source span when nothing changes (already lower-case and
-    ///   short enough); otherwise write to `sink.buf`.
+    /// `keywords::lookup` runs on the raw bytes first; a hit returns the
+    /// keyword's token with its id as the value (`a::int` lexes
+    /// `INT_P@3..6 k="int"`). Otherwise IDENT with
+    /// [`downcase_truncate_identifier`]`(text, warn = true)`, whose result is
+    /// the source text itself unless it has an upper-case letter or is too
+    /// long, so most identifiers cost no copy.
     pub(crate) fn lex_identifier(&mut self, start: usize, sink: &mut Sink<'_>) -> PgResult<Token> {
-        unimplemented!("M2: identifiers")
+        let s = self.bytes();
+        let mut end = start + 1;
+        while s.get(end).is_some_and(|&b| is_ident_cont(b)) {
+            end += 1;
+        }
+        let text = &s[start..end];
+        if let Some(id) = keywords::lookup(text) {
+            let code = keywords::keyword(id).token;
+            return Ok(self.token(code, start, end, TokenValue::Keyword(id)));
+        }
+        let value = self.identifier_value(start, end, sink);
+        Ok(self.token(tok::IDENT, start, end, TokenValue::Str(value)))
     }
 
-    /// `"..."` (`xd`) and `U&"..."` (`xui`).
+    /// `downcase_truncate_identifier(yytext, yyleng, true)` for
+    /// `src[start..end]`, borrowing the source when that changes nothing.
+    fn identifier_value(&self, start: usize, end: usize, sink: &mut Sink<'_>) -> StrSpan {
+        let text = &self.bytes()[start..end];
+        if text.len() < NAMEDATALEN && !text.iter().any(u8::is_ascii_uppercase) {
+            return StrSpan::Source {
+                start: start as u32,
+                len: text.len() as u32,
+            };
+        }
+        let range = downcase_truncate_identifier(text, true, sink.buf, sink.notices);
+        StrSpan::Buffer {
+            start: range.start,
+            len: range.end - range.start,
+        }
+    }
+
+    /// `"..."` (`xd`, scan.l L789-L825) and `U&"..."` (`xui`); the body
+    /// starts at `body_start`.
     ///
-    /// TODO(M2):
     /// * `""` inside adds `"`; `[^"]+` appends (`"a""b"` is IDENT `a"b`).
-    /// * Closing quote of `xd`: zero length is
+    /// * The closing quote: zero length is
     ///   `yyerror("zero-length delimited identifier")` (`""` reports
-    ///   `at or near """"`); length >= NAMEDATALEN is truncated with a NOTICE
-    ///   (`truncate_identifier(.., warn = true)`). Returns IDENT, never
-    ///   downcased (`"ABC"` stays `ABC`).
-    /// * Closing quote of `xui`: zero length is the same error
-    ///   (`U&""` reports `at or near "U&"""`); otherwise UIDENT **without**
-    ///   truncation ("can't truncate till after we de-escape"; the filter
-    ///   does it).
+    ///   `at or near """"`). `xd` returns IDENT, never downcased (`"ABC"`
+    ///   stays `ABC`), truncated to `NAMEDATALEN - 1` bytes with a NOTICE;
+    ///   `xui` returns UIDENT **without** truncation ("can't truncate till
+    ///   after we de-escape"; the filter does it).
     /// * EOF: `yyerror("unterminated quoted identifier")`.
     pub(crate) fn lex_quoted_identifier(
         &mut self,
         start: usize,
+        body_start: usize,
         unicode: bool,
         sink: &mut Sink<'_>,
     ) -> PgResult<Token> {
-        unimplemented!("M2: quoted identifiers")
+        let s = self.bytes();
+        let mut lit = Literal::new(body_start);
+        let mut pos = body_start;
+        loop {
+            match s.get(pos) {
+                None => {
+                    return Err(self.yyerror("unterminated quoted identifier", start, s.len()));
+                }
+                // {xddouble} is longer than {xdstop}.
+                Some(b'"') if s.get(pos + 1) == Some(&b'"') => {
+                    lit.add_byte(s, b'"', sink.buf);
+                    pos += 2;
+                }
+                Some(b'"') => {
+                    pos += 1;
+                    break;
+                }
+                Some(_) => {
+                    let mut end = pos + 1;
+                    while s.get(end).is_some_and(|&b| b != b'"') {
+                        end += 1;
+                    }
+                    lit.add_src(s, pos, end, sink.buf);
+                    pos = end;
+                }
+            }
+        }
+        if lit.len() == 0 {
+            return Err(self.yyerror("zero-length delimited identifier", start, pos));
+        }
+        if unicode {
+            return Ok(self.token(tok::UIDENT, start, pos, TokenValue::Str(lit.span())));
+        }
+        if lit.len() >= NAMEDATALEN {
+            let keep = truncate_identifier(lit.bytes(s, sink.buf), true, sink.notices);
+            lit.truncate(keep);
+        }
+        Ok(self.token(tok::IDENT, start, pos, TokenValue::Str(lit.span())))
     }
 
-    /// `{xufailed}` (`[uU]&` not followed by a quote): `yyless(1)` and return
-    /// IDENT "u" (downcased) for the `u`/`U`.
-    pub(crate) fn lex_xufailed(&mut self, start: usize, sink: &mut Sink<'_>) -> PgResult<Token> {
-        unimplemented!("M2: xufailed")
+    /// `{xufailed}` (`[uU]&` not followed by a quote, scan.l L827-L837):
+    /// `yyless(1)`, and the `u` or `U` alone is an identifier, downcased.
+    pub(crate) fn lex_xufailed(&mut self, start: usize, sink: &mut Sink<'_>) -> Token {
+        let value = self.identifier_value(start, start + 1, sink);
+        self.token(tok::IDENT, start, start + 1, TokenValue::Str(value))
     }
 }
 
