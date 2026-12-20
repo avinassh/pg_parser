@@ -147,7 +147,7 @@ fn deep_trees_do_not_use_the_native_stack() {
                 let mut out = parse(&sql, &ParseOptions::default()).expect("accepted");
                 assert!(out.max_depth() >= min_depth, "{} bytes", sql.len());
                 for i in 0..out.ast.lists().len(out.stmts) {
-                    let stmt = out.ast.lists().nth(out.stmts, i);
+                    let stmt = out.ast.lists().nth(out.stmts, i).expect("a RawStmt");
                     let copy = out.ast.copy_subtree(stmt);
                     assert!(walk::equal_exact(&out.ast, stmt, &out.ast, copy));
                     assert_eq!(walk::count(&out.ast, stmt), walk::count(&out.ast, copy));
