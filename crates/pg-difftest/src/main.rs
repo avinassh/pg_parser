@@ -35,9 +35,6 @@
 //! Exit status 0 means "no new differences". Every difference prints the
 //! statement, both outcomes, and the first differing byte of node text.
 
-// Skeleton allowance. TODO(M1): remove once commands are implemented.
-#![allow(unused_variables, dead_code)]
-
 mod bench;
 mod check;
 mod corpus;

@@ -17,6 +17,9 @@
 //! mutation of corpus statements (swap keywords across the four keyword
 //! categories).
 
+// Skeleton allowance. TODO(M3): remove once `sentences` is written.
+#![allow(unused_variables)]
+
 pub fn run(args: &[String]) -> super::CmdResult {
     unimplemented!("M3: sentences")
 }
