@@ -86,26 +86,46 @@ impl<'src> Filter<'src> {
     /// token it peeked past (`lookahead_end`), so every token keeps its own
     /// end, except the one that absorbs `UESCAPE 'c'`.
     ///
-    /// TODO(M5): the prototype's filter cost about 40% on top of core lexing
-    /// (C: 2-4%) because of `Option<Token>` copies; keep the fast path (step
-    /// 2) a single compare on the token code.
+    /// Steps 1 and 2 are all that most tokens see, so they are small
+    /// enough to inline into the caller's loop, and steps 3-5 are out of
+    /// line (`Filter::peek`). The fast path hands on the lexer's
+    /// `PgResult<Token>` as it is: rebuilding `Ok(token)` made LLVM copy
+    /// the token through a stack temporary, reading 16 bytes over narrower
+    /// stores, and the loop got slower although it ran fewer instructions.
+    /// Over the regression corpus the filter now costs about 14% on top of
+    /// the core lexer, against 16% as one out-of-line function (C: 5-7%;
+    /// `pg-difftest bench`). The prototype's, which copied tokens through
+    /// an `Option` and a `Result` on every call, cost 40%.
+    #[inline]
     pub fn next_token(&mut self, sink: &mut Sink<'_>) -> PgResult<Token> {
-        let mut cur = match self.lookahead.take() {
-            Some(token) => token,
-            None => self.core.next_token(sink)?,
+        let result = match self.lookahead.take() {
+            Some(token) => Ok(token),
+            None => self.core.next_token(sink),
         };
-        if !matches!(
-            cur.code,
-            tok::FORMAT
-                | tok::NOT
-                | tok::NULLS_P
-                | tok::WITH
-                | tok::WITHOUT
-                | tok::UIDENT
-                | tok::USCONST
-        ) {
-            return Ok(cur);
+        match result {
+            Ok(cur)
+                if matches!(
+                    cur.code,
+                    tok::FORMAT
+                        | tok::NOT
+                        | tok::NULLS_P
+                        | tok::WITH
+                        | tok::WITHOUT
+                        | tok::UIDENT
+                        | tok::USCONST
+                ) =>
+            {
+                self.peek(cur, sink)
+            }
+            // The lexer's result as it is, error or token.
+            result => result,
         }
+    }
+
+    /// Steps 3-5 of [`Filter::next_token`], for a token that may be
+    /// rewritten.
+    #[inline(never)]
+    fn peek(&mut self, mut cur: Token, sink: &mut Sink<'_>) -> PgResult<Token> {
         let next = self.core.next_token(sink)?;
         self.lookahead = Some(next);
         cur.code = match (cur.code, next.code) {
@@ -220,6 +240,7 @@ impl<'src> Filter<'src> {
 }
 
 impl TokenSource for Filter<'_> {
+    #[inline]
     fn next_token(&mut self, sink: &mut Sink<'_>) -> PgResult<Token> {
         Filter::next_token(self, sink)
     }
