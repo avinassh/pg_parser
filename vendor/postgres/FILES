@@ -2,6 +2,29 @@
 # One path per line; '#' starts a comment. scripts/vendor-pg.sh fetches exactly these.
 # Add a file here (and re-run the script) instead of copying it by hand.
 COPYRIGHT
+# --- psql's statement splitting (M1: pg-psql-split; pg-difftest corpus)
+src/fe_utils/psqlscan.l
+src/include/fe_utils/psqlscan.h
+src/include/fe_utils/psqlscan_int.h
+src/fe_utils/conditional.c
+src/include/fe_utils/conditional.h
+src/bin/psql/psqlscanslash.l
+src/bin/psql/psqlscanslash.h
+src/bin/psql/mainloop.c
+src/bin/psql/command.c
+src/bin/psql/command.h
+src/bin/psql/common.c
+src/bin/psql/copy.c
+src/bin/psql/stringutils.c
+src/bin/psql/input.c
+src/bin/psql/variables.c
+src/bin/psql/startup.c
+src/bin/psql/settings.h
+src/common/encnames.c
+src/backend/utils/mb/Unicode/win1252_to_utf8.map
+src/interfaces/libpq/fe-exec.c
+src/test/regress/pg_regress.c
+src/test/regress/pg_regress_main.c
 # --- grammar, scanner, lookahead filter (M0, M2, M3)
 src/backend/parser/gram.y
 src/backend/parser/scan.l
