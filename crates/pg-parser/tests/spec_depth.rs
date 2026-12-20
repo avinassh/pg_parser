@@ -118,8 +118,9 @@ fn minus_exhausts_at_9996() {
     assert_exhausted(&minuses(10_000), "-", 20_000);
 }
 
-/// Nothing may recurse per tree level: parse, measure, walk and drop trees
-/// far deeper than `YYMAXDEPTH` on a thread with a deliberately small stack.
+/// Nothing may recurse per tree level: parse, measure, walk, write and drop
+/// trees far deeper than `YYMAXDEPTH` on a thread with a deliberately small
+/// stack.
 ///
 /// The nesting depths of the right-nested inputs are below their
 /// exhaustion thresholds but not measured exactly; the `min_depth` column is
@@ -148,7 +149,9 @@ fn deep_trees_do_not_use_the_native_stack() {
                     assert!(walk::equal_exact(&out.ast, stmt, &out.ast, copy));
                     assert_eq!(walk::count(&out.ast, stmt), walk::count(&out.ast, copy));
                 }
-                // TODO(M3): also write the trees with pg-node-text's writer.
+                // The node-text writer keeps its own stack too (D35).
+                let text = pg_node_text::list_to_string(&out.ast, out.stmts);
+                assert!(text.starts_with("({RAWSTMT :stmt {") && text.len() > min_depth);
                 drop(out);
             }
         })
