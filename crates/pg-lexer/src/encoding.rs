@@ -13,26 +13,79 @@
 
 use crate::diag::{PgError, PgResult, SqlState};
 
-/// `pg_utf8_verifystr` + `report_invalid_encoding`: check `bytes`, the
-/// decoded body of an escape-string literal.
+/// `pg_verifymbstr(literalbuf, literallen, false)` (mbutils.c L1682-L1706)
+/// for a UTF-8 server: check `bytes`, the decoded body of an escape-string
+/// literal, and report the first invalid sequence.
 ///
-/// scan.l calls `pg_verifymbstr(literalbuf, literallen, false)` when a string
-/// ends, but only if `saw_non_ascii` (an octal or hex escape produced a byte
-/// that is NUL or >= 0x80). It runs *after* the closing quote, so the error
+/// scan.l calls it when a string ends, but only if `saw_non_ascii` (an octal
+/// or hex escape produced a byte that is NUL or >= 0x80, or a backslash
+/// preceded such a byte). It runs *after* the closing quote, so the error
 /// has no cursor.
-///
-/// TODO(M2):
-/// * Reject what `pg_utf8_verifystr` rejects: NUL bytes, invalid lead bytes,
-///   bad continuation bytes, overlong forms, surrogates (U+D800..U+DFFF) and
-///   code points above U+10FFFF. `std::str::from_utf8` agrees on all of these
-///   except NUL; check that, and the error offset, against the oracle.
-/// * On failure return [`invalid_byte_sequence`] for the bytes from the first
-///   bad offset to the end.
 ///
 /// Verified: `E'\xff'` gives
 /// `ERROR 22021 "invalid byte sequence for encoding \"UTF8\": 0xff" cursor=0`.
 pub fn verify_literal(bytes: &[u8]) -> PgResult<()> {
-    unimplemented!("M2: pg_verifymbstr")
+    let oklen = utf8_verifystr(bytes);
+    match bytes.get(oklen..) {
+        Some(rest) if !rest.is_empty() => Err(Box::new(invalid_byte_sequence(rest))),
+        _ => Ok(()),
+    }
+}
+
+/// `pg_utf8_verifystr` (wchar.c L1913-L1994): the length of the longest
+/// valid prefix of `s`. It stops at a NUL byte, at a sequence that runs past
+/// the end, and at one `pg_utf8_islegal` rejects.
+///
+/// The C has a fast path that checks 32 bytes at a time with a DFA, but it
+/// falls back to this byte-wise loop to find the offset of an error, so the
+/// byte-wise loop alone gives the same answer.
+pub(crate) fn utf8_verifystr(s: &[u8]) -> usize {
+    let mut i = 0;
+    while let Some(&lead) = s.get(i) {
+        let l = if lead & 0x80 == 0 {
+            if lead == 0 {
+                break;
+            }
+            1
+        } else {
+            // pg_utf8_verifychar (wchar.c L1723-L1749)
+            let l = utf8_mblen(lead);
+            match s.get(i..i + l) {
+                Some(seq) if utf8_islegal(seq) => l,
+                _ => break,
+            }
+        };
+        i += l;
+    }
+    i
+}
+
+/// `pg_utf8_islegal(source, length)` (wchar.c L2011-L2065), with
+/// `length = source.len()`, which the caller took from `pg_utf_mblen`
+/// (RFC 3629: no overlong forms, no surrogates, nothing above U+10FFFF).
+pub(crate) fn utf8_islegal(source: &[u8]) -> bool {
+    let cont = |a: u8| (0x80..=0xBF).contains(&a);
+    let (lead, second) = match *source {
+        [lead] => (lead, None),
+        [lead, b1] => (lead, Some(b1)),
+        [lead, b1, b2] if cont(b2) => (lead, Some(b1)),
+        [lead, b1, b2, b3] if cont(b2) && cont(b3) => (lead, Some(b1)),
+        // Lengths 5 and 6 are rejected, as are bad trailing bytes.
+        _ => return false,
+    };
+    if let Some(a) = second {
+        let ok = match lead {
+            0xE0 => (0xA0..=0xBF).contains(&a),
+            0xED => (0x80..=0x9F).contains(&a),
+            0xF0 => (0x90..=0xBF).contains(&a),
+            0xF4 => (0x80..=0x8F).contains(&a),
+            _ => cont(a),
+        };
+        if !ok {
+            return false;
+        }
+    }
+    !((0x80..0xC2).contains(&lead) || lead > 0xF4)
 }
 
 /// `report_invalid_encoding(PG_UTF8, mbstr, len)`: SQLSTATE 22021,
@@ -105,30 +158,85 @@ pub fn char_count(s: &[u8]) -> usize {
     count
 }
 
-/// `pg_mbcliplen(s, len, limit)`: the longest prefix of `s` that is at most
-/// `limit` bytes and does not split a character. Used by
-/// `truncate_identifier` with `limit = NAMEDATALEN - 1`.
+/// `pg_mbcliplen(s, len, limit)` (mbutils.c L1209-L1244): the longest
+/// prefix of `s` that is at most `limit` bytes and does not split a
+/// character. Used by `truncate_identifier` with `limit = NAMEDATALEN - 1`.
+///
+/// Like the C loop it stops at a NUL byte. The C trusts the lead byte's
+/// length even if the string ends sooner; identifiers are valid UTF-8, where
+/// that cannot happen, and the result is clamped to `s.len()` so that a
+/// caller slicing with it cannot panic on other input.
 pub fn mbcliplen(s: &[u8], limit: usize) -> usize {
-    unimplemented!("M2: pg_mbcliplen")
+    let mut clen = 0;
+    while let Some(&b) = s.get(clen) {
+        if b == 0 {
+            break;
+        }
+        let l = utf8_mblen(b);
+        if clen + l > limit {
+            break;
+        }
+        clen += l;
+        if clen == limit {
+            break;
+        }
+    }
+    clen.min(s.len())
 }
 
-/// `is_valid_unicode_codepoint`: `0 < c <= 0x10FFFF`.
+/// `is_valid_unicode_codepoint` (pg_wchar.h): `0 < c <= 0x10FFFF`.
 ///
 /// Note PostgreSQL accepts surrogate code points here; callers handle them
 /// separately (pairing in `strings` and `uescape`).
 pub fn is_valid_codepoint(c: u32) -> bool {
-    unimplemented!("M2: is_valid_unicode_codepoint")
+    c > 0 && c <= 0x10FFFF
 }
 
-/// `pg_unicode_to_server(c, out)` for a UTF-8 server: append the UTF-8
-/// encoding of `c` to `out`.
+/// `is_utf16_surrogate_first` (pg_wchar.h): U+D800..U+DBFF.
+pub(crate) fn is_utf16_surrogate_first(c: u32) -> bool {
+    (0xD800..=0xDBFF).contains(&c)
+}
+
+/// `is_utf16_surrogate_second` (pg_wchar.h): U+DC00..U+DFFF.
+pub(crate) fn is_utf16_surrogate_second(c: u32) -> bool {
+    (0xDC00..=0xDFFF).contains(&c)
+}
+
+/// `surrogate_pair_to_codepoint` (pg_wchar.h).
+pub(crate) fn surrogate_pair_to_codepoint(first: u32, second: u32) -> u32 {
+    ((first & 0x3FF) << 10) + 0x10000 + (second & 0x3FF)
+}
+
+/// `pg_unicode_to_server(c, out)` (mbutils.c L873-L926) for a UTF-8
+/// server: append the UTF-8 encoding of `c` to `out`, bit for bit as
+/// `unicode_to_utf8` (pg_wchar.h) lays it out.
 ///
 /// With a UTF-8 server encoding no conversion error is possible; the
 /// "conversion between UTF8 and %s is not supported" branch is dead code for
-/// turso. Callers have already checked [`is_valid_codepoint`] and handled
+/// turso. Callers have already checked [`is_valid_codepoint`] (so the
+/// "invalid Unicode code point" error cannot happen) and handled
 /// surrogates.
 pub fn push_utf8(c: u32, out: &mut Vec<u8>) {
-    unimplemented!("M2: unicode_to_utf8")
+    // The casts keep the low bits, which is what the C assignments to
+    // `unsigned char` do.
+    if c <= 0x7F {
+        out.push(c as u8);
+    } else if c <= 0x7FF {
+        out.extend_from_slice(&[0xC0 | ((c >> 6) & 0x1F) as u8, 0x80 | (c & 0x3F) as u8]);
+    } else if c <= 0xFFFF {
+        out.extend_from_slice(&[
+            0xE0 | ((c >> 12) & 0x0F) as u8,
+            0x80 | ((c >> 6) & 0x3F) as u8,
+            0x80 | (c & 0x3F) as u8,
+        ]);
+    } else {
+        out.extend_from_slice(&[
+            0xF0 | ((c >> 18) & 0x07) as u8,
+            0x80 | ((c >> 12) & 0x3F) as u8,
+            0x80 | ((c >> 6) & 0x3F) as u8,
+            0x80 | (c & 0x3F) as u8,
+        ]);
+    }
 }
 
 #[cfg(test)]
@@ -185,5 +293,114 @@ mod tests {
             err.message,
             "invalid byte sequence for encoding \"UTF8\": 0xe2 0x82 0x28"
         );
+    }
+
+    #[test]
+    fn verify_literal_accepts_valid_utf8() {
+        assert!(verify_literal(b"").is_ok());
+        assert!(verify_literal("a\u{e9}\u{20ac}\u{1f600}\u{10ffff}".as_bytes()).is_ok());
+    }
+
+    /// Each rejection of `pg_utf8_islegal`, with the bytes
+    /// `report_invalid_encoding` lists.
+    #[test]
+    fn verify_literal_reports_the_first_invalid_sequence() {
+        for (bytes, listed) in [
+            // E'\x00': NUL stops the verifier (wchar.c L1979).
+            (&b"ab\x00c"[..], "0x00"),
+            (b"\xff", "0xff"),
+            // A continuation byte as a lead.
+            (b"a\x80", "0x80"),
+            // Overlong two-byte form of '/' (C0 AF) and of NUL (C0 80).
+            (b"\xc0\xaf", "0xc0 0xaf"),
+            (b"\xc1\xbf", "0xc1 0xbf"),
+            // Overlong three-byte form (E0 9F BF is U+07FF).
+            (b"\xe0\x9f\xbf", "0xe0 0x9f 0xbf"),
+            // Surrogates (ED A0 80 is U+D800).
+            (b"\xed\xa0\x80", "0xed 0xa0 0x80"),
+            // Overlong four-byte form, and above U+10FFFF.
+            (b"\xf0\x8f\xbf\xbf", "0xf0 0x8f 0xbf 0xbf"),
+            (b"\xf4\x90\x80\x80", "0xf4 0x90 0x80 0x80"),
+            // F5..F7 have a four-byte length but are never legal.
+            (b"\xf5\x80\x80\x80", "0xf5 0x80 0x80 0x80"),
+            // A sequence cut short by the end of the literal.
+            (b"x\xe2\x82", "0xe2 0x82"),
+            // A bad trailing byte (E2 28 A1).
+            (b"\xe2\x28\xa1", "0xe2 0x28 0xa1"),
+            // E'\303' alone: the lead of a two-byte sequence, cut short.
+            (b"\xc3", "0xc3"),
+        ] {
+            let err = verify_literal(bytes).unwrap_err();
+            assert_eq!(err.sqlstate, SqlState::CHARACTER_NOT_IN_REPERTOIRE);
+            assert_eq!(
+                err.message,
+                format!("invalid byte sequence for encoding \"UTF8\": {listed}"),
+                "{bytes:x?}"
+            );
+            assert_eq!(err.position, None);
+        }
+    }
+
+    /// pg_utf8_islegal agrees with Rust's validator on every sequence of up
+    /// to four bytes it is asked about (lengths from pg_utf_mblen).
+    #[test]
+    fn islegal_agrees_with_std_on_mblen_sized_sequences() {
+        let mut seq = [0u8; 4];
+        for lead in 0x80..=0xFFu8 {
+            let l = utf8_mblen(lead);
+            seq[0] = lead;
+            let tails: &[u8] = &[0x00, 0x7F, 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBF, 0xC0, 0xFF];
+            for &b1 in tails {
+                for &b2 in tails {
+                    for &b3 in tails {
+                        seq[1] = b1;
+                        seq[2] = b2;
+                        seq[3] = b3;
+                        let s = &seq[..l];
+                        assert_eq!(utf8_islegal(s), std::str::from_utf8(s).is_ok(), "{s:x?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mbcliplen_never_splits_a_character() {
+        // truncate_identifier's case: 62 ASCII bytes then a 2-byte char
+        // clips to 62 at limit 63 (spec_lexer.rs, long identifiers).
+        let mut s = vec![b'a'; 62];
+        s.extend_from_slice("\u{e9}".as_bytes());
+        assert_eq!(mbcliplen(&s, 63), 62);
+        assert_eq!(mbcliplen(&s, 64), 64);
+        assert_eq!(mbcliplen(&[b'a'; 70], 63), 63);
+        assert_eq!(mbcliplen("\u{1f600}\u{1f600}".as_bytes(), 7), 4);
+        assert_eq!(mbcliplen(b"ab", 63), 2);
+        assert_eq!(mbcliplen(b"ab\0cd", 63), 2);
+        // A lead byte whose sequence runs past the end is clamped.
+        assert_eq!(mbcliplen(b"a\xe2", 63), 2);
+    }
+
+    #[test]
+    fn code_points() {
+        assert!(!is_valid_codepoint(0));
+        assert!(is_valid_codepoint(1));
+        assert!(is_valid_codepoint(0xD800));
+        assert!(is_valid_codepoint(0x10FFFF));
+        assert!(!is_valid_codepoint(0x110000));
+        assert!(is_utf16_surrogate_first(0xD83D) && !is_utf16_surrogate_first(0xDC00));
+        assert!(is_utf16_surrogate_second(0xDE00) && !is_utf16_surrogate_second(0xDBFF));
+        // U+1F600 is D83D DE00 in UTF-16.
+        assert_eq!(surrogate_pair_to_codepoint(0xD83D, 0xDE00), 0x1F600);
+    }
+
+    #[test]
+    fn push_utf8_matches_std_for_every_scalar_value() {
+        let mut out = Vec::new();
+        let mut buf = [0u8; 4];
+        for c in (1..=0x10FFFFu32).filter_map(char::from_u32) {
+            out.clear();
+            push_utf8(u32::from(c), &mut out);
+            assert_eq!(out, c.encode_utf8(&mut buf).as_bytes());
+        }
     }
 }
