@@ -18,17 +18,80 @@
 //! Rule order matters where lengths tie: `integer_junk` must lose to
 //! `hexinteger` on `0x1F` (scan.l comments, L404-L436).
 
+use crate::classes::{is_ident_cont, is_ident_start};
 use crate::diag::PgResult;
 use crate::lexer::Lexer;
-use crate::token::{Sink, Token};
+use crate::token::{StrSpan, Token, TokenValue};
+use pg_grammar_tables::pg18::tok;
+
+/// The number rules, in scan.l order: where two match the same length, the
+/// smaller one wins (flex's tie-break).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Rule {
+    Decinteger,
+    Hexinteger,
+    Octinteger,
+    Bininteger,
+    Hexfail,
+    Octfail,
+    Binfail,
+    Numeric,
+    Numericfail,
+    Real,
+    Realfail,
+    IntegerJunk,
+    NumericJunk,
+    RealJunk,
+}
+
+/// The longest match so far: its end, and the rule that matched it.
+struct Longest {
+    end: usize,
+    rule: Rule,
+}
+
+impl Longest {
+    /// Offer a match of `rule` ending at `end`.
+    fn offer(&mut self, end: usize, rule: Rule) {
+        if end > self.end || (end == self.end && rule < self.rule) {
+            *self = Longest { end, rule };
+        }
+    }
+}
 
 impl Lexer<'_> {
     /// Lex a number starting at `start` (a digit, or `.` followed by a digit).
     ///
-    /// TODO(M2): write a small explicit DFA that walks forward once, remembers
-    /// the last accepting rule and its end, and picks the longest match with
-    /// scan.l rule order as the tie-break. Because scan.l is backup-free, one
-    /// forward pass reproduces flex exactly. Verified outputs (golden files):
+    /// Each rule's longest match from `start` is computed directly, in one
+    /// pass over the digits, and the longest wins, ties going to the earlier
+    /// rule. The regexes leave little choice:
+    ///
+    /// ```text
+    ///   1_000.5e+3abc
+    ///   ^    ^^^^   ^
+    ///   |    |||    run of {ident_cont} ends here: the junk rules' end
+    ///   |    ||g = end of the exponent's {decinteger}: {real}
+    ///   |    |f = end of the fraction's {decinteger}: {numeric}
+    ///   |    d = end of the greedy {decinteger}; `.` can only follow it
+    ///   start
+    /// ```
+    ///
+    /// * `{decinteger}` (`[0-9](_?[0-9])*`) is greedy: each step takes a
+    ///   digit or `_` plus a digit, so the longest match is the only one.
+    ///   The same holds for the radix integers' `(_?{hexdigit})+`.
+    /// * A `.` can only follow the whole greedy `{decinteger}`, so
+    ///   `{numeric}`, `{numericfail}`, `{real}` and `{realfail}` each have
+    ///   one candidate.
+    /// * `X{identifier}` (the junk rules) matches when some match of `X` is
+    ///   followed by an `{ident_start}` byte: the end of `X`'s greedy match,
+    ///   or one of its own `_` separators (`1_a` is `1` then `_a`). Since
+    ///   digits and `_` are `{ident_cont}`, the identifier then runs to the
+    ///   end of the `{ident_cont}` run, whichever split was taken.
+    ///
+    /// Ties that matter: `0x1F` is both `{hexinteger}` and `{integer_junk}`
+    /// (`0` then `x1F`), and the earlier rule wins; `0x` is `{hexfail}`
+    /// rather than `{integer_junk}` the same way; `1e5` is `{real}` rather
+    /// than `{integer_junk}`. Verified outputs (golden files):
     ///
     /// | Input | Result |
     /// |---|---|
@@ -43,8 +106,188 @@ impl Lexer<'_> {
     ///
     /// Errors are `scanner_yyerror` at the token start with the whole match as
     /// "at or near" text (`123abc` reports `at or near "123abc"`).
-    pub(crate) fn lex_number(&mut self, start: usize, sink: &mut Sink<'_>) -> PgResult<Token> {
-        unimplemented!("M2: numbers")
+    pub(crate) fn lex_number(&mut self, start: usize) -> PgResult<Token> {
+        let at = |i: usize| self.byte(i);
+        let mut best = Longest {
+            end: start,
+            rule: Rule::RealJunk,
+        };
+        // Where `[Ee]` would have to be for {real}, and the stretch of
+        // {decinteger} digits before it whose separators can start junk.
+        let exponent_base;
+        if at(start).is_ascii_digit() {
+            let d = self.decinteger_end(start);
+            best.offer(d, Rule::Decinteger);
+            if at(start) == b'0' {
+                self.offer_radix_integer(start, &mut best);
+            }
+            if let Some(e) = self.junk_end(start, d) {
+                best.offer(e, Rule::IntegerJunk);
+            }
+            if at(d) == b'.' {
+                // {numeric}: `{decinteger}\.{decinteger}?`
+                let f = if at(d + 1).is_ascii_digit() {
+                    self.decinteger_end(d + 1)
+                } else {
+                    d + 1
+                };
+                best.offer(f, Rule::Numeric);
+                if at(d + 1) == b'.' {
+                    best.offer(d + 2, Rule::Numericfail);
+                }
+                if let Some(e) = self.junk_end(d + 1, f) {
+                    best.offer(e, Rule::NumericJunk);
+                }
+                exponent_base = f;
+            } else {
+                exponent_base = d;
+            }
+        } else {
+            // {numeric}: `\.{decinteger}`; the caller saw the digit.
+            let f = self.decinteger_end(start + 1);
+            best.offer(f, Rule::Numeric);
+            if let Some(e) = self.junk_end(start + 1, f) {
+                best.offer(e, Rule::NumericJunk);
+            }
+            exponent_base = f;
+        }
+        let b = exponent_base;
+        if matches!(at(b), b'e' | b'E') {
+            let signed = matches!(at(b + 1), b'+' | b'-');
+            let x = b + 1 + usize::from(signed);
+            if at(x).is_ascii_digit() {
+                let g = self.decinteger_end(x);
+                best.offer(g, Rule::Real);
+                if let Some(e) = self.junk_end(x, g) {
+                    best.offer(e, Rule::RealJunk);
+                }
+            }
+            if signed {
+                best.offer(b + 2, Rule::Realfail);
+            }
+        }
+
+        let end = best.end;
+        match best.rule {
+            Rule::Decinteger | Rule::Hexinteger | Rule::Octinteger | Rule::Bininteger => {
+                Ok(self.process_integer_literal(start, end))
+            }
+            // "throw back the .., and treat as integer": the match was
+            // `{decinteger}..`.
+            Rule::Numericfail => Ok(self.process_integer_literal(start, end - 2)),
+            Rule::Numeric | Rule::Real => Ok(self.token(
+                tok::FCONST,
+                start,
+                end,
+                TokenValue::Str(source_span(start, end)),
+            )),
+            Rule::Hexfail => Err(self.yyerror("invalid hexadecimal integer", start, end)),
+            Rule::Octfail => Err(self.yyerror("invalid octal integer", start, end)),
+            Rule::Binfail => Err(self.yyerror("invalid binary integer", start, end)),
+            Rule::Realfail | Rule::IntegerJunk | Rule::NumericJunk | Rule::RealJunk => {
+                Err(self.yyerror("trailing junk after numeric literal", start, end))
+            }
+        }
+    }
+
+    /// `{hexinteger}`, `{octinteger}`, `{bininteger}` and their `fail`
+    /// rules at a `0` (scan.l L386-L393).
+    fn offer_radix_integer(&self, start: usize, best: &mut Longest) {
+        let (digit, integer, fail): (fn(u8) -> bool, Rule, Rule) = match self.byte(start + 1) {
+            b'x' | b'X' => (
+                |b: u8| b.is_ascii_hexdigit(),
+                Rule::Hexinteger,
+                Rule::Hexfail,
+            ),
+            b'o' | b'O' => (
+                |b: u8| matches!(b, b'0'..=b'7'),
+                Rule::Octinteger,
+                Rule::Octfail,
+            ),
+            b'b' | b'B' => (
+                |b: u8| matches!(b, b'0' | b'1'),
+                Rule::Bininteger,
+                Rule::Binfail,
+            ),
+            _ => return,
+        };
+        // `0[xX](_?{hexdigit})+`
+        let mut end = start + 2;
+        loop {
+            if digit(self.byte(end)) {
+                end += 1;
+            } else if self.byte(end) == b'_' && digit(self.byte(end + 1)) {
+                end += 2;
+            } else {
+                break;
+            }
+        }
+        if end > start + 2 {
+            best.offer(end, integer);
+        }
+        // `0[xX]_?`
+        let fail_end = start + 2 + usize::from(self.byte(start + 2) == b'_');
+        best.offer(fail_end, fail);
+    }
+
+    /// End of the longest `{decinteger}` (`{decdigit}(_?{decdigit})*`) at
+    /// `start`, which holds a digit.
+    fn decinteger_end(&self, start: usize) -> usize {
+        let mut end = start + 1;
+        loop {
+            if self.byte(end).is_ascii_digit() {
+                end += 1;
+            } else if self.byte(end) == b'_' && self.byte(end + 1).is_ascii_digit() {
+                end += 2;
+            } else {
+                return end;
+            }
+        }
+    }
+
+    /// End of `X{identifier}`, where `src[from..to]` is the greedy match of
+    /// `X`'s last `{decinteger}` (empty for `{numeric}`'s missing
+    /// fraction), or `None` if no identifier can follow.
+    ///
+    /// An identifier can start at `to` (an `{ident_start}` byte), or at any
+    /// `_` separator inside, since the digits before it are a match of
+    /// `{decinteger}` too. Either way it extends to the end of the
+    /// `{ident_cont}` run.
+    fn junk_end(&self, from: usize, to: usize) -> Option<usize> {
+        let s = self.bytes();
+        let separated = s.get(from..to).is_some_and(|run| run.contains(&b'_'));
+        if !separated && !is_ident_start(self.byte(to)) {
+            return None;
+        }
+        let mut end = to;
+        while is_ident_cont(self.byte(end)) {
+            end += 1;
+        }
+        Some(end)
+    }
+
+    /// `process_integer_literal` (scan.l L1362-L1376) for `src[start..end]`:
+    /// ICONST, or FCONST holding the original text where
+    /// `pg_strtoint32_safe` reports a soft error.
+    fn process_integer_literal(&mut self, start: usize, end: usize) -> Token {
+        let text = self.bytes().get(start..end).unwrap_or_default();
+        match integer_value(text) {
+            Some(val) => self.token(tok::ICONST, start, end, TokenValue::Int(val)),
+            None => self.token(
+                tok::FCONST,
+                start,
+                end,
+                TokenValue::Str(source_span(start, end)),
+            ),
+        }
+    }
+}
+
+/// The token value `pstrdup(yytext)` for the match `src[start..end]`.
+fn source_span(start: usize, end: usize) -> StrSpan {
+    StrSpan::Source {
+        start: start as u32,
+        len: (end - start) as u32,
     }
 }
 
