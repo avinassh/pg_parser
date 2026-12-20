@@ -264,8 +264,11 @@ Compare the lexer and the filter with the oracle's `core_yylex` and
 `base_yylex`, token by token, then the error and the notices (decision
 D32). Every input runs at both levels under the default settings, and
 inputs that contain a quote also run under six other combinations of the
-three scanner settings. Without flags it runs every input set, in about
-6 minutes (release build):
+three scanner settings. It runs on the oracle pool (`--jobs N`, one
+process per CPU by default; decision D38), in batches of inputs: an
+input whose oracle process dies is printed as `NOT COMPARABLE` and
+counted, and the run goes on (decision D45). Without flags it runs every
+input set, in one to two minutes (release build, 4 CPUs):
 
 - the golden inputs;
 - PostgreSQL's regression scripts at the pin (from the oracle's source
@@ -306,8 +309,9 @@ build:
 cargo run --release -p pg-difftest --features oracle -- baseline
 ```
 
-Replay the oracle's filtered tokens through `Parser::recognize` and
-compare its verdicts with the oracle's recognizer: the golden inputs,
+Replay the oracle's filtered tokens through `Parser::recognize`, then
+`pg_lexer::Filter`'s for the same input, and compare both verdicts with
+the oracle's recognizer (a column each in its table): the golden inputs,
 `crates/pg-difftest/inputs/recognizer.txt`, the stack limits of eleven
 kinds of nesting and the regression corpus, in about a second (release
 build). `--golden`, `--inputs`, `--depth`, `--corpus` and `--corpus-file
@@ -323,15 +327,25 @@ oracle (decision D41): one per rule (`--set rules`, the default: 2,677
 statements), one per (state, lookahead) action of the tables,
 precedence-resolved conflicts included (`--set actions`: 470,062, about
 20 s), or both sides of the stack's depth limit for each nesting cycle
-(`--set depth`: 222). The oracle lexes each statement (it must give
-exactly the intended tokens), its recognizer and `raw_parser` judge it,
-and `pg_parser::driver` runs on the oracle's tokens: verdicts, errors and
-reductions must agree. Errors that actions raise for valid input are
-counted by message, not failures. `--out FILE` (or `-`) writes the
-statements, one per line with its parse mode:
+(`--set depth`: 222). `--set mutations` takes statements of the
+regression corpus instead and swaps one keyword in each for another of
+the same or another category (unreserved, col_name, type_func_name,
+reserved), from a seeded generator: `--seed N` (default 0) and
+`--count N` (default four per keyword, 1,976, so that every keyword is
+put once where a keyword of each category stood; decision D46). The
+oracle lexes each statement (it must give exactly the intended tokens),
+its recognizer and `raw_parser` judge it, and `pg_parser::driver` runs on
+the oracle's tokens and on `pg_lexer`'s: verdicts, errors and reductions
+must agree. Errors that actions raise for valid input are counted by
+message, not failures. `--out FILE` (or `-`) writes the statements, one
+per line with its parse mode:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- sentences --check
+```
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- sentences --set mutations --check
 ```
 
 Level L2 without actions (decision D35): the oracle parses the golden
@@ -368,18 +382,20 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   tokens through it and finds no difference from PostgreSQL's recognizer
   on 52,397 inputs: the golden inputs, 263 chosen statements, the depth at
   which the stack is exhausted for eleven kinds of nesting, and the
-  regression corpus (decision D39). `pg-difftest sentences --check` does
-  the same for statements derived from the automaton: every rule, every
-  (state, lookahead) action and both sides of the stack limit for 111
-  nesting cycles, 472,961 statements in three sets, with no difference
-  (decision D41).
+  regression corpus (decision D39), and none when it reads `pg_lexer`'s
+  tokens instead. `pg-difftest sentences --check` does the same, on both
+  token streams, for statements derived from the automaton: every rule,
+  every (state, lookahead) action and both sides of the stack limit for
+  111 nesting cycles, 472,961 statements in three sets, with no
+  difference (decision D41); and for 1,976 corpus statements with one
+  keyword swapped across the keyword categories (decision D46).
 - **The M1 oracle is done** (`pg-oracle`, decision D27): vanilla
   PostgreSQL's `raw_parser`, both scanner entry points and gram.y's
   automaton without actions, with errors and notices from its own elog.c.
   Every golden file is its output. `pg-difftest` runs it in a pool of
   subprocesses, so that a crash inside PostgreSQL makes one statement "not
-  comparable" (decisions D22 and D38); `lexcheck` still calls it in
-  process (TODO(M1)).
+  comparable" (decisions D22 and D38); `lexcheck`, `baseline`,
+  `recognizer-check` and `sentences --check` all run on that pool.
 - **The M1 splitter, corpus and baseline are done** (`pg-psql-split`,
   `pg-difftest corpus` and `baseline`, decisions D36 and D37). psql's own
   statement log of a regression run confirms the split. The corpus (51,936
@@ -399,8 +415,10 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   is `pg-difftest check`, which runs those sets in CI, class by class
   (expressions and SELECT; DML; MERGE and WITH; table DDL; other DDL;
   utility statements including GRANT and COPY; JSON and XML), with
-  `known-differences.tsv` and the coverage counters; the `diff` fuzz
-  target; and the mutation of corpus statements.
+  `known-differences.tsv` and the coverage counters; and the `diff` fuzz
+  target. The corpus mutations (`sentences --set mutations`, decision
+  D46) are records `check` can take from
+  `sentences::corpus(Set::Mutations)`.
 
 ### Tasks that can start now
 
@@ -408,28 +426,25 @@ These need nothing that is unbuilt:
 
 | Task | Milestone | Files | Proved by |
 |---|---|---|---|
-| Move `lexcheck` onto the oracle subprocess pool (`pool::Oracle::lex` returns the same `LexRun`), so that a crash inside PostgreSQL ends one input, not the run | M1 | `crates/pg-difftest/src/lexcheck.rs` | `lexcheck` reports what it reports today, and an input that crashes the oracle is reported as not comparable, as `tests/pool.rs` shows for `baseline` |
-| `recognizer-check` on our own tokens too: replay `pg_lexer::Filter`'s tokens through `Parser::recognize` ("then on ours") | M2 | `crates/pg-difftest/src/check.rs` | no difference on any input set; a throwaway run found none on all 52,397 inputs |
 | `pg-difftest check`: `Parser::parse` against the oracle at L0-L3 and in the notices, on the corpus (against the baseline, D37) and the sentences (D41), per statement class, honouring `known-differences.tsv` | M3 | `crates/pg-difftest/src/check.rs` | no difference on any set; a throwaway harness found none on 524,897 inputs (decision D42) |
 | The `diff` fuzz target: our L0-L3 against the oracle's through a worker process | M3 | `fuzz/fuzz_targets/diff.rs` | a run of an hour without a finding |
 | Fuzz the `parse` target with cargo-fuzz on nightly for hours | M3 | `fuzz/` | no finding; a 15-minute run on stable (13.6 million inputs) found none after the two fixes in decision D42 |
 | Fuzz the `lex` target with cargo-fuzz on nightly, using `fuzz/dict/sql.dict` (CI's `fuzz` job runs it for a minute) | M2 | `fuzz/` | hours of `cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict` without a finding |
-| Mutate corpus statements token by token: swap keywords across the four keyword categories (`TODO(M3): mutation` in `sentences.rs`) | M3 | `crates/pg-difftest/src/sentences.rs` | the mutants go through `sentences --check`'s steps; every keyword category is swapped at least once |
 
 Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when the actions had landed (decision D42), on
-2026-12-20. To recount, run the `grep` commands under
+Counts are a snapshot taken when the corpus mutations had landed (decision
+D46), on 2026-12-20. To recount, run the `grep` commands under
 [Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
 |---|---|---|---|---|
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
-| M1 | 1 | 0 | 0 | `pg-difftest`: move `lexcheck` onto the oracle pool; the driver, the oracle, the splitter, `corpus`, `baseline`, `recognizer-check`, the pool and CI's `recognizer-check` step are done |
-| M2 | 2 | 0 | 0 | a long `lex` fuzz run on nightly (`fuzz/Cargo.toml`), `recognizer-check` on `pg_lexer::Filter`'s tokens (`pg-difftest/src/check.rs`); the lexer, the filter, `gen-keywords`, `lexcheck`, the `lex` target, CI's minute of fuzzing and the check of `pg-parser`'s hand-tokenized test streams are done |
-| M3 | 12 | 2 | 0 | `pg-difftest` (`check`, `coverage`, mutation in `sentences`), fuzz `diff`, CI's `check` job, and the per-class TODOs in `pg-parser/src/actions/hand/*.rs` that `check` closes; the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, and the automaton-derived sentences are done (D28, D29, D33-D35, D41, D42) |
+| M1 | 0 | 0 | 0 | done: the driver, the oracle, the splitter, `corpus`, `baseline`, `recognizer-check`, the pool (with `lexcheck` on it) and CI's `recognizer-check` step |
+| M2 | 1 | 0 | 0 | a long `lex` fuzz run on nightly (`fuzz/Cargo.toml`); the lexer, the filter, `gen-keywords`, `lexcheck`, `recognizer-check` on `pg_lexer::Filter`'s tokens, the `lex` target, CI's minute of fuzzing and the check of `pg-parser`'s hand-tokenized test streams are done |
+| M3 | 11 | 2 | 0 | `pg-difftest` (`check`, `coverage`), fuzz `diff`, CI's `check` job, and the per-class TODOs in `pg-parser/src/actions/hand/*.rs` that `check` closes; the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences and the corpus mutations are done (D28, D29, D33-D35, D41, D42, D46) |
 | M4 | 6 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, the table of `ereport` sites for the coverage gate (`pg-parser/src/coverage.rs`), `pg-difftest server-check` (decision D22) |
 | M5 | 5 | 1 | 0 | `pg-difftest bench`, token layout, filter |
 | M6 | 2 | 0 | 0 | `pg-ast/src/view.rs` (`NodeRef`), license in `Cargo.toml`; decision D20 lists the rest of what turso uses |
