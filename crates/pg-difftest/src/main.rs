@@ -12,15 +12,16 @@
 //! | `golden` | M1 | check the golden files of `pg-lexer` and `pg-parser` against the oracle, or write their expected lines from it (`--write`) |
 //! | `lexcheck` | M2 | token streams of `pg-lexer` vs the oracle (`core_yylex` and `base_yylex`) |
 //! | `check` | M3/M4 | full parse vs baseline at levels L0-L3 (`--level`), honouring `known-differences.tsv` |
-//! | `sentences` | M3 | generate the automaton-derived sentence corpus (one short statement per rule / state-lookahead pair / resolved conflict) |
+//! | `sentences` | M3 | generate the automaton-derived sentence corpus: one short statement per rule (`--set rules`), or per (state, lookahead) action, resolved conflicts included (`--set actions`); `--out` writes it, `--check` runs it through the oracle and our driver |
 //! | `coverage` | M3 | rule, action-arm and ereport-site coverage; fails if any set shrinks vs the checked-in counts |
 //! | `bench` | M5 | same-run ratio against the C parser: rotated order, report median and p25-p75 |
 //! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, depth limits) with a real server built from the same commit; not written yet |
 //!
-//! `corpus`, `baseline`, `recognizer-check`, `golden` and `lexcheck` are
-//! written; the others are stubs, and the milestone column says when each
-//! is written. Commands that run the oracle need the `oracle` feature:
-//! `cargo run -p pg-difftest --features oracle -- <command>`.
+//! `corpus`, `baseline`, `recognizer-check`, `golden`, `lexcheck` and
+//! `sentences` are written; the others are stubs, and the milestone column
+//! says when each is written. Commands that run the oracle need the
+//! `oracle` feature: `cargo run -p pg-difftest --features oracle --
+//! <command>`.
 //!
 //! The oracle runs in a pool of subprocesses ([`pool`]), so a crash inside
 //! PostgreSQL (deep input on an unguarded path, for instance) is reported as
