@@ -22,6 +22,7 @@
 
 mod automaton;
 mod derive;
+mod render;
 
 pub fn run(args: &[String]) -> super::CmdResult {
     unimplemented!("M3: sentences")
