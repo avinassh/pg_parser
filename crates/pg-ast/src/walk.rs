@@ -12,6 +12,11 @@
 //! on a 1,000,000-level chain on a 256 KiB thread, and
 //! `deep_trees_do_not_use_the_native_stack` in
 //! `pg-parser/tests/spec_depth.rs` will do the same on parsed trees.
+//!
+//! **NULL list elements** (`None` in [`crate::ListPool::items`], e.g.
+//! `SELECT DISTINCT`'s `list_make1(NIL)`) are not nodes: walks, counts and
+//! depths skip them, [`equal`] matches one only with another NULL, and
+//! copies keep them in place, as C's `equal()` and `copyObject()` do.
 
 use crate::ast::Ast;
 use crate::ids::{ListId, NodeId, StrId};
@@ -23,7 +28,8 @@ use crate::{children_of, copy_node, equal_node};
 pub enum Child {
     /// A `Node *` or `T *` field (non-NULL).
     Node(NodeId),
-    /// A `List *` field (possibly NIL).
+    /// A `List *` field (possibly NIL). Its elements, some of which may be
+    /// NULL, are in [`crate::ListPool::items`].
     List(ListId),
 }
 
@@ -37,7 +43,8 @@ pub fn for_each_child(ast: &Ast, id: NodeId, f: &mut dyn FnMut(Child)) {
 /// Visit every node reachable from `root` in pre-order (parent before
 /// children, children in field order, list elements in order), without
 /// recursion. A node reachable twice (gram.y shares a few subtrees, see
-/// [`Ast::copy_subtree`]) is visited twice.
+/// [`Ast::copy_subtree`]) is visited twice; a NULL list element is not
+/// visited.
 pub fn preorder(ast: &Ast, root: NodeId, f: &mut dyn FnMut(NodeId)) {
     let mut stack = vec![root];
     let mut kids = Vec::new();
@@ -46,7 +53,7 @@ pub fn preorder(ast: &Ast, root: NodeId, f: &mut dyn FnMut(NodeId)) {
         kids.clear();
         for_each_child(ast, id, &mut |c| match c {
             Child::Node(n) => kids.push(n),
-            Child::List(l) => kids.extend_from_slice(ast.lists().items(l)),
+            Child::List(l) => kids.extend(ast.lists().items(l).iter().flatten()),
         });
         stack.extend(kids.iter().rev());
     }
@@ -62,7 +69,9 @@ pub fn count(ast: &Ast, root: NodeId) -> usize {
 
 /// The number of nodes and non-NIL lists on the longest path down from
 /// `root`, `root` included: 1 for a node without children, 3 for a
-/// `ColumnRef` (the node, its `fields` list, a `String`).
+/// `ColumnRef` (the node, its `fields` list, a `String`). A NULL list
+/// element adds nothing: `SELECT DISTINCT`'s `distinctClause`, a list of one
+/// NULL, is one level below the `SelectStmt`.
 pub fn depth(ast: &Ast, root: NodeId) -> usize {
     let mut max = 0;
     let mut stack = vec![(Child::Node(root), 1)];
@@ -78,6 +87,7 @@ pub fn depth(ast: &Ast, root: NodeId) -> usize {
                 ast.lists()
                     .items(l)
                     .iter()
+                    .flatten()
                     .map(|&e| (Child::Node(e), d + 1)),
             ),
         }
@@ -87,7 +97,8 @@ pub fn depth(ast: &Ast, root: NodeId) -> usize {
 
 /// C's `equal()` (equalfuncs.c): whether two trees, possibly in different
 /// arenas, are the same. Tags, scalar fields and enums must match, strings
-/// by content, lists element by element. Like `equal()`, it does **not**
+/// by content, lists element by element; a NULL element equals only a NULL
+/// element (equalfuncs.c L227-L234). Like `equal()`, it does **not**
 /// compare locations (`COMPARE_LOCATION_FIELD` is a no-op), `CoercionForm`
 /// fields or fields marked `equal_ignore`, so `a+b` at offset 7 equals
 /// `a+b` at offset 0. Use [`equal_exact`] to compare those too.
@@ -113,8 +124,10 @@ fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, exact: bool) -> bool {
     let mut pairs = vec![Pair::Nodes(Some(x), Some(y))];
     while let Some(pair) = pairs.pop() {
         match pair {
+            // `equal()`, equalfuncs.c L227-L234: `if (a == b) return true;`
+            // covers two NULLs and a node compared with itself; then
+            // `if (a == NULL || b == NULL) return false;`.
             Pair::Nodes(None, None) => {}
-            // `if (a == b) return true;`
             Pair::Nodes(Some(x), Some(y)) if same_arena && x == y => {}
             Pair::Nodes(Some(x), Some(y)) => {
                 let (nx, ny) = (a.node(x), b.node(y));
@@ -125,16 +138,13 @@ fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, exact: bool) -> bool {
             Pair::Nodes(..) => return false,
             Pair::Lists(l, m) => {
                 let (li, mi) = (a.lists().items(l), b.lists().items(m));
-                // `_equalList`: NIL equals only NIL, then lengths, then
-                // elements.
+                // `_equalList`, equalfuncs.c L156-L180: NIL equals only NIL
+                // (`equal()` sees two pointers), then the lengths, then
+                // `equal()` on each pair of elements, NULLs included.
                 if l.is_nil() != m.is_nil() || li.len() != mi.len() {
                     return false;
                 }
-                pairs.extend(
-                    li.iter()
-                        .zip(mi)
-                        .map(|(&p, &q)| Pair::Nodes(Some(p), Some(q))),
-                );
+                pairs.extend(li.iter().zip(mi).map(|(&p, &q)| Pair::Nodes(p, q)));
             }
         }
     }
@@ -204,6 +214,10 @@ impl ChildMap for Copies<'_> {
 }
 
 /// [`Ast::copy_subtree`]: children before parents, with explicit stacks.
+///
+/// A list is copied as `list_copy_deep` does (list.c L1639-L1656): a new
+/// list of the same length whose elements are `copyObjectImpl` of the old
+/// ones, which keeps NULL as NULL (copyfuncs.c L181-L182).
 pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> NodeId {
     enum Step {
         /// Copy this node's children, then the node.
@@ -211,13 +225,15 @@ pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> NodeId {
         /// The children's copies are done: `nodes` node copies and `lists`
         /// list copies, the last ones on the two stacks.
         Exit(NodeId, usize, usize),
-        /// The elements' copies are done: make the list.
+        /// The copies of the list's non-NULL elements are done, the last
+        /// ones on `nodes`: make the list.
         List(ListId),
     }
     let mut steps = vec![Step::Enter(root)];
     let mut nodes: Vec<NodeId> = Vec::new();
     let mut lists: Vec<ListId> = Vec::new();
     let mut kids: Vec<Child> = Vec::new();
+    let mut elems: Vec<Option<NodeId>> = Vec::new();
     while let Some(step) = steps.pop() {
         match step {
             Step::Enter(id) => {
@@ -230,17 +246,21 @@ pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> NodeId {
                         Child::Node(n) => steps.push(Step::Enter(n)),
                         Child::List(l) => {
                             steps.push(Step::List(l));
-                            steps
-                                .extend(ast.lists().items(l).iter().rev().map(|&e| Step::Enter(e)));
+                            let items = ast.lists().items(l).iter().rev().flatten();
+                            steps.extend(items.map(|&e| Step::Enter(e)));
                         }
                     }
                 }
             }
             Step::List(l) => {
-                let start = nodes.len() - ast.lists().len(l);
-                let new = ast.lists_mut().list_make(&nodes[start..]);
-                nodes.truncate(start);
-                lists.push(new);
+                let items = ast.lists().items(l);
+                let start = nodes.len() - items.iter().flatten().count();
+                let mut copies = nodes.drain(start..);
+                elems.clear();
+                elems.extend(items.iter().map(|e| e.and_then(|_| copies.next())));
+                debug_assert!(copies.next().is_none());
+                drop(copies);
+                lists.push(ast.lists_mut().list_make(&elems));
             }
             Step::Exit(id, n_nodes, n_lists) => {
                 let node = *ast.node(id);
@@ -272,7 +292,7 @@ mod tests {
     fn select(ast: &mut Ast, offset: i32) -> NodeId {
         let a = ast.strs_mut().push("a");
         let a = ast.alloc(PgString { sval: a }).node();
-        let fields = ast.lists_mut().list_make(&[a]);
+        let fields = ast.lists_mut().list_make(&[Some(a)]);
         let col = ast.alloc(ColumnRef {
             fields,
             location: Loc(7 + offset),
@@ -285,10 +305,10 @@ mod tests {
         let one = ast.alloc(Integer { ival: 1 }).node();
         let plus = ast.strs_mut().push("+");
         let plus = ast.alloc(PgString { sval: plus }).node();
-        let name = ast.lists_mut().list_make(&[plus]);
+        let name = ast.lists_mut().list_make(&[Some(plus)]);
         let x = ast.strs_mut().push("x");
         let x = ast.alloc(PgString { sval: x }).node();
-        let x_fields = ast.lists_mut().list_make(&[x]);
+        let x_fields = ast.lists_mut().list_make(&[Some(x)]);
         let x = ast.alloc(ColumnRef {
             fields: x_fields,
             location: Loc(14 + offset),
@@ -306,7 +326,9 @@ mod tests {
             location: Loc(10 + offset),
             ..ResTarget::default()
         });
-        let target_list = ast.lists_mut().list_make(&[t1.node(), t2.node()]);
+        let target_list = ast
+            .lists_mut()
+            .list_make(&[Some(t1.node()), Some(t2.node())]);
         ast.alloc(SelectStmt {
             target_list,
             ..SelectStmt::default()
@@ -356,14 +378,12 @@ mod tests {
         // A different string.
         let mut c = Ast::new("");
         let w = select(&mut c, 0);
-        let first = c
-            .lists()
-            .nth(c.get(c.cast::<SelectStmt>(w).unwrap()).target_list, 0);
+        let first = first_target(&c, w);
         let col = c.get(c.cast::<ResTarget>(first).unwrap()).val.unwrap();
         let f = c.get(c.cast::<ColumnRef>(col).unwrap()).fields;
         let b_str = c.strs_mut().push("b");
         let s = c.alloc(PgString { sval: b_str }).node();
-        let f2 = c.lists_mut().list_make(&[s]);
+        let f2 = c.lists_mut().list_make(&[Some(s)]);
         assert_ne!(f, f2);
         c.get_mut(c.cast::<ColumnRef>(col).unwrap()).fields = f2;
         assert!(!equal(&a, x, &c, w));
@@ -374,6 +394,7 @@ mod tests {
     fn first_target(ast: &Ast, s: NodeId) -> NodeId {
         ast.lists()
             .nth(ast.get(ast.cast::<SelectStmt>(s).unwrap()).target_list, 0)
+            .unwrap()
     }
 
     #[test]
@@ -390,7 +411,7 @@ mod tests {
         let ctl = ast.get(ast.cast::<SelectStmt>(c).unwrap()).target_list;
         assert_ne!(tl, ctl);
         let extra = ast.alloc(Integer { ival: 9 }).node();
-        ast.lists_mut().lappend(ctl, extra);
+        ast.lists_mut().lappend(ctl, Some(extra));
         assert_eq!(ast.lists().len(tl), 2);
         assert!(!equal(&ast, s, &ast, c));
     }
@@ -401,7 +422,7 @@ mod tests {
         // MultiAssignRefs; copyObject copies it once per reference.
         let mut ast = Ast::new("");
         let shared = ast.alloc(Integer { ival: 1 }).node();
-        let list = ast.lists_mut().list_make(&[shared, shared]);
+        let list = ast.lists_mut().list_make(&[Some(shared), Some(shared)]);
         let l = ast.alloc(List { items: list }).node();
         let c = ast.copy_subtree(l);
         let items = ast
@@ -417,16 +438,115 @@ mod tests {
         assert_eq!(ast.list_node(ListId::NIL), None);
         assert_eq!(ast.node_list(None), Some(ListId::NIL));
         let one = ast.alloc(Integer { ival: 1 }).node();
-        let list = ast.lists_mut().list_make(&[one]);
+        let list = ast.lists_mut().list_make(&[Some(one)]);
         let node = ast.list_node(list);
         assert_eq!(ast.node_list(node), Some(list));
         assert_eq!(ast.node_list(Some(one)), None);
         // The wrapper sees appends to the list it holds.
         let two = ast.alloc(Integer { ival: 2 }).node();
-        ast.lists_mut().lappend(list, two);
+        ast.lists_mut().lappend(list, Some(two));
         let held = ast.node_list(node).unwrap();
         assert_eq!(ast.lists().len(held), 2);
         assert_eq!(depth(&ast, node.unwrap()), 3);
+    }
+
+    /// `SELECT DISTINCT` and `SELECT` without a target list: gram.y's
+    /// `distinct_clause: DISTINCT { $$ = list_make1(NIL); }` (gram.y L13212)
+    /// is a list of one NULL, which outfuncs prints `(<>)`; no DISTINCT
+    /// leaves the field NIL, printed `<>`.
+    fn select_distinct(ast: &mut Ast, distinct: bool) -> NodeId {
+        let distinct_clause = if distinct {
+            let nil = ast.list_node(ListId::NIL);
+            ast.lists_mut().list_make(&[nil])
+        } else {
+            ListId::NIL
+        };
+        ast.alloc(SelectStmt {
+            distinct_clause,
+            ..SelectStmt::default()
+        })
+        .node()
+    }
+
+    #[test]
+    fn null_elements_are_not_nodes_but_are_part_of_the_tree() {
+        let mut ast = Ast::new("");
+        let d = select_distinct(&mut ast, true);
+        let plain = select_distinct(&mut ast, false);
+        let dc = ast.get(ast.cast::<SelectStmt>(d).unwrap()).distinct_clause;
+        assert_eq!(ast.lists().items(dc), [None]);
+        // Walks and counts see only the SelectStmt; the list is a level.
+        assert_eq!(count(&ast, d), 1);
+        assert_eq!(depth(&ast, d), 2);
+        assert_eq!(depth(&ast, plain), 1);
+        // `_equalList`: NIL is not a list of one NULL.
+        assert!(!equal(&ast, d, &ast, plain));
+        let mut other = Ast::new("");
+        let d2 = select_distinct(&mut other, true);
+        assert!(equal_exact(&ast, d, &other, d2));
+        // A copy keeps the NULL, in a new list.
+        let c = ast.copy_subtree(d);
+        let cdc = ast.get(ast.cast::<SelectStmt>(c).unwrap()).distinct_clause;
+        assert_ne!(cdc, dc);
+        assert_eq!(ast.lists().items(cdc), [None]);
+        assert!(equal_exact(&ast, d, &ast, c));
+    }
+
+    #[test]
+    fn null_elements_keep_their_positions() {
+        // `func_alias_clause: AS '(' TableFuncElementList ')'` is
+        // `list_make2(NULL, $3)` and its empty form `list_make2(NULL, NIL)`
+        // (gram.y L13866, L13884).
+        fn alias(ast: &mut Ast, coldefs: &[i32], null_first: bool) -> NodeId {
+            let mut defs = ListId::NIL;
+            for &ival in coldefs {
+                let n = ast.alloc(Integer { ival }).node();
+                defs = ast.lists_mut().lappend(defs, Some(n));
+            }
+            let defs = ast.list_node(defs);
+            let pair = if null_first {
+                [None, defs]
+            } else {
+                [defs, None]
+            };
+            let l = ast.lists_mut().list_make(&pair);
+            ast.alloc(List { items: l }).node()
+        }
+        let mut a = Ast::new("");
+        let x = alias(&mut a, &[1, 2], true);
+        let empty = alias(&mut a, &[], true);
+        let mut b = Ast::new("");
+        let same = alias(&mut b, &[1, 2], true);
+        let swapped = alias(&mut b, &[1, 2], false);
+        let other = alias(&mut b, &[1, 3], true);
+        let empty_swapped = alias(&mut b, &[], false);
+        assert!(equal(&a, x, &b, same));
+        assert!(!equal(&a, x, &b, swapped));
+        assert!(!equal(&a, x, &b, other));
+        // `list_make2(NULL, NIL)` is two NULLs, and not the same as one.
+        assert!(equal(&a, empty, &b, empty_swapped));
+        assert!(!equal(&a, empty, &a, x));
+        let one_null = a.lists_mut().list_make(&[None]);
+        let one_null = a.alloc(List { items: one_null }).node();
+        assert!(!equal(&a, empty, &a, one_null));
+        // (List, Integer 1, Integer 2) and the inner List; no NULLs.
+        assert_eq!(count(&a, x), 4);
+        // List, its list, the inner List, its list, an Integer.
+        assert_eq!(depth(&a, x), 5);
+        assert_eq!(depth(&a, empty), 2);
+        // The copy has its NULL where the original has it, and copies of
+        // the other elements.
+        let c = a.copy_subtree(x);
+        let items = |ast: &Ast, id: NodeId| {
+            let l = ast.get(ast.cast::<List>(id).unwrap()).items;
+            ast.lists().items(l).to_vec()
+        };
+        let (old, new) = (items(&a, x), items(&a, c));
+        assert_eq!((old[0], new[0]), (None, None));
+        assert!(new[1].is_some() && new[1] != old[1]);
+        assert!(equal_exact(&a, x, &a, c));
+        let c = a.copy_subtree(empty);
+        assert_eq!(items(&a, c), [None, None]);
     }
 
     /// `1 - 1 - ... - 1` as gram.y builds it: each new A_Expr's lexpr is the

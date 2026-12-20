@@ -146,7 +146,8 @@ impl Ast {
 
     /// `copyObject(node)`: a deep copy of the subtree at `id`, with new
     /// nodes and new lists; strings are shared, since nothing changes a
-    /// string in place.
+    /// string in place. A NULL list element stays NULL in the copy
+    /// (`copyObjectImpl(NULL)` is NULL, copyfuncs.c L181-L182).
     ///
     /// gram.y needs it (`TableFuncTypeName`, gram.y L19315-L19320, copies a
     /// `TypeName` and then changes the copy), and so does turso, which clones
