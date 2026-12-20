@@ -6,11 +6,14 @@
 //! lookahead filter ([`pg_lexer`]), building the flat AST of [`pg_ast`] with
 //! ported `gram.y` actions ([`actions`]).
 //!
-//! ```ignore
-//! let out = pg_parser::parse("SELECT 1; SELECT 2", &ParseOptions::default())?;
-//! for stmt in out.ast.lists().items(out.stmts).iter().flatten() {
-//!     // RawStmt nodes
-//! }
+//! ```
+//! use pg_parser::{ParseOptions, parse};
+//!
+//! let out = parse("SELECT 1; SELECT 2", &ParseOptions::default()).map_err(|f| f.error)?;
+//! // Two RawStmt nodes, at bytes 0 and 10; the last runs to the end (0).
+//! assert_eq!(out.ast.lists().items(out.stmts).len(), 2);
+//! assert_eq!(out.stmt_spans(), [(0, 8), (10, 0)]);
+//! # Ok::<(), pg_parser::PgError>(())
 //! ```
 //!
 //! ## Exactness contract
