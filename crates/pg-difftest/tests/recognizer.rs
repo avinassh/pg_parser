@@ -1,7 +1,8 @@
-//! Milestone M1's gate for the LR driver: `Parser::recognize`, fed the
-//! oracle's own tokens, gives the verdict of the oracle's recognizer on
-//! every input `recognizer-check` has: the golden inputs,
-//! `inputs/recognizer.txt`, the depth thresholds and the regression corpus.
+//! Milestone M1's gate for the LR driver, and M2's for the lexer with it:
+//! `Parser::recognize`, fed the oracle's own tokens and then `pg_lexer`'s,
+//! gives the verdict of the oracle's recognizer on every input
+//! `recognizer-check` has: the golden inputs, `inputs/recognizer.txt`, the
+//! depth thresholds and the regression corpus.
 //!
 //! `cargo test -p pg-difftest --features oracle --test recognizer`
 
@@ -19,9 +20,10 @@ fn the_driver_agrees_with_the_oracle_on_every_input() {
         "{stdout}{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    // Every input was compared: none was lost to a crashed oracle process.
+    // Every input was compared, on both token streams: none was lost to a
+    // crashed oracle process.
     assert!(
-        stdout.contains(", 0 difference(s), 0 not comparable"),
+        stdout.contains(", 0 difference(s) on the oracle's tokens, 0 on ours, 0 not comparable"),
         "{stdout}"
     );
 }

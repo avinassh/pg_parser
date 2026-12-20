@@ -8,7 +8,7 @@
 //! |---|---|---|
 //! | `corpus` | M1 | split psql scripts (`pg-psql-split`) into a frozen corpus, keyed by git blob id; a manifest in `corpus/` pins it |
 //! | `baseline` | M1 | run `pg-oracle` over a corpus and record the L0-L3 outcome per statement; a summary in `baselines/` pins it |
-//! | `recognizer-check` | M1 | `Parser::recognize` vs the oracle's action-free parser, on the oracle's own tokens; then on ours (M2) |
+//! | `recognizer-check` | M1, M2 | `Parser::recognize` vs the oracle's action-free parser, on the oracle's own tokens, then on `pg_lexer`'s |
 //! | `golden` | M1 | check the golden files of `pg-lexer` and `pg-parser` against the oracle, or write their expected lines from it (`--write`) |
 //! | `lexcheck` | M2 | token streams of `pg-lexer` vs the oracle (`core_yylex` and `base_yylex`) |
 //! | `check` | M3/M4 | full parse vs baseline at levels L0-L3 (`--level`), honouring `known-differences.tsv` |
