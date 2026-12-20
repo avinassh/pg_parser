@@ -93,6 +93,16 @@ jobs:
           key: pg-oracle-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
       - run: cargo test -p pg-oracle --features oracle
       - run: cargo test -p pg-difftest --features oracle
+      # The runtime helpers' errors against PostgreSQL's, at every gram.y
+      # site that SQL can reach (decision D34).
+      - run: cargo test -p pg-parser --features oracle --test runtime_oracle
+      # Level L2 without actions (decision D35): every tree the oracle
+      # prints for the golden inputs, the other parse modes and the
+      # regression scripts reads back and prints byte for byte, and
+      # node_text.txt is checked against the oracle. About 8 s.
+      - run: cargo test -p pg-node-text --features oracle
+      # The workspace clippy job compiles the oracle tests out.
+      - run: cargo clippy -p pg-parser -p pg-node-text --all-targets --features oracle -- -D warnings
       # With the oracle's build in the cache, pg-lexer's keyword-hash test
       # compares the generated table with the build's kwlist_d.h instead of
       # skipping (decision D31).
