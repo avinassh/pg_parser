@@ -40,6 +40,7 @@ mod check;
 mod corpus;
 mod coverage;
 mod golden;
+mod hash;
 mod lexcheck;
 mod sentences;
 
