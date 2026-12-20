@@ -1,32 +1,445 @@
 //! `sentences`: generate test statements from the automaton itself.
 //!
+//! ```text
+//! cargo run -p pg-difftest -- sentences [--set rules|actions] [--out FILE|-] [--check]
+//! ```
+//!
 //! Because the parser *is* Bison's automaton, the best generator is the
 //! automaton: for every rule, every (state, lookahead) action and every
-//! precedence-resolved conflict, derive a shortest token sentence that
-//! reaches it, then render each token class canonically (IDENT as `x`,
-//! ICONST as `1`, SCONST as `'s'`, keywords as themselves). That gives a few
-//! tens of thousands of short statements that exercise every action and every
-//! filter rewrite; compare them at L0-L3 like any corpus.
+//! precedence-resolved conflict, derive a short token sentence that reaches
+//! it, then write each token canonically (IDENT as `x`, ICONST as `1`,
+//! SCONST as `'s'`, keywords as themselves). The result is a deterministic
+//! corpus of short statements in which every rule of gram.y is reduced
+//! (docs/design.md, "Corpora, generators and coverage counters").
 //!
-//! No published tool does this; budget about 1-2 kLOC (docs/design.md,
-//! "Corpora, generators and coverage counters").
+//! | Module | What it does |
+//! |---|---|
+//! | `automaton` | the rules, rows and gotos read from the generated tables, and each state's LR(0) items, reconstructed and checked against them |
+//! | `derive` | shortest yields (a fixpoint), shortest paths from state 0, completions to accept, and an exact replay of the tables |
+//! | `generate` | plans for each target, kept only if the replay and the lookahead filter agree |
+//! | `render` | tokens to SQL text: kwlist.h spellings, canonical literals, other spellings (`U&"x"`, `UESCAPE`, `!=`), and the filter's rewrites |
+//! | `validate` | the oracle's lexer, recognizer and `raw_parser`, and our driver on the oracle's tokens |
 //!
-//! TODO(M3): shortest derivations per nonterminal (fixpoint over rules),
-//! shortest paths from state 0 to each state over shifts and gotos, then a
-//! completion from each (state, lookahead) to accept. Also token-level
-//! mutation of corpus statements (swap keywords across the four keyword
-//! categories).
-
-// Skeleton allowance. TODO(M3): remove once `sentences` is written.
-#![allow(unused_variables, dead_code)]
+//! ## Sets
+//!
+//! * `rules` (the default): for every rule, the shortest sentence the
+//!   tables accept that reduces it, plus one sentence per other spelling.
+//!   For PG 18: 2,677 statements; every rule is reduced, `opt_with:
+//!   WITH_LA` only in a rejected one (`alter role x with ordinality`).
+//! * `actions`: one sentence per (state, lookahead) action of the tables,
+//!   which includes every precedence-resolved conflict (an explicit entry,
+//!   or a terminal an item could shift where the row reduces by default),
+//!   plus each state's default reduction; then `rules` for whatever those
+//!   missed. Explicit error entries (`%nonassoc`) give sentences the
+//!   automaton rejects. For PG 18: 477,428 targets and 470,062
+//!   statements. 846 targets no text can reach, because the lookahead
+//!   filter decided the token before them (`Miss::Unlexable`: anything
+//!   but `BETWEEN`, `IN`, ... after `NOT_LA`), and 16 only rejected
+//!   sentences reach (`WITH_LA` in role and database options).
+//!
+//! The parse modes are covered by parsing in the mode rather than writing
+//! its token: a sentence that starts with `MODE_TYPE_NAME` is the rest of
+//! the sentence, parsed with `RawParseMode::TypeName`.
+//!
+//! ## Records
+//!
+//! `--out` writes one statement per line (`-` for stdout), after `#`
+//! comment lines. Four columns, separated by one tab each (aligned with
+//! spaces here):
+//!
+//! ```text
+//! <mode>      <expect>  <target>         <sql>
+//! default     accept    rule 33          alter table x drop x
+//! type_name   accept    rule 1937        setof x
+//! default     reject    rule 149         alter role x with ordinality
+//! default     accept    state 211 '<'    alter operator < ( x ) set schema x
+//! default     reject    state 3358 '<'   select $1 <= $1 <
+//! ```
+//!
+//! `mode` is `default`, `type_name`, `plpgsql_expr` or
+//! `plpgsql_assign1`..`3`; `expect` is what gram.y's automaton does with
+//! the tokens (an action may still reject an accepted statement);
+//! `target` says what the sentence was made for (`rule N`,
+//! `state N <lookahead>`, `state N default`, or `variant <name>`). The SQL
+//! never contains a tab or a newline, and may be empty (rule 2,
+//! `parse_toplevel: stmtmulti` with an empty statement). Other commands
+//! can take the same records in memory from [`corpus`].
+//!
+//! ## Generated, not checked in
+//!
+//! The sentences are a pure function of the generated tables, kwlist.h and
+//! this code, and are quick to derive (`rules`: 0.2 s in a release build,
+//! 3 s in a debug one; `actions`: 5 s in a release build), so they are
+//! generated when needed rather than checked in. Nothing then has to be
+//! kept fresh: `cargo xtask check-fresh` already guards the tables, and a
+//! checked-in copy could only be regenerated with this code anyway, never
+//! with the oracle, whose verdicts belong in a baseline instead.
+//!
+//! ## `--check`
+//!
+//! Without the `oracle` feature, `--check` runs our driver over every
+//! sentence and compares its verdict and reductions with the plan's. With
+//! it, the sentences also go through the oracle (`validate` module docs):
+//! the run fails if any sentence lexes to other tokens than intended, or
+//! if the oracle and our driver disagree; errors that actions raise for
+//! accepted sentences are counted and listed, not failures.
+//!
+//! What is left: token-level mutation of corpus statements (swapping
+//! keywords across the four keyword categories), which belongs with the
+//! corpus. TODO(M3): mutation.
 
 mod automaton;
 mod derive;
 mod generate;
 mod render;
+mod validate;
+
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::time::Instant;
+
+use pg_grammar_tables::Grammar;
+use pg_grammar_tables::active::Pg18;
+
+pub use generate::{Sentence, Set, Target};
+pub use render::Mode;
+
+use automaton::Automaton;
+use generate::{Generator, Miss};
+
+/// How many entries of a list the summary shows.
+const LIST: usize = 40;
+
+/// One statement of the generated corpus.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code, reason = "for `check` (M3); nothing calls it yet")]
+pub struct Record {
+    pub mode: Mode,
+    /// Whether gram.y's automaton accepts the statement.
+    pub accept: bool,
+    /// What the sentence was made for, as in the records' third column.
+    pub target: String,
+    pub sql: String,
+}
+
+impl Mode {
+    /// The oracle's name for the mode.
+    #[cfg(feature = "oracle")]
+    pub fn oracle(self) -> pg_oracle::RawParseMode {
+        match self {
+            Mode::Default => pg_oracle::RawParseMode::Default,
+            Mode::TypeName => pg_oracle::RawParseMode::TypeName,
+            Mode::PlpgsqlExpr => pg_oracle::RawParseMode::PlpgsqlExpr,
+            Mode::PlpgsqlAssign1 => pg_oracle::RawParseMode::PlpgsqlAssign1,
+            Mode::PlpgsqlAssign2 => pg_oracle::RawParseMode::PlpgsqlAssign2,
+            Mode::PlpgsqlAssign3 => pg_oracle::RawParseMode::PlpgsqlAssign3,
+        }
+    }
+}
+
+/// The generated corpus, for other commands (`check`, M3).
+#[allow(dead_code, reason = "for `check` (M3); nothing calls it yet")]
+pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
+    let a = Automaton::from_grammar::<Pg18>()?;
+    let g = Generator::new(&a)?;
+    Ok(g.generate(set)
+        .sentences
+        .iter()
+        .map(|s| Record {
+            mode: s.mode,
+            accept: s.accept,
+            target: target_text(&a, s.target),
+            sql: s.sql.clone(),
+        })
+        .collect())
+}
 
 pub fn run(args: &[String]) -> super::CmdResult {
-    unimplemented!("M3: sentences")
+    let mut set = Set::Rules;
+    let mut out: Option<String> = None;
+    let mut check = false;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "--set" => {
+                set = match it.next().map(String::as_str) {
+                    Some("rules") => Set::Rules,
+                    Some("actions") => Set::Actions,
+                    other => {
+                        return Err(format!(
+                            "sentences: --set takes rules or actions, not {other:?}"
+                        ));
+                    }
+                }
+            }
+            "--out" => {
+                out = Some(
+                    it.next()
+                        .ok_or("sentences: --out needs a file name, or -")?
+                        .clone(),
+                );
+            }
+            "--check" => check = true,
+            other => return Err(format!("sentences: unknown argument {other:?}")),
+        }
+    }
+
+    let started = Instant::now();
+    let a = Automaton::from_grammar::<Pg18>()?;
+    let g = Generator::new(&a)?;
+    let generated = g.generate(set);
+    let sentences = &generated.sentences;
+    let elapsed = started.elapsed();
+    // With `--out -` the records go to stdout, so the summary goes to stderr.
+    let mut summary = String::new();
+    summarize(&g, set, &generated, &mut summary);
+    let _ = writeln!(summary, "generated in {:.2?}", elapsed);
+
+    if let Some(path) = &out {
+        let text = records(&a, set, sentences);
+        if path == "-" {
+            std::io::stdout()
+                .write_all(text.as_bytes())
+                .map_err(|e| format!("sentences: stdout: {e}"))?;
+        } else {
+            std::fs::write(path, text).map_err(|e| format!("sentences: {path}: {e}"))?;
+        }
+    }
+    if out.as_deref() == Some("-") {
+        eprint!("{summary}");
+    } else {
+        print!("{summary}");
+    }
+    if !check {
+        return Ok(());
+    }
+
+    let started = Instant::now();
+    #[cfg(feature = "oracle")]
+    let report = validate::with_oracle(&a, sentences);
+    #[cfg(not(feature = "oracle"))]
+    let report = validate::without_oracle(&a, sentences);
+    let mut text = String::new();
+    let failed = describe(&a, sentences, &report, &mut text);
+    let _ = writeln!(text, "checked in {:.2?}", started.elapsed());
+    if out.as_deref() == Some("-") {
+        eprint!("{text}");
+    } else {
+        print!("{text}");
+    }
+    if failed {
+        return Err("sentences: the check found differences (listed above)".into());
+    }
+    Ok(())
+}
+
+/// What the generator made and what the tables say it covers.
+fn summarize(g: &Generator<'_>, set: Set, generated: &generate::Generated, out: &mut String) {
+    let a = g.automaton();
+    let sentences = &generated.sentences;
+    let rejects = sentences.iter().filter(|s| !s.accept).count();
+    let variants = sentences
+        .iter()
+        .filter(|s| matches!(s.target, Target::Variant(_)))
+        .count();
+    let mut modes = [0usize; 6];
+    for s in sentences {
+        modes[s.mode as usize] += 1;
+    }
+    let _ = writeln!(
+        out,
+        "sentences ({}): {} statements, {} the automaton rejects, {} other spellings; \
+         by mode: {}",
+        match set {
+            Set::Rules => "rules",
+            Set::Actions => "actions",
+        },
+        sentences.len(),
+        rejects,
+        variants,
+        Mode::ALL
+            .iter()
+            .zip(modes)
+            .map(|(m, n)| format!("{} {n}", m.name()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    let covered = g.coverage(sentences);
+    let rules = (2..=a.nrules())
+        .filter(|&r| covered[usize::from(r)])
+        .count();
+    let _ = writeln!(
+        out,
+        "rules reduced (tables): {rules} of {}",
+        usize::from(a.nrules()) - 1
+    );
+    if set == Set::Actions {
+        let (hit, targets) = g.actions_hit(sentences);
+        let _ = writeln!(out, "actions decided (tables): {hit} of {targets} targets");
+    }
+    let _ = writeln!(
+        out,
+        "plans dropped because the lookahead filter would rewrite them: {}; \
+         targets that needed a node written another way: {}",
+        generated.filtered, generated.perturbed
+    );
+    let mut by_reason: std::collections::BTreeMap<Miss, Vec<Target>> = Default::default();
+    for &(target, miss) in &generated.missed {
+        by_reason.entry(miss).or_default().push(target);
+    }
+    for (miss, targets) in by_reason {
+        let _ = writeln!(
+            out,
+            "targets without an accepted sentence ({miss:?}): {}",
+            targets.len()
+        );
+        for target in targets.iter().take(LIST) {
+            let _ = writeln!(out, "  {}", target_text(a, *target));
+        }
+        if targets.len() > LIST {
+            let _ = writeln!(out, "  ...");
+        }
+    }
+}
+
+/// The check's numbers, and whether it failed.
+fn describe(
+    a: &Automaton,
+    sentences: &[Sentence],
+    report: &validate::Report,
+    out: &mut String,
+) -> bool {
+    let oracle = cfg!(feature = "oracle");
+    let _ = writeln!(
+        out,
+        "checked {} statements{}",
+        report.checked,
+        if oracle {
+            format!(" against the oracle ({})", pin())
+        } else {
+            " with our driver only (no oracle feature)".into()
+        }
+    );
+    if oracle {
+        let _ = writeln!(
+            out,
+            "  lexed as intended: {} (dropped: {})",
+            report.checked - report.lex_mismatch.len(),
+            report.lex_mismatch.len()
+        );
+        let actions: usize = report.action_errors.values().map(Vec::len).sum();
+        let _ = writeln!(
+            out,
+            "  the oracle's automaton accepts {} and rejects {}; raw_parser accepts {}, \
+             its actions reject {}",
+            report.accepted, report.rejected, report.parse_accepted, actions
+        );
+        // Most common first; messages that name a token vary a lot.
+        let mut errors: Vec<(&String, &Vec<usize>)> = report.action_errors.iter().collect();
+        errors.sort_by_key(|&(message, which)| (std::cmp::Reverse(which.len()), message));
+        for &(message, which) in errors.iter().take(LIST) {
+            let first = &sentences[which[0]];
+            let _ = writeln!(
+                out,
+                "    {} x {message}: e.g. {} {:?}",
+                which.len(),
+                first.mode.name(),
+                first.sql
+            );
+        }
+        if errors.len() > LIST {
+            let rest: usize = errors[LIST..].iter().map(|(_, w)| w.len()).sum();
+            let _ = writeln!(
+                out,
+                "    ... {} more messages, {rest} sentences",
+                errors.len() - LIST
+            );
+        }
+    }
+    let unreduced = validate::unreduced(a, report);
+    let _ = writeln!(
+        out,
+        "  rules our driver reduced in sentences it accepted: {} of {}",
+        usize::from(a.nrules()) - 1 - unreduced.len(),
+        usize::from(a.nrules()) - 1
+    );
+    for (rule, signature) in unreduced.iter().take(LIST) {
+        let _ = writeln!(out, "    not reduced: rule {rule} {signature}");
+    }
+    let mut failed = false;
+    let lists = [
+        ("lexed otherwise", &report.lex_mismatch),
+        ("recognizer disagrees", &report.recognizer_mismatch),
+        ("raw_parser disagrees", &report.parse_mismatch),
+        ("driver disagrees", &report.driver_mismatch),
+    ];
+    for (what, list) in lists {
+        if list.is_empty() {
+            continue;
+        }
+        failed = true;
+        let _ = writeln!(out, "  {what}: {}", list.len());
+        for (n, why) in list.iter().take(LIST) {
+            let s = &sentences[*n];
+            let _ = writeln!(
+                out,
+                "    {} {:?} [{}]: {why}\n      intended {}",
+                s.mode.name(),
+                s.sql,
+                target_text(a, s.target),
+                validate::names(a, &s.tokens)
+            );
+        }
+    }
+    failed
+}
+
+#[cfg(feature = "oracle")]
+fn pin() -> &'static str {
+    pg_oracle::pin()
+}
+
+#[cfg(not(feature = "oracle"))]
+fn pin() -> &'static str {
+    ""
+}
+
+/// The records, as `--out` writes them (module docs).
+fn records(a: &Automaton, set: Set, sentences: &[Sentence]) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "# pg-difftest sentences --set {}: {} statements derived from gram.y's automaton\n\
+         # ({}, Bison {}). Columns: mode, expect, target, sql (tab-separated).",
+        match set {
+            Set::Rules => "rules",
+            Set::Actions => "actions",
+        },
+        sentences.len(),
+        Pg18::SOURCE,
+        Pg18::BISON_VERSION
+    );
+    for s in sentences {
+        let _ = writeln!(
+            out,
+            "{}\t{}\t{}\t{}",
+            s.mode.name(),
+            if s.accept { "accept" } else { "reject" },
+            target_text(a, s.target),
+            s.sql
+        );
+    }
+    out
+}
+
+/// The third column of a record.
+fn target_text(a: &Automaton, target: Target) -> String {
+    match target {
+        Target::Rule(rule) => format!("rule {rule}"),
+        Target::Action(state, Some(t)) => format!("state {state} {}", a.name(t)),
+        Target::Action(state, None) => format!("state {state} default"),
+        Target::Variant(v) => format!("variant {v:?}"),
+    }
 }
 
 /// What the unit tests share, built once per test binary: gram.y's
