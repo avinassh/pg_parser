@@ -11,9 +11,21 @@ use std::process::Command;
 /// parser, not to gram.y alone.
 pub const REQUIRED_VERSION: &str = "3.8.2";
 
+/// `bison`, run in the C locale. Bison spells an empty right-hand side `ε`
+/// in its report and in the rule comments of its C output when the locale's
+/// character set can show it, and `%empty` otherwise. `gen-grammar` compares
+/// both with the signatures it writes, so it must not depend on the caller's
+/// locale (GitHub's runners use C.UTF-8). The C locale also keeps Bison's
+/// messages untranslated.
+fn bison() -> Command {
+    let mut command = Command::new("bison");
+    command.env("LC_ALL", "C");
+    command
+}
+
 /// Fail unless `bison --version` reports exactly [`REQUIRED_VERSION`].
 pub fn check_version() -> Result<(), String> {
-    let out = Command::new("bison")
+    let out = bison()
         .arg("--version")
         .output()
         .map_err(|e| format!("running bison: {e}; install GNU Bison {REQUIRED_VERSION}"))?;
@@ -30,7 +42,7 @@ pub fn check_version() -> Result<(), String> {
 
 /// Run bison in `cwd` with `args`; on failure, return its stderr.
 pub fn run(cwd: &Path, args: &[&OsStr]) -> Result<(), String> {
-    let out = Command::new("bison")
+    let out = bison()
         .args(args)
         .current_dir(cwd)
         .output()
