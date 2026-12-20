@@ -15,6 +15,7 @@
 //! Every action here is translated. The `SelectLimit` and `GroupClause`
 //! structs are grammar-private (`runtime::gram_private`).
 //!
-//! TODO(M3): equality with the oracle at L2 and L3 beyond the inputs
-//! `tests/parse_oracle.rs` covers, for which `pg-difftest check` runs the
-//! corpus.
+//! `tests/parse_oracle.rs` and, on the corpus and the automaton's
+//! sentences, `pg-difftest check` compare these statements with the
+//! oracle at L0-L3 and in the notices, and find no difference (M3's
+//! gate).
