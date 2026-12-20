@@ -15,11 +15,11 @@
 //! | `sentences` | M3 | generate the automaton-derived sentence corpus: one short statement per rule (`--set rules`), per (state, lookahead) action, resolved conflicts included (`--set actions`), or on either side of the stack's depth limit for each nesting cycle (`--set depth`); or corpus statements with one keyword swapped for another (`--set mutations [--seed N] [--count N]`); `--out` writes it, `--check` runs it through the oracle and our driver, on the oracle's tokens and on ours |
 //! | `coverage` | M3/M4 | the rules of gram.y that `Parser::parse` reduces (one action arm runs per reduction); fails if a rule that `baselines/coverage.txt` does not list is not reduced; `ereport` sites and keyword positions are M4 |
 //! | `bench` | M5 | same-run ratio against the C parser: rotated order, report median and p25-p75 |
-//! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, depth limits) with a real server built from the same commit; not written yet |
+//! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, notices, depth limits) with a real server built from the same commit, through Parse messages that never execute; `--user NAME` when run as root |
 //!
-//! Every command is written except `bench`, a stub until M5, and
-//! `server-check` (M4). Commands that run the oracle need the `oracle`
-//! feature: `cargo run -p pg-difftest --features oracle -- <command>`;
+//! Every command is written except `bench`, a stub until M5. Commands
+//! that run the oracle need the `oracle` feature:
+//! `cargo run -p pg-difftest --features oracle -- <command>`;
 //! `coverage` needs the `coverage` feature, which turns on `pg-parser`'s
 //! counters.
 //!
@@ -28,8 +28,10 @@
 //! "not comparable" for that statement instead of ending the run (decision
 //! D22). Each worker is this same binary, started with the hidden command
 //! `oracle-worker`. `baseline`, `recognizer-check`, `lexcheck`,
-//! `sentences --check` and `check` run on the pool.
-//! TODO(M4): `server-check` (decision D22).
+//! `sentences --check`, `check` and `server-check` run on the pool.
+//! `server-check` also starts a throwaway PostgreSQL server, built from
+//! the oracle's source tree, and talks to it over a Unix socket
+//! ([`server_check`]).
 //!
 //! Exit status 0 means "no new differences". Every difference prints the
 //! statement, both outcomes, and the first differing byte of node text.
@@ -45,6 +47,7 @@ mod lexcheck;
 mod paths;
 mod pool;
 mod sentences;
+mod server_check;
 
 use std::process::ExitCode;
 
@@ -66,6 +69,7 @@ fn main() -> ExitCode {
         "sentences" => sentences::run(rest),
         "coverage" => coverage::run(rest),
         "bench" => bench::run(rest),
+        "server-check" => server_check::run(rest),
         pool::WORKER_COMMAND => pool::worker(rest),
         "help" | "--help" | "-h" => {
             println!("{}", USAGE);
@@ -82,5 +86,5 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench> [args]
+const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|server-check> [args]
 see crates/pg-difftest/src/main.rs for what each command does";
