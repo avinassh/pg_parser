@@ -48,6 +48,7 @@
 //! | Errors ([`errors`]): `action_error`, `parser_yyerror` | M3, M4 | stub |
 //! | Actions ([`actions`]), runtime helpers ([`runtime`]), context ([`context`]), [`parse`] | M3 | stub |
 //! | Coverage counters ([`coverage`]) | M3 | stub |
+//! | [`ParseOutput::stmt_spans`], [`ParseOutput::max_depth`] | M3 | done, unit-tested on hand-built trees |
 //!
 //! ## Invariants
 //!
@@ -75,7 +76,7 @@ pub mod errors;
 pub mod runtime;
 pub mod slot;
 
-use pg_ast::{Ast, AstBuffers, ListId};
+use pg_ast::{Ast, AstBuffers, ListId, RawStmt};
 use pg_grammar_tables::TokenCode;
 
 pub use pg_lexer::{
@@ -145,22 +146,32 @@ impl ParseOutput {
     /// from this one parse, instead of parsing every piece again (decision
     /// D20).
     pub fn stmt_spans(&self) -> Vec<(i32, i32)> {
-        // TODO(M3): read the RawStmt nodes once pg-ast generates them.
-        unimplemented!("M3: ParseOutput::stmt_spans")
+        self.ast
+            .lists()
+            .items(self.stmts)
+            .iter()
+            .filter_map(|&id| self.ast.try_get::<RawStmt>(id))
+            .map(|s| (s.stmt_location.0, s.stmt_len.0))
+            .collect()
     }
 
     /// The depth of the deepest tree in [`ParseOutput::stmts`], counting
-    /// nodes and lists on the way down, computed without recursion.
+    /// nodes and non-NIL lists on the way down ([`pg_ast::walk::depth`]),
+    /// computed without recursion; 0 when there is no statement.
     ///
     /// Tree depth grows with the input length (decision D21), and
     /// PostgreSQL's raw parser does not limit it. A caller whose own passes
     /// recurse, as turso's translator does today, checks this first and
     /// rejects deep trees itself, for example with 54001 "stack depth limit
     /// exceeded". That check is outside the exactness contract.
-    ///
-    /// TODO(M3): iterate with an explicit stack over `pg_ast::walk`.
     pub fn max_depth(&self) -> usize {
-        unimplemented!("M3: ParseOutput::max_depth")
+        self.ast
+            .lists()
+            .items(self.stmts)
+            .iter()
+            .map(|&id| pg_ast::walk::depth(&self.ast, id))
+            .max()
+            .unwrap_or(0)
     }
 }
 
@@ -235,4 +246,94 @@ impl Parser {
 /// output back with [`Parser::recycle`].
 pub fn parse(sql: &str, opts: &ParseOptions) -> Result<ParseOutput, ParseFailure> {
     Parser::new().parse(sql, opts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pg_ast::{AExpr, AExprKind, Integer, Loc, SelectStmt};
+
+    /// `SELECT 1; SELECT 1 + 1` as `raw_parser` returns it, by hand.
+    fn two_statements() -> ParseOutput {
+        let mut ast = Ast::new("SELECT 1; SELECT 1 + 1");
+        let one = ast.alloc(Integer { ival: 1 }).node();
+        let first = ast.alloc(SelectStmt::default()).node();
+        let sum = ast.alloc(AExpr {
+            kind: AExprKind::AexprOp,
+            lexpr: Some(one),
+            rexpr: Some(one),
+            location: Loc(19),
+            ..AExpr::default()
+        });
+        let list = ast.lists_mut().list_make(&[sum.node()]);
+        let second = ast.alloc(SelectStmt {
+            values_lists: list,
+            ..SelectStmt::default()
+        });
+        let raw = [
+            ast.alloc(RawStmt {
+                stmt: Some(first),
+                stmt_location: Loc(0),
+                stmt_len: Loc(8),
+            }),
+            ast.alloc(RawStmt {
+                stmt: Some(second.node()),
+                stmt_location: Loc(9),
+                stmt_len: Loc(0),
+            }),
+        ];
+        let stmts = ast.lists_mut().list_make(&[raw[0].node(), raw[1].node()]);
+        ParseOutput {
+            ast,
+            stmts,
+            notices: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn spans_and_depth_of_hand_built_statements() {
+        let out = two_statements();
+        assert_eq!(out.stmt_spans(), [(0, 8), (9, 0)]);
+        // RawStmt, SelectStmt, valuesLists, A_Expr, Integer.
+        assert_eq!(out.max_depth(), 5);
+        let empty = ParseOutput {
+            ast: Ast::new(""),
+            stmts: ListId::NIL,
+            notices: Vec::new(),
+        };
+        assert_eq!(empty.stmt_spans(), []);
+        assert_eq!(empty.max_depth(), 0);
+    }
+
+    #[test]
+    fn max_depth_does_not_recurse() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let mut ast = Ast::new("");
+                let mut top = ast.alloc(Integer { ival: 1 }).node();
+                for _ in 1..100_000 {
+                    top = ast
+                        .alloc(AExpr {
+                            lexpr: Some(top),
+                            ..AExpr::default()
+                        })
+                        .node();
+                }
+                let raw = ast.alloc(RawStmt {
+                    stmt: Some(top),
+                    ..RawStmt::default()
+                });
+                let stmts = ast.lists_mut().list_make(&[raw.node()]);
+                let out = ParseOutput {
+                    ast,
+                    stmts,
+                    notices: Vec::new(),
+                };
+                assert_eq!(out.max_depth(), 100_001);
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 }

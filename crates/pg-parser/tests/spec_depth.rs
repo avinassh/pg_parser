@@ -26,6 +26,7 @@
 //! and cursors on hand-tokenized input (`tests/driver.rs`), and Bison's own C
 //! parser agrees with it (`tests/driver_vs_yacc.rs`).
 
+use pg_ast::walk;
 use pg_parser::{ParseOptions, SqlState, parse};
 
 fn parens(n: usize) -> String {
@@ -143,11 +144,15 @@ fn deep_trees_do_not_use_the_native_stack() {
                 (nested_subselects(500), 500),
             ];
             for (sql, min_depth) in cases {
-                let out = parse(&sql, &ParseOptions::default()).expect("accepted");
+                let mut out = parse(&sql, &ParseOptions::default()).expect("accepted");
                 assert!(out.max_depth() >= min_depth, "{} bytes", sql.len());
-                // TODO(M3): also run pg_ast::walk::count, walk::equal (tree
-                // against itself), copy_subtree and pg-node-text's writer
-                // here once they exist.
+                for i in 0..out.ast.lists().len(out.stmts) {
+                    let stmt = out.ast.lists().nth(out.stmts, i);
+                    let copy = out.ast.copy_subtree(stmt);
+                    assert!(walk::equal_exact(&out.ast, stmt, &out.ast, copy));
+                    assert_eq!(walk::count(&out.ast, stmt), walk::count(&out.ast, copy));
+                }
+                // TODO(M3): also write the trees with pg-node-text's writer.
                 drop(out);
             }
         })
