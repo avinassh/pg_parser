@@ -2247,7 +2247,7 @@ pub static ACTIONS: &[ActionInfo] = &[
     ActionInfo { rule: 2442, signature: "AexprConst: BCONST", c_hash: "1d30a7d7ae420e8562bc80cc9b9f7e0a0648954079b6f1f6f8ad3374b1336e0d", gram_line: 17366, source: ActionSource::Generated },
     ActionInfo { rule: 2443, signature: "AexprConst: XCONST", c_hash: "1d514d6e9c381d75c40a6dc121cfc8bd027567bf166557b1951dd77253a37fa5", gram_line: 17370, source: ActionSource::Generated },
     ActionInfo { rule: 2444, signature: "AexprConst: func_name Sconst", c_hash: "a953abc2c60bb97eec5076418745557fc7caa75fbbafef04c4198102373be1a9", gram_line: 17379, source: ActionSource::Generated },
-    ActionInfo { rule: 2445, signature: "AexprConst: func_name '(' func_arg_list opt_sort_clause ')' Sconst", c_hash: "aeaa09ad6d0b358a751f21118350d493101663b074b941bd6212f30957068755", gram_line: 17387, source: ActionSource::Generated },
+    ActionInfo { rule: 2445, signature: "AexprConst: func_name '(' func_arg_list opt_sort_clause ')' Sconst", c_hash: "aeaa09ad6d0b358a751f21118350d493101663b074b941bd6212f30957068755", gram_line: 17387, source: ActionSource::Hand },
     ActionInfo { rule: 2446, signature: "AexprConst: ConstTypename Sconst", c_hash: "f1995aabf5b700d250577046726f0d2c0ca87cb4bfdfa970981ad3abba4f4ed1", gram_line: 17419, source: ActionSource::Generated },
     ActionInfo { rule: 2447, signature: "AexprConst: ConstInterval Sconst opt_interval", c_hash: "fe954d947bc3cfc5d61ccc1f27032a58e31a611764812a390daa4da530f8d542", gram_line: 17423, source: ActionSource::Generated },
     ActionInfo { rule: 2448, signature: "AexprConst: ConstInterval '(' Iconst ')' Sconst", c_hash: "c00754c9cc69c7912460cf111a1d914cb6afc2b0341ae38c700cb2323b81275c", gram_line: 17430, source: ActionSource::Generated },

@@ -1737,6 +1737,12 @@ impl<'a, 'm> Fx<'a, 'm> {
                 };
                 let node = self.env.node(t).ok_or_else(|| format!("IsA(.., {t})"))?;
                 let v = self.expr(x)?;
+                // A `T *` that C tests with IsA may point at another node
+                // type, as `(NamedArgExpr *) lfirst(lc)` does in gram.y
+                // L17401; an `Id<T>` cannot hold one.
+                if let Ty::Node { of: Some(of), .. } = &v.ty {
+                    return Err(format!("IsA(.., {t}) on a {of} *"));
+                }
                 let c = self.conv(v, &Ty::any_node())?;
                 let c = self.guard(c);
                 Ok(Val::new(

@@ -2256,7 +2256,7 @@ pub fn dispatch(rule: u16, cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         2442 => super::g22::aexpr_const_2442(cx, rhs),
         2443 => super::g22::aexpr_const_2443(cx, rhs),
         2444 => super::g22::aexpr_const_2444(cx, rhs),
-        2445 => super::g22::aexpr_const_2445(cx, rhs),
+        2445 => crate::actions::hand::expr::aexpr_const_2445(cx, rhs),
         2446 => super::g22::aexpr_const_2446(cx, rhs),
         2447 => super::g22::aexpr_const_2447(cx, rhs),
         2448 => super::g22::aexpr_const_2448(cx, rhs),

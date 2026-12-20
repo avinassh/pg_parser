@@ -39,7 +39,7 @@ use pg_oracle::{Gucs, Message, ParseVerdict};
 use pg_parser::{Notice, ParseOptions, ParseOutput, Parser, PgError, RawParseMode};
 
 /// Inputs for the rules whose actions needed more than the first
-/// translator: the five hand ports, and the 29 actions the translator
+/// translator: the six hand ports, and the 29 actions the translator
 /// learned later (unary plus, shifts, List elements, OID constants).
 /// Errors are inputs too: L0 checks that both sides reject them.
 const EXTRA: &[&str] = &[
@@ -76,6 +76,13 @@ const EXTRA: &[&str] = &[
     "SET TIME ZONE INTERVAL '1' HOUR",
     "SET TIME ZONE INTERVAL '1' DAY TO SECOND",
     "SET TIME ZONE INTERVAL(3) '1'",
+    // AexprConst with a type modifier (hand port) and its two errors; the
+    // last is the fuzzer's: a literal after a call
+    "SELECT foo(1) 'x', pg_catalog.varchar(5) 'y', \"my type\"(1, 'a') 'z'",
+    "SELECT foo(a => 1) 'x'",
+    "SELECT foo(1, b := 2) 'x'",
+    "SELECT foo(1 ORDER BY 2) 'x'",
+    "SELECT crc32('')'');",
     // json_table (hand port) and its error
     "SELECT * FROM JSON_TABLE('{}'::jsonb, '$' COLUMNS (a int PATH '$.a'))",
     "SELECT * FROM JSON_TABLE(j, '$.x' AS p PASSING 1 AS y COLUMNS (n FOR ORDINALITY) \
