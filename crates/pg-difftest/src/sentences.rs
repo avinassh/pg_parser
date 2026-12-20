@@ -21,6 +21,7 @@
 #![allow(unused_variables, dead_code)]
 
 mod automaton;
+mod derive;
 
 pub fn run(args: &[String]) -> super::CmdResult {
     unimplemented!("M3: sentences")
