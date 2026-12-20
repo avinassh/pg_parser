@@ -15,7 +15,9 @@ use pg_ast::{Ast, ListId, Loc, StrId};
 use pg_lexer::{Notice, PgError, PgResult, Severity, Sink, SqlState, Token};
 
 use crate::errors::{self, out_of_memory};
-use crate::runtime::gram_private::{KeyAction, SelectLimit};
+use crate::runtime::gram_private::{
+    GroupClause, ImportQual, KeyAction, KeyActions, PrivTarget, SelectLimit,
+};
 
 /// Action context for one parse.
 pub struct Cx {
@@ -41,6 +43,12 @@ pub struct Cx {
     /// Side vector for the two `KeyAction`s of a `KeyActions`, whose slot
     /// holds their indices.
     pub key_actions: Vec<KeyAction>,
+    /// Side vectors of the other private structs
+    /// ([`crate::runtime::gram_private`]).
+    pub priv_targets: Vec<PrivTarget>,
+    pub import_quals: Vec<ImportQual>,
+    pub group_clauses: Vec<GroupClause>,
+    pub key_action_pairs: Vec<KeyActions>,
     /// Where [`Cx::push_fmt`] formats a computed string before it goes to
     /// the string heap; kept so that formatting does not allocate once
     /// warmed up.
@@ -57,6 +65,10 @@ impl Cx {
             last_token: None,
             select_limits: Vec::new(),
             key_actions: Vec::new(),
+            priv_targets: Vec::new(),
+            import_quals: Vec::new(),
+            group_clauses: Vec::new(),
+            key_action_pairs: Vec::new(),
             scratch: String::new(),
         }
     }
