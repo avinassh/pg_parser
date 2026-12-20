@@ -11,7 +11,7 @@
 //! Verification still matters for literal bodies built from escapes
 //! (`E'\xff'`, `E'\303'`, `E'\x00'`), which can produce any byte.
 
-use crate::diag::{PgError, PgResult};
+use crate::diag::{PgError, PgResult, SqlState};
 
 /// `pg_utf8_verifystr` + `report_invalid_encoding`: check `bytes`, the
 /// decoded body of an escape-string literal.
@@ -39,15 +39,32 @@ pub fn verify_literal(bytes: &[u8]) -> PgResult<()> {
 /// `invalid byte sequence for encoding "UTF8": 0x.. 0x..`, no cursor.
 ///
 /// `rest` starts at the first invalid byte and runs to the end of the string.
-///
-/// TODO(M2): list `min(mblen, rest.len(), 8)` bytes as `0x%02x` separated by
-/// single spaces, where `mblen` is `pg_utf_mblen(rest[0])` (via
-/// `pg_encoding_mblen_or_incomplete`: an empty `rest` counts as "incomplete",
-/// which cannot happen here). Note `pg_utf_mblen` returns 1 for invalid lead
-/// bytes such as `0xff` and for continuation bytes, so most errors list one
-/// byte.
+/// It lists `min(mblen, rest.len(), 8)` bytes, where `mblen` is
+/// `pg_utf_mblen(rest[0])` (through `pg_encoding_mblen_or_incomplete`, which
+/// treats an empty `rest` as incomplete). `pg_utf_mblen` returns 1 for
+/// invalid lead bytes such as `0xff` and for continuation bytes, so most
+/// errors list one byte.
 pub fn invalid_byte_sequence(rest: &[u8]) -> PgError {
-    unimplemented!("M2: report_invalid_encoding")
+    let mblen = rest.first().map_or(usize::MAX, |&lead| utf8_mblen(lead));
+    report_invalid_encoding_int(rest, mblen)
+}
+
+/// `report_invalid_encoding_int(PG_UTF8, mbstr, mblen, len)` (mbutils.c),
+/// with `len = mbstr.len()`: SQLSTATE 22021, listing the first
+/// `min(mblen, len, 8)` bytes as `0x%02x`, separated by single spaces.
+pub(crate) fn report_invalid_encoding_int(mbstr: &[u8], mblen: usize) -> PgError {
+    let listed = mbstr[..mblen.min(mbstr.len()).min(8)]
+        .iter()
+        .map(|b| format!("0x{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    PgError {
+        sqlstate: SqlState::CHARACTER_NOT_IN_REPERTOIRE,
+        message: format!("invalid byte sequence for encoding \"UTF8\": {listed}"),
+        detail: None,
+        hint: None,
+        position: None,
+    }
 }
 
 /// `pg_utf_mblen` (wchar.c L556-L577): byte length of the UTF-8 sequence
@@ -55,7 +72,17 @@ pub fn invalid_byte_sequence(rest: &[u8]) -> PgError {
 /// for anything else, including continuation bytes and 0xF8-0xFF (the old
 /// 5- and 6-byte forms are under `#ifdef NOT_USED`).
 pub fn utf8_mblen(lead: u8) -> usize {
-    unimplemented!("M2: pg_utf_mblen")
+    if lead & 0x80 == 0 {
+        1
+    } else if lead & 0xe0 == 0xc0 {
+        2
+    } else if lead & 0xf0 == 0xe0 {
+        3
+    } else if lead & 0xf8 == 0xf0 {
+        4
+    } else {
+        1
+    }
 }
 
 /// `pg_mbstrlen_with_len(s, limit)` (mbutils.c L1183-L1198): characters in
@@ -69,7 +96,13 @@ pub fn utf8_mblen(lead: u8) -> usize {
 /// truncation (decision D6), and the scanner's temporary NULs never sit
 /// before an error position.
 pub fn char_count(s: &[u8]) -> usize {
-    unimplemented!("M2: pg_mbstrlen_with_len")
+    let mut count = 0;
+    let mut i = 0;
+    while i < s.len() && s[i] != 0 {
+        i += utf8_mblen(s[i]);
+        count += 1;
+    }
+    count
 }
 
 /// `pg_mbcliplen(s, len, limit)`: the longest prefix of `s` that is at most
@@ -96,4 +129,61 @@ pub fn is_valid_codepoint(c: u32) -> bool {
 /// surrogates.
 pub fn push_utf8(c: u32, out: &mut Vec<u8>) {
     unimplemented!("M2: unicode_to_utf8")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mblen_follows_lead_byte() {
+        for (lead, len) in [
+            (b'a', 1),
+            (0x7f, 1),
+            (0x80, 1), // continuation byte
+            (0xbf, 1),
+            (0xc3, 2),
+            (0xe2, 3),
+            (0xf0, 4),
+            (0xf8, 1), // 5-byte form, NOT_USED in wchar.c
+            (0xff, 1),
+        ] {
+            assert_eq!(utf8_mblen(lead), len, "lead {lead:#04x}");
+        }
+    }
+
+    #[test]
+    fn char_count_counts_characters_and_stops_at_nul() {
+        assert_eq!(char_count(b""), 0);
+        assert_eq!(char_count("é 'x".as_bytes()), 4);
+        assert_eq!(char_count("😀 /".as_bytes()), 3);
+        assert_eq!(char_count(b"ab\0cd"), 2);
+    }
+
+    /// Expected text from `tests/golden/base_yylex_core_cases.txt` (`E'\xff'`).
+    #[test]
+    fn invalid_byte_sequence_lists_one_byte_for_a_bad_lead() {
+        let err = invalid_byte_sequence(b"\xff");
+        assert_eq!(err.sqlstate, SqlState::CHARACTER_NOT_IN_REPERTOIRE);
+        assert_eq!(
+            err.message,
+            "invalid byte sequence for encoding \"UTF8\": 0xff"
+        );
+        assert_eq!(err.position, None);
+    }
+
+    #[test]
+    fn invalid_byte_sequence_lists_the_whole_sequence_up_to_eight_bytes() {
+        // A 3-byte lead with only two bytes left lists the two.
+        let err = invalid_byte_sequence(b"\xe2\x82");
+        assert_eq!(
+            err.message,
+            "invalid byte sequence for encoding \"UTF8\": 0xe2 0x82"
+        );
+        let err = invalid_byte_sequence(b"\xe2\x82\x28\x29");
+        assert_eq!(
+            err.message,
+            "invalid byte sequence for encoding \"UTF8\": 0xe2 0x82 0x28"
+        );
+    }
 }

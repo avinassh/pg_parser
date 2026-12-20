@@ -14,8 +14,8 @@
 //!   ` k="..."` (keyword, including `_LA` rewrites).
 //! * `NAME` is the Bison token name (`IDENT`, `Op`, `LESS_EQUALS`, ...), or
 //!   `'c'` for single-byte tokens. Bytes outside `0x21..=0x7e` print as
-//!   `'\xNN'` (they cannot occur in the current golden files; the C probe
-//!   in `spike/probe/lexdump.c` prints them raw).
+//!   `'\xNN'`, as the C probe (`spike/probe/lexdump.c`) prints them; none
+//!   occur in the current golden files.
 //! * The stream ends with `EOF@n..n`, or with
 //!   `ERROR <sqlstate> "<message>" cursor=<n>` plus optional ` detail="..."`
 //!   and ` hint="..."`. `cursor` is the 1-based character position, 0 for
@@ -35,7 +35,7 @@ use std::fmt::Write as _;
 use crate::config::LexConfig;
 use crate::diag::PgError;
 use crate::token::Token;
-use pg_grammar_tables::TokenCode;
+use pg_grammar_tables::{Grammar, TokenCode};
 
 /// Which stage to dump.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,10 +80,9 @@ pub fn write_error(out: &mut String, err: &PgError, source: &str) {
 
 /// Display name of an external token code: `'c'` below 256, the Bison
 /// symbol name otherwise (`IDENT`, `Op`, `NOT_LA`, ...). `EOF` for 0.
+/// [`Grammar::token_name`] holds the spelling rules.
 pub fn token_name(code: TokenCode) -> Cow<'static, str> {
-    // TODO(M2): 0 -> "EOF"; 1..=255 -> quoted byte per the module docs;
-    // else `<pg_grammar_tables::active::Pg18 as Grammar>::token_name(code)`.
-    unimplemented!("M2: token_name")
+    <pg_grammar_tables::active::Pg18 as Grammar>::token_name(code)
 }
 
 /// Append `bytes` as a quoted, escaped string (the probe's `pstr`).
@@ -213,6 +212,42 @@ mod tests {
             assert_eq!(back, s, "{out}");
             assert_eq!(rest, "");
         }
+    }
+
+    /// `write_error` on errors built by the finished helpers gives the
+    /// golden files' error text byte for byte.
+    #[test]
+    fn write_error_matches_golden_lines() {
+        use crate::diag::{SqlState, error_at, scanner_yyerror};
+        use crate::encoding::invalid_byte_sequence;
+
+        let cases = read_golden(include_str!("../tests/golden/base_yylex_core_cases.txt")).unwrap();
+        let expected = |input: &str| -> String {
+            let case = cases.iter().find(|c| c.input == input).unwrap();
+            let at = case.expected.find("ERROR ").unwrap();
+            case.expected[at..].to_owned()
+        };
+        let written = |err: &PgError, source: &str| {
+            let mut out = String::new();
+            write_error(&mut out, err, source);
+            out
+        };
+
+        let src = "😀 /* x";
+        let err = scanner_yyerror(src, "unterminated /* comment", 5, 9);
+        assert_eq!(written(&err, src), expected(src));
+
+        let src = "E'\\xff'";
+        assert_eq!(written(&invalid_byte_sequence(&[0xff]), src), expected(src));
+
+        let src = "e'\\u12'";
+        let mut err = error_at(
+            SqlState::INVALID_ESCAPE_SEQUENCE,
+            "invalid Unicode escape",
+            Some(2),
+        );
+        err.hint = Some("Unicode escapes must be \\uXXXX or \\UXXXXXXXX.".into());
+        assert_eq!(written(&err, src), expected(src));
     }
 
     #[test]

@@ -6,6 +6,8 @@
 
 use std::fmt;
 
+use crate::encoding::{char_count, report_invalid_encoding_int, utf8_mblen};
+
 /// The `Result` of everything on the per-token and per-reduction paths: the
 /// lexer, `TokenSource::next_token`, the driver's reducer and the actions
 /// (decision D26). The box keeps the `Ok` side small: `PgResult<Token>` is
@@ -90,12 +92,13 @@ impl PgError {
     /// Assumes `position` is on a character boundary, which [`errposition`]
     /// guarantees for every position attached to an error.
     pub fn cursor(&self, source: &str) -> i32 {
-        // TODO(M2): None => 0; otherwise count the bytes of
-        // source.as_bytes()[..min(position, len)] that are not UTF-8
-        // continuation bytes (0x80..=0xBF), plus 1. Work on bytes: slicing the
-        // &str off a character boundary panics (AGENT.md rule 6). Only
-        // computed on error, so a simple loop is fine.
-        unimplemented!("M2: PgError::cursor")
+        let Some(position) = self.position else {
+            return 0;
+        };
+        // Bytes, not `&str` slicing, which panics off a character boundary.
+        let bytes = source.as_bytes();
+        let limit = usize::try_from(position).map_or(bytes.len(), |p| p.min(bytes.len()));
+        i32::try_from(char_count(&bytes[..limit]) + 1).unwrap_or(i32::MAX)
     }
 }
 
@@ -124,9 +127,25 @@ impl PgError {
 /// same code, but elog.c's handling of an error raised while another is being
 /// built is not vendored. Confirm with the oracle (M1).
 pub fn errposition(source: &str, location: i32) -> Result<Option<u32>, PgError> {
-    // TODO(M2): negative => Ok(None); on a char boundary (or at the end) =>
-    // Ok(Some(location)); otherwise Err(the 22021 error, position None).
-    unimplemented!("M2: scanner_errposition")
+    let Ok(position) = u32::try_from(location) else {
+        return Ok(None);
+    };
+    let bytes = source.as_bytes();
+    let limit = usize::try_from(position).map_or(bytes.len(), |p| p.min(bytes.len()));
+    if source.is_char_boundary(limit) {
+        return Ok(Some(position));
+    }
+    // pg_mbstrlen_with_len reaches the character that straddles `limit` with
+    // fewer bytes left than its length, and pg_mblen_with_len reports the
+    // bytes that are left (mbutils.c, report_invalid_encoding_db).
+    let start = (0..limit)
+        .rev()
+        .find(|&i| source.is_char_boundary(i))
+        .unwrap_or(0);
+    Err(report_invalid_encoding_int(
+        &bytes[start..limit],
+        utf8_mblen(bytes[start]),
+    ))
 }
 
 impl fmt::Display for PgError {
@@ -165,15 +184,116 @@ pub struct Notice {
 /// end of input), `/* a /* b */ c` reports the whole comment, and
 /// `e'\ud83dx'` reports just `"x"`. Each call site in the port must pass the
 /// end of the sub-match flex would have been processing.
+///
+/// The position goes through [`errposition`], as `lexer_errposition()` does,
+/// so a location inside a multibyte character yields that function's error
+/// instead. Text that is not valid UTF-8 (possible only if `match_end` splits
+/// a character) is replaced lossily for now; TODO(M4) on [`PgError::message`].
 pub fn scanner_yyerror(source: &str, message: &str, location: u32, match_end: u32) -> PgError {
-    // TODO(M2): build the PgError; position = Some(location).
-    unimplemented!("M2: scanner_yyerror")
+    let bytes = source.as_bytes();
+    let start = usize::try_from(location).map_or(bytes.len(), |l| l.min(bytes.len()));
+    let end = usize::try_from(match_end).map_or(bytes.len(), |e| e.clamp(start, bytes.len()));
+    // scan.l L1226: `*loc == YY_END_OF_BUFFER_CHAR`.
+    let message = if start == end {
+        format!("{message} at end of input")
+    } else {
+        format!(
+            "{message} at or near \"{}\"",
+            String::from_utf8_lossy(&bytes[start..end])
+        )
+    };
+    match errposition(source, i32::try_from(location).unwrap_or(i32::MAX)) {
+        Ok(position) => PgError {
+            sqlstate: SqlState::SYNTAX_ERROR,
+            message,
+            detail: None,
+            hint: None,
+            position,
+        },
+        Err(replacement) => replacement,
+    }
 }
 
 /// `ereport(ERROR, errcode(code), errmsg(message), scanner_errposition(location))`:
 /// an error with a cursor but no "at or near" suffix (e.g. `e'\u12'` gives
 /// 22025 "invalid Unicode escape" at cursor 3, with a hint).
+///
+/// A plain constructor, kept here so all error construction is greppable.
+/// `location` must already be a valid position; a computed location that may
+/// fall inside a multibyte character goes through [`errposition`] first.
 pub fn error_at(code: SqlState, message: impl Into<String>, location: Option<u32>) -> PgError {
-    // TODO(M2): plain constructor; keep it here so all error construction is greppable.
-    unimplemented!("M2: error_at")
+    PgError {
+        sqlstate: code,
+        message: message.into(),
+        detail: None,
+        hint: None,
+        position: location,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Expected lines from `tests/golden/base_yylex_core_cases.txt`.
+    #[test]
+    fn cursor_counts_characters() {
+        let at = |position| PgError {
+            position,
+            ..error_at(SqlState::SYNTAX_ERROR, "x", None)
+        };
+        assert_eq!(at(None).cursor("abc"), 0);
+        assert_eq!(at(Some(0)).cursor("abc"), 1);
+        // `é 'x`: unterminated quoted string, cursor=3.
+        assert_eq!(at(Some(3)).cursor("é 'x"), 3);
+        // `😀 /* x`: unterminated /* comment, cursor=3.
+        assert_eq!(at(Some(5)).cursor("😀 /* x"), 3);
+        // Past the end counts every character, as C stops at the final NUL.
+        assert_eq!(at(Some(99)).cursor("é"), 2);
+    }
+
+    #[test]
+    fn errposition_rejects_positions_inside_a_character() {
+        assert_eq!(errposition("abc", -1), Ok(None));
+        assert_eq!(errposition("é", 0), Ok(Some(0)));
+        assert_eq!(errposition("é", 2), Ok(Some(2)));
+        // The message of `U&'''é\z'` in tests/golden/base_yylex_filter_cases.txt.
+        let err = errposition("é", 1).unwrap_err();
+        assert_eq!(err.sqlstate, SqlState::CHARACTER_NOT_IN_REPERTOIRE);
+        assert_eq!(
+            err.message,
+            "invalid byte sequence for encoding \"UTF8\": 0xc3"
+        );
+        assert_eq!(err.cursor("é"), 0);
+        // Only the bytes before the position are listed.
+        let err = errposition("a😀", 3).unwrap_err();
+        assert_eq!(
+            err.message,
+            "invalid byte sequence for encoding \"UTF8\": 0xf0 0x9f"
+        );
+    }
+
+    /// Expected lines from the golden files of both crates.
+    #[test]
+    fn scanner_yyerror_formats_like_scan_l() {
+        let err = scanner_yyerror("😀 /* x", "unterminated /* comment", 5, 9);
+        assert_eq!(err.sqlstate, SqlState::SYNTAX_ERROR);
+        assert_eq!(err.message, "unterminated /* comment at or near \"/* x\"");
+        assert_eq!(err.cursor("😀 /* x"), 3);
+
+        // crates/pg-parser/tests/golden/parse.txt
+        let err = scanner_yyerror("SELECT 1 FROM", "syntax error", 13, 13);
+        assert_eq!(err.message, "syntax error at end of input");
+        assert_eq!(err.cursor("SELECT 1 FROM"), 14);
+        let err = scanner_yyerror("SELEC 1", "syntax error", 0, 5);
+        assert_eq!(err.message, "syntax error at or near \"SELEC\"");
+        assert_eq!(err.cursor("SELEC 1"), 1);
+    }
+
+    #[test]
+    fn scanner_yyerror_never_panics_on_bad_spans() {
+        for (location, end) in [(0, 0), (3, 1), (1, 2), (9, 99), (u32::MAX, u32::MAX)] {
+            let _ = scanner_yyerror("aé", "syntax error", location, end);
+        }
+    }
 }

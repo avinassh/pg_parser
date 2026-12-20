@@ -22,10 +22,15 @@
 //! | Part | Milestone | State |
 //! |---|---|---|
 //! | Golden-file format: `dump::{write_quoted, read_quoted, read_golden}` | M2 | done, unit-tested |
-//! | `dump::write_error` | M2 | written; needs `PgError::cursor` |
-//! | `dump::{dump, write_token, token_name}` | M2 | stub |
+//! | `dump::write_error` | M2 | done, tested against the golden files |
+//! | `dump::token_name` | M2 | done (delegates to the generated grammar), tested against the golden files |
+//! | `dump::{dump, write_token}` | M2 | stub |
 //! | [`LexConfig`] defaults | M2 | done |
-//! | Everything else: core lexer, filter, keywords, encoding, diagnostics | M2 | stub |
+//! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at` | M2 | done, unit-tested |
+//! | Encoding ([`encoding`]): `utf8_mblen`, `char_count`, `invalid_byte_sequence` | M2 | done, unit-tested |
+//! | Encoding: `verify_literal`, `mbcliplen`, `is_valid_codepoint`, `push_utf8` | M2 | stub |
+//! | [`diag::SqlState`]: the full table from errcodes.txt | M4 | partial |
+//! | Everything else: core lexer, filter, keywords, Unicode escapes, identifiers, numbers | M2 | stub |
 //! | Golden files in `tests/golden/` | M2 | from the libpg_query probe; regenerate from the oracle (M1) |
 //!
 //! ## Exactness contract
