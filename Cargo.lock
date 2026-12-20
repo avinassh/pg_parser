@@ -58,6 +58,7 @@ dependencies = [
  "pg-ast",
  "pg-grammar-tables",
  "pg-lexer",
+ "pg-node-text",
  "pg-oracle",
 ]
 

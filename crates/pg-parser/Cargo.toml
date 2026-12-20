@@ -13,8 +13,9 @@ pg18 = ["pg-grammar-tables/pg18", "pg-lexer/pg18", "pg-ast/pg18"]
 # (pg-difftest `coverage`). Off in normal builds: it costs a counter
 # increment per reduction.
 coverage = []
-# Tests that compare runtime helpers' errors with vanilla PostgreSQL's
-# (tests/runtime_oracle.rs). Links the C oracle; see pg-oracle.
+# Tests that compare with vanilla PostgreSQL: runtime helpers' errors
+# (tests/runtime_oracle.rs) and whole parses (tests/parse_oracle.rs).
+# Links the C oracle; see pg-oracle.
 oracle = ["pg-oracle/oracle"]
 
 [dependencies]
@@ -28,3 +29,4 @@ workspace = true
 [dev-dependencies]
 alloc-count = { workspace = true }
 pg-oracle = { workspace = true, features = ["pg18"] }
+pg-node-text = { workspace = true, features = ["pg18"] }
