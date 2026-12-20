@@ -1,7 +1,7 @@
 //! The hand-written output functions of outfuncs.c that raw parse trees
 //! reach, and what the reader needs to undo them. Line numbers are those
 //! of `vendor/postgres/pg18/src/backend/nodes/outfuncs.c`; the readers are
-//! in `src/backend/nodes/readfuncs.c` at the pin, which is not vendored.
+//! in `readfuncs.c`, next to it.
 //!
 //! * The value nodes print bare (`outNode` L740-L750): `_outInteger`
 //!   (L661-L665) `%d`; `_outFloat` (L667-L675) the text verbatim;

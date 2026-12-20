@@ -132,7 +132,7 @@ impl Cx {
 
     /// What C's `%s` prints for a `char *` in a message: the string, or
     /// `(null)` for NULL, as PostgreSQL's own `snprintf` substitutes it
-    /// (snprintf.c L686-L691 at the pin, not vendored).
+    /// (snprintf.c L686-L691).
     pub fn percent_s(&self, s: Option<StrId>) -> &str {
         s.map_or("(null)", |s| self.ast.strs().get(s))
     }

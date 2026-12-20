@@ -7,9 +7,9 @@
 //! readfuncs.c (`parseNodeString` L572-L589, the `READ_*` macros L45-L185,
 //! `_readBoolExpr` L286-L307, `_readA_Const` L309-L350, `_readA_Expr`
 //! L447-L534), as `stringToNodeWithLocations` (read.c L97-L101) runs them:
-//! locations are read, not reset to -1. Both files are those of the pin,
-//! which are not vendored. Like the writer, it keeps its own stack, so any
-//! depth reads in constant native stack.
+//! locations are read, not reset to -1. Both files are vendored, in
+//! `vendor/postgres/pg18/src/backend/nodes/`. Like the writer, it keeps its
+//! own stack, so any depth reads in constant native stack.
 //!
 //! C trusts the text: the `READ_*` macros skip a field's name without
 //! looking at it and take numbers with `atoi`. This reader is strict

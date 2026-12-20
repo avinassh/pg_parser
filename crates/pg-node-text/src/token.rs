@@ -2,9 +2,8 @@
 //! (outfuncs.c) for writing, and `pg_strtok`, `debackslash` and
 //! `nodeTokenType` (read.c) for reading.
 //!
-//! Everything works on bytes, as the C does. read.c is not vendored; its
-//! line numbers below are those of `src/backend/nodes/read.c` at the pin
-//! (the oracle's source tree has it).
+//! Everything works on bytes, as the C does. read.c's line numbers below
+//! are those of `vendor/postgres/pg18/src/backend/nodes/read.c`.
 
 /// `outToken(str, s)` (outfuncs.c L154-L189): write a string so that
 /// `pg_strtok` reads it back as one token.
