@@ -37,7 +37,15 @@ pub const OUTPUTS: &[&str] = &["fields.rs"];
 /// `outNode` (L729-L772) writes `List` and the value nodes itself, and
 /// `_outA_Const` (L709-L722) is custom. pg-node-text's `src/special.rs`
 /// ports them.
-const HAND_WRITTEN: &[&str] = &["List", "Integer", "Float", "Boolean", "String", "BitString", "A_Const"];
+const HAND_WRITTEN: &[&str] = &[
+    "List",
+    "Integer",
+    "Float",
+    "Boolean",
+    "String",
+    "BitString",
+    "A_Const",
+];
 
 /// Custom output functions that write the header's fields in header
 /// order, with only the first (an enum) written differently: `_outA_Expr`
@@ -45,7 +53,15 @@ const HAND_WRITTEN: &[&str] = &["List", "Integer", "Float", "Boolean", "String",
 const CUSTOM_GENERATED: &[(&str, &[&str])] = &[
     (
         "A_Expr",
-        &["kind", "name", "lexpr", "rexpr", "rexpr_list_start", "rexpr_list_end", "location"],
+        &[
+            "kind",
+            "name",
+            "lexpr",
+            "rexpr",
+            "rexpr_list_start",
+            "rexpr_list_end",
+            "location",
+        ],
     ),
     ("BoolExpr", &["boolop", "args", "location"]),
 ];
@@ -63,7 +79,6 @@ const MACROS: &[&str] = &[
     "WRITE_OID_FIELD",
     "WRITE_STRING_FIELD",
     "WRITE_UINT_FIELD",
-    "WRITE_UINT64_FIELD",
 ];
 
 /// `crates/pg-node-text/generated/<feature>`.
@@ -177,14 +192,17 @@ fn check_field(n: &NodeModel, f: &FieldModel) -> Result<(), String> {
     }
     if let Some(w) = f.write_macro() {
         if !MACROS.contains(&w) {
-            return Err(format!("{at}: {w} is not supported by pg-node-text's writer"));
+            return Err(format!(
+                "{at}: {w} is not supported by pg-node-text's writer"
+            ));
         }
     }
     if let FieldKind::Scalar(s) = &f.kind {
-        if s.rust == "f64" {
-            // outDouble (outfuncs.c L216-L223) prints the shortest exact
-            // decimal; no raw-tree field needs it yet.
-            return Err(format!("{at}: double fields (outDouble) are not supported"));
+        // Raw trees have neither. A double would need outDouble's
+        // shortest exact decimal (outfuncs.c L216-L223), and a uint64 a
+        // field shape of its own.
+        if s.rust == "f64" || s.rust == "u64" {
+            return Err(format!("{at}: {} fields are not supported", s.rust));
         }
     }
     Ok(())
@@ -211,7 +229,11 @@ fn render(m: &Model, nodes: &[&NodeModel]) -> Result<String, String> {
             continue;
         }
         let _ = writeln!(out, "        NodeTag::{} => {{", n.variant);
-        let _ = writeln!(out, "            let n = ast.try_get::<{}>(id)?;", n.rust_name);
+        let _ = writeln!(
+            out,
+            "            let n = ast.try_get::<{}>(id)?;",
+            n.rust_name
+        );
         out.push_str("            match i {\n");
         for (i, f) in n.fields.iter().enumerate() {
             let _ = writeln!(out, "                {i} => {},", get_expr(f));
@@ -256,11 +278,10 @@ fn get_expr(f: &FieldModel) -> String {
         FieldKind::Str => format!("Field::Str(n.{p})"),
         FieldKind::Loc => format!("Field::Int(n.{p}.0.into())"),
         FieldKind::Bool => format!("Field::Bool(n.{p})"),
-        FieldKind::Scalar(s) => match s.rust {
-            "u8" => format!("Field::Char(n.{p})"),
-            "u64" => format!("Field::UInt(n.{p})"),
-            _ => format!("Field::Int(n.{p}.into())"),
-        },
+        FieldKind::Scalar(s) if s.rust == "u8" => format!("Field::Char(n.{p})"),
+        // `Field::Int` holds an i64; every narrower integer widens.
+        FieldKind::Scalar(s) if s.rust == "i64" => format!("Field::Int(n.{p})"),
+        FieldKind::Scalar(_) => format!("Field::Int(n.{p}.into())"),
         FieldKind::Enum(_) => format!("Field::Int(n.{p} as i64)"),
     }
 }
@@ -274,11 +295,8 @@ fn make_expr(m: &Model, f: &FieldModel, i: usize) -> Result<String, String> {
         FieldKind::Str => format!("v.str({i})?"),
         FieldKind::Loc => format!("v.loc({i})?"),
         FieldKind::Bool => format!("v.bool({i})?"),
-        FieldKind::Scalar(s) => match s.rust {
-            "u8" => format!("v.char({i})?"),
-            "u64" => format!("v.uint({i})?"),
-            _ => format!("v.int({i})?"),
-        },
+        FieldKind::Scalar(s) if s.rust == "u8" => format!("v.char({i})?"),
+        FieldKind::Scalar(_) => format!("v.int({i})?"),
         FieldKind::Enum(c) => {
             let e = m
                 .enums
@@ -304,11 +322,19 @@ fn supertype(
         .nodes
         .iter()
         .find(|s| s.rust_name == rust)
-        .ok_or_else(|| format!("{}.{member}: supertype {rust} is not in the model", n.c_name))?;
+        .ok_or_else(|| {
+            format!(
+                "{}.{member}: supertype {rust} is not in the model",
+                n.c_name
+            )
+        })?;
     let mut parts = Vec::new();
     for mem in &sup.members {
         let j = mem.field.ok_or_else(|| {
-            format!("{}.{member}: supertypes nested two deep are not supported", n.c_name)
+            format!(
+                "{}.{member}: supertypes nested two deep are not supported",
+                n.c_name
+            )
         })?;
         let name = format!("{member}.{}", sup.fields[j].c_name);
         let i = n
