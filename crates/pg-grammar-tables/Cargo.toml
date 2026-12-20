@@ -1,0 +1,15 @@
+[package]
+name = "pg-grammar-tables"
+description = "PostgreSQL gram.y LALR(1) tables emitted by GNU Bison 3.8.2 as Rust (generated, checked in)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["pg18"]
+# One generated grammar module per supported PostgreSQL major (see docs/decisions.md, D4).
+pg18 = []
+
+[lints]
+workspace = true
