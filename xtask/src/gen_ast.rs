@@ -1712,7 +1712,7 @@ fn render_meta(m: &Model) -> String {
         "//! What the headers say about every node type and field, for tools\n\
          //! that work from metadata (and for gen-node-text's checks).\n\n",
     );
-    out.push_str("use super::node_enum::NodeTag;\nuse crate::meta::{EqualRule, FieldKind, FieldMeta, NodeMeta, WriteKind};\n\n");
+    out.push_str("use super::enums as e;\nuse super::node_enum::NodeTag;\nuse crate::meta::{\n    EnumMeta, EnumeratorMeta, EqualRule, FieldKind, FieldMeta, NodeMeta, WriteKind,\n};\n\n");
     out.push_str("/// Every node type, indexed by `NodeTag as usize`.\n");
     let _ = writeln!(out, "pub static NODES: [NodeMeta; {}] = [", m.nodes.len());
     for n in &m.nodes {
@@ -1763,6 +1763,34 @@ fn render_meta(m: &Model) -> String {
             out.push_str("        ],\n");
         }
         out.push_str("    },\n");
+    }
+    out.push_str("];\n");
+    out.push_str(
+        "\n/// Every enum, in `enums.rs`'s order. Each value is the Rust\n\
+         /// discriminant (`Enum::Variant as i32`), so a test can compare what was\n\
+         /// compiled with what a C compiler makes of the headers.\n",
+    );
+    let _ = writeln!(out, "pub static ENUMS: [EnumMeta; {}] = [", m.enums.len());
+    for e in &m.enums {
+        out.push_str("    EnumMeta {\n");
+        let _ = writeln!(out, "        c_name: {:?},", e.c_name);
+        let _ = writeln!(out, "        rust_name: {:?},", e.rust_name);
+        let _ = writeln!(out, "        file: {:?},", e.file);
+        let _ = writeln!(out, "        line: {},", e.line);
+        out.push_str("        enumerators: &[\n");
+        for v in &e.variants {
+            let c_name = if v.c_name.is_empty() {
+                "None".to_owned()
+            } else {
+                format!("Some({:?})", v.c_name)
+            };
+            let _ = writeln!(
+                out,
+                "            EnumeratorMeta {{ c_name: {c_name}, rust_name: {:?}, value: e::{}::{} as i32 }},",
+                v.rust_name, e.rust_name, v.rust_name
+            );
+        }
+        out.push_str("        ],\n    },\n");
     }
     out.push_str("];\n");
     out
