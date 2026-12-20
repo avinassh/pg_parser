@@ -135,6 +135,14 @@ changing a generator, its inputs or `xtask/skeleton/rust.m4`:
 cargo xtask check-fresh
 ```
 
+CI also fuzzes the lexer for a minute (the `fuzz` job). It needs nightly
+Rust and `cargo-fuzz` ([Environment](#environment)); without
+`-max_total_time` it runs until it finds something:
+
+```bash
+cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
+```
+
 List the acceptance tests still waiting for their milestone, grouped by test
 binary (ignored doc examples also appear at the end):
 
@@ -289,7 +297,7 @@ These need nothing that is unbuilt:
 | The oracle subprocess pool, so that a crash inside PostgreSQL is "not comparable" instead of the end of the run (decision D22) | M1 | `crates/pg-difftest/src/` | a test that sends the 2,500,000-term `exprLocation` case from decision D27, which aborts the oracle, and sees the run go on |
 | `gen-node-text`: the `nodeToStringWithLocations` writer, generated from `pg_ast::NODES` and `gen_ast::Model`, plus the hand-written `_outA_Expr`, `_outBoolExpr`, `_outA_Const`, value nodes and lists | M3 | `xtask/src/gen_node_text.rs`, `crates/pg-node-text/` | trees whose expected text the oracle prints for the SQL that builds them; nothing may recurse |
 | `gen-actions`: the template translator from `actions.manifest` to Rust, over `gen_ast::Model` | M3 | `xtask/src/gen_actions.rs`, `crates/pg-parser/src/actions/` | the generated code compiles within decision D24's budget, and the trees it builds equal the oracle's |
-| Fuzz the `lex` target with cargo-fuzz on nightly, using `fuzz/dict/sql.dict`, and add a short fuzz run to CI | M2 | `fuzz/`, `.github/workflows/ci.yml` | hours of `cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict` without a finding |
+| Fuzz the `lex` target with cargo-fuzz on nightly, using `fuzz/dict/sql.dict` (CI's `fuzz` job runs it for a minute) | M2 | `fuzz/` | hours of `cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict` without a finding |
 
 Several of these can run in parallel; they touch different files.
 
@@ -305,7 +313,7 @@ are final. To recount, run the `grep` commands under
 |---|---|---|---|---|
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
 | M1 | 10 | 4 | 3 | `pg-psql-split`, `pg-difftest` (`corpus`, `baseline`, `recognizer-check`, the subprocess pool), CI's `recognizer-check` step; the driver and the oracle are done |
-| M2 | 2 | 0 | 0 | the `lex` fuzz run on nightly and its CI job (`fuzz/Cargo.toml`, `.github/workflows/ci.yml`); the lexer, the filter, `gen-keywords`, `lexcheck`, the `lex` target and the check of `pg-parser`'s hand-tokenized test streams are done |
+| M2 | 1 | 0 | 0 | a long `lex` fuzz run on nightly (`fuzz/Cargo.toml`); the lexer, the filter, `gen-keywords`, `lexcheck`, the `lex` target, CI's minute of fuzzing and the check of `pg-parser`'s hand-tokenized test streams are done |
 | M3 | 36 | 97 | 6 | `pg-node-text`, `pg-parser` (`actions/`, the bodies of the `runtime/` helpers, whose signatures are final, `coverage.rs`, `Parser::parse`), `xtask` (`gen_node_text`, `gen_actions`), `pg-difftest` (`check`, `sentences`, `coverage`), fuzz `parse` and `diff`; node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements and the string heap's bound are done (D28, D29, D33) |
 | M4 | 5 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, `pg-difftest server-check` (decision D22) |
 | M5 | 4 | 1 | 0 | `pg-difftest bench`, token layout, filter |
