@@ -415,6 +415,7 @@ builds from clean, with dependencies already built:
 | What | Our release profile (fat LTO, 1 codegen unit) | turso's `release` (thin LTO, 4 units) | dev |
 |---|---|---|---|
 | `pg-grammar-tables` alone (2.3 MB of generated tables) | 0.7 s | not measured | 0.8 s |
+| `pg-ast` alone (221 node types, 0.7 MB generated; measured in M3, D28) | 2.7 s | not measured | 2.4 s |
 | The spike's parser with its 1,117 ported actions | 8.5 s | 5.5 s | 2.4 s |
 | The same with every action arm removed | 6.4 s | 4.8 s | 1.8 s |
 | So the 1,117 actions cost | 2.1 s | 0.7 s | 0.6 s |
@@ -566,3 +567,121 @@ needs the subprocess pool that D22 calls for.
 **Revisit if** a pin bump makes the link check report a function that a
 parse can reach (copy it as above, or link its file), or PostgreSQL moves the
 parser's error reporting out of elog.c.
+
+## D28. Which node types exist, what they are called, and where they live
+
+**Decision.** This refines D11 (names) and D19 (which nodes go out of line).
+
+* **Which types.** `cargo xtask gen-ast` generates the node types gram.y
+  can construct, and no others:
+  * every `makeNode(X)` in gram.y;
+  * every `makeNode(X)` in the makefuncs.c and value.c functions that
+    gram.y calls, followed transitively;
+  * every type that a kept type's fields point to, until nothing changes.
+
+  Seven types are written by hand in `values.rs`: `List`, `A_Const` and the
+  five value nodes. For REL_18_7 that is 221 types. Four of them are kept
+  only because a field points to them: `FuncExpr`, `FromExpr`,
+  `OnConflictExpr`, and `Query` through `IntoClause.viewQuery`. The
+  generator prints these and the 49 skipped types; review both lists on
+  every PostgreSQL upgrade.
+* **Reading the headers.** `xtask/src/c_header.rs` follows
+  `gen_node_support.pl` line for line instead of parsing C. A test checks
+  the generated model against the C that `gen_node_support.pl` wrote for
+  the oracle's build. It compares the `NodeTag` order and, for every
+  generated type, the `WRITE_NODE_TYPE` label, the fields and `WRITE_*`
+  macros in outfuncs order, and each field's `equal()` rule.
+* **Names.** The names are pg_query.rs's, checked against the generated
+  `protobuf.rs` of pg_query.rs 18.1:
+  * Types use prost's UpperCamelCase of the C name, so `SQLValueFunction`
+    is `SqlValueFunction`.
+  * Fields use libpg_query's protobuf names: an underscore wherever a
+    lowercase letter or digit meets a capital, then all lowercase. So
+    `hasTargetSRFs` is `has_target_srfs`, not heck's `has_target_sr_fs`.
+    `CreateForeignTableStmt.base` is `base_stmt`, as in `pg_query.proto`.
+  * `Node` and `NodeTag` variants are pg_query.rs's `NodeEnum` variants:
+    `Node::SqlvalueFunction` holds a `SqlValueFunction`.
+  * Enumerators drop the enum's name when they start with it, so
+    `LimitOption::Count`, but `JoinType::JoinInner`.
+
+  D11's `PgString` is the one exception.
+* **Values.** Enums keep C's values, not pg_query.rs's renumbering, because
+  L2 prints them as integers (`PARTITION BY LIST` is `:strategy 108`).
+  `PartitionStrategy` and `FunctionParameterMode` have no zero enumerator,
+  so they get `Undefined = 0`, which is what `makeNode`'s zero fill leaves.
+  `NodeTag` is pg-ast's own numbering: dense from 0, in nodetags.h's order.
+  C's numbers are never printed.
+* **Layout.** A type goes into `BigNodes` (D19) when its fields take more
+  than 32 bytes, or when it has an 8-byte field. Such a field would raise
+  `Node`'s alignment and make every node 40 bytes; `Node` is 36 bytes,
+  aligned to 4. For REL_18_7, 15 types are big. Fourteen are over 32 bytes:
+  `XmlExpr`, `JoinExpr`, `Query`, `ColumnDef`, `CTECycleClause`,
+  `CommonTableExpr`, `JsonFuncExpr`, `JsonTableColumn`, `SelectStmt`,
+  `CreateStmt`, `Constraint`, `CreateForeignTableStmt`, `CreateTrigStmt`
+  and `IndexStmt`. The fifteenth is `FetchStmt`, for its `long howMany`.
+* **Shapes.**
+  * `Expr xpr` is left out.
+  * A supertype with fields is a nested struct:
+    `CreateForeignTableStmt`'s `CreateStmt base`.
+  * A `List *` stored where C has a `Node *`, or as a list element, is a
+    `List` node that holds the `ListId` (`Ast::list_node`,
+    `Ast::node_list`). `NIL` there is `None`, since `(Node *) NIL` is NULL.
+* **Constants.** The object-like `#define`s that gram.y uses are generated
+  as constants: `u8` for a character literal (`FKCONSTR_ACTION_CASCADE` is
+  `b'c'`), otherwise `i32` or `i64`. `LONG_MAX`, `INT_MAX` and `PG_INT32_*`
+  come from headers that are not vendored, so they take their LP64 values.
+  `FETCH_ALL` is therefore `i64::MAX`, as the oracle prints it.
+
+**Why.**
+* gram.y needs exactly these types. Generating the planner's types as well
+  would cost compile time for nothing. `pg-ast` alone builds from clean in
+  2.4 s (dev) and 2.7 s (release), so the node types do not threaten D24's
+  budget.
+* D11 exists for turso's codemod, which only works if the names are exactly
+  pg_query.rs's.
+* Because C's values and C's field order are kept, pg-node-text and the
+  actions can follow the C without translating.
+* Moving `FetchStmt` out of line costs one index lookup on a rare
+  statement, and keeps every other node 4 bytes smaller.
+
+**Revisit if** a PostgreSQL upgrade makes the printed lists change in a way
+the review does not expect, or M5 shows that another threshold than 32
+bytes is faster.
+
+## D29. Tree passes are iterative, and equality is C's `equal()`
+
+**Decision.**
+
+* Every pass over a tree in `pg_ast::walk` uses explicit stacks:
+  * `for_each_child`, in C field order: every `List *` field, NIL included,
+    and every pointer field that is set;
+  * pre-order traversal, `count` and `depth`;
+  * `equal` and `equal_exact`;
+  * `Ast::copy_subtree`.
+
+  Their tests run each pass over a 1,000,000-level chain on a 256 KiB
+  thread.
+* `walk::equal` is C's `equal()`:
+  * It ignores locations (`COMPARE_LOCATION_FIELD` does nothing),
+    `CoercionForm` fields, and fields marked `equal_ignore`.
+  * It ignores an `equal_ignore_if_zero` field when either side is zero.
+  * Strings compare by content. Lists compare by length, then element by
+    element. NIL equals only NIL.
+
+  `walk::equal_exact` compares every field, locations included, so two
+  trees that are `equal_exact` print the same `nodeToStringWithLocations`
+  text.
+* `Ast::copy_subtree` is `copyObject`:
+  * It makes new nodes and new lists.
+  * It shares strings, since nothing changes a string in place.
+  * It copies a subtree that is reachable twice twice, so the copy is a
+    tree even where gram.y shares a subtree (`(a, b) = expr`).
+* `ParseOutput::max_depth` is the largest `walk::depth` over the
+  statements: the nodes and non-NIL lists on the longest path down, the
+  statement's own node included.
+
+**Why.**
+* D21: trees are as deep as the input is long.
+* `equal()`'s semantics are what callers comparing expressions want, both
+  turso and tests that build the same tree at other offsets.
+* `equal_exact` is what round-trip tests want.
