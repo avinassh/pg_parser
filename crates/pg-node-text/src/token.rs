@@ -64,11 +64,6 @@ pub(crate) struct Token<'a> {
 }
 
 impl Token<'_> {
-    /// The byte offset just past the token.
-    pub fn end(&self) -> usize {
-        self.start + self.bytes.len()
-    }
-
     /// `<>` without a backslash: `pg_strtok`'s zero-length token, C's NULL.
     pub fn is_null(&self) -> bool {
         self.bytes == b"<>"
@@ -148,10 +143,7 @@ impl<'a> Tokens<'a> {
             i += 1;
         } else {
             while i < text.len()
-                && !matches!(
-                    text[i],
-                    b' ' | b'\n' | b'\t' | b'(' | b')' | b'{' | b'}'
-                )
+                && !matches!(text[i], b' ' | b'\n' | b'\t' | b'(' | b')' | b'{' | b'}')
             {
                 i += if text[i] == b'\\' && i + 1 < text.len() {
                     2
@@ -324,7 +316,20 @@ mod tests {
     fn pg_strtok_splits_as_read_c_does() {
         assert_eq!(
             tokens("({A :b <> :c (\"x\\ y\" 1)}\t)\n"),
-            ["(", "{", "A", ":b", "<>", ":c", "(", "\"x\\ y\"", "1", ")", "}", ")"]
+            [
+                "(",
+                "{",
+                "A",
+                ":b",
+                "<>",
+                ":c",
+                "(",
+                "\"x\\ y\"",
+                "1",
+                ")",
+                "}",
+                ")"
+            ]
         );
         // A backslash takes any byte into the token, a special one too.
         assert_eq!(tokens("a\\(b\\)c d\\\\"), ["a\\(b\\)c", "d\\\\"]);
@@ -340,7 +345,7 @@ mod tests {
         let mut t = Tokens::new(b"  ab (");
         assert_eq!(t.peek().map(|x| x.start), Some(2));
         let ab = t.next().unwrap();
-        assert_eq!((ab.start, ab.end()), (2, 4));
+        assert_eq!((ab.start, ab.bytes), (2, &b"ab"[..]));
         assert_eq!(t.pos(), 4);
         assert!(t.next().unwrap().is("("));
         assert_eq!(t.next(), None);

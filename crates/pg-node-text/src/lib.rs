@@ -15,49 +15,63 @@
 //!
 //! * a node is `{LABEL` + ` :field value` per field + `}`; `NULL` is `<>`;
 //! * a node list is `(` + elements separated by single spaces + `)`; NIL is
-//!   `<>`;
+//!   `<>`, and so is a NULL element (`(<> -1)`);
 //! * value nodes print bare: Integer `%d`, Float verbatim, Boolean
 //!   `true`/`false`, String `"` + [`out_token`] + `"` (empty string `""`),
 //!   BitString via [`out_token`];
 //! * strings use [`out_token`], chars [`out_char`], enums `%d` of the C
 //!   value, bools `true`/`false`, locations `%d`;
-//! * `A_Expr`, `BoolExpr`, `A_Const` and lists have custom writers
-//!   ([`special`]); everything else is generated from header metadata
+//! * `A_Expr`, `BoolExpr`, `A_Const` and lists have hand-written writers
+//!   (`src/special.rs`, `src/write.rs`); every other type is written from
+//!   [`pg_ast::NODES`] (labels, field names, order, `WRITE_*_FIELD`
+//!   macros) through the field access `gen-node-text` generates
 //!   (`generated/pg18/README.md`).
 //!
-//! The writer is iterative (explicit stack): trees can be 10,000 deep.
-//! Note that PostgreSQL's own `outNode` calls `check_stack_depth()`, so the
-//! *oracle* may fail to print very deep trees; `pg-difftest` must treat
-//! that as "L2 not comparable", not as a mismatch (TODO(M3)).
+//! The writer is iterative (explicit stack, decision D21): it writes a
+//! tree a million levels deep on a 256 KiB thread. PostgreSQL's own
+//! `outNode` calls `check_stack_depth()`, so the *oracle* fails to print
+//! such a tree (54001, `pg_oracle::ParseVerdict::Accept`'s `node_text` is
+//! `Err`); level L2 is then "not comparable", not a mismatch.
 //!
 //! ## Status
 //!
 //! | Part | Milestone | State |
 //! |---|---|---|
-//! | [`out_token`], [`out_char`] | M3 | done, unit-tested |
-//! | Custom writers ([`special`]) | M3 | stub |
-//! | [`node_to_string`], [`list_to_string`], generated writers | M3 | stub; needs `gen-ast` and `gen-node-text` |
+//! | [`out_token`], [`out_char`], `pg_strtok` | M3 | done, unit-tested |
+//! | Hand-written writers (`special.rs`, lists) | M3 | done |
+//! | [`node_to_string`], [`list_to_string`], generated field access | M3 | done |
 
-// Skeleton allowance. TODO(M3): remove once the writer is implemented.
-#![allow(unused_variables, dead_code, clippy::ptr_arg)]
+mod fields;
+mod list;
+mod special;
+mod token;
+mod write;
 
-pub mod special;
-pub mod token;
+#[cfg(feature = "pg18")]
+#[rustfmt::skip]
+#[path = "../generated/pg18/fields.rs"]
+mod generated;
+
+#[cfg(not(any(feature = "pg18")))]
+compile_error!("enable exactly one PostgreSQL version feature of pg-node-text (e.g. `pg18`)");
 
 pub use token::{out_char, out_token};
 
 use pg_ast::{Ast, ListId, NodeId};
 
+use write::Item;
+
 /// `nodeToStringWithLocations(node)`.
 pub fn node_to_string(ast: &Ast, node: Option<NodeId>) -> String {
-    // TODO(M3): explicit work stack of "write literal", "write node",
-    // "write list element separator", driven by the generated per-type
-    // writers and `special`.
-    unimplemented!("M3: node_to_string")
+    let mut out = Vec::new();
+    write::out_node(&mut out, ast, Item::Node(node));
+    write::into_string(out)
 }
 
 /// `nodeToStringWithLocations((Node *) list)`: what `raw_parser`'s result
 /// list prints as (the oracle prints its `List *` of RawStmt this way).
 pub fn list_to_string(ast: &Ast, list: ListId) -> String {
-    unimplemented!("M3: list_to_string")
+    let mut out = Vec::new();
+    write::out_node(&mut out, ast, Item::List(list));
+    write::into_string(out)
 }
