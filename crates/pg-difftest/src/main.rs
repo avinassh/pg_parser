@@ -27,8 +27,8 @@
 //! PostgreSQL (deep input on an unguarded path, for instance) is reported as
 //! "not comparable" for that statement instead of ending the run (decision
 //! D22). Each worker is this same binary, started with the hidden command
-//! `oracle-worker`. `baseline` and `recognizer-check` run on the pool;
-//! `check` (M3) will too.
+//! `oracle-worker`. `baseline`, `recognizer-check` and `sentences
+//! --check` run on the pool; `check` (M3) will too.
 //! TODO(M1): `lexcheck` still calls the oracle in this process, where a
 //! crash ends its run; move it onto the pool (`pool::Oracle::lex`).
 //! TODO(M4): `server-check` (decision D22).
