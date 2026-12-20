@@ -121,6 +121,13 @@ impl Ast {
         &self.nodes[id.index()]
     }
 
+    /// The stored entry behind `id`, or `None` if this arena has no node
+    /// `id`. The view reads through this, so that an id from another tree
+    /// gives `None` instead of a panic.
+    pub(crate) fn try_node(&self, id: NodeId) -> Option<&Node> {
+        self.nodes.get(id.index())
+    }
+
     /// `nodeTag(node)`.
     pub fn tag(&self, id: NodeId) -> NodeTag {
         self.node(id).tag()
