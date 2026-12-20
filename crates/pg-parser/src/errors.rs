@@ -38,7 +38,7 @@
 //! return a plain [`PgError`], and `.into()` or `?` boxes it.
 
 use pg_ast::Loc;
-use pg_lexer::diag::scanner_yyerror;
+use pg_lexer::diag::{errposition, scanner_yyerror};
 use pg_lexer::{Notice, PgError, Severity, SqlState, Token};
 
 /// `ERRCODE_SUCCESSFUL_COMPLETION` (errcodes.txt L79): elog.c's default
@@ -60,6 +60,8 @@ pub const ERRCODE_WINDOWING_ERROR: SqlState = SqlState(*b"42P20");
 pub const ERRCODE_RESERVED_NAME: SqlState = SqlState(*b"42939");
 /// `ERRCODE_DUPLICATE_OBJECT` (errcodes.txt L386).
 pub const ERRCODE_DUPLICATE_OBJECT: SqlState = SqlState(*b"42710");
+/// `ERRCODE_OUT_OF_MEMORY` (errcodes.txt L410).
+pub const ERRCODE_OUT_OF_MEMORY: SqlState = SqlState(*b"53200");
 /// `ERRCODE_INTERNAL_ERROR` (errcodes.txt L500): elog.c's default SQLSTATE
 /// for an ERROR, and so the code of every `elog(ERROR, ...)`.
 pub const ERRCODE_INTERNAL_ERROR: SqlState = SqlState::INTERNAL_ERROR;
@@ -97,6 +99,28 @@ pub fn memory_exhausted(source: &str, last_fetched: &Token) -> PgError {
     )
 }
 
+/// The error for a parse whose computed strings would take the arena's
+/// string heap past its `u32` offsets (decision D19): 53200 "out of
+/// memory", as `MemoryContextAllocationFailure` raises it (mcxt.c
+/// L1163-L1167 at the pin, not vendored), but without its detail ("Failed
+/// on request of size %zu in memory context \"%s\"."), which names C's
+/// allocation.
+///
+/// PostgreSQL has no such limit and fails only when memory runs out, so the
+/// two do not fail on the same inputs. Reaching it takes about 4 GiB of
+/// computed strings from at most 1 GiB of input (decision D25), as
+/// `var_name: var_name '.' ColId` builds when it copies its growing prefix at
+/// every step (gram.y L1809).
+pub fn out_of_memory() -> PgError {
+    PgError {
+        sqlstate: ERRCODE_OUT_OF_MEMORY,
+        message: "out of memory".to_owned(),
+        detail: None,
+        hint: None,
+        position: None,
+    }
+}
+
 /// `ereport(ERROR, (errcode(sqlstate), errmsg(message), errdetail(detail),
 /// errhint(hint), parser_errposition(location)))` from an action or a
 /// runtime helper, where `detail` and `hint` are `None` when C has no
@@ -119,7 +143,19 @@ pub fn action_error(
     hint: Option<&str>,
     location: Loc,
 ) -> PgError {
-    unimplemented!("M3: action_error")
+    // C evaluates errmsg before parser_errposition, and an error raised by
+    // the latter replaces the one being built.
+    let message = message.into();
+    match errposition(source, location.0) {
+        Ok(position) => PgError {
+            sqlstate,
+            message,
+            detail: detail.map(str::to_owned),
+            hint: hint.map(str::to_owned),
+            position,
+        },
+        Err(replacement) => replacement,
+    }
 }
 
 /// `ereport(WARNING or NOTICE, (errcode(sqlstate), errmsg(message),
@@ -135,7 +171,16 @@ pub fn action_notice(
     hint: Option<&str>,
     location: Loc,
 ) -> Result<Notice, PgError> {
-    unimplemented!("M3: action_notice")
+    let message = message.into();
+    let position = errposition(source, location.0)?;
+    Ok(Notice {
+        severity,
+        sqlstate,
+        message,
+        detail: detail.map(str::to_owned),
+        hint: hint.map(str::to_owned),
+        position,
+    })
 }
 
 /// `parser_yyerror(msg)` from an action or a helper (gram.y L150:
@@ -149,5 +194,125 @@ pub fn action_notice(
 /// `la` is `None` only before the first token is fetched, which no action
 /// can see; it is then reported at the end of the input.
 pub fn parser_yyerror(source: &str, message: &str, la: Option<&Token>) -> PgError {
-    unimplemented!("M3: parser_yyerror")
+    match la {
+        Some(la) => scanner_yyerror(source, message, la.start, la.end),
+        None => {
+            let end = u32::try_from(source.len()).unwrap_or(u32::MAX);
+            scanner_yyerror(source, message, end, end)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pg_lexer::TokenValue;
+
+    use super::*;
+
+    fn token(start: u32, end: u32) -> Token {
+        Token {
+            code: 0,
+            start,
+            end,
+            value: TokenValue::None,
+        }
+    }
+
+    /// `parser_errposition` gives a byte position whose cursor counts
+    /// characters (scan.l L1140-L1152): "é" is one character, two bytes.
+    #[test]
+    fn action_error_reports_a_character_cursor() {
+        let source = "SELECT 'é' ORDER BY 1";
+        let e = action_error(
+            source,
+            ERRCODE_SYNTAX_ERROR,
+            "multiple ORDER BY clauses not allowed",
+            None,
+            None,
+            Loc(12),
+        );
+        assert_eq!(e.sqlstate, ERRCODE_SYNTAX_ERROR);
+        assert_eq!(e.message, "multiple ORDER BY clauses not allowed");
+        assert_eq!((&e.detail, &e.hint), (&None, &None));
+        assert_eq!(e.position, Some(12));
+        assert_eq!(e.cursor(source), 12);
+    }
+
+    /// A negative location gives no cursor, as `scanner_errposition` does.
+    #[test]
+    fn action_error_without_a_location_has_no_cursor() {
+        let e = action_error(
+            "x",
+            ERRCODE_INVALID_PARAMETER_VALUE,
+            String::from("m"),
+            Some("d"),
+            Some("h"),
+            Loc::UNKNOWN,
+        );
+        assert_eq!(e.position, None);
+        assert_eq!(e.cursor("x"), 0);
+        assert_eq!(e.detail.as_deref(), Some("d"));
+        assert_eq!(e.hint.as_deref(), Some("h"));
+    }
+
+    /// A location inside a multibyte character makes `pg_mbstrlen_with_len`
+    /// raise 22021, which replaces the error (`pg_lexer::diag::errposition`).
+    #[test]
+    fn a_position_inside_a_character_replaces_the_error() {
+        let source = "SELECT 'é'";
+        let e = action_error(source, ERRCODE_SYNTAX_ERROR, "m", None, None, Loc(9));
+        assert_eq!(e.sqlstate, SqlState(*b"22021"));
+        assert_eq!(
+            e.message,
+            "invalid byte sequence for encoding \"UTF8\": 0xc3"
+        );
+        assert_eq!(e.position, None);
+        let n = action_notice(
+            source,
+            Severity::Warning,
+            ERRCODE_WARNING,
+            "m",
+            None,
+            None,
+            Loc(9),
+        );
+        assert_eq!(n.map_err(|e| e.sqlstate), Err(SqlState(*b"22021")));
+    }
+
+    #[test]
+    fn action_notice_keeps_level_code_and_position() {
+        let source = "CREATE GLOBAL TEMP TABLE t ()";
+        let n = action_notice(
+            source,
+            Severity::Warning,
+            ERRCODE_WARNING,
+            "GLOBAL is deprecated in temporary table creation",
+            None,
+            None,
+            Loc(7),
+        )
+        .unwrap();
+        assert_eq!(n.severity, Severity::Warning);
+        assert_eq!(n.sqlstate, ERRCODE_WARNING);
+        assert_eq!(n.cursor(source), 8);
+        assert_eq!((n.detail, n.hint), (None, None));
+    }
+
+    /// `scanner_yyerror` at the token: "at or near" its text, cursor at its
+    /// start; at the end of the input, "at end of input".
+    #[test]
+    fn parser_yyerror_reports_at_the_last_token() {
+        let source = "SELECT a.*.b FROM t";
+        let e = parser_yyerror(source, "improper use of \"*\"", Some(&token(13, 17)));
+        assert_eq!(e.sqlstate, ERRCODE_SYNTAX_ERROR);
+        assert_eq!(e.message, "improper use of \"*\" at or near \"FROM\"");
+        assert_eq!(e.cursor(source), 14);
+        let end = source.len() as u32;
+        let e = parser_yyerror(source, "syntax error", Some(&token(end, end)));
+        assert_eq!(e.message, "syntax error at end of input");
+        assert_eq!(e.cursor(source), 20);
+        let e = parser_yyerror(source, "syntax error", None);
+        assert_eq!(e.message, "syntax error at end of input");
+        assert_eq!(e.position, Some(end));
+    }
 }
