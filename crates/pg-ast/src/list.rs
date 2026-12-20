@@ -81,6 +81,13 @@ impl ListPool {
         self.items.clear();
     }
 
+    /// Make room for `lists` more lists holding `items` more elements in
+    /// all, as `Vec::reserve` does.
+    pub fn reserve_lists(&mut self, lists: usize, items: usize) {
+        self.headers.reserve(lists);
+        self.items.reserve(items);
+    }
+
     fn header_index(list: ListId) -> Option<usize> {
         match list.to_raw() {
             0 => None,

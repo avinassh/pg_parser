@@ -11,7 +11,7 @@
 //! literals or computes ([`Cx::const_str`], [`Cx::push_str`],
 //! [`Cx::push_fmt`]; decision D33).
 
-use pg_ast::{Ast, ListId, Loc, StrId};
+use pg_ast::{ArenaRoom, Ast, ListId, Loc, StrId};
 use pg_lexer::{Notice, PgError, PgResult, Severity, Sink, SqlState, Token};
 
 use crate::errors::{self, out_of_memory};
@@ -79,6 +79,18 @@ impl Cx {
     /// (decision D19), and nothing of its several hundred bytes moves.
     pub fn reset(&mut self, source: &str) {
         self.ast.reset(source);
+        // A new arena would grow each vector from a few entries. This room
+        // holds 90% of the regression corpus's statements (per byte of
+        // source at the 90th percentile: 0.28 nodes, 0.15 lists, 0.23 list
+        // elements, 0.11 strings), for sources up to 4 KiB; longer ones
+        // grow from there as before. A reused arena has it already.
+        let n = source.len().min(4096);
+        self.ast.reserve(ArenaRoom {
+            nodes: n * 3 / 10 + 4,
+            lists: n / 6 + 2,
+            list_items: n / 4 + 4,
+            strings: n / 8 + 2,
+        });
         self.parsetree = ListId::NIL;
         self.notices.clear();
         self.last_token = None;
