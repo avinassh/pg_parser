@@ -778,3 +778,74 @@ gone: each of its claims is now a golden line the oracle wrote.
   what shows the filter's lookahead. After `U&"<64 a>"` the filter lexes the
   next identifier, and that identifier's truncation NOTICE comes before the
   one for the `U&` identifier (`base_yylex_filter_cases.txt`).
+
+## D33. List elements can be NULL; strings that actions add are interned or fallible
+
+**Decision.** This refines D19 (lists and strings) and D29 (tree passes).
+
+* **NULL list elements.** A list element is an `Option<NodeId>`, which takes
+  4 bytes like `NodeId` (`ListPool::list_make`, `lappend`, `lcons`, `items`,
+  `nth`, `last`).
+  * A C list cell holds any pointer (`lappend`, list.c L339-L351), and
+    gram.y stores NULL there. 14 actions pass a literal `NULL` or `NIL`
+    (`distinct_clause: DISTINCT { $$ = list_make1(NIL); }`, gram.y L13212),
+    and more pass a `$n` that can be NULL.
+  * `Ast::list_node(NIL)` is `None`, so `list_make1(NIL)` is
+    `list_make(&[ast.list_node(ListId::NIL)])`.
+  * `preorder`, `count` and `depth` skip NULL elements. A non-NIL list is
+    still a level of `depth`, even when all its elements are NULL.
+  * `equal` and `equal_exact` match a NULL element only with a NULL element
+    (`equal()`, equalfuncs.c L227-L234; `_equalList`, L156-L180).
+  * `copy_subtree` keeps a NULL element in its place (`copyObjectImpl`,
+    copyfuncs.c L181-L182, through `list_copy_deep`, list.c L1639-L1656).
+  * `pg-node-text` prints a NULL element as `<>` inside the list's
+    parentheses, so `list_make2(NULL, NIL)` is `(<> <>)` (`_outList`,
+    outfuncs.c L301-L305; `outNode(NULL)`, L735-L736).
+* **Strings that actions add.**
+  * A constant goes through `StrHeap::intern(&'static str)`. Constants are
+    gram.y's string literals, those of the helpers it calls, and a
+    keyword's spelling for `pstrdup($1)`. Each is stored once per parse,
+    found again by content, and never fails.
+  * `pstrdup` of a string the tree already holds is the same `StrId`,
+    since nothing changes a string in place.
+  * A computed string (`psprintf`) goes through `StrHeap::push(&str)`. It
+    returns `Err(StrHeapFull)` instead of going past the bound below.
+* **The bound.** Text offsets and string ids are `u32`. For a source of `n`
+  bytes, the heap keeps these shares:
+  * `n` bytes for the source copy;
+  * `2n` bytes and `n` strings for the lexer and the parser's token spans;
+  * 64 KiB and 64 Ki strings for constants.
+
+  `push` gets the rest and never takes from those shares. They fit for
+  sources up to `StrHeap::MAX_SOURCE_LEN` (about 1.33 GiB), which is above
+  D25's limit; pg-parser asserts that at compile time. pg-parser reports
+  `StrHeapFull` as SQLSTATE 53200, "out of memory".
+* **Two documented panics, unreachable from input.**
+  * `StrHeap::new` and `Ast::new` panic for a source over
+    `MAX_SOURCE_LEN`; `Parser::parse` rejects such input first (D25).
+  * `intern` panics past its 64 KiB reserve, which only code, not input,
+    can reach: its argument is `&'static str`.
+
+**Why.**
+* `SELECT DISTINCT` differs from `SELECT` at level L2 only by
+  `:distinctClause (<>)` against `:distinctClause <>`.
+* C stores a literal by pointer, so every use shares it. Interning
+  reproduces that for one hash lookup, and a warmed-up parser still
+  allocates nothing.
+* Rule 6: no input may make the library panic.
+  * The lexer's `2n` holds because a literal's value is never longer than
+    its token, and only a `U&` literal is written twice, raw and then
+    de-escaped.
+  * gram.y's 333 distinct string literals and the 494 keywords take 9,097
+    bytes, so 64 KiB is about seven times what `intern` can be asked to
+    store.
+* C has no such bound and allocates until memory runs out. Only
+  pathological input fills 4 GiB with computed strings. For example,
+  `SET a.a.….a = 1` with 65,536 parts (131 KB) makes about 4 GiB through
+  `var_name`'s `psprintf("%s.%s")` (gram.y L1809), in C as well. What
+  PostgreSQL does then depends on the machine's memory, so the oracle
+  cannot compare such input (UNVERIFIED).
+
+**Revisit if** the lexer ever writes more than twice the input, or an action
+needs part of a string without a copy. `doNegateFloat` strips a `-` with
+`oldval + 1` (gram.y L19185); through `push` that is a copy.
