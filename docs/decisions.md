@@ -375,3 +375,29 @@ small stacks. And the elog stub replaces the code L1 compares, so nothing
 else would catch a stub that differs from `elog.c` (independent review A4;
 self-review finding 7).
 
+## D23. The Bison skeleton dumps data; xtask writes the Rust
+
+**Decision.** `xtask/skeleton/rust.m4` writes no Rust. It dumps what Bison
+computed for gram.y (constants, tables, symbols, each rule's right-hand side
+and each action's text, with typed placeholders) to a temporary text file.
+`xtask/src/gen_grammar.rs` reads the dump, checks it, and writes
+`generated/<pg>/{tables,tokens,symbols}.rs` and `actions.manifest`. Before
+writing, it runs Bison a second time with the stock `yacc.c` skeleton and
+`-v`, and fails unless the dump agrees with that C parser and its report on
+every constant, every table element, every symbol name, every action's rule
+and every rule signature. The gram.y hash lives in `tables.rs`
+(`GRAM_Y_SHA256`) rather than in a separate file.
+
+The generated `.rs` files are declared with `#[rustfmt::skip]`, so
+`cargo fmt` leaves them in the generator's layout, which `check-fresh`
+compares byte for byte.
+
+**Why.** The prototype's skeleton emitted Rust directly from m4. That works
+for tables, but signatures need the `rhs`/`prhs` tables walked per rule,
+action hashes need SHA-256, and typed constants need range checks, all of
+which are short and testable in Rust and awkward in m4. Keeping the skeleton
+to a dump also leaves one place that decides formatting. The cross-check
+against `yacc.c` costs about two seconds per run and turns "the tables are
+Bison's" from a claim about our skeleton into something checked on every
+generation.
+
