@@ -105,10 +105,14 @@
 //!   cannot answer and a sample of the others, `N` in all, drawn with
 //!   `--seed` (0);
 //! * `--sentences rules|actions|depth|mutations|all`: the automaton-derived
-//!   statements and the corpus mutations (decisions D41 and D46), those in
-//!   the default parse mode; the other modes exist only inside PL/pgSQL on
-//!   a server;
+//!   statements and the corpus mutations (decisions D41 and D46);
 //! * psql scripts given as arguments, split as the corpus is.
+//!
+//! Of every set, only the inputs in the default parse mode go: it is the
+//! one `pg_parse_query` runs (postgres.c L613 at the pin). A server runs
+//! the other modes only from inside parse analysis or execution
+//! (`typeStringToTypeName` for a `'...'::regtype` literal, PL/pgSQL),
+//! where its answer is no longer raw parsing's alone.
 //!
 //! Before the sample, the settings the oracle assumes are compared with
 //! the server's: its version, encoding, `max_stack_depth`,
