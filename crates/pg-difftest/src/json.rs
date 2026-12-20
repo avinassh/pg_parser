@@ -49,13 +49,6 @@ impl Value {
         }
     }
 
-    pub fn as_bool(&self) -> Option<bool> {
-        match self {
-            Value::Bool(b) => Some(*b),
-            _ => None,
-        }
-    }
-
     pub fn as_array(&self) -> Option<&[Value]> {
         match self {
             Value::Array(items) => Some(items),
@@ -64,6 +57,7 @@ impl Value {
     }
 
     /// This value as one line of JSON.
+    #[cfg(test)]
     pub fn to_line(&self) -> String {
         let mut out = String::new();
         write(&mut out, self);

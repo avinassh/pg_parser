@@ -9,6 +9,9 @@
 //! 0.90x with a fresh one, on 17,175 SELECT statements
 //! (`docs/research/prototype_select_benchmark.md`).
 
+// Skeleton allowance. TODO(M5): remove once `bench` is written.
+#![allow(unused_variables)]
+
 pub fn run(args: &[String]) -> super::CmdResult {
     unimplemented!("M5: bench")
 }

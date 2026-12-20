@@ -830,6 +830,8 @@ fn number_arg(args: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<usi
 }
 
 /// `check --level L0|L1|L2|L3`: full comparison against a baseline.
+// Skeleton allowance. TODO(M3): remove once `check` is written.
+#[allow(unused_variables)]
 pub fn run(args: &[String]) -> super::CmdResult {
     unimplemented!("M3: check")
 }
