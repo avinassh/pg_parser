@@ -1840,4 +1840,131 @@ mod tests {
     fn inline_docs_are_literal() {
         assert_eq!(inline_doc("[NOT] IN\n   <list>"), "\\[NOT\\] IN \\<list\\>");
     }
+
+    /// The bodies of the generated C functions named `{prefix}X`, by `X`.
+    fn c_bodies<'a>(code: &'a str, prefix: &str) -> HashMap<&'a str, Vec<&'a str>> {
+        let mut out = HashMap::new();
+        let mut current: Option<(&str, Vec<&str>)> = None;
+        for line in code.lines() {
+            if let Some(rest) = line.strip_prefix(prefix) {
+                let name = &rest[..rest.find('(').unwrap_or(rest.len())];
+                current = Some((name, Vec::new()));
+            } else if line == "}" {
+                if let Some((name, body)) = current.take() {
+                    out.insert(name, body);
+                }
+            } else if let Some((_, body)) = &mut current {
+                if !matches!(line.trim(), "" | "{") {
+                    body.push(line.trim());
+                }
+            }
+        }
+        out
+    }
+
+    /// `MACRO(arg, ...)` as `(MACRO, arg)`.
+    fn macro_call(line: &str) -> Option<(&str, &str)> {
+        let (name, args) = line.strip_suffix(");")?.split_once('(')?;
+        Some((name, args.split(',').next()?.trim()))
+    }
+
+    /// The model against the C that gen_node_support.pl generated for the
+    /// oracle's build (`crates/pg-oracle/scripts/build-pg.sh`): `NodeTag`
+    /// order (nodetags.h), labels, fields and macros of every generated
+    /// `_outX` (outfuncs.funcs.c), and the rule for every field of every
+    /// generated `_equalX` (equalfuncs.funcs.c). Without that build it
+    /// prints a note and passes.
+    #[test]
+    fn model_matches_the_oracles_generated_c() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let pin = crate::pin::load(root, "pg18").unwrap();
+        let cache = std::env::var_os("TURSO_PG_PARSER_CACHE")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| Path::new(&h).join(".cache/turso-pg-parser"))
+            });
+        let Some(cache) = cache else {
+            eprintln!("note: no HOME or TURSO_PG_PARSER_CACHE; skipped");
+            return;
+        };
+        let nodes_dir = cache
+            .join("postgres")
+            .join(format!("{}-{}", pin.tag, pin.commit))
+            .join("src/backend/nodes");
+        let read = |f: &str| std::fs::read_to_string(nodes_dir.join(f));
+        let (Ok(tags), Ok(outfuncs), Ok(equalfuncs)) = (
+            read("nodetags.h"),
+            read("outfuncs.funcs.c"),
+            read("equalfuncs.funcs.c"),
+        ) else {
+            eprintln!("note: no oracle build in {}; skipped", nodes_dir.display());
+            return;
+        };
+        let model = Model::load(root, "pg18").unwrap();
+
+        // NodeTag: C's order, without the types left out.
+        let c_tag: HashMap<&str, usize> = tags
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("T_")?.split_once(" = "))
+            .filter_map(|(n, v)| Some((n, v.trim_end_matches(',').parse().ok()?)))
+            .collect();
+        let numbers: Vec<usize> = model
+            .nodes
+            .iter()
+            .map(|n| c_tag[n.c_name.as_str()])
+            .collect();
+        assert!(numbers.windows(2).all(|w| w[0] < w[1]), "NodeTag order");
+
+        let outs = c_bodies(&outfuncs, "_out");
+        let equals = c_bodies(&equalfuncs, "_equal");
+        let mut checked = 0;
+        for n in model.nodes.iter().filter(|n| !n.hand_written) {
+            let t = n.c_name.as_str();
+            if n.write_kind() == "Generated" {
+                let body = &outs[t];
+                let label = format!("WRITE_NODE_TYPE(\"{}\");", n.label());
+                assert_eq!(body.first().copied(), Some(label.as_str()), "{t}");
+                let c: Vec<(&str, &str)> = body[1..].iter().filter_map(|l| macro_call(l)).collect();
+                let ours: Vec<(&str, &str)> = n
+                    .fields
+                    .iter()
+                    .filter_map(|f| Some((f.write_macro()?, f.c_name.as_str())))
+                    .collect();
+                assert_eq!(ours, c, "_out{t}");
+            }
+            if !n.attrs.custom_copy_equal && !n.attrs.no_equal {
+                let body = &equals[t];
+                let mut rules = HashMap::new();
+                for (k, line) in body.iter().enumerate() {
+                    if let Some((m, f)) = macro_call(line) {
+                        let rule = match m {
+                            "COMPARE_LOCATION_FIELD" | "COMPARE_COERCIONFORM_FIELD" => {
+                                EqualRule::Ignore
+                            }
+                            _ => EqualRule::Compare,
+                        };
+                        rules.insert(f, rule);
+                    } else if let Some(f) = line
+                        .strip_prefix("if (a->")
+                        .and_then(|r| r.split_once(" != b->"))
+                        .map(|(f, _)| f)
+                    {
+                        // `equal_ignore_if_zero`, then `return false;`.
+                        assert_eq!(body[k + 1], "return false;", "_equal{t}");
+                        rules.insert(f, EqualRule::IgnoreIfZero);
+                    }
+                }
+                for f in &n.fields {
+                    let c = rules.remove(f.c_name.as_str()).unwrap_or(EqualRule::Ignore);
+                    assert_eq!(f.equal_rule(), c, "_equal{t}: {}", f.c_name);
+                }
+                assert!(
+                    rules.is_empty(),
+                    "_equal{t} compares unknown fields {rules:?}"
+                );
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, 214);
+    }
 }
