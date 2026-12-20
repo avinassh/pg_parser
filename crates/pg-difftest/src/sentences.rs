@@ -18,8 +18,26 @@
 //! categories).
 
 // Skeleton allowance. TODO(M3): remove once `sentences` is written.
-#![allow(unused_variables)]
+#![allow(unused_variables, dead_code)]
+
+mod automaton;
 
 pub fn run(args: &[String]) -> super::CmdResult {
     unimplemented!("M3: sentences")
+}
+
+/// What the unit tests share, built once per test binary: gram.y's
+/// automaton.
+#[cfg(test)]
+pub(crate) mod fixture {
+    use std::sync::OnceLock;
+
+    use pg_grammar_tables::active::Pg18;
+
+    use super::automaton::Automaton;
+
+    pub(crate) fn gram_y() -> &'static Automaton {
+        static A: OnceLock<Automaton> = OnceLock::new();
+        A.get_or_init(|| Automaton::from_grammar::<Pg18>().expect("gram.y's tables"))
+    }
 }
