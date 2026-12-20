@@ -104,6 +104,9 @@ pub struct Report {
     /// the plan), and those it rejects.
     pub accepted: usize,
     pub rejected: usize,
+    /// The same verdict for each sentence, in order; `None` where there
+    /// is none (not comparable, or lexed otherwise).
+    pub verdicts: Vec<Option<bool>>,
     /// How often our driver reduced each rule, over the sentences that
     /// lexed as intended and that it accepted.
     pub reduced: Vec<u64>,
@@ -177,6 +180,10 @@ impl Report {
             Some(false) => self.rejected += 1,
             None => {}
         }
+        if self.verdicts.len() <= n {
+            self.verdicts.resize(n + 1, None);
+        }
+        self.verdicts[n] = f.accepted;
         for rule in f.reductions {
             if let Some(c) = self.reduced.get_mut(usize::from(rule)) {
                 *c += 1;
@@ -543,6 +550,7 @@ mod tests {
             "{:?}",
             report.ours_mismatch
         );
+        assert_eq!(report.verdicts.len(), sentences.len());
         let unreduced: Vec<String> = unreduced(a, &report).into_iter().map(|(_, s)| s).collect();
         assert_eq!(unreduced, ["opt_with: WITH_LA"]);
     }

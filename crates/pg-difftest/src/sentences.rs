@@ -1,8 +1,9 @@
-//! `sentences`: generate test statements from the automaton itself.
+//! `sentences`: generate test statements from the automaton itself, and
+//! from the corpus with keywords swapped.
 //!
 //! ```text
-//! cargo run -p pg-difftest -- sentences [--set rules|actions|depth] [--out FILE|-]
-//!     [--check] [--jobs N]
+//! cargo run -p pg-difftest -- sentences [--set rules|actions|depth|mutations]
+//!     [--seed N] [--count N] [--out FILE|-] [--check] [--jobs N]
 //! ```
 //!
 //! Because the parser *is* Bison's automaton, the best generator is the
@@ -19,6 +20,7 @@
 //! | `derive` | shortest yields (a fixpoint), shortest paths from state 0, completions to accept, and an exact replay of the tables |
 //! | `generate` | plans for each target, kept only if the replay and the lookahead filter agree |
 //! | `render` | tokens to SQL text: kwlist.h spellings, canonical literals, other spellings (`U&"x"`, `UESCAPE`, `!=`), and the filter's rewrites |
+//! | `mutate` | corpus statements with one keyword swapped for one of the same or another category |
 //! | `validate` | the oracle's lexer, recognizer and `raw_parser`, and our driver on the oracle's tokens and on `pg_lexer`'s |
 //!
 //! ## Sets
@@ -44,6 +46,17 @@
 //!   exhausts the stack ("memory exhausted at or near ..."). The count is
 //!   estimated from two short replays, then settled by replaying around
 //!   it. For PG 18: 111 cycles, 222 statements of 20 KB to 250 KB.
+//! * `mutations`: statements of the regression corpus with one keyword
+//!   replaced by another, of the same category or another (unreserved,
+//!   col_name, type_func_name, reserved), made by a seeded generator
+//!   (`mutate` module docs). `--seed` (default 0) and `--count` (default
+//!   four per keyword: 1,976 for PG 18, so that every keyword is put once
+//!   where a keyword of each category stood) choose them; from 16 on,
+//!   every pair of categories has a mutant, or the command fails. They
+//!   need the corpus, from the oracle's source tree in the cache
+//!   ([`crate::corpus`]). For PG 18 with the defaults: 1,976 statements
+//!   from 51,558 sources, every keyword in the corpus replaced at least
+//!   once; the oracle's automaton accepts 442 of them.
 //!
 //! The parse modes are covered by parsing in the mode rather than writing
 //! its token: a sentence that starts with `MODE_TYPE_NAME` is the rest of
@@ -71,15 +84,32 @@
 //! `state N <lookahead>`, `state N default`, `variant <name>`, or
 //! `depth N xK`: the path to state N, then K turns of a cycle from it).
 //! The SQL never contains a tab or a newline, and may be empty (rule 2,
-//! `parse_toplevel: stmtmulti` with an empty statement). Other commands
-//! can take the same records in memory from [`corpus`].
+//! `parse_toplevel: stmtmulti` with an empty statement).
+//!
+//! The mutants' SQL comes from psql scripts and may hold tabs and
+//! newlines, so for `mutations` it is quoted, as golden files quote an
+//! input (`pg_lexer::dump::write_quoted`), and the target is `mutation
+//! N:B old>new`: statement N of the corpus (from 0, in the order of
+//! `target/pg-difftest/corpus/pg18-regress.jsonl`), whose keyword `old`
+//! at byte B became `new`:
+//!
+//! ```text
+//! default     accept    mutation 21953:7 json_object>simple     "SELECT simple('{a,b,c}');"
+//! default     reject    mutation 245:39 group>binary            "explain (costs off) select y,z from t2 binary by y,z;"
+//! default     accept    mutation 35688:9 verbose>current_schema "explain (current_schema, costs off)\nselect * from testrngfunc();"
+//! ```
+//!
+//! Other commands can take the same records, the SQL unquoted, in memory
+//! from [`corpus`] (and [`mutations`], for another seed or count).
 //!
 //! ## Generated, not checked in
 //!
 //! The sentences are a pure function of the generated tables, kwlist.h and
-//! this code, and are quick to derive (`rules`: 0.2 s in a release build,
-//! 3 s in a debug one; `actions` and `depth`: about 5 s in a release
-//! build), so they are generated when needed rather than checked in.
+//! this code (the mutations also of the corpus, the seed and the count),
+//! and are quick to derive (`rules`: 0.2 s in a release build, 3 s in a
+//! debug one; `actions` and `depth`: about 5 s in a release build;
+//! `mutations`: 0.5 s, most of it splitting the corpus), so they are
+//! generated when needed rather than checked in.
 //! Nothing then has to be kept fresh: `cargo xtask check-fresh` already
 //! guards the tables, and a checked-in copy could only be regenerated with
 //! this code anyway, never with the oracle, whose verdicts belong in a
@@ -97,11 +127,9 @@
 //! intended, if the oracle and our driver (on either token stream)
 //! disagree on a verdict, or if, where both reject, their errors differ
 //! (SQLSTATE, message, detail, hint or cursor); errors that actions raise
-//! for accepted sentences are counted and listed, not failures.
-//!
-//! What is left: token-level mutation of corpus statements (swapping
-//! keywords across the four keyword categories), which belongs with the
-//! corpus. TODO(M3): mutation.
+//! for accepted sentences are counted and listed, not failures. For
+//! `mutations`, a table then shows how many mutants the oracle's automaton
+//! accepts for each pair of categories.
 
 mod automaton;
 mod derive;
@@ -154,20 +182,40 @@ impl Mode {
 }
 
 /// The generated corpus, for other commands (`check`, M3).
+/// [`Set::Mutations`] reads the regression corpus from the oracle's
+/// source tree ([`crate::corpus::regress`]) and uses the default seed and
+/// count; [`mutations`] takes others.
 #[allow(dead_code, reason = "for `check` (M3); nothing calls it yet")]
 pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
+    if set == Set::Mutations {
+        return mutations(mutate::SEED, mutate::default_count());
+    }
     let a = Automaton::from_grammar::<Pg18>()?;
     let g = Generator::new(&a)?;
-    Ok(g.generate(set)
-        .sentences
+    Ok(to_records(&a, &g.generate(set).sentences))
+}
+
+/// `count` mutants of the regression corpus, made with `seed`
+/// (`--set mutations --seed N --count N`).
+#[allow(dead_code, reason = "for `check` (M3); nothing calls it yet")]
+pub fn mutations(seed: u64, count: usize) -> Result<Vec<Record>, String> {
+    let a = Automaton::from_grammar::<Pg18>()?;
+    let statements = crate::corpus::regress()?.statements;
+    let m = mutate::generate(&a, &statements, seed, count)?;
+    Ok(to_records(&a, &m.sentences))
+}
+
+#[allow(dead_code, reason = "for `check` (M3); nothing calls it yet")]
+fn to_records(a: &Automaton, sentences: &[Sentence]) -> Vec<Record> {
+    sentences
         .iter()
         .map(|s| Record {
             mode: s.mode,
             accept: s.accept,
-            target: target_text(&a, s.target),
+            target: target_text(a, s.target),
             sql: s.sql.clone(),
         })
-        .collect())
+        .collect()
 }
 
 pub fn run(args: &[String]) -> super::CmdResult {
@@ -175,6 +223,8 @@ pub fn run(args: &[String]) -> super::CmdResult {
     let mut out: Option<String> = None;
     let mut check = false;
     let mut jobs = Pool::default_jobs();
+    let mut seed = None;
+    let mut count = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -183,12 +233,28 @@ pub fn run(args: &[String]) -> super::CmdResult {
                     Some("rules") => Set::Rules,
                     Some("actions") => Set::Actions,
                     Some("depth") => Set::Depth,
+                    Some("mutations") => Set::Mutations,
                     other => {
                         return Err(format!(
-                            "sentences: --set takes rules, actions or depth, not {other:?}"
+                            "sentences: --set takes rules, actions, depth or mutations, \
+                             not {other:?}"
                         ));
                     }
                 }
+            }
+            "--seed" => {
+                seed = Some(
+                    it.next()
+                        .and_then(|n| n.parse::<u64>().ok())
+                        .ok_or("sentences: --seed needs a number")?,
+                );
+            }
+            "--count" => {
+                count = Some(
+                    it.next()
+                        .and_then(|n| n.parse::<usize>().ok())
+                        .ok_or("sentences: --count needs a number")?,
+                );
             }
             "--out" => {
                 out = Some(
@@ -207,20 +273,47 @@ pub fn run(args: &[String]) -> super::CmdResult {
             other => return Err(format!("sentences: unknown argument {other:?}")),
         }
     }
+    if set != Set::Mutations && (seed.is_some() || count.is_some()) {
+        return Err("sentences: --seed and --count go with --set mutations".into());
+    }
 
     let started = Instant::now();
     let a = Automaton::from_grammar::<Pg18>()?;
-    let g = Generator::new(&a)?;
-    let generated = g.generate(set);
-    let sentences = &generated.sentences;
-    let elapsed = started.elapsed();
     // With `--out -` the records go to stdout, so the summary goes to stderr.
     let mut summary = String::new();
-    summarize(&g, set, &generated, &mut summary);
-    let _ = writeln!(summary, "generated in {:.2?}", elapsed);
+    let (sentences, title) = if set == Set::Mutations {
+        let seed = seed.unwrap_or(mutate::SEED);
+        let count = count.unwrap_or_else(mutate::default_count);
+        let corpus = crate::corpus::regress()?;
+        let m = mutate::generate(&a, &corpus.statements, seed, count)?;
+        mutate::summarize(&m, &mut summary);
+        let title = format!(
+            "--set mutations --seed {seed} --count {count}: {} statements of the \
+             {} corpus\n# ({} {}), each with one keyword swapped for another",
+            m.sentences.len(),
+            corpus.name,
+            corpus.tag,
+            corpus.commit
+        );
+        (m.sentences, title)
+    } else {
+        let g = Generator::new(&a)?;
+        let generated = g.generate(set);
+        summarize(&g, set, &generated, &mut summary);
+        let title = format!(
+            "--set {}: {} statements derived from gram.y's automaton\n# ({}, Bison {})",
+            set.name(),
+            generated.sentences.len(),
+            Pg18::SOURCE,
+            Pg18::BISON_VERSION
+        );
+        (generated.sentences, title)
+    };
+    let sentences = &sentences;
+    let _ = writeln!(summary, "generated in {:.2?}", started.elapsed());
 
     if let Some(path) = &out {
-        let text = records(&a, set, sentences);
+        let text = records(&a, &title, set == Set::Mutations, sentences);
         if path == "-" {
             std::io::stdout()
                 .write_all(text.as_bytes())
@@ -246,6 +339,9 @@ pub fn run(args: &[String]) -> super::CmdResult {
     };
     let mut text = String::new();
     let failed = describe(&a, set, sentences, &report, &mut text);
+    if set == Set::Mutations {
+        mutate::results(sentences, &report, &mut text);
+    }
     let _ = writeln!(text, "checked in {:.2?}", started.elapsed());
     if out.as_deref() == Some("-") {
         eprint!("{text}");
@@ -404,8 +500,8 @@ fn describe(
         usize::from(a.nrules()) - 1 - unreduced.len(),
         usize::from(a.nrules()) - 1
     );
-    // The depth set does not aim at coverage.
-    if set != Set::Depth {
+    // The depth set and the mutations do not aim at coverage.
+    if matches!(set, Set::Rules | Set::Actions) {
         for (rule, signature) in unreduced.iter().take(LIST) {
             let _ = writeln!(out, "    not reduced: rule {rule} {signature}");
         }
@@ -496,26 +592,31 @@ fn pin() -> &'static str {
     ""
 }
 
-/// The records, as `--out` writes them (module docs).
-fn records(a: &Automaton, set: Set, sentences: &[Sentence]) -> String {
+/// The records, as `--out` writes them (module docs), after `title`;
+/// with `quote`, the SQL quoted as golden files quote an input.
+fn records(a: &Automaton, title: &str, quote: bool, sentences: &[Sentence]) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
-        "# pg-difftest sentences --set {}: {} statements derived from gram.y's automaton\n\
-         # ({}, Bison {}). Columns: mode, expect, target, sql (tab-separated).",
-        set.name(),
-        sentences.len(),
-        Pg18::SOURCE,
-        Pg18::BISON_VERSION
+        "# pg-difftest sentences {title}.\n\
+         # Columns: mode, expect, target, sql (tab-separated{}).",
+        if quote { "; the sql quoted" } else { "" }
     );
+    let mut quoted = String::new();
     for s in sentences {
+        let sql = if quote {
+            quoted.clear();
+            pg_lexer::dump::write_quoted(&mut quoted, s.sql.as_bytes());
+            &quoted
+        } else {
+            &s.sql
+        };
         let _ = writeln!(
             out,
-            "{}\t{}\t{}\t{}",
+            "{}\t{}\t{}\t{sql}",
             s.mode.name(),
             if s.accept { "accept" } else { "reject" },
             target_text(a, s.target),
-            s.sql
         );
     }
     out
