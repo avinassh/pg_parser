@@ -82,6 +82,9 @@ pub mod slot;
 use pg_ast::{Ast, AstBuffers, ListId, RawStmt};
 use pg_grammar_tables::TokenCode;
 
+use crate::context::Cx;
+use crate::runtime::gram_private;
+
 pub use pg_lexer::{
     BackslashQuote, LexConfig, Notice, PgError, PgResult, Severity, SqlState, TokenSource,
 };
@@ -206,6 +209,8 @@ pub struct Parser {
     stacks: driver::Stacks,
     /// Buffers from the last recycled output, for the next parse.
     spare: AstBuffers,
+    /// The side vectors of gram.y's private structs, kept between parses.
+    private: gram_private::Buffers,
 }
 
 impl Parser {
@@ -214,18 +219,64 @@ impl Parser {
         Parser::default()
     }
 
-    /// `raw_parser(str, mode)`.
+    /// `raw_parser(str, mode)` (parser.c L42-L69): lex, parse and run
+    /// gram.y's actions, returning the statement list.
     ///
-    /// TODO(M3): after NUL truncation, fail with
-    /// `pg_lexer::diag::input_too_long` past `pg_lexer::MAX_INPUT_LEN`
-    /// before copying anything (decision D25). Then take `self.spare` (`std::mem::take`) into
-    /// `Ast::with_buffers(sql, ..)` (after NUL truncation, decision D6), wrap
-    /// it in a `Cx`, build `Lexer` + `Filter` (with the mode token) over
-    /// `sql`, run `driver::parse::<active::Pg18, _, _>` with the action
-    /// reducer, then `seal` the AST and return the stashed `parsetree`. On
-    /// failure, keep the arena's buffers in `self.spare`.
+    /// The text ends at the first NUL, as the C string `raw_parser` gets
+    /// does (decision D6), and text longer than
+    /// [`pg_lexer::MAX_INPUT_LEN`] fails before anything is copied
+    /// (decision D25). The tree's arena reuses the buffers of the last
+    /// output handed to [`Parser::recycle`], and on failure keeps its own
+    /// for the next parse.
     pub fn parse(&mut self, sql: &str, opts: &ParseOptions) -> Result<ParseOutput, ParseFailure> {
-        unimplemented!("M3: Parser::parse")
+        let sql = sql.find('\0').map_or(sql, |i| &sql[..i]);
+        if sql.len() > pg_lexer::MAX_INPUT_LEN {
+            return Err(ParseFailure {
+                error: pg_lexer::diag::input_too_long(sql.len()),
+                notices: Vec::new(),
+            });
+        }
+        let ast = Ast::with_buffers(sql, std::mem::take(&mut self.spare));
+        // `Cx::new` starts with `parsetree = NIL`, which is all of
+        // `parser_init` (gram.y L19724-L19728).
+        let mut reducer = actions::ActionReducer { cx: Cx::new(ast) };
+        std::mem::take(&mut self.private).install(&mut reducer.cx);
+        let lexer = pg_lexer::Lexer::new(sql, opts.lex);
+        let mut tokens = match opts.mode.mode_token() {
+            Some(code) => pg_lexer::Filter::with_mode_token(lexer, code),
+            None => pg_lexer::Filter::new(lexer),
+        };
+        let result = driver::parse::<pg_grammar_tables::active::Pg18, _, _>(
+            &mut self.stacks,
+            &mut tokens,
+            &mut reducer,
+        );
+        let mut cx = reducer.cx;
+        self.private = gram_private::Buffers::take(&mut cx);
+        let error = match result {
+            Ok(()) => match cx.ast.seal() {
+                Ok(()) => {
+                    return Ok(ParseOutput {
+                        ast: cx.ast,
+                        stmts: cx.parsetree,
+                        notices: cx.notices,
+                    });
+                }
+                // The lexer checks every string it makes (pg-lexer, crate
+                // docs, "Encoding"), so this is a bug, not bad input.
+                Err(_) => pg_lexer::diag::error_at(
+                    errors::ERRCODE_INTERNAL_ERROR,
+                    "the parse produced text that is not UTF-8",
+                    None,
+                ),
+            },
+            Err(e) => *e,
+        };
+        self.spare = cx.ast.into_buffers();
+        Err(ParseFailure {
+            error,
+            notices: cx.notices,
+        })
     }
 
     /// Give an output's allocations back for the next [`Parser::parse`].
