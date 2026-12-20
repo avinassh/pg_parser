@@ -45,6 +45,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use pg_grammar_tables::{RuleId, StateId, SymbolKind};
+use pg_lexer::KeywordId;
 use pg_parser::driver::YYMAXDEPTH;
 
 use super::automaton::{Act, Automaton};
@@ -66,6 +67,14 @@ pub enum Target {
     /// Repeat a cycle of the automaton that starts in this state this many
     /// times, close to the depth at which the stack is exhausted.
     Depth(StateId, u32),
+    /// Statement `statement` of the regression corpus, with the keyword
+    /// `from` at byte `at` replaced by `to` (`super::mutate`).
+    Mutation {
+        statement: u32,
+        at: u32,
+        from: KeywordId,
+        to: KeywordId,
+    },
 }
 
 /// One generated statement.
@@ -96,6 +105,10 @@ pub enum Set {
     /// on either side of `YYMAXDEPTH`: the deepest the tables accept, and
     /// one more repetition, which exhausts the stack.
     Depth,
+    /// Statements of the regression corpus with one keyword swapped for
+    /// another. `super::mutate` makes them from the corpus; the
+    /// [`Generator`] has none.
+    Mutations,
 }
 
 impl Set {
@@ -105,6 +118,7 @@ impl Set {
             Set::Rules => "rules",
             Set::Actions => "actions",
             Set::Depth => "depth",
+            Set::Mutations => "mutations",
         }
     }
 }
@@ -229,9 +243,13 @@ impl<'a> Generator<'a> {
         self.a
     }
 
-    /// Generates the set, deterministically, in target order.
+    /// Generates the set, deterministically, in target order. Nothing for
+    /// [`Set::Mutations`], which `super::mutate` makes from the corpus.
     pub fn generate(&self, set: Set) -> Generated {
         let mut out = Generated::default();
+        if set == Set::Mutations {
+            return out;
+        }
         if set == Set::Depth {
             out.sentences = self.depth_sentences();
             return out;

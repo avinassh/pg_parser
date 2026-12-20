@@ -106,6 +106,7 @@
 mod automaton;
 mod derive;
 mod generate;
+mod mutate;
 mod render;
 mod validate;
 
@@ -528,6 +529,16 @@ fn target_text(a: &Automaton, target: Target) -> String {
         Target::Action(state, None) => format!("state {state} default"),
         Target::Variant(v) => format!("variant {v:?}"),
         Target::Depth(state, n) => format!("depth {state} x{n}"),
+        Target::Mutation {
+            statement,
+            at,
+            from,
+            to,
+        } => format!(
+            "mutation {statement}:{at} {}>{}",
+            mutate::keyword_name(from),
+            mutate::keyword_name(to)
+        ),
     }
 }
 
