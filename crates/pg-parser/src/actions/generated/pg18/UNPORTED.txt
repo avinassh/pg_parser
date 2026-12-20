@@ -4,8 +4,3 @@
 # no hand port in crates/pg-parser/src/actions/hand/. Each fails with an
 # error naming its rule when it runs. One line per action:
 # rule, gram.y line, signature, and the translator's reason.
-238	L1857	zone_value: ConstInterval Sconst opt_interval	unsupported `.ival`
-1921	L14304	json_table: JSON_TABLE '(' json_value_expr ',' a_expr json_table_path_name_opt json_passing_clause_opt COLUMNS '(' json_table_column_definition_list ')' json_on_error_clause_opt ')'	unsupported `.type`
-2012	L14867	opt_interval: DAY_P TO interval_second	unsupported assignment target Call("linitial", [Dollar(None, "list")])
-2014	L14880	opt_interval: HOUR_P TO interval_second	unsupported assignment target Call("linitial", [Dollar(None, "list")])
-2015	L14887	opt_interval: MINUTE_P TO interval_second	unsupported assignment target Call("linitial", [Dollar(None, "list")])
