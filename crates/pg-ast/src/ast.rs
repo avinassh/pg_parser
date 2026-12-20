@@ -61,11 +61,18 @@ pub struct AstBuffers {
 impl Ast {
     /// An empty arena for parsing `source` (the NUL-truncated text the
     /// lexer sees; string spans index the arena's copy of it).
+    ///
+    /// # Panics
+    /// If `source` is longer than [`StrHeap::MAX_SOURCE_LEN`] (about
+    /// 1.33 GiB). `Parser::parse` rejects input over 1 GiB first.
     pub fn new(source: &str) -> Self {
         Ast::with_buffers(source, AstBuffers::default())
     }
 
     /// Like [`Ast::new`], reusing the allocations of an earlier `Ast`.
+    ///
+    /// # Panics
+    /// As [`Ast::new`].
     pub fn with_buffers(source: &str, buffers: AstBuffers) -> Self {
         let AstBuffers {
             mut nodes,

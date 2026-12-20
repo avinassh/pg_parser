@@ -2,8 +2,8 @@
 //!
 //! The heap owns one text buffer: a copy of the source, followed by every
 //! string PostgreSQL rewrites (downcased identifiers, decoded escapes, joined
-//! continuation strings) or an action computes (`psprintf`, `pstrdup`,
-//! literals such as `"pg_catalog"`). A [`StrId`] names a span of that buffer
+//! continuation strings) or an action adds (literals such as `"pg_catalog"`,
+//! and `psprintf` results). A [`StrId`] names a span of that buffer
 //! (decision D19). C copies the input too (`scan.l`, `scanner_init`), so the
 //! tree does not borrow the caller's string.
 //!
@@ -14,10 +14,72 @@
 //! and turns it into a `String`, so [`StrHeap::get`] is a plain slice from
 //! then on. Without `unsafe`, a byte buffer could only be read as `&str` by
 //! checking it on every read.
+//!
+//! ## Strings that actions add
+//!
+//! Strings are never changed in place once made (gram.y only replaces a
+//! `char *` field with another string, as `doNegateFloat` does, gram.y
+//! L19178-L19188), so a [`StrId`] can be shared freely:
+//!
+//! | C | Here |
+//! |---|---|
+//! | `"pg_catalog"`, `"int4"`, `"="`, `"analyze"`: a string literal, as in `makeString("pg_catalog")` or `SystemTypeName("int4")` | [`StrHeap::intern`]: stored once per parse, then the same id; never fails |
+//! | `pstrdup(kw)` of a keyword token's text (`ColLabel: unreserved_keyword`) | [`StrHeap::intern`] of the keyword's spelling, a `&'static str` |
+//! | `pstrdup(s)` of a string the tree already holds | the same [`StrId`]: no copy |
+//! | `psprintf("%s.%s", ..)`, `psprintf("$%d", ..)`, `doNegateFloat`'s `psprintf("-%s", ..)` | [`StrHeap::push`] of the formatted text: fails with [`StrHeapFull`] when the heap is full |
+//!
+//! ## Bound
+//!
+//! Offsets and ids are `u32` (decision D19), so the text and the number of
+//! strings must stay within `u32::MAX` (4 GiB, 4 Gi strings). For a source
+//! of `n` bytes the heap divides that room as follows:
+//!
+//! | Part | Bytes | Strings |
+//! |---|---|---|
+//! | the source copy | `n` | 0 |
+//! | the lexer ([`StrHeap::buf_mut`]) and the parser ([`StrHeap::span`]) | at most `2n` | at most `n` |
+//! | constants ([`StrHeap::intern`]) | at most 64 KiB | at most 64 Ki |
+//! | computed strings ([`StrHeap::push`]) | the rest | the rest |
+//!
+//! The lexer's share is a contract on the lexer: a literal's value is never
+//! longer than its token, and only a `U&` literal's value is written twice,
+//! raw and then de-escaped (`str_udeescape`, parser.c L286-L305); the parser
+//! makes at most one span per token, and a token is at least one byte. The
+//! constants' share is about seven times what gram.y can use: its 333
+//! distinct string literals and the 494 keywords take 9,097 bytes in all.
+//!
+//! [`StrHeap::push`] is the only part that can run out. It keeps the shares
+//! of the lexer and of the constants free, so they never fail, and returns
+//! [`StrHeapFull`] instead of passing the bound. The shares fit for any
+//! source up to [`StrHeap::MAX_SOURCE_LEN`] (about 1.33 GiB). Input is at
+//! most 1 GiB (`pg_lexer::MAX_INPUT_LEN`, decision D25), so computed strings
+//! always have at least 1 GiB - 64 KiB, and about 4 GiB for small inputs.
+//!
+//! C has no such bound: it pallocs until memory runs out. Reaching it takes
+//! pathological input. `var_name: var_name '.' ColId` formats the whole name
+//! again at every dot (`psprintf("%s.%s")`, gram.y L1809), so `SET a.a.….a
+//! = 1` with `k` parts makes about `k²` bytes; 65,536 parts, a 131 KB
+//! statement, make 4 GiB, which C allocates as well. pg-parser is to report
+//! [`StrHeapFull`] as PostgreSQL reports a failed `palloc`: SQLSTATE 53200,
+//! "out of memory". UNVERIFIED: whether PostgreSQL fails there, and how,
+//! depends on the memory of the machine it runs on, so such inputs are
+//! outside what the oracle can compare.
 
+use std::collections::HashMap;
+use std::fmt;
+use std::hash::{BuildHasherDefault, Hasher};
 use std::str::Utf8Error;
 
 use crate::ids::StrId;
+
+/// Bytes, and separately strings, kept for [`StrHeap::intern`] (module
+/// docs, "Bound").
+const INTERN_RESERVE: u32 = 1 << 16;
+
+// The source copy, the lexer's `2n` and the constants fit in `u32` offsets
+// for the longest source a heap takes.
+const _: () =
+    assert!(3 * (StrHeap::MAX_SOURCE_LEN as u64) + INTERN_RESERVE as u64 <= u32::MAX as u64);
 
 /// Where one string's bytes are in the heap's text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,60 +122,143 @@ impl Text {
             Text::Sealed(s) => s.into_bytes(),
         }
     }
+
+    fn push_str(&mut self, s: &str) {
+        match self {
+            Text::Open(v) => v.extend_from_slice(s.as_bytes()),
+            Text::Sealed(t) => t.push_str(s),
+        }
+    }
 }
+
+/// FNV-1a, for the map of interned constants. Its keys are the program's
+/// own string literals, never input, so it needs no protection against
+/// chosen collisions, and it is several times faster than the standard
+/// hasher on such short keys.
+struct Fnv(u64);
+
+impl Default for Fnv {
+    fn default() -> Self {
+        Fnv(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Hasher for Fnv {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0 ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+}
+
+/// The interned constants of one parse, by content.
+type Interned = HashMap<&'static str, StrId, BuildHasherDefault<Fnv>>;
 
 /// The allocations of a [`StrHeap`], kept between parses.
 #[derive(Default, Debug)]
 pub struct StrBuffers {
     text: Vec<u8>,
     entries: Vec<Span>,
+    interned: Interned,
 }
+
+/// [`StrHeap::push`] found no room for a string: the parse's strings would
+/// pass the heap's `u32` bound (module docs, "Bound"). Nothing was added.
+///
+/// pg-parser is to turn it into PostgreSQL's error for a failed `palloc`,
+/// SQLSTATE 53200 "out of memory".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StrHeapFull {
+    /// Length in bytes of the string that did not fit.
+    pub requested: usize,
+}
+
+impl fmt::Display for StrHeapFull {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "string heap is full: no room for a string of {} bytes",
+            self.requested
+        )
+    }
+}
+
+impl std::error::Error for StrHeapFull {}
 
 /// The string table of one [`crate::Ast`].
 ///
 /// The lexer writes rewritten token text through [`StrHeap::buf_mut`] (its
 /// `Sink::buf`), and the parser turns each token's span into a [`StrId`]
 /// with [`StrHeap::span`] when it shifts the token, so no token text is
-/// copied twice. `pg-ast` deliberately does not depend on `pg-lexer`.
+/// copied twice. Actions add constants with [`StrHeap::intern`] and
+/// computed strings with [`StrHeap::push`] (module docs). `pg-ast`
+/// deliberately does not depend on `pg-lexer`.
 #[derive(Debug)]
 pub struct StrHeap {
     text: Text,
     /// Length of the source copy at the start of `text`.
     source_len: u32,
     entries: Vec<Span>,
-}
-
-/// Offsets are `u32` (decision D19). Inputs are at most 1 GiB (decision
-/// D25), and lexer rewrites never make a token's text longer, so the source
-/// copy plus token strings stay below 2 GiB.
-///
-/// TODO(M3): strings that actions add (`SystemTypeName`'s "pg_catalog" and
-/// "int4" for a five-byte `::int`) can outgrow the input. Keep such
-/// constants out of the heap, or make overflow an error rather than a panic
-/// (AGENT.md rule 6), before actions write here.
-fn to_u32(n: usize) -> u32 {
-    u32::try_from(n).expect("string heap exceeds u32 offsets")
+    interned: Interned,
+    /// Bytes added by [`StrHeap::intern`], at most `INTERN_RESERVE`.
+    interned_bytes: u32,
+    /// Bytes and strings added by [`StrHeap::push`].
+    pushed_bytes: u32,
+    pushed_strings: u32,
+    /// The bound on the text length and on the number of strings:
+    /// `u32::MAX`, or less in unit tests.
+    limit: u32,
 }
 
 impl StrHeap {
+    /// The longest source a heap takes: the source copy, the lexer's share
+    /// and the constants' share must fit in `u32` offsets together (module
+    /// docs, "Bound"), so `(u32::MAX - 64 KiB) / 3`, about 1.33 GiB. It is
+    /// above `pg_lexer::MAX_INPUT_LEN` (1 GiB - 3), the most `Parser::parse`
+    /// accepts.
+    pub const MAX_SOURCE_LEN: usize = ((u32::MAX - INTERN_RESERVE) / 3) as usize;
+
     /// A heap whose text starts with a copy of `source`.
+    ///
+    /// # Panics
+    /// If `source` is longer than [`StrHeap::MAX_SOURCE_LEN`]. `Parser::parse`
+    /// rejects input over 1 GiB before it builds a heap (decision D25).
     pub fn new(source: &str) -> Self {
         StrHeap::with_buffers(source, StrBuffers::default())
     }
 
     /// Like [`StrHeap::new`], reusing `buffers`' allocations.
+    ///
+    /// # Panics
+    /// As [`StrHeap::new`].
     pub fn with_buffers(source: &str, buffers: StrBuffers) -> Self {
         let StrBuffers {
             mut text,
             mut entries,
+            mut interned,
         } = buffers;
+        assert!(
+            source.len() <= Self::MAX_SOURCE_LEN,
+            "source longer than StrHeap::MAX_SOURCE_LEN"
+        );
+        let source_len = source.len() as u32;
         text.clear();
         text.extend_from_slice(source.as_bytes());
         entries.clear();
+        interned.clear();
         StrHeap {
             text: Text::Open(text),
-            source_len: to_u32(source.len()),
+            source_len,
             entries,
+            interned,
+            interned_bytes: 0,
+            pushed_bytes: 0,
+            pushed_strings: 0,
+            limit: u32::MAX,
         }
     }
 
@@ -122,6 +267,7 @@ impl StrHeap {
         StrBuffers {
             text: self.text.into_bytes(),
             entries: self.entries,
+            interned: self.interned,
         }
     }
 
@@ -140,6 +286,10 @@ impl StrHeap {
     /// The buffer the lexer appends rewritten token text to. Its current
     /// length is where the next `StrSpan::Buffer` starts. Reopens a sealed
     /// heap without copying.
+    ///
+    /// Only the lexer writes here, and in total at most twice the source
+    /// length (module docs, "Bound"); [`StrHeap::push`] keeps that much room
+    /// free for it.
     pub fn buf_mut(&mut self) -> &mut Vec<u8> {
         if let Text::Sealed(_) = self.text {
             self.text = Text::Open(std::mem::take(&mut self.text).into_bytes());
@@ -152,6 +302,13 @@ impl StrHeap {
 
     /// The string at `text[start..start + len]`: a lexer span, whether it
     /// points into the source copy or at bytes the lexer appended.
+    ///
+    /// The parser calls it at most once per token (module docs, "Bound"),
+    /// and [`StrHeap::push`] keeps room for that many strings.
+    ///
+    /// # Panics
+    /// If the heap already holds `u32::MAX` strings, which the bound rules
+    /// out unless the lexer or the parser breaks that contract.
     pub fn span(&mut self, start: u32, len: u32) -> StrId {
         debug_assert!(
             (start as usize + len as usize) <= self.text.bytes().len(),
@@ -161,15 +318,80 @@ impl StrHeap {
         StrId::from_index(self.entries.len() - 1)
     }
 
-    /// Append `s` and return its id (`pstrdup`, `psprintf`, and literals such
-    /// as `makeString("pg_catalog")`).
-    pub fn push(&mut self, s: &str) -> StrId {
-        let start = to_u32(self.text.bytes().len());
-        match &mut self.text {
-            Text::Open(v) => v.extend_from_slice(s.as_bytes()),
-            Text::Sealed(t) => t.push_str(s),
+    /// A string constant of the program (`makeString("pg_catalog")`,
+    /// `SystemTypeName("int4")`, an operator name such as `"="`, a keyword's
+    /// spelling): stored on first use, and the same [`StrId`] on every later
+    /// call with the same text in this parse. Strings are never changed in
+    /// place, so sharing the id is what C's sharing of the literal amounts
+    /// to.
+    ///
+    /// It never fails: the heap keeps 64 KiB, and room for 64 Ki strings,
+    /// for constants (module docs, "Bound"). Pass only the program's own
+    /// literals and keyword spellings, never text derived from the input;
+    /// use [`StrHeap::push`] for that.
+    ///
+    /// # Panics
+    /// If one parse interns more than 64 KiB, or more than 64 Ki strings, of
+    /// distinct constants. gram.y's actions cannot: all of its string
+    /// literals and keywords together take 9,097 bytes.
+    pub fn intern(&mut self, s: &'static str) -> StrId {
+        if let Some(&id) = self.interned.get(s) {
+            return id;
         }
-        self.span(start, to_u32(s.len()))
+        let bytes = u32::try_from(s.len())
+            .ok()
+            .and_then(|n| n.checked_add(self.interned_bytes));
+        match bytes {
+            Some(n) if n <= INTERN_RESERVE && self.interned.len() < INTERN_RESERVE as usize => {
+                self.interned_bytes = n;
+            }
+            _ => panic!("interned constants exceed their 64 KiB reserve"),
+        }
+        let id = self.append(s);
+        self.interned.insert(s, id);
+        id
+    }
+
+    /// Append a string an action computed (`psprintf`, such as
+    /// `var_name`'s `"%s.%s"` and `doNegateFloat`'s `"-%s"`) and return its
+    /// id.
+    ///
+    /// Returns [`StrHeapFull`], adding nothing, if the string does not fit
+    /// in what the bound leaves for computed strings (module docs, "Bound"):
+    /// at least 1 GiB - 64 KiB in all for any input `Parser::parse` accepts.
+    /// It never takes the room kept for the lexer, the parser's spans or
+    /// [`StrHeap::intern`].
+    ///
+    /// `pstrdup` of a string the tree already holds needs no call: reuse its
+    /// [`StrId`].
+    pub fn push(&mut self, s: &str) -> Result<StrId, StrHeapFull> {
+        let full = StrHeapFull { requested: s.len() };
+        let len = u32::try_from(s.len()).map_err(|_| full)?;
+        let (n, reserve) = (u64::from(self.source_len), u64::from(INTERN_RESERVE));
+        // The shares of the source copy (`n`), the lexer (`2n` bytes, `n`
+        // spans) and the constants are kept whole, whatever they have used
+        // so far; only what `push` added before is counted besides.
+        let bytes = 3 * n + reserve + u64::from(self.pushed_bytes) + u64::from(len);
+        let strings = n + reserve + u64::from(self.pushed_strings) + 1;
+        if bytes > u64::from(self.limit) || strings > u64::from(self.limit) {
+            return Err(full);
+        }
+        self.pushed_bytes += len;
+        self.pushed_strings += 1;
+        Ok(self.append(s))
+    }
+
+    /// Append `s` and make it a string. The callers have checked that it
+    /// fits in its share, so the offsets fit in `u32`.
+    fn append(&mut self, s: &str) -> StrId {
+        let start = self.text.bytes().len();
+        self.text.push_str(s);
+        debug_assert!(self.text.bytes().len() <= self.limit as usize);
+        self.entries.push(Span {
+            start: start as u32,
+            len: s.len() as u32,
+        });
+        StrId::from_index(self.entries.len() - 1)
     }
 
     /// The text of `id`.
@@ -195,8 +417,9 @@ impl StrHeap {
     }
 
     /// Check the whole text as UTF-8, once, after a successful parse. Reads
-    /// are O(1) afterwards; [`StrHeap::push`] and [`StrHeap::span`] keep
-    /// working. On error the heap stays open and unchanged.
+    /// are O(1) afterwards; [`StrHeap::intern`], [`StrHeap::push`] and
+    /// [`StrHeap::span`] keep working. On error the heap stays open and
+    /// unchanged.
     pub fn seal(&mut self) -> Result<(), Utf8Error> {
         if let Text::Open(v) = &mut self.text {
             match String::from_utf8(std::mem::take(v)) {
@@ -220,6 +443,12 @@ impl StrHeap {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+
+    /// Lower the bound, so tests can reach it without 4 GiB of text.
+    #[cfg(test)]
+    fn set_limit(&mut self, limit: u32) {
+        self.limit = limit;
+    }
 }
 
 #[cfg(test)]
@@ -233,23 +462,126 @@ mod tests {
         let start = h.buf_mut().len() as u32;
         h.buf_mut().extend_from_slice(b"foo");
         let rewritten = h.span(start, 3);
-        let lit = h.push("pg_catalog");
+        let lit = h.intern("pg_catalog");
+        let computed = h.push("a.b").unwrap();
         assert_eq!(h.get(verbatim), "SELECT");
         assert_eq!(h.get(rewritten), "foo");
         assert_eq!(h.bytes(lit), b"pg_catalog");
+        assert_eq!(h.bytes(computed), b"a.b");
         assert_eq!(h.source(), "SELECT Foo");
         h.seal().unwrap();
         assert_eq!(h.get(rewritten), "foo");
         assert_eq!(h.get(lit), "pg_catalog");
+        assert_eq!(h.get(computed), "a.b");
         assert_eq!(h.source(), "SELECT Foo");
         // Still usable after sealing (turso edits trees, finding A1).
-        let more = h.push("ü");
+        let more = h.push("ü").unwrap();
         assert_eq!(h.get(more), "ü");
+        assert_eq!(h.intern("pg_catalog"), lit);
+        let int4 = h.intern("int4");
+        assert_eq!(h.get(int4), "int4");
         let start = h.buf_mut().len() as u32;
         h.buf_mut().extend_from_slice("é".as_bytes());
         let reopened = h.span(start, 2);
         assert_eq!(h.get(reopened), "é");
-        assert_eq!(h.len(), 5);
+        assert_eq!(h.len(), 7);
+    }
+
+    #[test]
+    fn constants_are_stored_once_per_parse() {
+        let mut h = StrHeap::new("SELECT 1::int");
+        let catalog = h.intern("pg_catalog");
+        let int4 = h.intern("int4");
+        let text_len = h.buf_mut().len();
+        for _ in 0..1000 {
+            assert_eq!(h.intern("pg_catalog"), catalog);
+            assert_eq!(h.intern("int4"), int4);
+        }
+        assert_eq!(h.len(), 2);
+        assert_eq!(h.buf_mut().len(), text_len);
+        // By content, not by address.
+        let owned = String::from("int4");
+        let leaked: &'static str = Box::leak(owned.into_boxed_str());
+        assert_eq!(h.intern(leaked), int4);
+        // `pstrdup` of a constant is the constant; `push` copies.
+        let copy = h.push("int4").unwrap();
+        assert_ne!(copy, int4);
+        assert_eq!(h.get(copy), h.get(int4));
+        // A new parse starts a new table.
+        let mut h = StrHeap::with_buffers("SELECT 2", h.into_buffers());
+        assert!(h.is_empty());
+        let int4_again = h.intern("int4");
+        assert_eq!(h.get(int4_again), "int4");
+        assert_eq!(h.len(), 1);
+    }
+
+    /// What `push` may use: the limit, less the source copy, the lexer's
+    /// `2n` and the constants' reserve.
+    fn room(h: &StrHeap) -> u32 {
+        h.limit - 3 * h.source_len - INTERN_RESERVE
+    }
+
+    #[test]
+    fn push_fails_cleanly_when_full_and_keeps_the_reserves() {
+        let mut h = StrHeap::new("SELECT 'x'");
+        h.set_limit(3 * 10 + INTERN_RESERVE + 8);
+        assert_eq!(room(&h), 8);
+        let a = h.push("12345").unwrap();
+        let before = (h.len(), h.buf_mut().len());
+        let err = h.push("6789").unwrap_err();
+        assert_eq!(err, StrHeapFull { requested: 4 });
+        assert_eq!(
+            err.to_string(),
+            "string heap is full: no room for a string of 4 bytes"
+        );
+        assert_eq!((h.len(), h.buf_mut().len()), before);
+        // Exactly full is fine.
+        let b = h.push("678").unwrap();
+        assert!(h.push("9").is_err());
+        assert!(h.push("").is_ok());
+        assert_eq!((h.get(a), h.get(b)), ("12345", "678"));
+        // The lexer's share is untouched: it may still add `2n` bytes and
+        // `n` spans.
+        let start = h.buf_mut().len() as u32;
+        h.buf_mut().extend_from_slice(&[b'x'; 20]);
+        for i in 0..10 {
+            h.span(start + i, 1);
+        }
+        // So is the constants' share, all 64 KiB of it.
+        let c = h.intern("pg_catalog");
+        assert_eq!(h.get(c), "pg_catalog");
+        for i in 0..63 {
+            h.intern(Box::leak(format!("{i:0>1024}").into_boxed_str()));
+        }
+        h.intern(Box::leak("k".repeat(1024 - 10).into_boxed_str()));
+        // Every share is used up, and the text is exactly at the bound.
+        assert_eq!(h.buf_mut().len(), h.limit as usize);
+        assert_eq!(h.len(), 3 + 10 + 65);
+        assert!(h.push("").is_ok());
+        assert!(h.push("z").is_err());
+    }
+
+    #[test]
+    fn push_counts_strings_as_well_as_bytes() {
+        let mut h = StrHeap::new("x");
+        // Strings: the parser's one span per byte, the constants' reserve,
+        // and three strings of our own.
+        h.set_limit(1 + INTERN_RESERVE + 3);
+        for _ in 0..3 {
+            h.push("").unwrap();
+        }
+        assert_eq!(h.push(""), Err(StrHeapFull { requested: 0 }));
+        assert_eq!(h.len(), 3);
+    }
+
+    #[test]
+    #[should_panic(expected = "interned constants exceed their 64 KiB reserve")]
+    fn interning_more_than_the_reserve_is_a_program_bug() {
+        let mut h = StrHeap::new("");
+        for i in 0..=64 {
+            // Distinct 1 KiB constants, 65 KiB in all.
+            h.intern(Box::leak(format!("{i:0>1024}").into_boxed_str()));
+        }
     }
 
     #[test]
@@ -263,19 +595,32 @@ mod tests {
     #[test]
     fn buffers_are_reused() {
         let mut h = StrHeap::new("SELECT 1");
-        for _ in 0..100 {
-            h.push("some text");
+        for i in 0..100 {
+            h.push("some text").unwrap();
+            h.intern(["a", "b", "c"][i % 3]);
         }
         h.seal().unwrap();
         let b = h.into_buffers();
-        let caps = (b.text.capacity(), b.entries.capacity());
+        let caps = (
+            b.text.capacity(),
+            b.entries.capacity(),
+            b.interned.capacity(),
+        );
         let mut h = StrHeap::with_buffers("SELECT 2", b);
         assert_eq!(h.source(), "SELECT 2");
         assert!(h.is_empty());
-        for _ in 0..100 {
-            h.push("some text");
+        for i in 0..100 {
+            h.push("some text").unwrap();
+            h.intern(["a", "b", "c"][i % 3]);
         }
         let b = h.into_buffers();
-        assert_eq!((b.text.capacity(), b.entries.capacity()), caps);
+        assert_eq!(
+            (
+                b.text.capacity(),
+                b.entries.capacity(),
+                b.interned.capacity()
+            ),
+            caps
+        );
     }
 }
