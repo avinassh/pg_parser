@@ -124,10 +124,9 @@ impl PgError {
 /// same input reports "invalid Unicode escape".) Token starts are always on a
 /// boundary, so in practice only positions computed by arithmetic trigger
 /// this, such as `str_udeescape`'s (parser.c L409-L410, L524), which counts
-/// offsets in the de-quoted string. UNVERIFIED against vanilla PostgreSQL:
-/// the probe (libpg_query 18.6) shows it, and mbutils.c at the pin has the
-/// same code, but elog.c's handling of an error raised while another is being
-/// built is not vendored. Confirm with the oracle (M1).
+/// offsets in the de-quoted string. Confirmed against vanilla PostgreSQL
+/// with `pg-oracle`, which links elog.c: an error raised while another is
+/// being finished replaces it (`crates/pg-oracle/tests/messages.rs`).
 pub fn errposition(source: &str, location: i32) -> Result<Option<u32>, PgError> {
     let Ok(position) = u32::try_from(location) else {
         return Ok(None);
@@ -156,8 +155,9 @@ pub fn errposition(source: &str, location: i32) -> Result<Option<u32>, PgError> 
 /// `elog(ERROR, "invalid memory alloc request size %zu", size)`: SQLSTATE
 /// XX000, no cursor.
 ///
-/// UNVERIFIED: mcxt.c is not vendored, so the text is from PostgreSQL's
-/// source as remembered. Confirm it with the oracle and a 1 GiB input (M1).
+/// Confirmed against vanilla PostgreSQL with `pg-oracle` and a 1 GiB input
+/// (decision D25; `MemoryContextSizeFailure`, mcxt.c L1178-L1181 at the
+/// pin).
 pub fn input_too_long(len: usize) -> PgError {
     error_at(
         SqlState::INTERNAL_ERROR,
@@ -311,8 +311,8 @@ mod tests {
         assert_eq!(err.cursor("SELEC 1"), 1);
     }
 
-    /// Our own wiring of D25; the message text itself is UNVERIFIED (see
-    /// [`input_too_long`]).
+    /// Decision D25. The oracle gave this exact error for an input of
+    /// `MAX_INPUT_LEN + 1` bytes (see [`input_too_long`]).
     #[test]
     fn input_too_long_reports_the_allocation_size() {
         let err = input_too_long(crate::MAX_INPUT_LEN + 1);
