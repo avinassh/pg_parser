@@ -882,6 +882,7 @@ mod compare;
 pub(crate) mod inputs;
 mod known;
 pub(crate) mod ours;
+mod report;
 
 /// `check --level L0|L1|L2|L3`: full comparison against a baseline.
 // Skeleton allowance. TODO(M3): remove once `check` is written.
