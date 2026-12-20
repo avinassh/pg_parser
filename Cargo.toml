@@ -39,8 +39,9 @@ pg-psql-split = { path = "crates/pg-psql-split" }
 alloc-count = { path = "crates/alloc-count" }
 # Third-party crates: add them here first, then reference with `{ workspace = true }`.
 # The skeleton has none, so `cargo check` works offline. Expected additions:
-#   memchr (pg-lexer, M2), cc (pg-oracle build script, M1),
-#   serde + serde_json (pg-difftest baselines, M1). See AGENT.md "Dependencies".
+#   memchr (pg-lexer, M2), serde + serde_json (pg-difftest baselines, M1).
+#   pg-oracle's build script needs no `cc` crate (decision D27). See AGENT.md
+#   "Dependencies".
 
 [workspace.lints.rust]
 # The parser is safe Rust. Only pg-oracle (C FFI) and the dev-only alloc-count
