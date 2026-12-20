@@ -6,9 +6,9 @@
 //!
 //! | Command | Milestone | What it does |
 //! |---|---|---|
-//! | `corpus` | M1 | split psql scripts (`pg-psql-split`) into a frozen corpus, keyed by git blob id |
-//! | `baseline` | M1 | run `pg-oracle` over a corpus and store the L0-L3 outcome per statement in `baselines/` |
-//! | `recognizer-check` | M1 | `Parser::recognize` vs the oracle's action-free parser, on the oracle's own tokens and then on ours |
+//! | `corpus` | M1 | split psql scripts (`pg-psql-split`) into a frozen corpus, keyed by git blob id; a manifest in `corpus/` pins it |
+//! | `baseline` | M1 | run `pg-oracle` over a corpus and record the L0-L3 outcome per statement; a summary in `baselines/` pins it |
+//! | `recognizer-check` | M1 | `Parser::recognize` vs the oracle's action-free parser, on the oracle's own tokens; then on ours (M2) |
 //! | `golden` | M1 | check the golden files of `pg-lexer` and `pg-parser` against the oracle, or write their expected lines from it (`--write`) |
 //! | `lexcheck` | M2 | token streams of `pg-lexer` vs the oracle (`core_yylex` and `base_yylex`) |
 //! | `check` | M3/M4 | full parse vs baseline at levels L0-L3 (`--level`), honouring `known-differences.tsv` |
@@ -17,16 +17,19 @@
 //! | `bench` | M5 | same-run ratio against the C parser: rotated order, report median and p25-p75 |
 //! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, depth limits) with a real server built from the same commit; not written yet |
 //!
-//! Every command but `golden` and `lexcheck` is a stub today; the milestone
-//! column says when each is written. Commands that run the oracle need the
-//! `oracle` feature: `cargo run -p pg-difftest --features oracle --
-//! <command>`.
+//! `corpus`, `baseline`, `recognizer-check`, `golden` and `lexcheck` are
+//! written; the others are stubs, and the milestone column says when each
+//! is written. Commands that run the oracle need the `oracle` feature:
+//! `cargo run -p pg-difftest --features oracle -- <command>`.
 //!
-//! The oracle runs in a pool of subprocesses, so a crash inside PostgreSQL
-//! (deep input on an unguarded path, for instance) is reported as "not
-//! comparable" for that statement instead of ending the run (decision D22).
-//! TODO(M1): the subprocess pool, shared by `baseline`, `lexcheck` and
-//! `check`.
+//! The oracle runs in a pool of subprocesses ([`pool`]), so a crash inside
+//! PostgreSQL (deep input on an unguarded path, for instance) is reported as
+//! "not comparable" for that statement instead of ending the run (decision
+//! D22). Each worker is this same binary, started with the hidden command
+//! `oracle-worker`. `baseline` and `recognizer-check` run on the pool;
+//! `check` (M3) will too.
+//! TODO(M1): `lexcheck` still calls the oracle in this process, where a
+//! crash ends its run; move it onto the pool (`pool::Oracle::lex`).
 //! TODO(M4): `server-check` (decision D22).
 //!
 //! Exit status 0 means "no new differences". Every difference prints the
