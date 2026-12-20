@@ -129,7 +129,6 @@ root `Cargo.toml` and records it here. Expected:
 
 | Crate | Dependency | Milestone | For |
 |---|---|---|---|
-| pg-lexer | `memchr` | M2 | NUL truncation, skipping string and comment bodies |
 | pg-difftest | `serde`, `serde_json` | M1 | baselines |
 | fuzz (outside the workspace) | `libfuzzer-sys` | M2 | fuzz targets |
 
@@ -137,7 +136,8 @@ The parser crates themselves (`pg-grammar-tables`, `pg-lexer`, `pg-ast`,
 `pg-parser`) should stay dependency-free or nearly so: they ship inside turso.
 
 The table first listed `cc` for pg-oracle's build script. It needs none:
-the script drives PostgreSQL's own make and compiler (D27).
+the script drives PostgreSQL's own make and compiler (D27). It also listed
+`memchr` for pg-lexer, which does not use it either (D30).
 
 ## D11. Rust names follow pg_query.rs's protobuf naming
 
@@ -454,9 +454,9 @@ N = length + 2, no cursor (`pg_lexer::diag::input_too_long`). The limit is
 `MaxAllocSize` (1 GiB - 1).
 
 `driver::parse` checks this itself, so the recognizer and the full parser
-both get it. TODO(M2): the lexer returns the same error from its first
-`next_token`. TODO(M3): `Parser::parse` checks before copying the source
-into the arena.
+both get it. The lexer returns the same error from its first `next_token`
+(`Lexer::next_token`). TODO(M3): `Parser::parse` checks before copying the
+source into the arena.
 
 **Why.** Both reviews found that no input size was defined (self 8, m7).
 Token offsets are `u32` and locations `i32` (D12), so past 2 GiB locations
@@ -558,7 +558,8 @@ all of these except D25's, which was run once by hand.
 * `raw_parser` accepts a tree too deep for `outNode`'s `check_stack_depth`,
   so level L2 must report it as not comparable (open question 6).
 * Every claim in `crates/pg-lexer/tests/spec_lexer.rs` holds, and so does
-  D25's error for oversized input (with a 1 GiB input).
+  D25's error for oversized input (with a 1 GiB input). Those claims are
+  golden lines now (D32).
 
 It also showed that `exprLocation`'s missing stack check (D21) aborts the
 oracle itself: 2,500,000 levels overflow its 64 MiB thread. So `pg-difftest`
@@ -685,3 +686,95 @@ bytes is faster.
 * `equal()`'s semantics are what callers comparing expressions want, both
   turso and tests that build the same tree at other offsets.
 * `equal_exact` is what round-trip tests want.
+
+## D30. The lexer has no dependencies; plain loops instead of `memchr`
+
+**Decision.** `pg-lexer` depends on `pg-grammar-tables` only.
+
+* Where a scan.l rule consumes a run of bytes, the port loops over the
+  bytes and classifies each one with a single 256-entry table
+  (`classes.rs`). That covers whitespace, comment bodies, quoted strings,
+  dollar-quoted bodies, identifiers and operator runs. D10's table and the
+  design's lexer section had planned `memchr` for this.
+* NUL truncation is a plain `position` over the bytes, once per input.
+* D10's `memchr` row is dropped.
+
+**Why.**
+* The parser crates ship inside turso and should stay dependency-free
+  (rule 8, D10).
+* The loops are what scan.l's rules say, which made each one easy to check
+  against the C, and `pg-difftest lexcheck` then confirmed them.
+* Whether `memchr` or SIMD would pay off is a speed question, and there are
+  no numbers for it yet. Open question 9 and M5 measure the lexer against
+  flex; only a measurement reopens this.
+
+## D31. `gen-keywords` reproduces PostgreSQL's perfect hash; a keyword is its kwlist.h index
+
+**Decision.** `cargo xtask gen-keywords --pg 18` reads the vendored
+`kwlist.h` as `gen_keywordlist.pl` does. It writes
+`crates/pg-lexer/src/generated/pg18/keywords.rs`, which holds:
+
+* the 494 entries in file order, each with its name, its `tok::` code from
+  the generated grammar tables, its category and its bare-label flag;
+* the hash that `src/tools/PerfectHash.pm` computes for `ScanKeywords`,
+  ported with the Perl's own search order. For PostgreSQL 18 that is seeds
+  0 and 0, multipliers 257 and 17, and an `int16` table of 989 entries,
+  exactly what the build's `kwlist_d.h` holds.
+
+`keywords::lookup` is `ScanKeywordLookup` (kwlookup.c):
+
+1. Reject lengths over the longest keyword.
+2. Hash with ASCII case folding.
+3. Compare after folding A-Z only.
+
+`KeywordId` is the index into `kwlist.h`, as the C lookup returns it. The
+filter's `_LA` rewrites keep the keyword's id.
+
+pg-lexer's test `generated_hash_equals_kwlist_d_h` compares the generated
+table with the `kwlist_d.h` of the oracle's PostgreSQL build; without that
+build it prints a note and passes. `check-fresh` regenerates the file.
+
+**Why.**
+* Exactness first: the same function and table give the same answer for
+  every string, keyword or not, so no case can differ from C.
+* The research measured PostgreSQL's hash as the fastest of the options
+  tried (design, "Keywords").
+* A pin bump (M7) regenerates the table from the new `kwlist.h`, with
+  nothing chosen by hand.
+
+## D32. Lexer golden lines carry NOTICEs, WARNINGs and settings
+
+**Decision.**
+
+* **What a line holds.** A line of the token-dump format
+  (`pg_lexer::dump`) is, in order:
+  1. the tokens;
+  2. `EOF@n..n`, or the ERROR that ends the stream;
+  3. every NOTICE and WARNING the run raised, in the order PostgreSQL
+     raised them. Each is written like the error:
+     `WARNING 22P06 "<message>" cursor=<n>[ detail=..][ hint=..]`.
+* **Settings.** After the input, an `INPUT` line may name the three
+  settings the scanner reads, with PostgreSQL's spellings:
+  * `standard_conforming_strings=on|off`;
+  * `backslash_quote=on|off|safe_encoding`;
+  * `escape_string_warning=on|off`.
+
+  `dump::read_input` and `dump::write_input` handle them.
+* **NUL.** Inputs may contain a NUL (`\x00`), where both sides stop
+  reading (D6).
+* **Writing expected lines.** `pg-difftest golden` passes the settings to
+  the oracle and writes the messages. `parse.txt` may not name settings
+  until `pg-parser`'s golden test reads them.
+
+`tests/spec_lexer.rs` held these cases as hand-written assertions. It is
+gone: each of its claims is now a golden line the oracle wrote.
+
+**Why.**
+* Expected results should come from PostgreSQL, not from hand-written
+  assertions (rule 2).
+* The oracle reports messages per run, not per token (`pg_oracle::LexRun`),
+  so the format does not interleave them with tokens.
+* The order of the messages among themselves is kept, and that order is
+  what shows the filter's lookahead. After `U&"<64 a>"` the filter lexes the
+  next identifier, and that identifier's truncation NOTICE comes before the
+  one for the `U&` identifier (`base_yylex_filter_cases.txt`).
