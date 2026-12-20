@@ -1111,9 +1111,10 @@ the protocol (then it is killed), the statement is "not comparable", with
 the reason ("was killed by signal 6 (SIGABRT)") and the tail of the
 worker's stderr, and the next request starts a new worker. `Pool::map`
 gives statements to workers in order and returns the results in the
-statements' order, so output does not depend on N. `baseline` and
-`recognizer-check` run on the pool and `check` (M3) will; `lexcheck`
-still calls the oracle in process (TODO(M1)).
+statements' order, so output does not depend on N. `baseline`,
+`recognizer-check`, `lexcheck` and `sentences --check` run on the pool
+and `check` (M3) will. `lexcheck` sends many calls in one request
+(decision D45).
 
 **Why.** A crash needs process isolation, and one statement per request
 limits it to that statement. Using the same binary leaves nothing else to
@@ -1127,6 +1128,12 @@ job: the worker aborts (SIGABRT from Rust's stack overflow handler, since
 `exprLocation` recurses without a stack check), the statement is not
 comparable, and the next statement is accepted by a new worker, in about
 1.2 s.
+
+`tests/lexcheck.rs` shows the same for `lexcheck`, with the hook
+`PG_DIFFTEST_WORKER_ABORT_ON` (a worker that finds this exact SQL in a
+request aborts, as a crash inside PostgreSQL would): of a three-line
+file checked whole and line by line, the one input is not comparable
+and the other three are compared (4 inputs, 18 runs, 156 tokens).
 
 ## D39. `recognizer-check` replays the oracle's filtered tokens
 
@@ -1174,9 +1181,14 @@ The automaton rejects 311 corpus statements where `raw_parser` rejects
 with 42601, such as "cannot use multiple ORDER BY clauses with WITHIN
 GROUP"), which no recognizer runs.
 
-**Left.** TODO(M2) in `check.rs`: replay `pg_lexer::Filter`'s tokens as
-well ("then on ours"). A throwaway run that did so found no difference on
-all 52,397 inputs.
+**Our tokens too.** Each input then runs a second time through
+`Parser::recognize`, on `pg_lexer::Filter` over `pg_lexer::Lexer` with
+the input's settings, and that verdict is compared with the oracle's
+recognizer the same way. The table has a column for each, and a
+difference in either fails the run. On all 52,397 inputs neither
+differs (about 0.5 s more in a release build). A difference on our
+tokens alone points at the lexer; one on both, at the driver or the
+tables.
 
 ## D40. pg-difftest reads and writes JSON and computes digests itself
 
@@ -1224,9 +1236,12 @@ requires, per statement: the oracle's filtered tokens equal the intended
 ones; the oracle's recognizer (default mode) gives the tables' verdict;
 our driver, fed the oracle's tokens, gives the oracle's verdict, reduces
 what the replay reduced, and where both reject writes the same golden
-error line as the recognizer. Errors that raw_parser's actions raise for
-valid input are counted by message, not failures. The oracle runs on the
-subprocess pool (D22, D38).
+error line as the recognizer. The driver then runs again on `pg_lexer`'s
+tokens for the same text, the mode token first, and must do the same
+(verdict, reductions, error line); on all three sets it does, for about
+3 s of CPU more on the actions set. Errors that raw_parser's actions
+raise for valid input are counted by message, not failures. The oracle
+runs on the subprocess pool (D22, D38).
 
 **Why.** The parser *is* the automaton, so the automaton is the best
 generator: it reaches every rule and every action, which no corpus does,
@@ -1329,3 +1344,71 @@ parsing again on recycled buffers.
 **Why.** The comparison needs only the oracle and pg-node-text, so
 whoever changes an action sees a difference in seconds, before the
 corpus run.
+
+## D45. `lexcheck` sends its inputs to the pool in batches
+
+**Decision.** `lexcheck` runs on the oracle pool (D22, D38). A request
+op 5, "lex each", carries many `(level, settings, sql)` calls and the
+reply holds a `LexRun` for each, in order. `lexcheck` groups inputs into
+batches of at most 64 inputs or 64 KiB of text, each input with all its
+runs (2 levels, times 7 settings if it holds a quote); `Pool::map` gives
+batches to workers and returns findings in batch order, so the output is
+the same for any `--jobs`. If the process dies during a batch, the batch
+is sent again one call per request (`Oracle::lex`), so that only the
+input that crashed it is "not comparable", printed as `NOT COMPARABLE
+core_yylex|base_yylex: <reason>` with its `INPUT` line. A not comparable
+input is counted, and does not fail the run.
+
+**Why.** The CI subset has 6,008,338 runs, mostly of inputs a few bytes
+long, so a request per run would pay a round trip to the worker millions
+of times; a batch pays it once per 64 inputs. With 4 workers the CI
+subset fell from 144-167 s (in process, where every call goes to the one
+oracle thread) to 16-27 s, and the full run from 212-380 s to 36-62 s,
+on a 4-CPU machine (the spread is the machine's load). Falling back to
+single calls after a crash costs nothing when nothing crashes, and keeps
+D22's promise per input.
+
+## D46. Corpus mutations: one keyword swapped, seeded, generated when needed
+
+**Decision.** `sentences --set mutations` makes statements from the
+regression corpus (D36): each is a source statement with one keyword
+token replaced by another keyword (docs/design.md, "Corpora, generators
+and coverage counters"). Sources are statements under the default
+settings that `pg_lexer` lexes and filters without an error, with no
+character the grammar has no token for, and that the tables accept;
+every keyword token of a source is a site. A seeded SplitMix64 picks
+mutant `i`: category `from = i mod 4`; the keyword put in, `to`, is the
+next of all keywords, dealt one category at a time with each category's
+list shuffled; the keyword replaced is the next of `from`'s keywords
+that have a site (shuffled, in turn), never `to`; the site is a random
+one of it. The default count is four per keyword (1,976 for PG 18), so
+every keyword is put once where a keyword of each category stood, and
+every keyword that the corpus holds is replaced at least once; the first
+16 mutants cover the 16 category pairs, and from `--count 16` on, a pair
+without a mutant is an error. A mutant is kept only if `pg_lexer::Lexer`
+gives the source's tokens with the one replaced and the filter accepts
+it. Its intended tokens are `pg_lexer::Filter`'s, its verdict the
+tables', and it is a `Sentence` like the automaton-derived ones, with
+target `mutation N:B old>new`, so `--check` runs it through the same
+steps (D41). The mutants are generated when needed, not checked in: they
+are a function of the corpus (pinned by its manifest), kwlist.h, the
+seed and the count.
+
+**Why.** The automaton-derived sentences put each keyword only where a
+rule names it. A keyword's category decides where it may stand for a
+name (gram.y L17632-L17660), so swapping keywords across categories
+tests exactly the positions where reserved-ness matters, in realistic
+statements: `select left from t` fails at `from` (oracle: cursor 13)
+because a type_func_name keyword may not be a column. Accepted sources
+mean that whatever fails in a mutant, the swap did it. Results with the
+defaults: the oracle lexes all 1,976 as intended; its automaton accepts
+442 and rejects 1,534; our driver's error equals the recognizer's for all
+1,534, and on `pg_lexer`'s tokens it agrees on all 1,976; raw_parser's
+actions reject 2 of the accepted ones. Throwaway runs with seed 1 (20,000
+mutants) and seed 2 (198,062) found no difference either.
+
+**Consequences.** `sentences::corpus(Set::Mutations)` gives them to
+`check` with the defaults, and `sentences::mutations(seed, count)` with
+others; it needs the oracle's source tree in the cache (for the corpus).
+Only keywords move; other tokens (operators, literals) could be mutated
+the same way later.
