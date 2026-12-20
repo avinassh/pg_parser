@@ -76,11 +76,25 @@ jobs:
       - run: cargo test -p pg-grammar-tables
       - run: cargo test -p pg-parser --test driver_vs_yacc
 
-  # TODO(M1): oracle. Build PostgreSQL at the pin with
-  # crates/pg-oracle/scripts/build-pg.sh (needs bison 3.8.2 and flex), caching
-  # $TURSO_PG_PARSER_CACHE keyed by pins.tsv; then run
-  # `cargo test -p pg-oracle --features oracle` and
-  # `cargo run -p pg-difftest -- recognizer-check`.
+  oracle:
+    # Vanilla PostgreSQL at the pin, built and linked by pg-oracle's build.rs
+    # (decision D27): the oracle's own tests, then every golden file against
+    # it (`pg-difftest golden`). The PostgreSQL build is cached per pin and
+    # build script; a cold build takes about two minutes.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bison flex
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      - run: cargo test -p pg-oracle --features oracle
+      - run: cargo test -p pg-difftest --features oracle
+      # TODO(M1): `cargo run -p pg-difftest --features oracle --
+      # recognizer-check` on the corpus, once both exist.
 
   # TODO(M2): `pg-difftest lexcheck` against the oracle, and a short fuzz
   # smoke run of each target in fuzz/ (nightly, cargo-fuzz).
