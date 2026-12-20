@@ -411,6 +411,18 @@ impl StrHeap {
         s.unwrap_or_default()
     }
 
+    /// The text of `id`, or `None` if this heap has no string `id` (an id
+    /// from another heap) or its bytes are not UTF-8; [`StrHeap::get`]
+    /// otherwise. The view reads strings through this, so that it never
+    /// panics.
+    pub(crate) fn try_get(&self, id: StrId) -> Option<&str> {
+        let range = self.entries.get(id.index())?.range();
+        match &self.text {
+            Text::Sealed(s) => s.get(range),
+            Text::Open(v) => std::str::from_utf8(v.get(range)?).ok(),
+        }
+    }
+
     /// The bytes of `id`, in either state, without a UTF-8 check.
     pub fn bytes(&self, id: StrId) -> &[u8] {
         &self.text.bytes()[self.entries[id.index()].range()]

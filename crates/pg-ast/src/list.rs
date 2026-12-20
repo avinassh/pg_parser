@@ -243,6 +243,20 @@ impl ListPool {
         &self.items[self.range(list)]
     }
 
+    /// The elements of `list`, empty for NIL, or `None` if this pool has no
+    /// list `list` (an id from another pool). The view reads lists through
+    /// this, so that it never panics.
+    pub(crate) fn try_items(&self, list: ListId) -> Option<&[Option<NodeId>]> {
+        match Self::header_index(list) {
+            None => Some(&[]),
+            Some(i) => {
+                let h = self.headers.get(i)?;
+                self.items
+                    .get(h.start as usize..h.start as usize + h.len as usize)
+            }
+        }
+    }
+
     /// `list_nth(list, n)` (`linitial` is n = 0, `lsecond` n = 1): the
     /// element, `None` if it is NULL.
     ///
