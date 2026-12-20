@@ -35,3 +35,20 @@ One JSON object per line, in corpus order:
 | `error` | reject | `severity`, `sqlstate`, `message`, `cursor`, `detail`, `hint` (L1) |
 | `notices` | if any | the NOTICEs and WARNINGs in order, shaped like `error` |
 | `reason` | not_comparable | how the oracle's process ended, such as `was killed by signal 6 (SIGABRT)` (decision D22) |
+
+## Coverage
+
+`coverage.txt` is not an oracle baseline: it records which of gram.y's
+rules `Parser::parse` does not reduce on the default inputs of
+`pg-difftest coverage` (the golden inputs, `inputs/recognizer.txt`, the
+regression corpus and the automaton's sentence for every rule), one
+`not_reduced` line per rule, by signature, under the pin and the counts.
+
+```bash
+cargo run --release -p pg-difftest --features coverage -- coverage
+```
+
+fails if any rule that the file does not list is not reduced, so a rule
+that was reduced once stays reduced; `--write` rewrites the file, and the
+commit has to say why a rule joins the list.
+`crates/pg-difftest/src/coverage.rs` describes the command.
