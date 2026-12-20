@@ -1,94 +1,19 @@
 //! PostgreSQL 18 node types (pin: `REL_18_7`, see `/pins.tsv`).
 //!
-//! # PLACEHOLDER(M3)
-//!
-//! Until `cargo xtask gen-ast --pg 18` exists, this module holds only the
-//! hand-written value nodes, so the parser and the text writer can be written
-//! against the real API. The generator will replace it with
-//!
-//! ```ignore
-//! include!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated/pg18/enums.rs"));
-//! include!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated/pg18/nodes.rs"));
-//! include!(concat!(env!("CARGO_MANIFEST_DIR"), "/generated/pg18/node_enum.rs"));
-//! ```
-//!
-//! keeping exactly the shape below: one `Node` variant per node type, named
-//! like the struct (the value node `PgString` is variant `String`), a fieldless
-//! `NodeTag` in the same order, a `NodeKind` impl per struct, and
-//! [`BigNodes`] with one side vector per large type (decision D19).
-//!
-//! The generator also has to emit these files as modules (`#[path]`), not
-//! `include!`: rustc rejects inner attributes in an `include!`d file, as
-//! pg-grammar-tables found (`generated/pg18/README.md` there).
+//! `cargo xtask gen-ast --pg 18` writes them into `generated/pg18/`, whose
+//! README describes each file; this module declares those files and holds
+//! the two macros through which `node_enum.rs` implements
+//! [`NodeKind`](crate::NodeKind).
+//! The files are modules (`#[path]`) rather than `include!`s, because rustc
+//! rejects inner attributes in an `include!`d file (pg-grammar-tables found
+//! that out; `generated/pg18/README.md` there).
 
-use crate::ast::NodeKind;
-use crate::values::{AConst, BitString, Boolean, Float, Integer, PgString};
-
-/// Side vectors for the node types too large to store inline in [`Node`]
-/// (fields over 32 bytes; decision D19). Their `Node` variants hold a `u32`
-/// index into the matching vector here.
-///
-/// TODO(M3): generated, for example
-/// `pub(crate) select_stmt: Vec<SelectStmt>` with variant
-/// `Node::SelectStmt(u32)`. The 32-byte threshold is a starting point;
-/// tune it in M5 with `size_of::<Node>()` and the benchmark. None of the
-/// value nodes below is large, so this placeholder is empty.
-#[derive(Clone, Debug, Default)]
-pub struct BigNodes {}
-
-impl BigNodes {
-    /// Forget every stored node, keeping the allocations.
-    pub fn clear(&mut self) {}
-}
-
-/// Every node type of a raw parse tree.
-///
-/// TODO(M3): generated; about 215 variants (`SelectStmt`, `AExpr`,
-/// `ColumnRef`, `RangeVar`, `RawStmt`, ...).
-#[derive(Clone, Debug, PartialEq)]
-pub enum Node {
-    Integer(Integer),
-    Float(Float),
-    Boolean(Boolean),
-    String(PgString),
-    BitString(BitString),
-    AConst(AConst),
-}
-
-/// `NodeTag` without payload, for `IsA` checks and dispatch.
-///
-/// The numbering is ours, not C's `nodetags.h` (nothing observable depends
-/// on it). TODO(M3): generated in the same order as [`Node`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u16)]
-pub enum NodeTag {
-    Integer,
-    Float,
-    Boolean,
-    String,
-    BitString,
-    AConst,
-}
-
-impl Node {
-    /// `nodeTag(node)`.
-    pub fn tag(&self) -> NodeTag {
-        match self {
-            Node::Integer(_) => NodeTag::Integer,
-            Node::Float(_) => NodeTag::Float,
-            Node::Boolean(_) => NodeTag::Boolean,
-            Node::String(_) => NodeTag::String,
-            Node::BitString(_) => NodeTag::BitString,
-            Node::AConst(_) => NodeTag::AConst,
-        }
-    }
-}
-
-/// The impl the generator emits for every node struct stored inline. For a
-/// large type it emits the same three methods over `big`'s vector instead.
-macro_rules! node_kind {
+/// `NodeKind` for the types stored inline in [`Node`]:
+/// `Type => Variant`. Expanded in `node_enum.rs`, where `Node`, `NodeTag`
+/// and `BigNodes` are defined.
+macro_rules! inline_nodes {
     ($($ty:ident => $variant:ident),* $(,)?) => {$(
-        impl NodeKind for $ty {
+        impl $crate::NodeKind for $ty {
             const TAG: NodeTag = NodeTag::$variant;
             fn store(self, _big: &mut BigNodes) -> Node {
                 Node::$variant(self)
@@ -96,14 +21,12 @@ macro_rules! node_kind {
             fn get<'a>(node: &'a Node, _big: &'a BigNodes) -> Option<&'a Self> {
                 match node {
                     Node::$variant(n) => Some(n),
-                    #[allow(unreachable_patterns)]
                     _ => None,
                 }
             }
             fn get_mut<'a>(node: &'a mut Node, _big: &'a mut BigNodes) -> Option<&'a mut Self> {
                 match node {
                     Node::$variant(n) => Some(n),
-                    #[allow(unreachable_patterns)]
                     _ => None,
                 }
             }
@@ -111,19 +34,93 @@ macro_rules! node_kind {
     )*};
 }
 
-node_kind! {
-    Integer => Integer,
-    Float => Float,
-    Boolean => Boolean,
-    PgString => String,
-    BitString => BitString,
-    AConst => AConst,
+/// [`BigNodes`], with one vector per type over 32 bytes or with an 8-byte
+/// field (decision D19), and `NodeKind` for those types, whose `Node`
+/// variant holds the index: `Type => Variant in vector`.
+macro_rules! big_nodes {
+    ($($ty:ident => $variant:ident in $vec:ident),* $(,)?) => {
+        /// Side vectors for the node types not stored inline in [`Node`]:
+        /// those whose fields take more than 32 bytes, and those with an
+        /// 8-byte field, which would make every `Node` 40 bytes (decision
+        /// D19). Their `Node` variants hold a `u32` index into the matching
+        /// vector here.
+        #[derive(Clone, Debug, Default)]
+        pub struct BigNodes {
+            $(pub(crate) $vec: Vec<$ty>,)*
+        }
+
+        impl BigNodes {
+            /// Forget every stored node, keeping the allocations.
+            pub fn clear(&mut self) {
+                $(self.$vec.clear();)*
+            }
+        }
+
+        $(
+            impl $crate::NodeKind for $ty {
+                const TAG: NodeTag = NodeTag::$variant;
+                fn store(self, big: &mut BigNodes) -> Node {
+                    let index = u32::try_from(big.$vec.len()).expect("too many nodes");
+                    big.$vec.push(self);
+                    Node::$variant(index)
+                }
+                fn get<'a>(node: &'a Node, big: &'a BigNodes) -> Option<&'a Self> {
+                    match node {
+                        Node::$variant(i) => big.$vec.get(*i as usize),
+                        _ => None,
+                    }
+                }
+                fn get_mut<'a>(node: &'a mut Node, big: &'a mut BigNodes) -> Option<&'a mut Self> {
+                    match node {
+                        Node::$variant(i) => big.$vec.get_mut(*i as usize),
+                        _ => None,
+                    }
+                }
+            }
+        )*
+    };
 }
+
+#[rustfmt::skip]
+#[path = "../generated/pg18/nodes.rs"]
+mod nodes;
+
+// C's enumerators share prefixes (`SETOP_NONE`, `SETOP_UNION`), and the
+// variants keep them, as pg_query.rs does.
+#[rustfmt::skip]
+#[allow(clippy::enum_variant_names)]
+#[path = "../generated/pg18/enums.rs"]
+mod enums;
+
+#[rustfmt::skip]
+#[path = "../generated/pg18/node_enum.rs"]
+mod node_enum;
+
+#[rustfmt::skip]
+#[path = "../generated/pg18/children.rs"]
+mod children;
+
+#[rustfmt::skip]
+#[path = "../generated/pg18/equal.rs"]
+mod equal;
+
+#[rustfmt::skip]
+#[path = "../generated/pg18/meta.rs"]
+mod meta;
+
+pub(crate) use children::{children_of, copy_node};
+pub use enums::*;
+pub(crate) use equal::equal_node;
+pub use meta::NODES;
+pub use node_enum::{BigNodes, Node, NodeTag};
+pub use nodes::*;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::NodeKind;
     use crate::ids::Loc;
+    use crate::values::{AConst, Integer};
 
     #[test]
     fn node_kind_round_trip() {
@@ -138,5 +135,59 @@ mod tests {
         };
         let node = c.store(&mut big);
         assert!(AConst::get(&node, &big).is_some_and(AConst::isnull));
+    }
+
+    #[test]
+    fn big_nodes_live_in_side_vectors() {
+        let mut big = BigNodes::default();
+        let s = SelectStmt {
+            all: true,
+            ..SelectStmt::default()
+        };
+        let node = s.store(&mut big);
+        assert_eq!(node, Node::SelectStmt(0));
+        assert_eq!(SelectStmt::get(&node, &big).map(|s| s.all), Some(true));
+        assert_eq!(RangeVar::get(&node, &big), None);
+        // `long howMany` would raise `Node`'s alignment to 8.
+        let fetch = FetchStmt {
+            how_many: FETCH_ALL,
+            ..FetchStmt::default()
+        };
+        assert_eq!(fetch.store(&mut big), Node::FetchStmt(0));
+        big.clear();
+        assert_eq!(SelectStmt::get(&node, &big), None);
+    }
+
+    #[test]
+    fn node_stays_small() {
+        // 32 bytes of fields plus the discriminant (decision D19).
+        assert_eq!(std::mem::size_of::<Node>(), 36);
+        assert_eq!(std::mem::align_of::<Node>(), 4);
+    }
+
+    #[test]
+    fn tags_are_dense_and_in_order() {
+        for (i, t) in NodeTag::ALL.iter().enumerate() {
+            assert_eq!(*t as usize, i);
+            assert_eq!(NODES[i].tag, *t);
+        }
+        assert_eq!(NodeTag::ALL[0], NodeTag::List);
+    }
+
+    #[test]
+    fn enums_keep_c_values() {
+        // PARTITION_STRATEGY_LIST = 'l' (parsenodes.h); the oracle prints
+        // PARTITION BY LIST as `:strategy 108`.
+        assert_eq!(PartitionStrategy::List as i32, 108);
+        assert_eq!(PartitionStrategy::default(), PartitionStrategy::Undefined);
+        assert_eq!(
+            FunctionParameterMode::FuncParamDefault as i32,
+            i32::from(b'd')
+        );
+        assert_eq!(SetOperation::default(), SetOperation::SetopNone);
+        assert_eq!(AExprKind::from_c(1), Some(AExprKind::AexprOpAny));
+        assert_eq!(LimitOption::from_c(3), None);
+        assert_eq!(FETCH_ALL, i64::MAX);
+        assert_eq!(FKCONSTR_ACTION_CASCADE, b'c');
     }
 }
