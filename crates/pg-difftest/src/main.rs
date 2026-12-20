@@ -1,0 +1,77 @@
+//! `pg-difftest`: the merge gate's engine.
+//!
+//! ```text
+//! cargo run -p pg-difftest -- <command> [args]
+//! ```
+//!
+//! | Command | Milestone | What it does |
+//! |---|---|---|
+//! | `corpus` | M1 | split psql scripts (`pg-psql-split`) into a frozen corpus, keyed by git blob id |
+//! | `baseline` | M1 | run `pg-oracle` over a corpus and store the L0-L3 outcome per statement in `baselines/` |
+//! | `recognizer-check` | M1 | `Parser::recognize` vs the oracle's action-free parser, on the oracle's own tokens and then on ours |
+//! | `lexcheck` | M2 | token streams of `pg-lexer` vs the oracle (`core_yylex` and `base_yylex`), plus `--emit-golden` |
+//! | `check` | M3/M4 | full parse vs baseline at levels L0-L3 (`--level`), honouring `known-differences.tsv` |
+//! | `sentences` | M3 | generate the automaton-derived sentence corpus (one short statement per rule / state-lookahead pair / resolved conflict) |
+//! | `coverage` | M3 | rule, action-arm and ereport-site coverage; fails if any set shrinks vs the checked-in counts |
+//! | `bench` | M5 | same-run ratio against the C parser: rotated order, report median and p25-p75 |
+//! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, depth limits) with a real server built from the same commit; not written yet |
+//!
+//! Every command is a stub today; the milestone column says when each is
+//! written.
+//!
+//! The oracle runs in a pool of subprocesses, so a crash inside PostgreSQL
+//! (deep input on an unguarded path, for instance) is reported as "not
+//! comparable" for that statement instead of ending the run (decision D22).
+//! TODO(M1): the subprocess pool, shared by `baseline`, `lexcheck` and
+//! `check`.
+//! TODO(M4): `server-check` (decision D22).
+//!
+//! Exit status 0 means "no new differences". Every difference prints the
+//! statement, both outcomes, and the first differing byte of node text.
+
+// Skeleton allowance. TODO(M1): remove once commands are implemented.
+#![allow(unused_variables, dead_code)]
+
+mod bench;
+mod check;
+mod corpus;
+mod coverage;
+mod lexcheck;
+mod sentences;
+
+use std::process::ExitCode;
+
+type CmdResult = Result<(), String>;
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Some((cmd, rest)) = args.split_first() else {
+        eprintln!("{}", USAGE);
+        return ExitCode::from(2);
+    };
+    let result = match cmd.as_str() {
+        "corpus" => corpus::run(rest),
+        "baseline" => check::baseline(rest),
+        "recognizer-check" => check::recognizer(rest),
+        "lexcheck" => lexcheck::run(rest),
+        "check" => check::run(rest),
+        "sentences" => sentences::run(rest),
+        "coverage" => coverage::run(rest),
+        "bench" => bench::run(rest),
+        "help" | "--help" | "-h" => {
+            println!("{}", USAGE);
+            Ok(())
+        }
+        other => Err(format!("unknown command {other:?}\n{USAGE}")),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("pg-difftest: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|lexcheck|check|sentences|coverage|bench> [args]
+see crates/pg-difftest/src/main.rs for what each command does";

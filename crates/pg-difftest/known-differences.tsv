@@ -1,0 +1,2 @@
+statement_or_pattern	level	reason	owner
+Deep input on an error path that calls exprLocation (e.g. a 100,000-term + chain in a statement with two ORDER BY clauses)	L1	At the pin (REL_18_7) exprLocation recurses without check_stack_depth, so PostgreSQL can overflow its stack; we report the error. Fixed upstream in 0c7f4f62c144 (decision D21).	unassigned
