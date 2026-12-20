@@ -1,0 +1,72 @@
+//! A recycled arena allocates nothing (decision D19).
+//!
+//! The prototype measured arena reuse at about a quarter of parse time, and
+//! C allocates from a memory context that is reset per statement. This test
+//! builds a statement's worth of nodes, lists and strings, with lists that
+//! grow while other lists are made, as target lists do, and checks that the
+//! second build into recycled buffers makes no allocation at all.
+
+#[global_allocator]
+static ALLOC: alloc_count::Counting = alloc_count::Counting;
+
+use pg_ast::{AConst, Ast, AstBuffers, Integer, ListId, Loc, PgString, Value};
+
+const SQL: &str = "SELECT a, b, c FROM t WHERE x = 1";
+
+fn build(ast: &mut Ast) -> ListId {
+    let mut targets = ListId::NIL;
+    for i in 0..64 {
+        let name = ast.strs_mut().span(7, 1);
+        let col = ast.alloc(PgString { sval: name });
+        // A `ColumnRef.fields`-like list, made between appends to `targets`,
+        // so `targets` keeps moving to the end of the pool.
+        let fields = ast.lists_mut().list_make(&[col.node()]);
+        let catalog = ast.strs_mut().push("pg_catalog");
+        let qual = ast.alloc(PgString { sval: catalog });
+        let fields = ast.lists_mut().lcons(qual.node(), fields);
+        let value = ast.alloc(AConst {
+            val: Some(Value::Integer(Integer { ival: i })),
+            location: Loc(i),
+        });
+        let fields = ast.lists_mut().lappend(fields, value.node());
+        let first = ast.lists().nth(fields, 0);
+        targets = ast.lists_mut().lappend(targets, first);
+    }
+    targets
+}
+
+#[test]
+fn a_recycled_arena_allocates_nothing() {
+    let mut buffers = AstBuffers::default();
+    // Warm up: let every vector reach its peak size.
+    for _ in 0..2 {
+        let mut ast = Ast::with_buffers(SQL, std::mem::take(&mut buffers));
+        build(&mut ast);
+        ast.seal().expect("valid UTF-8");
+        buffers = ast.into_buffers();
+    }
+    let ((), allocations) = alloc_count::count(|| {
+        let mut ast = Ast::with_buffers(SQL, std::mem::take(&mut buffers));
+        let targets = build(&mut ast);
+        assert_eq!(ast.lists().len(targets), 64);
+        ast.seal().expect("valid UTF-8");
+        assert_eq!(ast.source(), SQL);
+        buffers = ast.into_buffers();
+    });
+    assert_eq!(
+        allocations, 0,
+        "a warmed-up, recycled arena must not allocate"
+    );
+}
+
+#[test]
+fn a_fresh_arena_allocates_per_vector_not_per_list() {
+    let (_, allocations) = alloc_count::count(|| {
+        let mut ast = Ast::new(SQL);
+        build(&mut ast);
+        ast
+    });
+    // 64 rounds make 128 lists. One allocation per list would exceed this
+    // bound; growing a handful of vectors stays far below it.
+    assert!(allocations < 64, "{allocations} allocations for 128 lists");
+}
