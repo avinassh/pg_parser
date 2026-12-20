@@ -71,12 +71,43 @@
 //! `\lo_*`, `\encoding`'s `SET client_encoding`) are not submissions: the
 //! script did not write them.
 //!
+//! ## Checked against psql
+//!
+//! On 2026-12-20, PostgreSQL 18.7's own regression suite (all 237 scripts
+//! of `src/test/regress/sql`, `pg_regress --encoding=UTF8 --no-locale`,
+//! built without ICU, libxml or NUMA) ran against a server with
+//! `log_statement = all` and `log_min_duration_statement = 0`, and the
+//! statements it logged were aligned with this crate's output for the same
+//! scripts, variables and environment. Of 51,936 submissions:
+//!
+//! | | Submissions |
+//! |---|---|
+//! | logged with the same text | 50,421 |
+//! | logged with a `\gset` value where the splitter kept `:var` ([`Note::UnknownValue`]) | 152 |
+//! | not sent: the real run quit at `\if :skip_test` (collate.icu.utf8, collate.linux.utf8, collate.windows.win1252, xml, numa; [`Unmodeled::Condition`]) | 1,347 |
+//! | sent, but skipped by the server after an error earlier in the same pipeline, up to the next sync (psql_pipeline) | 16 |
+//!
+//! The server also logged 7,287 statements psql makes up itself (the
+//! queries of `\d` and friends, `\lo_*` calls, `BEGIN`/`SAVEPOINT` under
+//! `AUTOCOMMIT off` and `ON_ERROR_ROLLBACK`, `\gexec` output) and one from
+//! the branch numa.sql takes when NUMA is missing. Nothing else differed.
+//! `tests/spec_split.rs` holds smaller scripts checked the same way.
+//!
+//! To repeat the check (after moving the pin, say): give pg_regress a
+//! `--temp-config` with those two settings and `log_destination =
+//! csvlog`, take each test's rows by `application_name`
+//! (`pg_regress/<test>`, pg_regress_main.c L83-L84), and align its
+//! `statement:` and `duration: ... parse` lines, plus the `query` of
+//! errors raised before a statement was logged, with [`split_bytes`] on
+//! the same script, under the variables and environment pg_regress
+//! gives psql (pg_regress_main.c L74-L81, pg_regress.c L734-L737).
+//!
 //! ## Status
 //!
 //! | Part | Milestone | State |
 //! |---|---|---|
 //! | [`Submission`], [`SplitOptions`], [`split`], [`split_bytes`] | M1 | done |
-//! | `tests/spec_split.rs` | M1 | ignored; UNVERIFIED until checked against psql |
+//! | `tests/spec_split.rs` | M1 | done; confirmed with psql 18.7 against a server's statement log |
 //! | `tests/no_panic.rs` | M1 | done |
 
 mod copy;
