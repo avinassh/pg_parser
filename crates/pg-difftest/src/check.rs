@@ -926,11 +926,11 @@ fn number_arg(args: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<usi
 
 mod classes;
 mod command;
-mod compare;
+pub(crate) mod compare;
 pub(crate) mod inputs;
-mod known;
+pub(crate) mod known;
 pub(crate) mod ours;
-mod report;
+pub(crate) mod report;
 
 /// `check`: our full parse against the oracle's, at levels L0-L3 and in
 /// the notices (module docs, "check").
