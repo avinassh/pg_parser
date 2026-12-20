@@ -422,6 +422,22 @@ builds from clean, with dependencies already built:
 | The same with every action arm removed | 6.4 s | 4.8 s | 1.8 s |
 | So the 1,117 actions cost | 2.1 s | 0.7 s | 0.6 s |
 | Linear projection to all 2,279 actions | +4.3 s | +1.4 s | +1.2 s |
+| All 2,279 actions (M3), a binary that calls `Parser::parse`, each action `#[inline(never)]` | 12.6 s | not measured | 3.5 s |
+| The same with every action removed (`dispatch` returns `$1`) | 3.8 s | not measured | 1.3 s |
+| So the 2,279 actions cost | 8.8 s | not measured | 2.2 s |
+
+Measured in M3 on the same kind of VM, with two of its four CPUs busy
+with other work (load about 3): medians of six release builds and three
+dev builds, `cargo clean -p pg-parser` before each, all actions and none
+alternating. With the actions left to LLVM, which inlined about 700 of
+them (those with one call site) into `dispatch`, a 22,846-line function
+of IR, release took 13.4 s, a share of 9.6 s; so the generator marks each
+action `#[inline(never)]`, the dispatch the spike was measured with.
+Parsing the regression corpus takes the same time either way. Two cuts
+remain if the share grows: slot reads that cannot panic
+(`values.get(k - 1)` instead of indexing, about 3,900 bounds checks) and
+one `get_mut` for consecutive field writes to a node (about 1,500 of
+3,400).
 
 The spike's sources were regenerated in a scratch copy as
 `spike/bisonrust2/README.txt` describes, reading the vendored gram.y. Its
@@ -1225,3 +1241,91 @@ taken as the automaton's; an action that raises that message
 (`check_func_name`) would be a false alarm there, and none of today's
 sentences hits one. A recognizer with a parse mode would remove the
 guess.
+
+## D42. Actions are translated from gram.y's C; hand ports only where the translator refuses
+
+**Decision.** `cargo xtask gen-actions` translates every action of
+`actions.manifest` into Rust. A small parser for the C that gram.y's
+actions use (`xtask/src/gen_actions/cparse.rs`) feeds a type-directed
+emitter (`emit.rs`): every expression gets its C type, looked up in the
+node model of `gen-ast`, gram.y's `%union` and private structs, the
+`ERRCODE_*` constants and the Rust signatures of the runtime helpers
+(`env.rs`, which reads them from `crates/pg-parser/src/runtime/`). The
+output, in `crates/pg-parser/src/actions/generated/pg18/`:
+
+- `dispatch.rs`: one `match` arm per action rule (D24);
+- `gNN.rs`: one `#[inline(never)]` function per action, about 100 per
+  file, each under its gram.y line, signature and C text;
+- `registry.rs`: rule, signature, SHA-256 of the C, gram.y line and
+  source (translated or hand) of every action;
+- `slots.rs`: the `%union` members' slot tags and accessors (D7);
+- `UNPORTED.txt`: actions with neither a translation nor a hand port.
+
+The translator refuses what it cannot type rather than guess: an
+assignment to `linitial(...)`, a read of `A_Const`'s union members, and
+`IsA` on a pointer of a specific node type (a typed `Id<T>` cannot hold
+the other node that C's unchecked cast allows; the fuzzer found the one
+action where that mattered). A refused action is ported by hand in
+`actions/hand/<class>.rs` under a doc line
+``/// Rule `<signature>`, sha256 `<hash>`.``. The generator dispatches the
+rule to the port and refuses to run when the hash no longer matches the
+manifest; `tests/action_hashes.rs` checks the same, that the registry
+dispatches exactly the hand ports, and that every action is translated or
+ported. An action that is neither fails with XX000 "the action of rule N
+(signature, gram.y L...) is not ported".
+
+At the pin, 2,273 of the 2,279 actions are translated and 6 ported by
+hand: `opt_interval` three times (`linitial` assignment), `zone_value`
+and `json_table` (`A_Const` union members) and `AexprConst` with a type
+modifier (`IsA` after a cast). None is unported.
+
+The translation keeps C's semantics where they show: `-fwrapv`
+arithmetic becomes wrapping operations, shifts `wrapping_shl` and
+`wrapping_shr`; `%s` of NULL prints `(null)`; `psprintf` writes into the
+string heap through `Cx::push_fmt` and `Cx::push_built` without a
+`String`; and every `ereport` and `parser_yyerror` site is tagged
+`// gram.y L<line>` (D34), the line found by searching gram.y for the
+action's text.
+
+**Why.** With 99.7% generated, gram.y stays the source of truth: a new
+pin regenerates the actions, and only the hand ports whose C changed need
+a person, which the hash check names.
+
+## D43. gram.y's private structs live in side vectors of `Cx`
+
+**Decision.** The six private structs of gram.y L94-L137
+(`PrivTarget`, `ImportQual`, `SelectLimit`, `GroupClause`, `KeyAction`,
+`KeyActions`) are kept in one vector per type in `Cx`
+(`runtime::gram_private`), and slots and fields hold a `PrivId<T>`, the
+index plus one, so that 0 is NULL. Actions that change a struct they were
+given (`select_limit: limit_clause offset_clause`) change it in place, as
+in C. The vectors, like `Cx::scratch`, the buffer `psprintf` formats
+into, move from a finished `Cx` to the next one cleared, so a warmed-up
+`Parser` allocates nothing per statement (D19; `tests/alloc.rs` sets a
+GUC to exercise the scratch buffer).
+
+**Why.** None of these values reaches the tree, so they need no node
+type, and handles keep the slot one word (D7).
+
+## D44. `Parser::parse` is checked against the oracle in pg-parser's tests
+
+**Decision.** `crates/pg-parser/tests/parse_oracle.rs` (feature
+`oracle`) compares `Parser::parse` with the oracle's `raw_parser` on the
+golden inputs, the regression scripts split at semicolons outside
+quotes, statements for every rule whose action needed more than the
+first translator, and the other parse modes: L0, L1 (SQLSTATE, message,
+cursor, detail, hint), L2 (`pg_node_text::list_to_string` against the
+oracle's node text, D35), L3 and the notices. A tree the oracle cannot
+print (54001) is not comparable. It takes about 15 s in a debug build and
+stays as the fast gate inside the crate; `pg-difftest check` runs the
+corpus and the sentences.
+
+The fuzz target `parse` checks what holds for any input: spans in order
+and inside the text (or -1, for an empty PL/pgSQL expression, as in
+PostgreSQL: `makeRawStmt($2, @2)` gets the location of an empty rule),
+positions inside the text, a node text, and the same node text after
+parsing again on recycled buffers.
+
+**Why.** The comparison needs only the oracle and pg-node-text, so
+whoever changes an action sees a difference in seconds, before the
+corpus run.
