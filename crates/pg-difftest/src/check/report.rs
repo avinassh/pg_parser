@@ -232,16 +232,7 @@ pub fn report(
             ));
             if shown < options.limit {
                 shown += 1;
-                block(&mut differences, level.name(), input, outcome);
-                match at {
-                    Some(at) => {
-                        let _ = writeln!(differences, "  at {at}");
-                    }
-                    None => {
-                        side(&mut differences, "oracle", &d.oracle);
-                        side(&mut differences, "ours", &d.ours);
-                    }
-                }
+                difference(&mut differences, level, input, outcome, d);
             }
         }
         if let (Some(crash), None) = (&outcome.crash, explained.crash) {
@@ -335,6 +326,21 @@ pub fn report(
         }
     }
     summary
+}
+
+/// A difference: its heading and `INPUT` line, then where the node texts
+/// first differ, or else both sides.
+fn difference(out: &mut String, level: Level, input: &Input, outcome: &Outcome, d: &Difference) {
+    block(out, level.name(), input, outcome);
+    match d.first_difference.as_deref() {
+        Some(at) => {
+            let _ = writeln!(out, "  at {at}");
+        }
+        None => {
+            side(out, "oracle", &d.oracle);
+            side(out, "ours", &d.ours);
+        }
+    }
 }
 
 /// The heading and the `INPUT` line of a difference.
