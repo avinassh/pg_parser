@@ -4,8 +4,8 @@
 //! checked-in files, naming the stale files and the command that regenerates
 //! them. It needs no git history, only the pinned Bison.
 //!
-//! TODO(M2): add `gen-keywords`; TODO(M3): add `gen-node-text` and
-//! `gen-actions`, each with its output directory and file list.
+//! TODO(M3): add `gen-node-text` and `gen-actions`, each with its output
+//! directory and file list.
 
 use std::path::Path;
 
@@ -20,6 +20,7 @@ pub fn run(root: &Path) -> super::CmdResult {
     for pin in &pins {
         problems.extend(crate::vendored::verify(root, &pin.feature)?);
 
+        let major = pin.feature.trim_start_matches("pg");
         let tmp = TempDir::new("check-fresh")?;
         crate::gen_grammar::generate(root, pin, tmp.path())?;
         problems.extend(compare(
@@ -27,10 +28,17 @@ pub fn run(root: &Path) -> super::CmdResult {
             tmp.path(),
             &crate::gen_grammar::output_dir(root, &pin.feature),
             crate::gen_grammar::OUTPUTS,
-            &format!(
-                "cargo xtask gen-grammar --pg {}",
-                pin.feature.trim_start_matches("pg")
-            ),
+            &format!("cargo xtask gen-grammar --pg {major}"),
+        ));
+
+        let tmp = TempDir::new("check-fresh")?;
+        crate::gen_keywords::generate(root, pin, tmp.path())?;
+        problems.extend(compare(
+            root,
+            tmp.path(),
+            &crate::gen_keywords::output_dir(root, &pin.feature),
+            crate::gen_keywords::OUTPUTS,
+            &format!("cargo xtask gen-keywords --pg {major}"),
         ));
 
         let tmp = TempDir::new("check-fresh-ast")?;
