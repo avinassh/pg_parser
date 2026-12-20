@@ -54,6 +54,14 @@
 //!                       --- op 2 c ---------->  new worker: run(c)
 //!  = [Ok(run(a)), Err(Crash), Ok(run(c))]
 //! ```
+//!
+//! ## A crash on demand
+//!
+//! No input is known to crash PostgreSQL's scanner at the pin, so the
+//! tests of `lexcheck`'s crash path make the worker crash themselves: a
+//! worker whose environment sets [`ABORT_ON`] aborts, as a crash inside
+//! PostgreSQL would, before it runs any call whose SQL is exactly that
+//! value (`tests/lexcheck.rs`).
 
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -68,6 +76,10 @@ use pg_oracle::{
 
 /// The hidden command that runs a worker (`main.rs`).
 pub const WORKER_COMMAND: &str = "oracle-worker";
+
+/// The environment variable that makes a worker abort on one input (module
+/// docs, "A crash on demand"). For tests only.
+pub const ABORT_ON: &str = "PG_DIFFTEST_WORKER_ABORT_ON";
 
 const MAGIC: [u8; 4] = *b"PGO1";
 const OP_PARSE: u8 = 1;
@@ -436,6 +448,7 @@ pub fn worker(args: &[String]) -> super::CmdResult {
     if !args.is_empty() {
         return Err(format!("{WORKER_COMMAND} takes no arguments"));
     }
+    let abort_on = std::env::var(ABORT_ON).ok();
     let mut input = BufReader::new(io::stdin().lock());
     let mut output = BufWriter::new(io::stdout().lock());
     let mut request = Vec::new();
@@ -450,7 +463,8 @@ pub fn worker(args: &[String]) -> super::CmdResult {
         input
             .read_exact(&mut request)
             .map_err(|e| format!("{WORKER_COMMAND}: {e}"))?;
-        let reply = serve(&request).map_err(|e| format!("{WORKER_COMMAND}: {e}"))?;
+        let reply =
+            serve(&request, abort_on.as_deref()).map_err(|e| format!("{WORKER_COMMAND}: {e}"))?;
         let len = u32::try_from(reply.len()).map_err(|_| "reply too long")?;
         output
             .write_all(&MAGIC)
@@ -461,7 +475,14 @@ pub fn worker(args: &[String]) -> super::CmdResult {
     }
 }
 
-fn serve(request: &[u8]) -> Result<Vec<u8>, String> {
+/// Answers one request. `abort_on` is the value of [`ABORT_ON`], if set.
+fn serve(request: &[u8], abort_on: Option<&str>) -> Result<Vec<u8>, String> {
+    let check = |sql: &str| {
+        if abort_on == Some(sql) {
+            eprintln!("{WORKER_COMMAND}: aborting on this input, as {ABORT_ON} asks");
+            std::process::abort();
+        }
+    };
     let mut r = Decoder::new(request);
     let mut out = Encoder::default();
     match r.u8()? {
@@ -477,12 +498,14 @@ fn serve(request: &[u8]) -> Result<Vec<u8>, String> {
             };
             let gucs = r.gucs()?;
             let sql = r.rest_str()?;
+            check(sql);
             out.parse_verdict(&pg_oracle::parse(sql, mode, gucs));
         }
         OP_LEX => {
             let level = r.level()?;
             let gucs = r.gucs()?;
             let sql = r.rest_str()?;
+            check(sql);
             out.lex_run(&pg_oracle::lex(sql, level, gucs));
         }
         OP_LEX_EACH => {
@@ -493,6 +516,7 @@ fn serve(request: &[u8]) -> Result<Vec<u8>, String> {
                 let gucs = r.gucs()?;
                 let sql = std::str::from_utf8(r.bytes()?)
                     .map_err(|e| format!("SQL is not UTF-8: {e}"))?;
+                check(sql);
                 out.lex_run(&pg_oracle::lex(sql, level, gucs));
             }
             r.end()?;
@@ -500,6 +524,7 @@ fn serve(request: &[u8]) -> Result<Vec<u8>, String> {
         OP_RECOGNIZE => {
             let gucs = r.gucs()?;
             let sql = r.rest_str()?;
+            check(sql);
             match pg_oracle::recognize(sql, gucs) {
                 Ok(()) => out.u8(0),
                 Err(error) => {
@@ -1033,7 +1058,7 @@ mod tests {
         ];
         let mut request = Encoder::default();
         request.lex_each(&calls);
-        let reply = serve(&request.0).expect("a reply");
+        let reply = serve(&request.0, None).expect("a reply");
         let runs = Decoder::new(&reply).lex_runs(calls.len());
         let expected: Vec<LexRun> = calls
             .iter()
