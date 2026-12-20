@@ -57,7 +57,7 @@
 //! |---|---|---|
 //! | `scripts/build-pg.sh`, `build.rs`, `csrc/` | M1 | done |
 //! | [`parse`], [`lex`], [`recognize`], [`pin`], [`max_stack_depth_kb`] | M1 | done |
-//! | `tests/` | M1 | soft errors; the thread and stack contract (`contract.rs`); depth limits (`depth.rs`); messages and their order (`messages.rs`) |
+//! | `tests/` | M1 | done: soft errors; the thread and stack contract (`contract.rs`); depth limits (`depth.rs`); messages and their order (`messages.rs`); both scanner entry points and the claims of `pg-lexer`'s `tests/spec_lexer.rs` (`lex.rs`) |
 
 /// The size of the oracle thread's stack. `max_stack_depth` (2048 kB) stops
 /// PostgreSQL's own recursion long before this, except in functions that
