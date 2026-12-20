@@ -1,0 +1,57 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/pg-grammar-tables",
+    "crates/pg-lexer",
+    "crates/pg-ast",
+    "crates/pg-parser",
+    "crates/pg-node-text",
+    "crates/pg-oracle",
+    "crates/pg-psql-split",
+    "crates/pg-difftest",
+    "crates/alloc-count",
+    "xtask",
+]
+# fuzz/ needs nightly (cargo-fuzz); spike/ is frozen reference code.
+exclude = ["fuzz", "spike"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+repository = "https://github.com/tursodatabase/turso"
+# TODO(M6): choose the license with the turso maintainers (turso itself is MIT).
+# vendor/postgres is PostgreSQL code under the PostgreSQL License (see vendor/postgres/pg18/COPYRIGHT).
+
+[workspace.dependencies]
+# Version-specific crates are listed without default features: every member
+# forwards its own `pg18` feature to them (decision D4: one PostgreSQL version
+# per build, selected by a Cargo feature that defaults to pg18 in each crate).
+pg-grammar-tables = { path = "crates/pg-grammar-tables", default-features = false }
+pg-lexer = { path = "crates/pg-lexer", default-features = false }
+pg-ast = { path = "crates/pg-ast", default-features = false }
+pg-parser = { path = "crates/pg-parser", default-features = false }
+pg-node-text = { path = "crates/pg-node-text", default-features = false }
+pg-oracle = { path = "crates/pg-oracle", default-features = false }
+pg-psql-split = { path = "crates/pg-psql-split" }
+# Dev-only: a counting global allocator for allocation-bound tests (D19).
+alloc-count = { path = "crates/alloc-count" }
+# Third-party crates: add them here first, then reference with `{ workspace = true }`.
+# The skeleton has none, so `cargo check` works offline. Expected additions:
+#   memchr (pg-lexer, M2), cc (pg-oracle build script, M1),
+#   serde + serde_json (pg-difftest baselines, M1). See AGENT.md "Dependencies".
+
+[workspace.lints.rust]
+# The parser is safe Rust. Only pg-oracle (C FFI) and the dev-only alloc-count
+# (a GlobalAlloc impl) opt out, in their own Cargo.toml.
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# Defaults only. Add workspace-wide lints here, not per crate.
+
+[profile.release]
+# Matches the prototype's benchmark build. Revisit in M0 (compile-time budget)
+# and M5 (performance); record the decision in docs/decisions.md.
+lto = "fat"
+codegen-units = 1

@@ -1,0 +1,74 @@
+# The four checks every change must pass (AGENT.md, "Definition of done"),
+# plus a build with the oldest supported Rust. Later milestones add the jobs
+# sketched at the end of this file.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all --check
+
+  clippy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --workspace
+
+  doc:
+    runs-on: ubuntu-24.04
+    env:
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo doc --workspace --no-deps
+
+  msrv:
+    # Keep in step with `rust-version` in the root Cargo.toml.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.85"
+      - run: cargo check --workspace --all-targets
+
+  # TODO(M1): oracle. Build PostgreSQL at the pin with
+  # crates/pg-oracle/scripts/build-pg.sh (needs bison 3.8.2 and flex), caching
+  # $TURSO_PG_PARSER_CACHE keyed by pins.tsv; then run
+  # `cargo test -p pg-oracle --features oracle` and
+  # `cargo run -p pg-difftest -- recognizer-check`.
+
+  # TODO(M2): `pg-difftest lexcheck` against the oracle, and a short fuzz
+  # smoke run of each target in fuzz/ (nightly, cargo-fuzz).
+
+  # TODO(M3): `pg-difftest check` at levels L0-L3 plus the coverage counters,
+  # honouring crates/pg-difftest/known-differences.tsv.
+
+  # TODO(M5): `pg-difftest bench` on a dedicated runner, on demand rather than
+  # on every push (timings on shared runners are noise).

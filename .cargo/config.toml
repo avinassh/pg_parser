@@ -1,0 +1,3 @@
+[alias]
+# `cargo xtask <command>`: code generation and maintenance (xtask/src/main.rs).
+xtask = "run --quiet --package xtask --"

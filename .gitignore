@@ -1,0 +1,9 @@
+/target
+/fuzz/target
+/fuzz/corpus
+/fuzz/artifacts
+/fuzz/coverage
+# Local PostgreSQL builds and corpora live outside the repository
+# (see crates/pg-oracle/scripts/build-pg.sh); this is a fallback location.
+/.cache
+*.profraw

@@ -1,0 +1,6 @@
+# These files are compared byte for byte: generated files by
+# `cargo xtask check-fresh`, vendored files against their SHA256SUMS, golden
+# files against our output. Git must never convert their line endings.
+vendor/** -text
+crates/**/generated/** -text
+crates/**/tests/golden/** -text
