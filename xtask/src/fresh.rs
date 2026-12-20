@@ -1,0 +1,70 @@
+//! `check-fresh` (milestone **M0**, extended as generators appear): check
+//! the vendored files against their `SHA256SUMS`, then rerun every generator
+//! into a temporary directory and fail on any byte difference from the
+//! checked-in files, naming the stale files and the command that regenerates
+//! them. It needs no git history, only the pinned Bison.
+//!
+//! TODO(M2): add `gen-keywords`; TODO(M3): add `gen-ast`, `gen-node-text`
+//! and `gen-actions`, each with its output directory and file list.
+
+use std::path::Path;
+
+use crate::tmp::TempDir;
+
+pub fn run(root: &Path) -> super::CmdResult {
+    let pins = crate::pin::parse(
+        &std::fs::read_to_string(root.join("pins.tsv"))
+            .map_err(|e| format!("reading pins.tsv: {e}"))?,
+    )?;
+    let mut problems = Vec::new();
+    for pin in &pins {
+        problems.extend(crate::vendored::verify(root, &pin.feature)?);
+
+        let tmp = TempDir::new("check-fresh")?;
+        crate::gen_grammar::generate(root, pin, tmp.path())?;
+        problems.extend(compare(
+            root,
+            tmp.path(),
+            &crate::gen_grammar::output_dir(root, &pin.feature),
+            crate::gen_grammar::OUTPUTS,
+            &format!(
+                "cargo xtask gen-grammar --pg {}",
+                pin.feature.trim_start_matches("pg")
+            ),
+        ));
+    }
+    if problems.is_empty() {
+        println!("check-fresh: generated and vendored files are up to date");
+        Ok(())
+    } else {
+        Err(format!("stale files:\n  {}", problems.join("\n  ")))
+    }
+}
+
+/// Compare each of `files` in `fresh` with its checked-in copy in `dir`, and
+/// make sure `dir` holds nothing else except a hand-written `README.md`.
+fn compare(root: &Path, fresh: &Path, dir: &Path, files: &[&str], command: &str) -> Vec<String> {
+    let shown = dir.strip_prefix(root).unwrap_or(dir).display().to_string();
+    let mut problems = Vec::new();
+    for file in files {
+        let new = std::fs::read(fresh.join(file));
+        let old = std::fs::read(dir.join(file));
+        match (new, old) {
+            (Ok(new), Ok(old)) if new == old => {}
+            (Ok(_), Ok(_)) => problems.push(format!("{shown}/{file} is stale; run `{command}`")),
+            (Ok(_), Err(_)) => problems.push(format!("{shown}/{file} is missing; run `{command}`")),
+            (Err(e), _) => problems.push(format!("{file} was not generated: {e}")),
+        }
+    }
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name != "README.md" && !files.contains(&name.as_str()) {
+                problems.push(format!(
+                    "{shown}/{name} is not written by `{command}`; remove it"
+                ));
+            }
+        }
+    }
+    problems
+}

@@ -58,6 +58,22 @@ jobs:
           toolchain: "1.85"
       - run: cargo check --workspace --all-targets
 
+  check-fresh:
+    # Regenerate every generated file and fail on any difference, and compare
+    # the grammar tables with Bison's own C output. Ubuntu 24.04's bison
+    # package is 3.8.2, the only version the generators accept (D1).
+    # Elsewhere the table test skips when Bison is missing; here it fails.
+    runs-on: ubuntu-24.04
+    env:
+      TURSO_PG_PARSER_REQUIRE_BISON: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bison
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - run: cargo xtask check-fresh
+      - run: cargo test -p pg-grammar-tables
+
   # TODO(M1): oracle. Build PostgreSQL at the pin with
   # crates/pg-oracle/scripts/build-pg.sh (needs bison 3.8.2 and flex), caching
   # $TURSO_PG_PARSER_CACHE keyed by pins.tsv; then run
