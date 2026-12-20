@@ -37,7 +37,9 @@ use std::fmt::Write as _;
 
 use crate::config::LexConfig;
 use crate::diag::PgError;
-use crate::token::Token;
+use crate::keywords;
+use crate::token::{Sink, Token, TokenValue};
+use crate::{Filter, Lexer, TokenSource};
 use pg_grammar_tables::{Grammar, TokenCode};
 
 /// Which stage to dump.
@@ -51,19 +53,60 @@ pub enum DumpLevel {
 }
 
 /// Lex `src` completely and render it in the canonical format (one line,
-/// without the two-space indent used in golden files).
+/// without the two-space indent used in golden files): every token up to
+/// and including `EOF@n..n`, or up to the first error, which ends the line.
 pub fn dump(src: &str, level: DumpLevel, cfg: LexConfig) -> String {
-    // TODO(M2): build a Lexer (and a Filter for `Filtered`), loop until EOF or
-    // the first error, render each token with `write_token`, then `EOF@n..n`
-    // or `write_error`. Use one side buffer and notice Vec for the whole run.
-    unimplemented!("M2: dump")
+    let mut buf = Vec::new();
+    let mut notices = Vec::new();
+    let lexer = Lexer::new(src, cfg);
+    let source = lexer.source();
+    let mut tokens: Box<dyn TokenSource + '_> = match level {
+        DumpLevel::Core => Box::new(lexer),
+        DumpLevel::Filtered => Box::new(Filter::new(lexer)),
+    };
+    let mut out = String::new();
+    loop {
+        let mut sink = Sink {
+            buf: &mut buf,
+            notices: &mut notices,
+        };
+        let result = tokens.next_token(&mut sink);
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        match result {
+            Ok(token) => {
+                write_token(&mut out, &token, source, &buf);
+                if token.code == 0 {
+                    return out;
+                }
+            }
+            Err(err) => {
+                write_error(&mut out, &err, source);
+                return out;
+            }
+        }
+    }
 }
 
 /// Append `NAME@start..end` and the token's value.
 pub fn write_token(out: &mut String, tok: &Token, source: &str, buf: &[u8]) {
-    // TODO(M2): `token_name(tok.code)`, then the value per `TokenValue`
-    // (`StrSpan::bytes` for strings, `keywords::keyword(id).name` for keywords).
-    unimplemented!("M2: write_token")
+    let _ = write!(out, "{}@{}..{}", token_name(tok.code), tok.start, tok.end);
+    match tok.value {
+        TokenValue::None => {}
+        TokenValue::Int(i) => {
+            let _ = write!(out, " i={i}");
+        }
+        TokenValue::Str(span) => {
+            out.push_str(" s=");
+            write_quoted(out, span.bytes(source, buf));
+        }
+        TokenValue::Keyword(id) => {
+            out.push_str(" k=");
+            let name = keywords::all().get(usize::from(id)).map_or("", |k| k.name);
+            write_quoted(out, name.as_bytes());
+        }
+    }
 }
 
 /// Append `ERROR <sqlstate> "<message>" cursor=<n>[ detail="..."][ hint="..."]`.
