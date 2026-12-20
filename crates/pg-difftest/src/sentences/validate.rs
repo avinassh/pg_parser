@@ -25,13 +25,27 @@
 //!    both reject in the default mode, its error must equal the
 //!    recognizer's, written as golden files write them (`ERROR 42601
 //!    "syntax error at or near ..." cursor=N`, with detail and hint).
+//! 5. The driver runs again, on our own tokens: `pg_lexer::Filter` over
+//!    `pg_lexer::Lexer` under the default settings, after the mode token
+//!    if there is one. Verdict, reductions and error must be those of
+//!    step 4. Step 1 showed that the oracle lexes the intended tokens,
+//!    so this step checks our lexer on the sentences, and the spans the
+//!    error's "at or near" text and cursor come from.
 //!
-//! Without the oracle, step 4 runs on the intended tokens alone.
+//! ```text
+//!             sql ──► oracle's lexer ──► tokens ──► our driver ─┐ step 4
+//!              │         (step 1: the intended ones?)            ├─► verdict,
+//!              └────► pg_lexer::Filter ──► tokens ──► our driver ┘   reductions,
+//!                                                       step 5        error
+//! ```
+//!
+//! Without the oracle, step 4 runs on the intended tokens and step 5 on
+//! ours, and both must give the plan's verdict and reductions.
 //!
 //! The oracle runs in the subprocess pool ([`crate::pool`], decision
 //! D22), on `--jobs` workers: a sentence whose oracle process dies is
 //! "not comparable", which is counted and listed but is not a failure,
-//! and the run goes on. Each worker checks whole sentences, all four
+//! and the run goes on. Each worker checks whole sentences, all five
 //! steps; the findings are then added up in the sentences' order, so
 //! the report does not depend on the number of workers.
 
@@ -39,8 +53,10 @@ use std::collections::BTreeMap;
 
 use pg_grammar_tables::active::Pg18;
 use pg_grammar_tables::{RuleId, SymbolKind, TokenCode};
-use pg_lexer::{Notice, PgError, PgResult, Sink, Token, TokenSource, TokenValue};
-use pg_oracle::{Gucs, LexLevel, ParseVerdict};
+use pg_lexer::{
+    Filter, LexConfig, Lexer, Notice, PgError, PgResult, Sink, Token, TokenSource, TokenValue,
+};
+use pg_oracle::{Gucs, LexLevel, Message, ParseVerdict};
 use pg_parser::driver::{self, Reducer, Stacks};
 use pg_parser::slot::Slot;
 
@@ -76,6 +92,11 @@ pub struct Report {
     /// compared, and those that differ.
     pub errors_compared: usize,
     pub error_mismatch: Vec<(usize, String)>,
+    /// Sentences on which step 5 ran (our driver on our own tokens), and
+    /// those where it does not give step 4's verdict, reductions or
+    /// error.
+    pub ours_compared: usize,
+    pub ours_mismatch: Vec<(usize, String)>,
     /// Sentences accepted by `raw_parser`.
     pub parse_accepted: usize,
     /// Sentences the oracle's automaton accepts (by its recognizer in the
@@ -97,6 +118,8 @@ enum Problem {
     Parse,
     Driver,
     Error,
+    /// Step 5: our driver on our own tokens.
+    Ours,
 }
 
 /// What the checks found for one sentence.
@@ -109,7 +132,14 @@ struct Finding {
     /// What the oracle's automaton does with it (module docs), if known.
     accepted: Option<bool>,
     error_compared: bool,
+    ours_compared: bool,
     /// What our driver reduced, if it accepted.
+    reductions: Vec<RuleId>,
+}
+
+/// What our driver did with one token stream.
+struct Driven {
+    verdict: PgResult<()>,
     reductions: Vec<RuleId>,
 }
 
@@ -132,6 +162,7 @@ impl Report {
                 Problem::Parse => &mut self.parse_mismatch,
                 Problem::Driver => &mut self.driver_mismatch,
                 Problem::Error => &mut self.error_mismatch,
+                Problem::Ours => &mut self.ours_mismatch,
             };
             list.push((n, why));
         }
@@ -140,6 +171,7 @@ impl Report {
         }
         self.parse_accepted += usize::from(f.parse_accepted);
         self.errors_compared += usize::from(f.error_compared);
+        self.ours_compared += usize::from(f.ours_compared);
         match f.accepted {
             Some(true) => self.accepted += 1,
             Some(false) => self.rejected += 1,
@@ -153,7 +185,8 @@ impl Report {
     }
 }
 
-/// Runs step 4 only, on the intended tokens.
+/// Runs steps 4 and 5 only: our driver on the intended tokens, then on
+/// ours.
 pub fn without_oracle(a: &Automaton, sentences: &[Sentence]) -> Report {
     let mut report = Report::new(a);
     for (n, s) in sentences.iter().enumerate() {
@@ -163,12 +196,25 @@ pub fn without_oracle(a: &Automaton, sentences: &[Sentence]) -> Report {
             .zip(0u32..)
             .filter_map(|(&k, i)| a.code_of(k).map(|code| token(code, i, i + 1)))
             .collect();
-        let len = tokens.len() as u32;
+        let eof = tokens.len() as u32;
         let mut f = Finding {
             accepted: Some(s.accept),
             ..Finding::default()
         };
-        let _ = driver_step(a, s, tokens, "", len, s.accept, &mut f);
+        let plan = plan(a, s);
+        let theirs = drive(&mut Replay {
+            source: "",
+            tokens,
+            next: 0,
+            eof,
+        });
+        judge(&theirs, &plan, s.accept, Problem::Driver, &mut f);
+        let ours = drive(&mut our_tokens(&s.sql, mode_token(a, s)));
+        judge(&ours, &plan, s.accept, Problem::Ours, &mut f);
+        f.ours_compared = true;
+        if theirs.verdict.is_ok() {
+            f.reductions = theirs.reductions;
+        }
         report.add(n, f);
     }
     report
@@ -189,7 +235,7 @@ pub fn with_oracle(a: &Automaton, sentences: &[Sentence], pool: &Pool) -> Report
     report
 }
 
-/// The four steps for one sentence; `Err` if the oracle's process died.
+/// The five steps for one sentence; `Err` if the oracle's process died.
 fn check_one(
     a: &Automaton,
     oracle: &mut Oracle,
@@ -197,9 +243,10 @@ fn check_one(
 ) -> Result<Finding, crate::pool::Crash> {
     let gucs = Gucs::default();
     let mut f = Finding::default();
-    let (mode_token, body) = match s.mode {
-        Mode::Default => (None, &s.tokens[..]),
-        _ => (s.tokens.first().and_then(|&k| a.code_of(k)), &s.tokens[1..]),
+    let mode_token = mode_token(a, s);
+    let body = match s.mode {
+        Mode::Default => &s.tokens[..],
+        _ => s.tokens.get(1..).unwrap_or_default(),
     };
     let intended: Vec<TokenCode> = body.iter().filter_map(|&k| a.code_of(k)).collect();
 
@@ -281,68 +328,116 @@ fn check_one(
     );
     let expected = oracle_accepts.unwrap_or(s.accept);
     f.accepted = Some(expected);
-    let len = s.sql.len() as u32;
-    let error = driver_step(a, s, tokens, &s.sql, len, expected, &mut f);
-    if let (Some(theirs), Some(ours)) = (&oracle_error, &error) {
+    let plan = plan(a, s);
+    let theirs = drive(&mut Replay {
+        source: &s.sql,
+        tokens,
+        next: 0,
+        eof: s.sql.len() as u32,
+    });
+    judge(&theirs, &plan, expected, Problem::Driver, &mut f);
+    // As golden files and recognizer-check write errors.
+    let oracle_line = oracle_error.as_ref().map(message_line);
+    if let (Some(oracle_line), Err(e)) = (&oracle_line, &theirs.verdict) {
         f.error_compared = true;
-        // As golden files and recognizer-check write them.
-        let mut oracle_line = String::new();
-        pg_lexer::dump::write_message(
-            &mut oracle_line,
-            theirs.severity,
-            &theirs.sqlstate,
-            &theirs.message,
-            theirs.cursor,
-            theirs.detail.as_deref(),
-            theirs.hint.as_deref(),
-        );
-        let mut our_line = String::new();
-        pg_lexer::dump::write_error(&mut our_line, ours, &s.sql);
-        if our_line != oracle_line {
+        let our_line = error_line(e, &s.sql);
+        if our_line != *oracle_line {
             let why = format!("oracle: {oracle_line}; ours: {our_line}");
             f.problems.push((Problem::Error, why));
         }
     }
+    if theirs.verdict.is_ok() {
+        f.reductions = theirs.reductions;
+    }
+
+    // 5. Our driver on our own tokens.
+    let ours = drive(&mut our_tokens(&s.sql, mode_token));
+    judge(&ours, &plan, expected, Problem::Ours, &mut f);
+    if let (Some(oracle_line), Err(e)) = (&oracle_line, &ours.verdict) {
+        let our_line = error_line(e, &s.sql);
+        if our_line != *oracle_line {
+            let why = format!("oracle: {oracle_line}; ours: {our_line}");
+            f.problems.push((Problem::Ours, why));
+        }
+    }
+    f.ours_compared = true;
     Ok(f)
 }
 
-/// Step 4: the driver's verdict must be `expected`, and its reductions
-/// those of the plan. Gives the driver's error, if it rejects.
-fn driver_step(
-    a: &Automaton,
-    s: &Sentence,
-    tokens: Vec<Token>,
-    source: &str,
-    eof: u32,
-    expected: bool,
-    f: &mut Finding,
-) -> Option<Box<PgError>> {
-    let mut replay = Replay {
-        source,
-        tokens,
-        next: 0,
-        eof,
-    };
+/// What the tables reduce for the sentence's tokens: the replay that
+/// planned it ([`Machine`]).
+fn plan(a: &Automaton, s: &Sentence) -> Vec<RuleId> {
+    let mut m = Machine::new(a);
+    m.run(&s.tokens);
+    m.reductions
+}
+
+/// Runs our driver over `tokens`, recording what it reduces.
+fn drive(tokens: &mut dyn TokenSource) -> Driven {
     let mut counting = Counting::default();
     let mut stacks = Stacks::default();
-    let verdict = driver::parse::<Pg18, _, _>(&mut stacks, &mut replay, &mut counting);
-    if verdict.is_ok() != expected {
-        let why = match &verdict {
+    let verdict = driver::parse::<Pg18, _, _>(&mut stacks, tokens, &mut counting);
+    Driven {
+        verdict,
+        reductions: counting.reductions,
+    }
+}
+
+/// Steps 4 and 5: the driver's verdict must be `expected`, and its
+/// reductions those of the plan; a problem goes to `problem`'s list.
+fn judge(d: &Driven, plan: &[RuleId], expected: bool, problem: Problem, f: &mut Finding) {
+    if d.verdict.is_ok() != expected {
+        let why = match &d.verdict {
             Ok(()) => "the driver accepts".to_owned(),
             Err(e) => format!("the driver rejects: {}", e.message),
         };
-        f.problems.push((Problem::Driver, why));
+        f.problems.push((problem, why));
     }
-    let mut m = Machine::new(a);
-    m.run(&s.tokens);
-    if m.reductions != counting.reductions {
+    if d.reductions != plan {
         let why = "the driver's reductions differ from the plan's".to_owned();
-        f.problems.push((Problem::Driver, why));
+        f.problems.push((problem, why));
     }
-    if verdict.is_ok() {
-        f.reductions = counting.reductions;
+}
+
+/// The token `raw_parser` injects for the sentence's mode, if any: the
+/// sentence's first.
+fn mode_token(a: &Automaton, s: &Sentence) -> Option<TokenCode> {
+    match s.mode {
+        Mode::Default => None,
+        _ => s.tokens.first().and_then(|&k| a.code_of(k)),
     }
-    verdict.err()
+}
+
+/// Step 5's tokens: `pg_lexer`'s, under the default settings (those the
+/// oracle lexes with), after the mode token if there is one.
+fn our_tokens(sql: &str, mode_token: Option<TokenCode>) -> Filter<'_> {
+    let lexer = Lexer::new(sql, LexConfig::default());
+    match mode_token {
+        None => Filter::new(lexer),
+        Some(code) => Filter::with_mode_token(lexer, code),
+    }
+}
+
+/// The oracle's error as a golden file's line.
+fn message_line(m: &Message) -> String {
+    let mut line = String::new();
+    pg_lexer::dump::write_message(
+        &mut line,
+        m.severity,
+        &m.sqlstate,
+        &m.message,
+        m.cursor,
+        m.detail.as_deref(),
+        m.hint.as_deref(),
+    );
+    line
+}
+
+/// Our error as a golden file's line, its cursor in `source`.
+fn error_line(e: &PgError, source: &str) -> String {
+    let mut line = String::new();
+    pg_lexer::dump::write_error(&mut line, e, source);
+    line
 }
 
 fn token(code: TokenCode, start: u32, end: u32) -> Token {
@@ -430,7 +525,7 @@ mod tests {
     use crate::sentences::fixture::{gram_y, rules};
 
     /// Without the oracle: our driver on the intended tokens of the rules
-    /// set, against the replay that planned them.
+    /// set, then on our lexer's, against the replay that planned them.
     #[test]
     fn the_driver_reduces_what_the_plans_reduce() {
         let a = gram_y();
@@ -441,6 +536,12 @@ mod tests {
             report.driver_mismatch.is_empty(),
             "{:?}",
             report.driver_mismatch
+        );
+        assert_eq!(report.ours_compared, sentences.len());
+        assert!(
+            report.ours_mismatch.is_empty(),
+            "{:?}",
+            report.ours_mismatch
         );
         let unreduced: Vec<String> = unreduced(a, &report).into_iter().map(|(_, s)| s).collect();
         assert_eq!(unreduced, ["opt_with: WITH_LA"]);

@@ -19,7 +19,7 @@
 //! | `derive` | shortest yields (a fixpoint), shortest paths from state 0, completions to accept, and an exact replay of the tables |
 //! | `generate` | plans for each target, kept only if the replay and the lookahead filter agree |
 //! | `render` | tokens to SQL text: kwlist.h spellings, canonical literals, other spellings (`U&"x"`, `UESCAPE`, `!=`), and the filter's rewrites |
-//! | `validate` | the oracle's lexer, recognizer and `raw_parser`, and our driver on the oracle's tokens |
+//! | `validate` | the oracle's lexer, recognizer and `raw_parser`, and our driver on the oracle's tokens and on `pg_lexer`'s |
 //!
 //! ## Sets
 //!
@@ -88,12 +88,13 @@
 //! ## `--check`
 //!
 //! Without the `oracle` feature, `--check` runs our driver over every
-//! sentence and compares its verdict and reductions with the plan's. With
-//! it, the sentences also go through the oracle (`validate` module docs),
-//! in the pool of `--jobs` oracle processes (one per CPU by default;
-//! decision D22), where a sentence whose process dies is "not
-//! comparable": listed, but not a failure. The run fails if any sentence
-//! lexes to other tokens than intended, if the oracle and our driver
+//! sentence, on the intended tokens and on `pg_lexer`'s, and compares its
+//! verdict and reductions with the plan's. With it, the sentences also go
+//! through the oracle (`validate` module docs), in the pool of `--jobs`
+//! oracle processes (one per CPU by default; decision D22), where a
+//! sentence whose process dies is "not comparable": listed, but not a
+//! failure. The run fails if any sentence lexes to other tokens than
+//! intended, if the oracle and our driver (on either token stream)
 //! disagree on a verdict, or if, where both reject, their errors differ
 //! (SQLSTATE, message, detail, hint or cursor); errors that actions raise
 //! for accepted sentences are counted and listed, not failures.
@@ -386,6 +387,15 @@ fn describe(
             report.errors_compared
         );
     }
+    let differ: std::collections::BTreeSet<usize> =
+        report.ours_mismatch.iter().map(|&(n, _)| n).collect();
+    let _ = writeln!(
+        out,
+        "  on pg_lexer's tokens, our driver agrees with {} for {} of {}",
+        if oracle { "the oracle" } else { "the plan" },
+        report.ours_compared - differ.len(),
+        report.ours_compared
+    );
     let unreduced = validate::unreduced(a, report);
     let _ = writeln!(
         out,
@@ -413,6 +423,11 @@ fn describe(
         ("raw_parser disagrees", &report.parse_mismatch, true),
         ("driver disagrees", &report.driver_mismatch, true),
         ("errors differ", &report.error_mismatch, true),
+        (
+            "driver disagrees on pg_lexer's tokens",
+            &report.ours_mismatch,
+            true,
+        ),
     ];
     for (what, list, fails) in lists {
         if list.is_empty() {
