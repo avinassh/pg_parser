@@ -46,6 +46,21 @@ pub struct Ast {
     strs: StrHeap,
 }
 
+/// Room to make in an [`Ast`] before a parse ([`Ast::reserve`]), so that a
+/// new arena does not grow each vector from a few entries, one doubling
+/// (and one reallocation) at a time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ArenaRoom {
+    /// Nodes.
+    pub nodes: usize,
+    /// Lists.
+    pub lists: usize,
+    /// List elements, over all lists.
+    pub list_items: usize,
+    /// Strings: lexer spans, constants and computed strings.
+    pub strings: usize,
+}
+
 /// The allocations of an [`Ast`] without its contents, for reuse: a parser
 /// that hands them from one parse to the next allocates nothing per
 /// statement once they have grown (decision D19; the prototype measured
@@ -102,6 +117,14 @@ impl Ast {
         self.big.clear();
         self.lists.clear();
         self.strs.reset(source);
+    }
+
+    /// Make room for `room` more of each, as `Vec::reserve` does: an arena
+    /// that already has the room does not change.
+    pub fn reserve(&mut self, room: ArenaRoom) {
+        self.nodes.reserve(room.nodes);
+        self.lists.reserve_lists(room.lists, room.list_items);
+        self.strs.reserve(room.strings);
     }
 
     /// Drop the contents and keep the allocations.

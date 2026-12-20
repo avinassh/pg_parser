@@ -285,6 +285,12 @@ impl StrHeap {
         self.limit = u32::MAX;
     }
 
+    /// Make room for `strings` more strings, as `Vec::reserve` does. (The
+    /// text grows with what the lexer and the actions write.)
+    pub fn reserve(&mut self, strings: usize) {
+        self.entries.reserve(strings);
+    }
+
     /// Give the allocations back for reuse.
     pub fn into_buffers(self) -> StrBuffers {
         StrBuffers {

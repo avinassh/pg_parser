@@ -10,7 +10,7 @@
 #[global_allocator]
 static ALLOC: alloc_count::Counting = alloc_count::Counting;
 
-use pg_ast::{AConst, Ast, AstBuffers, Integer, ListId, Loc, PgString, Value};
+use pg_ast::{AConst, ArenaRoom, Ast, AstBuffers, Integer, ListId, Loc, PgString, Value};
 
 const SQL: &str = "SELECT a, b, c FROM t WHERE x = 1";
 
@@ -87,6 +87,37 @@ fn a_reset_arena_allocates_nothing() {
     assert_eq!(ast.source(), "SELECT 1");
     assert_eq!(ast.len(), 0);
     assert!(ast.strs().is_empty());
+}
+
+#[test]
+fn reserved_room_is_used_before_anything_grows() {
+    let mut ast = Ast::new(SQL);
+    let room = ArenaRoom {
+        nodes: 64,
+        lists: 64,
+        list_items: 64,
+        strings: 64,
+    };
+    ast.reserve(room);
+    let (lists, allocations) = alloc_count::count(|| {
+        let mut lists = Vec::with_capacity(64);
+        for _ in 0..64 {
+            let name = ast.strs_mut().span(7, 1);
+            let col = ast.alloc(PgString { sval: name });
+            lists.push(ast.lists_mut().list_make(&[Some(col.node())]));
+        }
+        lists
+    });
+    // The vector of ids above is the only allocation.
+    assert_eq!(allocations, 1, "64 nodes, lists and strings fit the room");
+    assert_eq!((ast.len(), ast.strs().len()), (64, 64));
+    assert!(lists.iter().all(|&l| ast.lists().len(l) == 1));
+    // Room an arena already has changes nothing.
+    let ((), allocations) = alloc_count::count(|| {
+        ast.reset(SQL);
+        ast.reserve(room);
+    });
+    assert_eq!(allocations, 0);
 }
 
 #[test]

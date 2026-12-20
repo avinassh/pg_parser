@@ -141,7 +141,7 @@ pub mod walk;
 #[cfg(feature = "pg18")]
 mod pg18;
 
-pub use ast::{Ast, AstBuffers, NodeKind};
+pub use ast::{ArenaRoom, Ast, AstBuffers, NodeKind};
 pub use ids::{Id, ListId, Loc, NodeId, StrId};
 pub use list::ListPool;
 pub use strs::{StrBuffers, StrHeap, StrHeapFull};
