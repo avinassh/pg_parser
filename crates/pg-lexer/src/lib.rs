@@ -127,7 +127,7 @@ pub use token::{Sink, StrSpan, Token, TokenValue};
 /// truncated to `NAMEDATALEN - 1` bytes, at a character boundary.
 pub const NAMEDATALEN: usize = 64;
 
-/// PostgreSQL's `MaxAllocSize` (`utils/memutils.h`, not vendored): the
+/// PostgreSQL's `MaxAllocSize` (`utils/memutils.h` L40): the
 /// largest `palloc` request, 1 GiB - 1.
 pub const MAX_ALLOC_SIZE: usize = 0x3fff_ffff;
 

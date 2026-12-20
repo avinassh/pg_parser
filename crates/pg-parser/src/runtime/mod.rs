@@ -31,10 +31,9 @@
 //!
 //! The range runs from the line of the return type to the closing brace.
 //! Files are named as in the vendored tree (`gram.y`, `makefuncs.c`,
-//! `value.c`, `value.h`, `nodeFuncs.c`), with the directory where two
-//! vendored files share a name (`utils/timestamp.h`); the two functions
-//! from files that are not vendored (`define.c`, `namespace.c`) cite the
-//! pinned source that the oracle builds (decision D27).
+//! `value.c`, `value.h`, `nodeFuncs.c`, `define.c`, `namespace.c`), with
+//! the directory where two vendored files share a name
+//! (`utils/timestamp.h`).
 //!
 //! ## Parameters
 //!

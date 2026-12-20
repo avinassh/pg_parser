@@ -9,9 +9,6 @@
 //! * `INTERVAL_MASK` (`utils/timestamp.h`), used by 27 interval actions;
 //! * the `RELPERSISTENCE_*` characters (`catalog/pg_class.h`), which
 //!   `makeRangeVar` and the `OptTemp` actions store.
-//!
-//! define.c, namespace.c and pg_class.h are not vendored. Their lines are
-//! cited from the pinned source that the oracle builds (decision D27).
 
 use pg_ast::{DefElem, Id, Integer, ListId, Loc, NodeTag, PgString};
 use pg_lexer::PgResult;
@@ -20,12 +17,12 @@ use super::nth;
 use crate::context::Cx;
 use crate::errors::{ERRCODE_INTERNAL_ERROR, ERRCODE_SYNTAX_ERROR};
 
-/// `RELPERSISTENCE_PERMANENT` (pg_class.h L178 at the pin, not vendored):
+/// `RELPERSISTENCE_PERMANENT` (pg_class.h L178):
 /// the `relpersistence` of a regular table, which `makeRangeVar` sets.
 pub const RELPERSISTENCE_PERMANENT: u8 = b'p';
-/// `RELPERSISTENCE_UNLOGGED` (pg_class.h L179 at the pin, not vendored).
+/// `RELPERSISTENCE_UNLOGGED` (pg_class.h L179).
 pub const RELPERSISTENCE_UNLOGGED: u8 = b'u';
-/// `RELPERSISTENCE_TEMP` (pg_class.h L180 at the pin, not vendored).
+/// `RELPERSISTENCE_TEMP` (pg_class.h L180).
 pub const RELPERSISTENCE_TEMP: u8 = b't';
 
 /// `INTERVAL_MASK` (utils/timestamp.h L73): `1 << b`, the bit of a datetime
@@ -42,7 +39,7 @@ pub fn interval_mask(b: i32) -> i32 {
         .unwrap_or(0)
 }
 
-/// `defGetInt32` (define.c L148-L167 at the pin, not vendored): the
+/// `defGetInt32` (define.c L148-L167): the
 /// `Integer` argument of a DefElem, or 42601 "%s requires an integer
 /// value" with the option's name and no cursor.
 ///
@@ -67,7 +64,7 @@ pub fn def_get_int32(cx: &Cx, def: Option<Id<DefElem>>) -> PgResult<i32> {
         .into())
 }
 
-/// `NameListToString` (namespace.c L3596-L3621 at the pin, not vendored):
+/// `NameListToString` (namespace.c L3596-L3621):
 /// the names joined with `.`, unquoted, with `*` for an `A_Star`.
 ///
 /// Departs from the C signature: it returns a Rust `String`, since its only

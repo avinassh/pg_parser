@@ -102,7 +102,7 @@ pub fn memory_exhausted(source: &str, last_fetched: &Token) -> PgError {
 /// The error for a parse whose computed strings would pass the string
 /// heap's `u32` bound (`StrHeapFull`, decision D33): 53200 "out of memory",
 /// as a failed `palloc` raises it (`MemoryContextAllocationFailure`, mcxt.c
-/// L1163-L1167 at the pin, not vendored).
+/// L1163-L1167).
 ///
 /// C adds the detail "Failed on request of size %zu in memory context
 /// \"%s\".", which is left out: the size would be that of C's allocation
