@@ -34,7 +34,6 @@ use crate::c_header::{self, Headers, NodeAttrs};
 use crate::pin::Pin;
 
 /// The files `gen-ast` writes. `README.md` beside them is hand-written.
-/// The `NodeRef` view (`view.rs`) comes with milestone M6.
 pub const OUTPUTS: &[&str] = &[
     "nodes.rs",
     "enums.rs",
@@ -42,6 +41,7 @@ pub const OUTPUTS: &[&str] = &[
     "children.rs",
     "equal.rs",
     "meta.rs",
+    "view.rs",
 ];
 
 /// The node headers, relative to `src/include`, in gen_node_support.pl's
@@ -146,6 +146,7 @@ pub fn generate(root: &Path, pin: &Pin, out: &Path) -> Result<Model, String> {
         ("children.rs", render_children(&model)),
         ("equal.rs", render_equal(&model)),
         ("meta.rs", render_meta(&model)),
+        ("view.rs", render_view(&model)),
     ] {
         let path = out.join(name);
         std::fs::write(&path, format!("{header}{text}"))
@@ -1793,6 +1794,157 @@ fn render_meta(m: &Model) -> String {
         out.push_str("        ],\n    },\n");
     }
     out.push_str("];\n");
+    out
+}
+
+/// `view.rs`: `NodeRef`, and an accessor per field on `View<'a, T>` for
+/// every generated node type (the value nodes' are hand-written in
+/// `src/view.rs`). The accessor of a field is named as pg_query.rs names
+/// the field, and returns what `src/view.rs` lists for its kind.
+fn render_view(m: &Model) -> String {
+    let mut out = String::new();
+    out.push_str(
+        "//! `NodeRef`, with one variant per node type, and one accessor per field\n\
+         //! on `View<'a, T>`, named as pg_query.rs names the field. `src/view.rs`\n\
+         //! describes them; the value nodes' accessors are written there.\n\n",
+    );
+    out.push_str("#[allow(unused_imports)]\nuse super::enums::*;\n");
+    out.push_str("use super::node_enum::{Node, NodeTag};\nuse super::nodes::*;\n");
+    out.push_str("use crate::ast::Ast;\nuse crate::ids::NodeId;\nuse crate::values::*;\n");
+    out.push_str("use crate::view::{ListRef, View, node_ref, node_view, str_of};\n\n");
+
+    out.push_str(
+        "/// A node of any type: one variant per node type, named as pg_query.rs's\n\
+         /// `NodeEnum` names it (decision D11), each holding a [`View`] of the node.\n\
+         /// [`NodeRef::new`] reads one from an [`Ast`]; a field's accessor returns\n\
+         /// one for a `Node *` field.\n",
+    );
+    out.push_str("#[derive(Clone, Copy, Debug)]\n#[non_exhaustive]\npub enum NodeRef<'a> {\n");
+    for n in &m.nodes {
+        let _ = writeln!(out, "    /// `{}`.", n.c_name);
+        let _ = writeln!(out, "    {}(View<'a, {}>),", n.variant, n.rust_name);
+    }
+    out.push_str("}\n\n");
+
+    out.push_str("impl<'a> NodeRef<'a> {\n");
+    out.push_str(
+        "    /// The node `id` of `ast`; `None` if `ast` has no node `id` (an id\n\
+         \x20   /// from another tree, or made up).\n",
+    );
+    out.push_str("    pub fn new(ast: &'a Ast, id: NodeId) -> Option<Self> {\n");
+    out.push_str("        let big = ast.big();\n        Some(match ast.try_node(id)? {\n");
+    for n in &m.nodes {
+        if n.big {
+            let _ = writeln!(
+                out,
+                "            Node::{v}(i) => NodeRef::{v}(View::from_parts(ast, id, big.{}.get(*i as usize)?)),",
+                n.big_vec(),
+                v = n.variant
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "            Node::{v}(n) => NodeRef::{v}(View::from_parts(ast, id, n)),",
+                v = n.variant
+            );
+        }
+    }
+    out.push_str("        })\n    }\n\n");
+    for (name, ret, doc, body) in [
+        ("id", "NodeId", "The node's id.", "v.id().node()"),
+        ("ast", "&'a Ast", "The tree the node is in.", "v.ast()"),
+    ] {
+        let _ = writeln!(out, "    /// {doc}");
+        let _ = writeln!(
+            out,
+            "    pub fn {name}(self) -> {ret} {{\n        match self {{"
+        );
+        for n in &m.nodes {
+            let _ = writeln!(out, "            NodeRef::{}(v) => {body},", n.variant);
+        }
+        out.push_str("        }\n    }\n\n");
+    }
+    out.push_str(
+        "    /// `nodeTag(node)`.\n    pub fn tag(self) -> NodeTag {\n        match self {\n",
+    );
+    for n in &m.nodes {
+        let _ = writeln!(
+            out,
+            "            NodeRef::{v}(_) => NodeTag::{v},",
+            v = n.variant
+        );
+    }
+    out.push_str("        }\n    }\n}\n");
+
+    for n in &m.nodes {
+        let _ = write!(
+            out,
+            "\nimpl<'a> From<View<'a, {t}>> for NodeRef<'a> {{\n    fn from(v: View<'a, {t}>) -> Self {{\n        NodeRef::{}(v)\n    }}\n}}\n",
+            n.variant,
+            t = n.rust_name
+        );
+    }
+
+    for n in m
+        .nodes
+        .iter()
+        .filter(|n| !n.hand_written && !n.members.is_empty())
+    {
+        let _ = write!(
+            out,
+            "\n/// `{}`'s fields.\nimpl<'a> View<'a, {}> {{\n",
+            n.c_name, n.rust_name
+        );
+        for (k, mem) in n.members.iter().enumerate() {
+            if k > 0 {
+                out.push('\n');
+            }
+            let name = &mem.rust_name;
+            let Some(i) = mem.field else {
+                // The supertype's fields are stored in this node, so they
+                // have no node id to make a `View` with.
+                let _ = writeln!(out, "    /// {}", mem.doc);
+                out.push_str(
+                    "    ///\n    /// The stored struct: they are part of this node, not a node of\n\
+                     \x20   /// their own.\n",
+                );
+                let _ = writeln!(
+                    out,
+                    "    pub fn {name}(self) -> &'a {} {{\n        &self.raw().{name}\n    }}",
+                    mem.rust_type
+                );
+                continue;
+            };
+            let (ret, body) = match &n.fields[i].kind {
+                FieldKind::Node => (
+                    "Option<NodeRef<'a>>".to_owned(),
+                    format!("node_ref(self.ast(), self.raw().{name})"),
+                ),
+                FieldKind::NodeOf(t) => (
+                    format!("Option<View<'a, {}>>", m.rust_name_of(t)),
+                    format!("node_view(self.ast(), self.raw().{name})"),
+                ),
+                FieldKind::List => (
+                    "ListRef<'a>".to_owned(),
+                    format!("ListRef::new(self.ast(), self.raw().{name})"),
+                ),
+                FieldKind::Str => (
+                    "Option<&'a str>".to_owned(),
+                    format!("str_of(self.ast(), self.raw().{name})"),
+                ),
+                FieldKind::Loc => ("i32".to_owned(), format!("self.raw().{name}.0")),
+                FieldKind::Bool | FieldKind::Scalar(_) | FieldKind::Enum(_) => {
+                    (mem.rust_type.clone(), format!("self.raw().{name}"))
+                }
+            };
+            let _ = writeln!(out, "    /// {}", mem.doc);
+            let _ = writeln!(
+                out,
+                "    pub fn {name}(self) -> {ret} {{\n        {body}\n    }}"
+            );
+        }
+        out.push_str("}\n");
+    }
     out
 }
 

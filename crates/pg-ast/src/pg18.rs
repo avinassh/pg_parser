@@ -108,12 +108,17 @@ mod equal;
 #[path = "../generated/pg18/meta.rs"]
 mod meta;
 
+#[rustfmt::skip]
+#[path = "../generated/pg18/view.rs"]
+mod view;
+
 pub(crate) use children::{children_of, copy_node};
 pub use enums::*;
 pub(crate) use equal::equal_node;
 pub use meta::{ENUMS, NODES};
 pub use node_enum::{BigNodes, Node, NodeTag};
 pub use nodes::*;
+pub use view::NodeRef;
 
 #[cfg(test)]
 mod tests {

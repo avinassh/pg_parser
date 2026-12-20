@@ -42,6 +42,4 @@ file the generator does not scan would be missing.
 | `children.rs` | `children_of`, a node's `Node *`, `T *` and `List *` fields in C order; `copy_node`, the node with its children replaced (one step of `copyObject`) | `src/walk.rs` |
 | `equal.rs` | `equal_node`, one `_equalX` step per type: scalars and strings compared, children pushed for the iterative driver; locations, `CoercionForm` and `equal_ignore` fields count only for `walk::equal_exact` | `walk::equal`, `walk::equal_exact` |
 | `meta.rs` | `NODES`, indexed by `NodeTag`: each type's C name, outfuncs label and kind of writer, and each field in outfuncs order with its C and Rust names, C type, `WRITE_*_FIELD` macro and `equal()` rule; `ENUMS`: each enum's enumerators with their C names and the discriminants the compiled enums have | `pg-node-text` (M3), `tests/enum_values.rs`, tools, tests |
-
-`view.rs` (`NodeRef<'a>` and its accessors) comes with milestone M6; until
-then `src/view.rs` holds a PLACEHOLDER.
+| `view.rs` | `NodeRef<'a>`, one variant per node type holding a `View<'a, T>`, with `NodeRef::new` (an id that names no node gives `None`), `id`, `ast`, `tag` and `From<View>`; and one accessor per field of every generated type, named as pg_query.rs names the field and returning what `src/view.rs` lists for its kind (`Option<NodeRef>`, `Option<View<T>>`, `ListRef`, `Option<&str>`, `i32` for a location, the value or enum otherwise) | turso, through `pg_ast::view` (M6) |
