@@ -1,15 +1,18 @@
 //! The sentences derived from gram.y's automaton (`pg-difftest sentences`,
 //! `src/sentences.rs`) against the oracle: each lexes to the tokens it was
 //! written for, the oracle's automaton gives the verdict the tables give,
-//! and our driver agrees with both.
+//! and our driver agrees with both, on the oracle's tokens and on ours.
+//! Then the same for corpus statements with one keyword swapped.
 //!
 //! `cargo test -p pg-difftest --features oracle`
 
 #![cfg(feature = "oracle")]
 
+use std::process::Command;
+
 #[test]
 fn sentences_agree_with_the_oracle() {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_pg-difftest"))
+    let out = Command::new(env!("CARGO_BIN_EXE_pg-difftest"))
         .args(["sentences", "--check"])
         .output()
         .expect("run pg-difftest");
@@ -19,4 +22,29 @@ fn sentences_agree_with_the_oracle() {
         String::from_utf8_lossy(&out.stdout),
         String::from_utf8_lossy(&out.stderr)
     );
+}
+
+/// `--set mutations`, with the default seed and count: four mutants per
+/// keyword, every pair of keyword categories among them (the command
+/// fails otherwise), all through the same steps.
+#[test]
+fn corpus_mutants_agree_with_the_oracle() {
+    let out = Command::new(env!("CARGO_BIN_EXE_pg-difftest"))
+        .args(["sentences", "--set", "mutations", "--check"])
+        .output()
+        .expect("run pg-difftest");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let count = 4 * pg_lexer::keywords::all().len();
+    for line in [
+        format!("sentences (mutations): {count} statements"),
+        format!("lexed as intended: {count} (dropped: 0; not comparable: 0)"),
+        format!("on pg_lexer's tokens, our driver agrees with the oracle for {count} of {count}"),
+    ] {
+        assert!(stdout.contains(&line), "{line:?} in\n{stdout}");
+    }
 }
