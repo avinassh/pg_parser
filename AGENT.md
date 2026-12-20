@@ -291,6 +291,22 @@ checked. A difference prints the input as an `INPUT` line:
 cargo run --release -p pg-difftest --features oracle -- recognizer-check
 ```
 
+Derive statements from gram.y's automaton and check them against the
+oracle (decision D41): one per rule (`--set rules`, the default: 2,677
+statements), one per (state, lookahead) action of the tables,
+precedence-resolved conflicts included (`--set actions`: 470,062, about
+20 s), or both sides of the stack's depth limit for each nesting cycle
+(`--set depth`: 222). The oracle lexes each statement (it must give
+exactly the intended tokens), its recognizer and `raw_parser` judge it,
+and `pg_parser::driver` runs on the oracle's tokens: verdicts, errors and
+reductions must agree. Errors that actions raise for valid input are
+counted by message, not failures. `--out FILE` (or `-`) writes the
+statements, one per line with its parse mode:
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- sentences --check
+```
+
 Level L2 without actions (decision D35): the oracle parses the golden
 inputs, inputs for the other parse modes and the regression scripts. Each
 tree it prints is read back with `pg_node_text::read_list` and written
@@ -325,7 +341,11 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   tokens through it and finds no difference from PostgreSQL's recognizer
   on 52,397 inputs: the golden inputs, 263 chosen statements, the depth at
   which the stack is exhausted for eleven kinds of nesting, and the
-  regression corpus (decision D39).
+  regression corpus (decision D39). `pg-difftest sentences --check` does
+  the same for statements derived from the automaton: every rule, every
+  (state, lookahead) action and both sides of the stack limit for 111
+  nesting cycles, 472,961 statements in three sets, with no difference
+  (decision D41).
 - **The M1 oracle is done** (`pg-oracle`, decision D27): vanilla
   PostgreSQL's `raw_parser`, both scanner entry points and gram.y's
   automaton without actions, with errors and notices from its own elog.c.
@@ -359,6 +379,7 @@ These need nothing that is unbuilt:
 | `recognizer-check` on our own tokens too: replay `pg_lexer::Filter`'s tokens through `Parser::recognize` ("then on ours") | M2 | `crates/pg-difftest/src/check.rs` | no difference on any input set; a throwaway run found none on all 52,397 inputs |
 | `gen-actions`: the template translator from `actions.manifest` to Rust, over `gen_ast::Model` | M3 | `xtask/src/gen_actions.rs`, `crates/pg-parser/src/actions/` | the generated code compiles within decision D24's budget, and the trees it builds equal the oracle's at level L2 (`pg_node_text::list_to_string` against the oracle's `node_text`, D35) |
 | Fuzz the `lex` target with cargo-fuzz on nightly, using `fuzz/dict/sql.dict` (CI's `fuzz` job runs it for a minute) | M2 | `fuzz/` | hours of `cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict` without a finding |
+| Mutate corpus statements token by token: swap keywords across the four keyword categories (`TODO(M3): mutation` in `sentences.rs`) | M3 | `crates/pg-difftest/src/sentences.rs` | the mutants go through `sentences --check`'s steps; every keyword category is swapped at least once |
 
 Several of these can run in parallel; they touch different files.
 
@@ -373,7 +394,7 @@ node-text writer (D35) had landed, on 2026-12-20. To recount, run the
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
 | M1 | 1 | 0 | 0 | `pg-difftest`: move `lexcheck` onto the oracle pool; the driver, the oracle, the splitter, `corpus`, `baseline`, `recognizer-check`, the pool and CI's `recognizer-check` step are done |
 | M2 | 2 | 0 | 0 | a long `lex` fuzz run on nightly (`fuzz/Cargo.toml`), `recognizer-check` on `pg_lexer::Filter`'s tokens (`pg-difftest/src/check.rs`); the lexer, the filter, `gen-keywords`, `lexcheck`, the `lex` target, CI's minute of fuzzing and the check of `pg-parser`'s hand-tokenized test streams are done |
-| M3 | 28 | 12 | 6 | `pg-parser` (`actions/`, `coverage.rs`, `Parser::parse`), `xtask` (`gen_actions`), `pg-difftest` (`check`, `sentences`, `coverage`), fuzz `parse` and `diff`; node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers and the node-text writer, its reader and `first_difference` are done (D28, D29, D33-D35) |
+| M3 | 27 | 11 | 6 | `pg-parser` (`actions/`, `coverage.rs`, `Parser::parse`), `xtask` (`gen_actions`), `pg-difftest` (`check`, `coverage`, mutation in `sentences`), fuzz `parse` and `diff`; node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers and the node-text writer, its reader and `first_difference`, and the automaton-derived sentences (`pg-difftest sentences`) are done (D28, D29, D33-D35, D41) |
 | M4 | 5 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, `pg-difftest server-check` (decision D22) |
 | M5 | 5 | 1 | 0 | `pg-difftest bench`, token layout, filter |
 | M6 | 2 | 0 | 0 | `pg-ast/src/view.rs` (`NodeRef`), license in `Cargo.toml`; decision D20 lists the rest of what turso uses |
@@ -511,8 +532,8 @@ crates/
   pg-psql-split/            psql-faithful statement splitter (done): scan.rs (psqlscan.l),
                             slash.rs (psqlscanslash.l), vars.rs, copy.rs (\copy), mainloop.rs
                             (MainLoop, SendQuery); checked against psql's own log
-  pg-difftest/              golden, lexcheck, corpus, baseline, recognizer-check and the oracle
-                            pool (done); check, sentences, coverage, bench; corpus/ and
+  pg-difftest/              golden, lexcheck, corpus, baseline, recognizer-check, sentences and
+                            the oracle pool (done); check, coverage, bench; corpus/ and
                             baselines/ hold the checked-in summaries, inputs/ the recognizer's
                             chosen statements
   alloc-count/              dev-only counting global allocator for allocation tests
@@ -597,7 +618,7 @@ finished, you can narrow it to the modules that still have stubs.
 | Crate | File | Allowance | Remove at |
 |---|---|---|---|
 | xtask | `src/main.rs` | `unused_variables, dead_code` | M3, when the last generator (`gen-actions`) is written |
-| pg-difftest | `src/sentences.rs`, `src/coverage.rs` and `check::run` in `src/check.rs`; `src/bench.rs` | `unused_variables` | M3; M5 for `bench.rs` |
+| pg-difftest | `src/coverage.rs` and `check::run` in `src/check.rs`; `src/bench.rs` | `unused_variables` | M3; M5 for `bench.rs` |
 | pg-parser | `src/lib.rs` | `unused_variables, dead_code` | M3 |
 
 ## Open questions and unverified claims
