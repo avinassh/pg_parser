@@ -1,8 +1,9 @@
 //! The arena.
 
-use crate::ids::{Id, NodeId};
+use crate::ids::{Id, ListId, NodeId};
 use crate::list::ListPool;
 use crate::strs::{StrBuffers, StrHeap};
+use crate::values::List;
 use crate::{BigNodes, Node, NodeTag};
 
 /// Implemented (by the generator) for every node struct: how a value of the
@@ -151,12 +152,31 @@ impl Ast {
     /// `TypeName` and then changes the copy), and so does turso, which clones
     /// expressions to build new trees (decision D20).
     ///
-    /// TODO(M3): iterate with an explicit stack over the generated child
-    /// enumeration (`crate::walk`), copying children before parents and
-    /// remapping their ids; never recurse (trees can be as deep as the input
-    /// is long).
+    /// Like C's `copyObject`, a node reachable twice is copied twice: the
+    /// copy is a tree even where the original shares a subtree (gram.y's
+    /// `(a, b) = expr` gives both `MultiAssignRef`s the same `expr`). The
+    /// copy is [`crate::walk::equal_exact`] to the original. Children are
+    /// copied before parents with explicit stacks, so any depth works.
     pub fn copy_subtree(&mut self, id: NodeId) -> NodeId {
-        unimplemented!("M3: copyObject")
+        crate::walk::copy(self, id)
+    }
+
+    /// `(Node *) list`: a `List *` stored where C has a `Node *`, such as
+    /// `DefElem.arg` or an `IN` list in `A_Expr.rexpr`. In C, NIL is NULL,
+    /// so `NIL` gives `None`. Any other list is wrapped in a new
+    /// [`List`] node holding the same `ListId`, so later `lappend`s to it
+    /// show through the node, as in C.
+    pub fn list_node(&mut self, list: ListId) -> Option<NodeId> {
+        (!list.is_nil()).then(|| self.alloc(List { items: list }).node())
+    }
+
+    /// `(List *) node`: the list a `Node *` holds. NULL is `NIL`; a node
+    /// that is not a [`List`] gives `None` (C would misread it).
+    pub fn node_list(&self, node: Option<NodeId>) -> Option<ListId> {
+        match node {
+            None => Some(ListId::NIL),
+            Some(id) => self.try_get::<List>(id).map(|l| l.items),
+        }
     }
 
     /// Number of nodes allocated (including ones no longer reachable).
@@ -167,6 +187,22 @@ impl Ast {
     /// No nodes allocated yet.
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
+    }
+
+    /// The side vectors of the big node types, for the generated walkers.
+    pub(crate) fn big(&self) -> &BigNodes {
+        &self.big
+    }
+
+    pub(crate) fn big_mut(&mut self) -> &mut BigNodes {
+        &mut self.big
+    }
+
+    /// Store an entry made by the generated `copy_node`.
+    pub(crate) fn push_node(&mut self, node: Node) -> NodeId {
+        let id = NodeId::from_index(self.nodes.len());
+        self.nodes.push(node);
+        id
     }
 
     /// The list pool.
