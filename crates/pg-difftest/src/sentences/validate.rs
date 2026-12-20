@@ -21,7 +21,10 @@
 //!    token first, as `raw_parser` injects it) with a reducer that records
 //!    each reduction. Its verdict must equal the oracle's, and its
 //!    reductions must equal those of [`super::derive::Machine`], which
-//!    planned the sentence. The rules it reduces are the coverage.
+//!    planned the sentence. The rules it reduces are the coverage. Where
+//!    both reject in the default mode, its error must equal the
+//!    recognizer's, written as golden files write them (`ERROR 42601
+//!    "syntax error at or near ..." cursor=N`, with detail and hint).
 //!
 //! Without the oracle, step 4 runs on the intended tokens alone.
 
@@ -29,7 +32,7 @@ use std::collections::BTreeMap;
 
 use pg_grammar_tables::active::Pg18;
 use pg_grammar_tables::{RuleId, SymbolKind, TokenCode};
-use pg_lexer::{Notice, PgResult, Sink, Token, TokenSource, TokenValue};
+use pg_lexer::{Notice, PgError, PgResult, Sink, Token, TokenSource, TokenValue};
 use pg_parser::driver::{self, Reducer, Stacks};
 use pg_parser::slot::Slot;
 
@@ -57,6 +60,10 @@ pub struct Report {
     pub parse_mismatch: Vec<(usize, String)>,
     /// Our driver disagrees with the oracle, or with the plan.
     pub driver_mismatch: Vec<(usize, String)>,
+    /// Rejections where our driver's error and the recognizer's were
+    /// compared, and those that differ.
+    pub errors_compared: usize,
+    pub error_mismatch: Vec<(usize, String)>,
     /// Sentences accepted by `raw_parser`.
     pub parse_accepted: usize,
     /// Sentences the oracle's automaton accepts (by its recognizer in the
@@ -86,7 +93,7 @@ pub fn without_oracle(a: &Automaton, sentences: &[Sentence]) -> Report {
             .filter_map(|(&k, i)| a.code_of(k).map(|code| token(code, i, i + 1)))
             .collect();
         let len = tokens.len() as u32;
-        driver_step(a, &mut stacks, s, n, tokens, "", len, s.accept, &mut report);
+        let _ = driver_step(a, &mut stacks, s, n, tokens, "", len, s.accept, &mut report);
         if s.accept {
             report.accepted += 1;
         } else {
@@ -138,13 +145,16 @@ pub fn with_oracle(a: &Automaton, sentences: &[Sentence]) -> Report {
 
         // 2. The recognizer, default mode only.
         let mut oracle_accepts = None;
+        let mut oracle_error = None;
         if s.mode == Mode::Default {
             let verdict = pg_oracle::recognize(&s.sql, gucs);
             let accepted = verdict.is_ok();
+            oracle_error = verdict.err();
             if accepted != s.accept {
+                let why = oracle_error.as_ref().map(|e| e.message.clone());
                 report
                     .recognizer_mismatch
-                    .push((n, verdict.err().map(|e| e.message).unwrap_or_default()));
+                    .push((n, why.unwrap_or_default()));
             }
             oracle_accepts = Some(accepted);
         }
@@ -198,7 +208,7 @@ pub fn with_oracle(a: &Automaton, sentences: &[Sentence]) -> Report {
         );
         let expected = oracle_accepts.unwrap_or(s.accept);
         let len = s.sql.len() as u32;
-        driver_step(
+        let error = driver_step(
             a,
             &mut stacks,
             s,
@@ -209,6 +219,26 @@ pub fn with_oracle(a: &Automaton, sentences: &[Sentence]) -> Report {
             expected,
             &mut report,
         );
+        if let (Some(theirs), Some(ours)) = (&oracle_error, &error) {
+            report.errors_compared += 1;
+            // As golden files and recognizer-check write them.
+            let mut oracle_line = String::new();
+            pg_lexer::dump::write_message(
+                &mut oracle_line,
+                theirs.severity,
+                &theirs.sqlstate,
+                &theirs.message,
+                theirs.cursor,
+                theirs.detail.as_deref(),
+                theirs.hint.as_deref(),
+            );
+            let mut our_line = String::new();
+            pg_lexer::dump::write_error(&mut our_line, ours, &s.sql);
+            if our_line != oracle_line {
+                let why = format!("oracle: {oracle_line}; ours: {our_line}");
+                report.error_mismatch.push((n, why));
+            }
+        }
         if expected {
             report.accepted += 1;
         } else {
@@ -219,7 +249,7 @@ pub fn with_oracle(a: &Automaton, sentences: &[Sentence]) -> Report {
 }
 
 /// Step 4: the driver's verdict must be `expected`, and its reductions
-/// those of the plan.
+/// those of the plan. Gives the driver's error, if it rejects.
 #[allow(clippy::too_many_arguments)]
 fn driver_step(
     a: &Automaton,
@@ -231,7 +261,7 @@ fn driver_step(
     eof: u32,
     expected: bool,
     report: &mut Report,
-) {
+) -> Option<Box<PgError>> {
     let mut replay = Replay {
         source,
         tokens,
@@ -261,6 +291,7 @@ fn driver_step(
             }
         }
     }
+    verdict.err()
 }
 
 fn token(code: TokenCode, start: u32, end: u32) -> Token {
