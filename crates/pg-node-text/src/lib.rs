@@ -33,17 +33,30 @@
 //! such a tree (54001, `pg_oracle::ParseVerdict::Accept`'s `node_text` is
 //! `Err`); level L2 is then "not comparable", not a mismatch.
 //!
+//! ## Testing the writer without the parser
+//!
+//! [`read_list`] and [`read_node`] read node text back into an [`Ast`]: a
+//! strict port of read.c's `nodeRead` and readfuncs.c for raw trees. The
+//! `oracle` feature's test (`tests/oracle_roundtrip.rs`) has the oracle
+//! parse the golden inputs and PostgreSQL's regression scripts, reads each
+//! tree it prints and writes it again, which must give the same bytes. It
+//! needs no grammar action.
+//!
 //! ## Status
 //!
 //! | Part | Milestone | State |
 //! |---|---|---|
 //! | [`out_token`], [`out_char`], `pg_strtok` | M3 | done, unit-tested |
 //! | Hand-written writers (`special.rs`, lists) | M3 | done |
-//! | [`node_to_string`], [`list_to_string`], generated field access | M3 | done |
+//! | [`node_to_string`], [`list_to_string`], generated field access | M3 | done; equal to the oracle on every tree it prints for the golden inputs and the regression scripts |
+//! | [`read_list`], [`read_node`] | M3 | done |
 
 mod fields;
 mod list;
+mod read;
 mod special;
+#[cfg(test)]
+mod tests;
 mod token;
 mod write;
 
@@ -55,6 +68,7 @@ mod generated;
 #[cfg(not(any(feature = "pg18")))]
 compile_error!("enable exactly one PostgreSQL version feature of pg-node-text (e.g. `pg18`)");
 
+pub use read::{ReadError, read_list, read_node};
 pub use token::{out_char, out_token};
 
 use pg_ast::{Ast, ListId, NodeId};
