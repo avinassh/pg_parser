@@ -460,6 +460,9 @@ fn other_parse_modes_agree_with_postgresql() {
         ),
         (PlpgsqlExpr, "x IS NULL AND y"),
         (PlpgsqlExpr, "a INTO b"),
+        // An empty PLpgSQL_Expr: makeRawStmt($2, @2) with @2 = -1.
+        (PlpgsqlExpr, ""),
+        (PlpgsqlExpr, "  "),
         (PlpgsqlAssign1, "x := 1"),
         (PlpgsqlAssign1, "x[1] = f(y)"),
         (PlpgsqlAssign1, "x.y := 1"),

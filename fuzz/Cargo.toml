@@ -2,7 +2,8 @@
 #   cargo +nightly fuzz run lex
 # from the repository root. `lex` is done (AGENT.md, "Environment", says
 # how to build it on stable); TODO(M2): run it on nightly with
-# -dict=fuzz/dict/sql.dict. The parse and diff targets come in M3.
+# -dict=fuzz/dict/sql.dict. `parse` is done (M3); `diff` waits for the
+# oracle's subprocess pool (fuzz_targets/diff.rs).
 [package]
 name = "turso-pg-parser-fuzz"
 version = "0.0.0"
@@ -16,6 +17,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 pg-lexer = { path = "../crates/pg-lexer" }
 pg-parser = { path = "../crates/pg-parser" }
+pg-node-text = { path = "../crates/pg-node-text" }
 
 [[bin]]
 name = "lex"
