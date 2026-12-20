@@ -609,7 +609,9 @@ sources were copied to `spike/bisonrust2/`.
 ## Environment
 
 - **Rust:** stable, 1.85 or newer (edition 2024). The build and tests work
-  offline.
+  offline. CI's clippy and doc jobs run the newest stable, whose new lints
+  can fail code that an older toolchain passes; run `rustup update stable`
+  before the four checks.
 - **Bison 3.8.2, exactly,** for `gen-grammar`, `check-fresh`, the test that
   compares the tables with Bison's C output, and building the oracle
   (decisions D1, D15 and D23). Check with `bison --version`. Ubuntu 24.04's
