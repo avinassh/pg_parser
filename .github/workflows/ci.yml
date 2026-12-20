@@ -98,6 +98,10 @@ jobs:
       # The runtime helpers' errors against PostgreSQL's, at every gram.y
       # site that SQL can reach (decision D34).
       - run: cargo test -p pg-parser --features oracle --test runtime_oracle
+      # Parser::parse against raw_parser at L0-L3 and in the notices
+      # (decision D44): the golden inputs, the regression scripts, chosen
+      # statements and the other parse modes. About 15 s.
+      - run: cargo test -p pg-parser --features oracle --test parse_oracle
       # Level L2 without actions (decision D35): every tree the oracle
       # prints for the golden inputs, the other parse modes and the
       # regression scripts reads back and prints byte for byte, and
@@ -143,13 +147,18 @@ jobs:
     # corpus: every input gives tokens or one error, never a panic, with
     # spans in bounds and in order (fuzz/fuzz_targets/lex.rs). That finds
     # regressions, not deep bugs; long runs are done by hand (AGENT.md,
-    # "Environment"). The parse and diff targets join in M3.
+    # "Environment"). The diff target joins in M3.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@nightly
       - run: cargo install cargo-fuzz --locked
       - run: cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
+      # The same for the parser: any input parses or fails with one error,
+      # with spans, positions and the node text in order, and a second
+      # parse on recycled buffers gives the same tree
+      # (fuzz/fuzz_targets/parse.rs).
+      - run: cargo +nightly fuzz run parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
 
   # TODO(M3): `pg-difftest check` at levels L0-L3 plus the coverage counters,
   # honouring crates/pg-difftest/known-differences.tsv.
