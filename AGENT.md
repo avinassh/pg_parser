@@ -54,15 +54,15 @@ working around it.
    | `crates/pg-lexer/src/generated/` | `cargo xtask gen-keywords --pg 18` (M2, done) |
    | `crates/pg-ast/generated/` | `cargo xtask gen-ast --pg 18` (M3, done) |
    | `crates/pg-node-text/generated/` | `cargo xtask gen-node-text --pg 18` (M3, done) |
-   | `crates/pg-parser/src/actions/generated/` | `cargo xtask gen-actions --pg 18` (M3) |
+   | `crates/pg-parser/src/actions/generated/` | `cargo xtask gen-actions --pg 18` (M3, done) |
    | `vendor/postgres/` | `cargo xtask vendor --pg 18`, after editing `vendor/postgres/FILES` or `pins.tsv` (needs network) |
 
-   `gen-grammar`, `gen-keywords`, `gen-ast` and `gen-node-text` exist so
-   far. Until `gen-actions` does, its output is a hand-written stand-in
-   marked `PLACEHOLDER(Mx)`, which you may edit and which the generator
-   will replace. The `README.md` files inside
-   `generated/` folders are hand-written. `spike/` is frozen: read it and
-   port from it, but do not change it or import it.
+   Every generator exists. An action the translator cannot handle is
+   ported by hand in `crates/pg-parser/src/actions/hand/`, never by
+   editing the generated file (decision D42).
+   The `README.md` files inside `generated/` folders are hand-written.
+   `spike/` is frozen: read it and port from it, but do not change it or
+   import it.
 5. **No recursion over the input or over trees.** A tree is as deep as its
    input is long: Bison's stack limit (`YYMAXDEPTH`, 10,000) bounds only the
    parser's stack, and a left-associative chain such as `1 + 1 + ... + 1`
@@ -135,12 +135,16 @@ changing a generator, its inputs or `xtask/skeleton/rust.m4`:
 cargo xtask check-fresh
 ```
 
-CI also fuzzes the lexer for a minute (the `fuzz` job). It needs nightly
-Rust and `cargo-fuzz` ([Environment](#environment)); without
-`-max_total_time` it runs until it finds something:
+CI also fuzzes the lexer and the parser for a minute each (the `fuzz`
+job). It needs nightly Rust and `cargo-fuzz` ([Environment](#environment));
+without `-max_total_time` it runs until it finds something:
 
 ```bash
 cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
+```
+
+```bash
+cargo +nightly fuzz run parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
 ```
 
 List the acceptance tests still waiting for their milestone, grouped by test
@@ -203,6 +207,18 @@ the generator refuses to write anything unless the two agree (decision D23):
 cargo xtask gen-grammar --pg 18
 ```
 
+Regenerate the actions (about 3 seconds). The translator reads each
+action's C from `actions.manifest` and types it against the node model,
+gram.y's `%union` and the runtime helpers' signatures; an action it
+cannot translate is dispatched to its hand port in `actions/hand/`, found
+by its ``Rule `...`, sha256 `...` `` doc line, or else listed in
+`generated/pg18/UNPORTED.txt` (decision D42). It prints how many it
+translated:
+
+```bash
+cargo xtask gen-actions --pg 18
+```
+
 The differential test runner (`crates/pg-difftest/src/main.rs` lists its
 commands and the milestone of each):
 
@@ -231,6 +247,17 @@ gram.y site that SQL can reach (decision D34):
 
 ```bash
 cargo test -p pg-parser --features oracle --test runtime_oracle
+```
+
+Compare `Parser::parse` with the oracle's `raw_parser` at L0-L3 and in the
+notices: the golden inputs, the regression scripts (split at semicolons
+outside quotes, cruder than the corpus), statements for the rules the
+translator learned late and the other parse modes, about 52,000 inputs
+in 15 s (debug build). A difference prints the input and, for L2, where
+the node texts first differ:
+
+```bash
+cargo test -p pg-parser --features oracle --test parse_oracle
 ```
 
 Compare the lexer and the filter with the oracle's `core_yylex` and
@@ -363,11 +390,17 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   oracle's `core_yylex` and `base_yylex` on any input it tries, and the
   golden files hold notices and settings. What M2 still owes is a long
   fuzz run under cargo-fuzz and the speed comparison with flex (M5).
-- **M3** needs M1, M2, the oracle (for level L2) and the M3 generators. It
-  proceeds one statement class at a time, in this order: expressions and
-  SELECT; DML; MERGE and WITH; table DDL; other DDL; utility statements
-  including GRANT and COPY; JSON and XML. A class merges only at 100%
-  equality.
+- **The M3 actions are done** (`cargo xtask gen-actions`,
+  `Parser::parse`, decision D42): the translator handles 2,273 of the
+  2,279 actions and 6 are ported by hand. `tests/parse_oracle.rs` finds
+  no difference from PostgreSQL at L0-L3 or in the notices on 52,050
+  inputs, and a throwaway run over the regression corpus and the
+  automaton-derived sentences found none on 524,897. What M3 still owes
+  is `pg-difftest check`, which runs those sets in CI, class by class
+  (expressions and SELECT; DML; MERGE and WITH; table DDL; other DDL;
+  utility statements including GRANT and COPY; JSON and XML), with
+  `known-differences.tsv` and the coverage counters; the `diff` fuzz
+  target; and the mutation of corpus statements.
 
 ### Tasks that can start now
 
@@ -377,7 +410,9 @@ These need nothing that is unbuilt:
 |---|---|---|---|
 | Move `lexcheck` onto the oracle subprocess pool (`pool::Oracle::lex` returns the same `LexRun`), so that a crash inside PostgreSQL ends one input, not the run | M1 | `crates/pg-difftest/src/lexcheck.rs` | `lexcheck` reports what it reports today, and an input that crashes the oracle is reported as not comparable, as `tests/pool.rs` shows for `baseline` |
 | `recognizer-check` on our own tokens too: replay `pg_lexer::Filter`'s tokens through `Parser::recognize` ("then on ours") | M2 | `crates/pg-difftest/src/check.rs` | no difference on any input set; a throwaway run found none on all 52,397 inputs |
-| `gen-actions`: the template translator from `actions.manifest` to Rust, over `gen_ast::Model` | M3 | `xtask/src/gen_actions.rs`, `crates/pg-parser/src/actions/` | the generated code compiles within decision D24's budget, and the trees it builds equal the oracle's at level L2 (`pg_node_text::list_to_string` against the oracle's `node_text`, D35) |
+| `pg-difftest check`: `Parser::parse` against the oracle at L0-L3 and in the notices, on the corpus (against the baseline, D37) and the sentences (D41), per statement class, honouring `known-differences.tsv` | M3 | `crates/pg-difftest/src/check.rs` | no difference on any set; a throwaway harness found none on 524,897 inputs (decision D42) |
+| The `diff` fuzz target: our L0-L3 against the oracle's through a worker process | M3 | `fuzz/fuzz_targets/diff.rs` | a run of an hour without a finding |
+| Fuzz the `parse` target with cargo-fuzz on nightly for hours | M3 | `fuzz/` | no finding; a 15-minute run on stable (13.6 million inputs) found none after the two fixes in decision D42 |
 | Fuzz the `lex` target with cargo-fuzz on nightly, using `fuzz/dict/sql.dict` (CI's `fuzz` job runs it for a minute) | M2 | `fuzz/` | hours of `cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict` without a finding |
 | Mutate corpus statements token by token: swap keywords across the four keyword categories (`TODO(M3): mutation` in `sentences.rs`) | M3 | `crates/pg-difftest/src/sentences.rs` | the mutants go through `sentences --check`'s steps; every keyword category is swapped at least once |
 
@@ -385,24 +420,20 @@ Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when the runtime helpers (decision D34) and the
-node-text writer (D35) had landed, on 2026-12-20. To recount, run the
-`grep` commands under [Commands](#commands).
+Counts are a snapshot taken when the actions had landed (decision D42), on
+2026-12-20. To recount, run the `grep` commands under
+[Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
 |---|---|---|---|---|
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
 | M1 | 1 | 0 | 0 | `pg-difftest`: move `lexcheck` onto the oracle pool; the driver, the oracle, the splitter, `corpus`, `baseline`, `recognizer-check`, the pool and CI's `recognizer-check` step are done |
 | M2 | 2 | 0 | 0 | a long `lex` fuzz run on nightly (`fuzz/Cargo.toml`), `recognizer-check` on `pg_lexer::Filter`'s tokens (`pg-difftest/src/check.rs`); the lexer, the filter, `gen-keywords`, `lexcheck`, the `lex` target, CI's minute of fuzzing and the check of `pg-parser`'s hand-tokenized test streams are done |
-| M3 | 27 | 11 | 6 | `pg-parser` (`actions/`, `coverage.rs`, `Parser::parse`), `xtask` (`gen_actions`), `pg-difftest` (`check`, `coverage`, mutation in `sentences`), fuzz `parse` and `diff`; node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers and the node-text writer, its reader and `first_difference`, and the automaton-derived sentences (`pg-difftest sentences`) are done (D28, D29, D33-D35, D41) |
-| M4 | 5 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, `pg-difftest server-check` (decision D22) |
+| M3 | 12 | 2 | 0 | `pg-difftest` (`check`, `coverage`, mutation in `sentences`), fuzz `diff`, CI's `check` job, and the per-class TODOs in `pg-parser/src/actions/hand/*.rs` that `check` closes; the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, and the automaton-derived sentences are done (D28, D29, D33-D35, D41, D42) |
+| M4 | 6 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, the table of `ereport` sites for the coverage gate (`pg-parser/src/coverage.rs`), `pg-difftest server-check` (decision D22) |
 | M5 | 5 | 1 | 0 | `pg-difftest bench`, token layout, filter |
 | M6 | 2 | 0 | 0 | `pg-ast/src/view.rs` (`NodeRef`), license in `Cargo.toml`; decision D20 lists the rest of what turso uses |
 | M7 | 1 | 0 | 0 | `cargo xtask bump-pin` |
-
-Three of M3's ignored tests (`spec_depth.rs`) go through `parse`, which
-needs the lexer (M2) and the actions (M3). `tests/driver.rs` already checks
-the same thresholds, texts and cursors on hand-tokenized input.
 
 What each milestone has to show, from `docs/design.md`:
 
@@ -463,6 +494,12 @@ These come from decision D14 and the code that already exists.
   goes when the generator exists: the generated file replaces it, except in
   `pg-grammar-tables/src/pg18.rs`, which becomes a small hand-written wrapper
   over the generated modules.
+- **Hand ports** of gram.y actions live in
+  `crates/pg-parser/src/actions/hand/<class>.rs`, each under a doc line
+  ``/// Rule `<signature>`, sha256 `<hash>`.`` naming the rule and the
+  hash of its C in `actions.manifest`. `gen-actions` dispatches the rule
+  to the port, and it and `tests/action_hashes.rs` fail when gram.y
+  changes the action under the port (decision D42).
 - **Acceptance tests** are written before the code, as
   `#[ignore = "Mx: why"]`.
 - **Spec tests** (`tests/spec_*.rs`) each pin one PostgreSQL behaviour, with a
@@ -511,8 +548,9 @@ crates/
     generated/pg18/         nodes.rs, enums.rs, node_enum.rs, children.rs, equal.rs, meta.rs from
                             gen-ast; README.md describes them
     tests/alloc_reuse.rs    a recycled arena allocates nothing
-  pg-parser/                lib.rs (API), driver.rs (yyparse, done), slot.rs (done), errors.rs, context.rs,
-                            actions/ (dispatch, generated/, hand/ by statement class),
+  pg-parser/                lib.rs (API, Parser::parse), driver.rs (yyparse), slot.rs, errors.rs,
+                            context.rs, actions/ (dispatch, support.rs, generated/ from gen-actions,
+                            hand/ by statement class) (done, D42),
                             runtime/ (makefuncs, gram.y epilogue helpers, exprLocation; done, D34)
     tests/golden/parse.txt  accept/reject verdicts and statement spans (from the oracle)
     tests/driver.rs         the LR driver on hand-tokenized SQL: verdicts, errors, depth limits
@@ -520,7 +558,10 @@ crates/
                             needs Bison 3.8.2 and cc); common/ has the test token sources
     tests/spec_depth.rs     stack exhaustion thresholds and the no-native-recursion test
     tests/runtime_oracle.rs the runtime helpers' errors against the oracle (feature `oracle`)
-    tests/alloc.rs          a warmed-up Parser allocates nothing per statement (M3)
+    tests/alloc.rs          a warmed-up Parser allocates nothing per statement
+    tests/parse_oracle.rs   Parser::parse against the oracle at L0-L3 and in the notices
+                            (feature `oracle`)
+    tests/action_hashes.rs  hand ports name the current C; every action is translated or ported
   pg-node-text/             nodeToStringWithLocations writer (write.rs, special.rs, token.rs),
                             strict reader (read.rs), first_difference (diff.rs) (done, D35)
     generated/pg18/         fields.rs (field access by position) from gen-node-text; README.md
@@ -537,12 +578,12 @@ crates/
                             baselines/ hold the checked-in summaries, inputs/ the recognizer's
                             chosen statements
   alloc-count/              dev-only counting global allocator for allocation tests
-xtask/                      generators (gen_*.rs; gen_grammar.rs, gen_keywords.rs, gen_ast.rs and
-                            gen_node_text.rs done), c_header.rs (reads node headers as
-                            gen_node_support.pl does, done), skeleton/rust.m4 (done), fresh.rs
-                            (check-fresh, done for every generator but gen-actions),
+xtask/                      generators (gen_*.rs, all done; gen_actions/ holds the action
+                            translator: cparse.rs, env.rs, emit.rs, output.rs), c_header.rs (reads
+                            node headers as gen_node_support.pl does), skeleton/rust.m4, fresh.rs
+                            (check-fresh, every generator),
                             bison.rs, vendored.rs, sha256.rs, tmp.rs, pin.rs
-fuzz/                       cargo-fuzz targets: lex (done), parse, diff; dict/sql.dict
+fuzz/                       cargo-fuzz targets: lex and parse (done), diff; dict/sql.dict
 spike/                      frozen prototype; README.md maps each file to where it goes
 docs/                       design.md, decisions.md, research/, reviews/
 ```
@@ -605,6 +646,7 @@ sources were copied to `spike/bisonrust2/`.
   Then run `fuzz/target/x86_64-unknown-linux-gnu/release/lex <corpus dir>
   -dict=fuzz/dict/sql.dict`. The `--target` keeps the flags off build
   scripts; libfuzzer-sys comes from crates.io.
+  The `parse` target builds the same way with `--bin parse`.
 - **Generated files:** to see whether they are stale, run
   `cargo xtask check-fresh`. It regenerates into a temporary directory and
   compares byte for byte, so it needs Bison but no git history.
@@ -617,9 +659,7 @@ finished, you can narrow it to the modules that still have stubs.
 
 | Crate | File | Allowance | Remove at |
 |---|---|---|---|
-| xtask | `src/main.rs` | `unused_variables, dead_code` | M3, when the last generator (`gen-actions`) is written |
 | pg-difftest | `src/coverage.rs` and `check::run` in `src/check.rs`; `src/bench.rs` | `unused_variables` | M3; M5 for `bench.rs` |
-| pg-parser | `src/lib.rs` | `unused_variables, dead_code` | M3 |
 
 ## Open questions and unverified claims
 
@@ -660,13 +700,16 @@ Settle these with evidence, then update the test or doc that cites them.
    round trip does so
    (`a_tree_too_deep_for_the_oracle_to_print_is_not_comparable`), and
    `pg-difftest check` must do the same (decision D35).
-7. **Compile time of about 2,279 real actions.** Measured in M0 by
-   extrapolating from the spike's 1,117 actions; decision D24 records the
-   numbers and the budget. Check the budget against the real actions in M3.
-   The generated node types are cheap: `pg-ast` alone builds from clean in
-   2.4 s (dev) and 2.7 s (release), decisions D24 and D28.
-8. **How many actions the template translator can port.** The estimate is
-   85-90%. If it is much lower, M3 grows by weeks.
+7. **Compile time of the real actions.** Answered: with all 2,279
+   actions, a from-clean build of a binary that calls `Parser::parse`
+   takes 8.8 s more than without them in our release profile and 2.2 s
+   more in dev, against D24's budget of 9 s and 2.5 s, once the generator
+   keeps every action out of line (`#[inline(never)]`; letting LLVM
+   inline them into the dispatch cost 9.6 s). The margin is small:
+   decision D24 lists two further cuts.
+8. **How many actions the template translator can port.** Answered: 2,273
+   of 2,279 (99.7%); the other 6 are hand ports, and none is unported
+   (decision D42).
 9. **Lexer throughput** compared with flex is unmeasured (M5). A first
    number, not a comparison: `pg_lexer::Filter` lexes PostgreSQL's
    regression scripts (4.75 MB, 735,000 tokens) at about 38 ns per token

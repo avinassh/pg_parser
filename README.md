@@ -13,11 +13,14 @@ has caused stack and memory problems on deeply nested queries
 ([turso PR 13493](https://github.com/tursodatabase/turso/pull/13493)). This
 project replaces that path with safe Rust and no FFI.
 
-> **Status: skeleton.** Every crate compiles and the structure is final, but
-> most functions are stubs. Each stub is `unimplemented!("Mx: ...")` with a
-> `TODO(Mx)` comment saying how to write it, where `Mx` is the milestone.
-> Acceptance tests already exist and are `#[ignore]`d until their milestone
-> lands. **Start with [AGENT.md](AGENT.md)** if you are going to work on it,
+> **Status: parses.** `pg_parser::parse` turns SQL into PostgreSQL 18's raw
+> parse tree, equal to PostgreSQL's byte for byte, statement spans and
+> errors included, on every input checked so far: about half a million
+> statements, the regression corpus and statements derived from the
+> grammar's automaton. What is left is checking that in CI (M3), every
+> error site (M4), speed (M5) and turso's use of it (M6); the remaining
+> stubs are `unimplemented!("Mx: ...")` with a `TODO(Mx)` comment.
+> **Start with [AGENT.md](AGENT.md)** if you are going to work on it,
 > whether you are a person or a coding agent.
 
 ## How it works
@@ -156,7 +159,7 @@ Some later steps need more tools:
 | M0 | Grammar tables: `rust.m4` skeleton, `cargo xtask gen-grammar`, freshness check | Tables regenerate reproducibly and equal Bison's C tables; compile-time budget known | done (decisions D23, D24) |
 | M1 | Oracle and recognizer: `pg-oracle`, corpus splitter, LR driver | Same accept or reject as PostgreSQL on the whole corpus, including the nesting depth limit | done but for one TODO: with tokens replayed from the C lexer, the LR driver gives PostgreSQL's verdict on all 52,397 inputs of `pg-difftest recognizer-check`, the 51,936-statement regression corpus and the stack limits of eleven kinds of nesting included, and on the 472,961 statements derived from gram.y's automaton (`pg-difftest sentences`: every rule, every (state, lookahead) action, and both sides of the stack limit for 111 nesting cycles); the psql-faithful splitter agrees with psql's own statement log; a crash inside the oracle makes one statement "not comparable" instead of ending the run (D22). Left: moving `lexcheck` onto that pool |
 | M2 | Lexer and filter | Token streams equal PostgreSQL's under fuzzing | lexer and filter done (decisions D30-D32): no difference from PostgreSQL (`pg-difftest lexcheck`) on the golden files, all 237 regression scripts whole and line by line, every input of up to 4 of 43 symbols and 474,397 fragment sequences, at both levels and under 7 combinations of the scanner settings; a 10-minute coverage-guided fuzz run of the `lex` target (24 million inputs) found nothing; not yet fuzzed for long with cargo-fuzz or compared with flex (M5) |
-| M3 | Actions and trees, one statement class at a time | L2 and L3 byte equality per class | started: the node types (`gen-ast`, decision D28), walkers, copy and equality (D29), the runtime helpers the actions call (D34) and the node-text writer (`gen-node-text`, D35; byte-equal to PostgreSQL's on all 51,286 trees it prints for the golden inputs and the regression scripts) are done; the actions are not |
+| M3 | Actions and trees, one statement class at a time | L2 and L3 byte equality per class | actions done (decision D42): `cargo xtask gen-actions` translates 2,273 of the 2,279 actions of gram.y and 6 are ported by hand; `Parser::parse`'s trees (L2), statement spans (L3), errors and notices equal PostgreSQL's on all 524,897 inputs tried (the golden inputs, the regression corpus and the sentences derived from the automaton), with the node types (D28), walkers (D29), runtime helpers (D34) and node-text writer (D35). Left: `pg-difftest check` in CI, the `diff` fuzz target and the mutation of corpus statements |
 | M4 | Errors from every `ereport` site in gram.y, scan.l and parser.c | L1 equality including detail and hint | not started |
 | M5 | Performance | No slower than PostgreSQL's `raw_parser` in the same run | not started |
 | M6 | turso integration through a borrowed `NodeRef` view | turso's test suites pass | not started |
