@@ -2,10 +2,11 @@
 //! as PostgreSQL configures it (`%pure-parser`, `%locations`, no LAC,
 //! default reductions on, PostgreSQL's own `YYLLOC_DEFAULT`).
 //!
-//! Milestone **M1**. Start from `spike/bisonrust2/rec/src/driver.rs`, which
-//! already matches C's accept/reject on 51,874 statements and its
-//! exhaustion threshold at depths 9,990-10,001; see `spike/README.md` for
-//! what it lacks.
+//! Ported from `spike/bisonrust2/rec/src/driver.rs`, which matched C's
+//! accept/reject on 51,874 statements. `tests/driver_vs_yacc.rs` compares
+//! this port with Bison's own C parser for gram.y on the same token streams:
+//! verdict, the token an error is reported at, how many tokens were fetched,
+//! and every reduction with its location.
 //!
 //! ## The ordering details are the specification
 //!
@@ -34,10 +35,20 @@
 //! called in `pact == NINF` states (2,911 of 6,502 in PG 18), which decides
 //! *when* lexer errors appear; and actions run eagerly, so an `ereport` in a
 //! default reduction beats a later syntax error.
+//!
+//! ## Where this departs from yacc.c
+//!
+//! Only on paths PostgreSQL's lexer cannot reach. yacc.c treats token code
+//! 256 (`YYerror`) as "the scanner already reported an error" and, with no
+//! `error` productions in gram.y, aborts without a message, which makes
+//! `raw_parser` return an empty list. Here 256 translates like any other
+//! code, to a symbol no state accepts, so it ends in a syntax error. Codes
+//! above `YYMAXUTOK` become `YYUNDEF`, as in yacc.c.
 
-use pg_grammar_tables::Grammar;
-use pg_lexer::{Notice, PgResult, Sink, Token, TokenSource};
+use pg_grammar_tables::{Grammar, RuleId, StateId, SymbolKind};
+use pg_lexer::{Notice, PgResult, Sink, Token, TokenSource, TokenValue};
 
+use crate::errors;
 use crate::slot::Slot;
 
 /// Bison's `YYMAXDEPTH` (yacc.c default; gram.y does not override it).
@@ -123,19 +134,114 @@ impl Reducer for Recognizer {
 /// `let tok = tokens.next_token(&mut reducer.sink())?; reducer.fetched(&tok);`
 /// so the sink's borrow ends at once (decision D18).
 ///
-/// TODO(M1): port the loop in the module docs from
-/// `spike/bisonrust2/rec/src/driver.rs`, generic over `G` so every access
-/// inlines to a static table read. Keep safe indexing first; bounds checks
-/// cost 3-10% in the prototype, so revisit only in M5 with measurements.
-///
 /// Errors (all SQLSTATE 42601, built by [`crate::errors`]):
 /// * syntax error at the lookahead: [`crate::errors::syntax_error`];
 /// * depth: [`crate::errors::memory_exhausted`];
 /// * lexer and action errors pass through unchanged.
+///
+/// Indexing stays bounds-checked. The prototype measured unchecked reads at
+/// 3-10% faster; revisit only in M5, with measurements. Indices into the
+/// stacks are safe because the tables are Bison's (decision D23): a reduction
+/// never pops more than the states its right-hand side pushed.
 pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
     stacks: &mut Stacks,
     tokens: &mut T,
     reducer: &mut R,
 ) -> PgResult<()> {
-    unimplemented!("M1: yyparse")
+    let Stacks {
+        states,
+        values,
+        locs,
+    } = stacks;
+    states.clear();
+    values.clear();
+    locs.clear();
+    // yacc.c puts a value and a location below state 0 (`yylsp[0] = yylloc`).
+    // YYLLOC_DEFAULT reads only `Rhs[1..=N]`, so neither is ever used.
+    values.push(Slot::UNSET);
+    locs.push(-1);
+
+    // `yychar`: the lookahead's symbol kind, `None` for YYEMPTY.
+    let mut lookahead: Option<SymbolKind> = None;
+    // The most recently fetched token, shifted or not: C's `yylval` and
+    // `yylloc`, which error messages use. State 0 needs a lookahead, so this
+    // placeholder is replaced before anything reads it.
+    let mut last = Token {
+        code: 0,
+        start: 0,
+        end: 0,
+        value: TokenValue::None,
+    };
+    let mut state: StateId = 0;
+    'parse: loop {
+        // yynewstate, yysetstate: the stacks are even again.
+        states.push(state);
+        if states.len() >= YYMAXDEPTH {
+            return Err(errors::memory_exhausted(tokens.source(), &last).into());
+        }
+        if state == G::YYFINAL {
+            return Ok(());
+        }
+
+        // yybackup: decide without a lookahead if the state allows it.
+        let rule: RuleId = 'decide: {
+            let pact = G::pact(state);
+            if pact != G::YYPACT_NINF {
+                let kind = match lookahead {
+                    Some(kind) => kind,
+                    None => {
+                        last = tokens.next_token(&mut reducer.sink())?;
+                        reducer.fetched(&last);
+                        let kind = G::translate(last.code);
+                        lookahead = Some(kind);
+                        kind
+                    }
+                };
+                let i = pact + i32::from(kind);
+                if (0..=G::YYLAST).contains(&i) && G::check(i as usize) == i32::from(kind) {
+                    let action = G::table(i as usize);
+                    if action > 0 {
+                        // Shift.
+                        values.push(reducer.shift(&last));
+                        locs.push(last.start as i32);
+                        lookahead = None;
+                        state = action as StateId;
+                        continue 'parse;
+                    }
+                    if action == G::YYTABLE_NINF {
+                        return Err(errors::syntax_error(tokens.source(), &last).into());
+                    }
+                    break 'decide (-action) as RuleId;
+                }
+            }
+            // yydefault
+            match G::defact(state) {
+                0 => return Err(errors::syntax_error(tokens.source(), &last).into()),
+                rule => rule,
+            }
+        };
+
+        // yyreduce
+        let len = usize::from(G::r2(rule));
+        let base = states.len() - len;
+        // YYLLOC_DEFAULT (gram.y L72-L83): the first right-hand-side location
+        // that is not -1; -1 for an empty right-hand side.
+        let loc = locs[base..].iter().copied().find(|&l| l >= 0).unwrap_or(-1);
+        let value = reducer.reduce(rule, &values[base..], &locs[base..], loc)?;
+        states.truncate(base);
+        values.truncate(base);
+        locs.truncate(base);
+        values.push(value);
+        locs.push(loc);
+
+        // Goto on the left-hand side from the state below the right-hand side.
+        let nterm = G::r1(rule) - G::YYNTOKENS;
+        let below = states[base - 1];
+        let i = G::pgoto(nterm) + i32::from(below);
+        state = if (0..=G::YYLAST).contains(&i) && G::check(i as usize) == i32::from(below) {
+            G::table(i as usize) as StateId
+        } else {
+            G::defgoto(nterm)
+        };
+    }
 }
