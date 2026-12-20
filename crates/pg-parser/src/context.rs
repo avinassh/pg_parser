@@ -4,9 +4,14 @@
 //! the scanner, the `parsetree` result slot, and the error-position helpers.
 //! Here it is one struct passed by `&mut`, because actions run strictly in
 //! sequence; no `RefCell`, no globals.
+//!
+//! Besides the fields, `Cx` has the few services every action and runtime
+//! helper needs: errors ([`Cx::error`], [`Cx::parser_yyerror`]), warnings
+//! and notices ([`Cx::notice`]), and strings that gram.y writes as C
+//! literals or computes ([`Cx::const_str`], [`Cx::push_str`]).
 
-use pg_ast::{Ast, ListId};
-use pg_lexer::{Notice, Sink, Token};
+use pg_ast::{Ast, ListId, Loc, StrId};
+use pg_lexer::{Notice, PgError, PgResult, Severity, Sink, SqlState, Token};
 
 use crate::runtime::gram_private::{KeyAction, SelectLimit};
 
@@ -56,5 +61,74 @@ impl Cx {
             buf: self.ast.strs_mut().buf_mut(),
             notices: &mut self.notices,
         }
+    }
+
+    /// `ereport(ERROR, (errcode(sqlstate), errmsg(message),
+    /// errdetail(detail), errhint(hint), parser_errposition(location)))`:
+    /// [`crate::errors::action_error`] over this parse's source text.
+    ///
+    /// Pass `None` for an absent `errdetail` or `errhint`, and
+    /// [`Loc::UNKNOWN`] for an absent `parser_errposition`. An `ereport`
+    /// without `errcode` uses [`crate::errors::ERRCODE_INTERNAL_ERROR`],
+    /// elog.c's default for ERROR. Returns the error; the caller returns it
+    /// (`return Err(cx.error(..).into())`, decision D26).
+    pub fn error(
+        &self,
+        sqlstate: SqlState,
+        message: impl Into<String>,
+        detail: Option<&str>,
+        hint: Option<&str>,
+        location: Loc,
+    ) -> PgError {
+        unimplemented!("M3: Cx::error")
+    }
+
+    /// `ereport(WARNING, ...)` or `ereport(NOTICE, ...)`: append the message
+    /// to [`Cx::notices`], after everything the lexer and earlier actions
+    /// emitted (decision D13).
+    ///
+    /// An `ereport` without `errcode` uses elog.c's default for its level:
+    /// [`crate::errors::ERRCODE_WARNING`] for WARNING (gram.y's four "GLOBAL
+    /// is deprecated in temporary table creation" sites),
+    /// [`crate::errors::ERRCODE_SUCCESSFUL_COMPLETION`] for NOTICE. Fails
+    /// only when `parser_errposition` itself raises an error, which then
+    /// ends the parse in place of the message
+    /// ([`crate::errors::action_notice`]).
+    pub fn notice(
+        &mut self,
+        severity: Severity,
+        sqlstate: SqlState,
+        message: impl Into<String>,
+        detail: Option<&str>,
+        hint: Option<&str>,
+        location: Loc,
+    ) -> PgResult<()> {
+        unimplemented!("M3: Cx::notice")
+    }
+
+    /// `parser_yyerror(message)`: a 42601 error "at or near" the last token
+    /// the driver fetched ([`Cx::last_token`]); see
+    /// [`crate::errors::parser_yyerror`].
+    pub fn parser_yyerror(&self, message: &str) -> PgError {
+        unimplemented!("M3: Cx::parser_yyerror")
+    }
+
+    /// A C string literal that an action or helper stores in the tree:
+    /// `n->name = "client_encoding"`, `makeString("pg_catalog")`,
+    /// `pstrdup($1)` of a keyword's text. It is copied into the arena once
+    /// per parse and shared by every use, so it cannot fail.
+    ///
+    /// TODO(M3): switch to the StrHeap constant API of the pg-ast follow-up;
+    /// until then each call appends a copy.
+    pub fn const_str(&mut self, s: &'static str) -> StrId {
+        unimplemented!("M3: Cx::const_str")
+    }
+
+    /// A string an action or helper computes (`psprintf`, `pstrdup` of
+    /// built text): appended to the arena's string heap. Fails instead of
+    /// panicking when the heap's `u32` offsets would overflow (AGENT.md
+    /// rule 6; decision D25 bounds the input, not what actions add).
+    pub fn push_str(&mut self, s: &str) -> PgResult<StrId> {
+        unimplemented!("M3: Cx::push_str")
     }
 }
