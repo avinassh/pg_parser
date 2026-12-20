@@ -3,9 +3,9 @@
 //!
 //! This is the only module in the workspace, besides `alloc-count`, that may
 //! use `unsafe`. Its safe wrappers ([`init`], [`parse`], [`lex`],
-//! [`recognize`], [`pin`], [`max_stack_depth`]) copy everything the C side
-//! returns into owned Rust values and free the C memory before returning, so
-//! no raw pointer escapes this module.
+//! [`recognize`], [`bench`], [`pin`], [`max_stack_depth`]) copy everything
+//! the C side returns into owned Rust values and free the C memory before
+//! returning, so no raw pointer escapes this module.
 //!
 //! Every function here must run on the oracle thread (`crate::with_oracle`):
 //! the C side aborts the process when called from any other thread.
@@ -65,10 +65,24 @@ struct PgoLexResult {
     n_notices: usize,
 }
 
+#[repr(C)]
+struct PgoBenchResult {
+    elapsed_ns: i64,
+    checksum: u64,
+    failed: c_int,
+    failed_at: usize,
+    error: PgoMessage,
+}
+
 const PGO_VALUE_NONE: c_int = 0;
 const PGO_VALUE_INT: c_int = 1;
 const PGO_VALUE_STR: c_int = 2;
 const PGO_VALUE_KEYWORD: c_int = 3;
+
+pub(crate) const PGO_BENCH_RAW_PARSER: c_int = 0;
+pub(crate) const PGO_BENCH_RAW_PARSER_NEW_CONTEXT: c_int = 1;
+pub(crate) const PGO_BENCH_CORE_YYLEX: c_int = 2;
+pub(crate) const PGO_BENCH_BASE_YYLEX: c_int = 3;
 
 unsafe extern "C" {
     fn pgo_init();
@@ -78,6 +92,14 @@ unsafe extern "C" {
     fn pgo_free_lex(res: *mut PgoLexResult);
     fn pgo_recognize(sql: *const c_char, gucs: *const PgoGucs, error: *mut PgoMessage) -> c_int;
     fn pgo_free_message(msg: *mut PgoMessage);
+    fn pgo_bench(
+        target: c_int,
+        texts: *const c_char,
+        len: usize,
+        n: usize,
+        gucs: *const PgoGucs,
+        out: *mut PgoBenchResult,
+    );
     fn pgo_pin() -> *const c_char;
     fn pgo_max_stack_depth() -> c_int;
 }
@@ -296,6 +318,49 @@ pub(crate) fn recognize(sql: &str, gucs: Gucs) -> Result<(), Message> {
     };
     // SAFETY: frees what pgo_recognize allocated (free(NULL) is a no-op).
     unsafe { pgo_free_message(&mut error) };
+    result
+}
+
+/// `pgo_bench` over a batch: `texts` holds `gucs.len()` statements, each
+/// ending in a NUL (`crate::BenchBatch` builds it so). Returns the loop's
+/// time in nanoseconds and its checksum, or the index of the statement
+/// that raised an ERROR, with the ERROR.
+pub(crate) fn bench(
+    target: c_int,
+    texts: &[u8],
+    gucs: &[Gucs],
+) -> Result<(i64, u64), Box<(usize, Message)>> {
+    assert_eq!(
+        texts.iter().filter(|&&b| b == 0).count(),
+        gucs.len(),
+        "one NUL-terminated text per statement"
+    );
+    let gucs: Vec<PgoGucs> = gucs.iter().map(|&g| c_gucs(g)).collect();
+    let mut res = std::mem::MaybeUninit::<PgoBenchResult>::zeroed();
+    // SAFETY: `texts` holds `gucs.len()` NUL-terminated strings in `len`
+    // bytes (checked above), `gucs` has an element per statement, and both
+    // outlive the call; pgo_bench initializes every field of `*res` first.
+    unsafe {
+        pgo_bench(
+            target,
+            texts.as_ptr().cast(),
+            texts.len(),
+            gucs.len(),
+            gucs.as_ptr(),
+            res.as_mut_ptr(),
+        )
+    };
+    // SAFETY: initialized by pgo_bench.
+    let mut res = unsafe { res.assume_init() };
+    let result = if res.failed != 0 {
+        // SAFETY: filled by pgo_bench when it sets `failed`.
+        Err(Box::new((res.failed_at, unsafe { message(&res.error) })))
+    } else {
+        Ok((res.elapsed_ns, res.checksum))
+    };
+    // SAFETY: frees what pgo_bench allocated for the error (free(NULL) is a
+    // no-op when there was none).
+    unsafe { pgo_free_message(&mut res.error) };
     result
 }
 
