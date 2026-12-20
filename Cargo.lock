@@ -43,6 +43,7 @@ version = "0.0.0"
 dependencies = [
  "pg-ast",
  "pg-lexer",
+ "pg-oracle",
 ]
 
 [[package]]

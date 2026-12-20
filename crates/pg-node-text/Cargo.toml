@@ -8,14 +8,19 @@ publish.workspace = true
 
 [features]
 default = ["pg18"]
-pg18 = ["pg-ast/pg18", "pg-lexer/pg18"]
+pg18 = ["pg-ast/pg18", "pg-lexer/pg18", "pg-oracle/pg18"]
+# Link the C oracle (see pg-oracle) for tests/oracle_roundtrip.rs, which
+# checks the writer against every tree the oracle prints for the golden
+# inputs and PostgreSQL's regression scripts.
+oracle = ["pg-oracle/oracle"]
 
 [dependencies]
 pg-ast = { workspace = true }
 
-# Test-only: the golden-file format (pg_lexer::dump).
+# Test-only: the golden-file format (pg_lexer::dump) and the oracle.
 [dev-dependencies]
 pg-lexer = { workspace = true }
+pg-oracle = { workspace = true }
 
 [lints]
 workspace = true
