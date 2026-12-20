@@ -14,14 +14,13 @@
 //! | `check` | M3/M4 | `Parser::parse` vs the oracle at levels L0-L3 and in the notices, per statement class, on every input set (the corpus against its baseline), honouring `known-differences.tsv`; L1 fails the run only when `--level` names it (M4) |
 //! | `sentences` | M3 | generate the automaton-derived sentence corpus: one short statement per rule (`--set rules`), per (state, lookahead) action, resolved conflicts included (`--set actions`), or on either side of the stack's depth limit for each nesting cycle (`--set depth`); or corpus statements with one keyword swapped for another (`--set mutations [--seed N] [--count N]`); `--out` writes it, `--check` runs it through the oracle and our driver, on the oracle's tokens and on ours |
 //! | `coverage` | M3/M4 | the rules of gram.y that `Parser::parse` reduces (one action arm runs per reduction); fails if a rule that `baselines/coverage.txt` does not list is not reduced; `ereport` sites and keyword positions are M4 |
-//! | `bench` | M5 | same-run ratio against the C parser: rotated order, report median and p25-p75 |
+//! | `bench` | M5 | same-run ratio against the C parser (`raw_parser`) and scanners (`core_yylex`, `base_yylex`), timed inside C, in one process with the order rotated each round: median and p25-p75 of the ratio and of the time per statement, for a reused and a fresh `Parser` |
 //! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, notices, depth limits) with a real server built from the same commit, through Parse messages that never execute; `--user NAME` when run as root |
 //!
-//! Every command is written except `bench`, a stub until M5. Commands
-//! that run the oracle need the `oracle` feature:
-//! `cargo run -p pg-difftest --features oracle -- <command>`;
-//! `coverage` needs the `coverage` feature, which turns on `pg-parser`'s
-//! counters.
+//! Every command is written. Commands that run the oracle need the
+//! `oracle` feature: `cargo run -p pg-difftest --features oracle --
+//! <command>`; `coverage` needs the `coverage` feature, which turns on
+//! `pg-parser`'s counters.
 //!
 //! The oracle runs in a pool of subprocesses ([`pool`]), so a crash inside
 //! PostgreSQL (deep input on an unguarded path, for instance) is reported as
