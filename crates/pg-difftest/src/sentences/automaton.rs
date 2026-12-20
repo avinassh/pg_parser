@@ -245,8 +245,7 @@ impl Automaton {
         // work list per nonterminal.
         let words = nnts.div_ceil(64);
         let mut direct = vec![Vec::new(); nnts];
-        for rule in 1..spec.rules.len() {
-            let (l, r) = &spec.rules[rule];
+        for (l, r) in spec.rules.iter().skip(1) {
             if let Some(&first) = r.first() {
                 if first >= ntokens {
                     direct[usize::from(*l - ntokens)].push(usize::from(first - ntokens));
