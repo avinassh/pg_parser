@@ -875,6 +875,7 @@ fn number_arg(args: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<usi
 }
 
 mod classes;
+mod compare;
 pub(crate) mod inputs;
 
 /// `check --level L0|L1|L2|L3`: full comparison against a baseline.
