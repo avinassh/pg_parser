@@ -7,7 +7,7 @@
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- lexcheck \
 //!     [--golden] [--regress] [--exhaustive] [--fragments] [--max-len N]
-//!     [--show N] [FILE...]
+//!     [--jobs N] [--show N] [FILE...]
 //! ```
 //!
 //! Input sets (all four when none is named and no file is given):
@@ -43,15 +43,38 @@
 //! that a golden file of that entry point takes as it is. Its expected line
 //! comes from the oracle through the `golden --write` command, not from
 //! here.
+//!
+//! ## The oracle's processes
+//!
+//! The oracle runs in the pool of `--jobs` subprocesses ([`crate::pool`],
+//! one per CPU by default), so a crash inside PostgreSQL ends one input,
+//! not the run (decision D22). An input with a run whose process died is
+//! "not comparable": counted and printed (up to `--show`), but not a
+//! failure; its other runs are still compared.
+//!
+//! Most inputs are a few bytes long, and a round trip to a worker costs
+//! more than lexing them. So the inputs of a set go to the workers in
+//! batches of up to [`BATCH_INPUTS`] inputs or [`BATCH_BYTES`] bytes, all
+//! of a batch's runs in one request ([`Oracle::lex_each`]), and each
+//! worker's thread lexes its batch with `pg-lexer` and compares. Results
+//! come back in input order, so the output does not depend on `--jobs`.
+//!
+//! ```text
+//!  inputs ──► batches of 64 ──► Pool::map ──► thread k: Oracle::lex_each(batch's runs)
+//!                                                       ours(run) for each run, compare
+//!          ◄── counts and differences, in input order ◄──┘
+//! ```
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use pg_lexer::dump::{read_golden, write_error, write_input, write_notice, write_token};
 use pg_lexer::{BackslashQuote, Filter, LexConfig, Lexer, Sink, TokenSource};
-use pg_oracle::{LexLevel, LexRun, Message};
+use pg_oracle::{Gucs, LexLevel, LexRun, Message};
 
 use crate::golden::{gucs, render_message, render_token};
+use crate::paths;
+use crate::pool::{Crash, Oracle, Pool};
 
 /// The symbols of the exhaustive enumeration: the operator characters, the
 /// other `{self}` characters, the three quotes, digits and letters that
@@ -172,24 +195,38 @@ pub const CONFIGS: [LexConfig; 7] = [
     config(false, BackslashQuote::SafeEncoding, false),
 ];
 
+/// The most inputs in one batch (module docs).
+pub const BATCH_INPUTS: usize = 64;
+
+/// The most bytes of input in one batch, unless one input alone is longer.
+pub const BATCH_BYTES: usize = 64 << 10;
+
+/// How many inputs wait in batches before they are checked: this bounds
+/// the memory the enumeration needs.
+const PENDING: usize = 1 << 20;
+
+/// The two entry points, in the order each input runs them.
+const LEVELS: [LexLevel; 2] = [LexLevel::Core, LexLevel::Filtered];
+
 pub fn run(args: &[String]) -> super::CmdResult {
     let mut sets = Vec::new();
     let mut files = Vec::new();
     let mut max_len = 4;
     let mut show = 20;
+    let mut jobs = Pool::default_jobs();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--golden" | "--regress" | "--exhaustive" | "--fragments" => sets.push(arg.as_str()),
-            "--max-len" | "--show" => {
+            "--max-len" | "--show" | "--jobs" => {
                 let value = args
                     .next()
                     .and_then(|v| v.parse::<usize>().ok())
                     .ok_or_else(|| format!("lexcheck: {arg} needs a number"))?;
-                if arg == "--max-len" {
-                    max_len = value;
-                } else {
-                    show = value;
+                match arg.as_str() {
+                    "--max-len" => max_len = value,
+                    "--show" => show = value,
+                    _ => jobs = value,
                 }
             }
             flag if flag.starts_with('-') => {
@@ -207,23 +244,24 @@ pub fn run(args: &[String]) -> super::CmdResult {
         sets = vec!["--golden", "--regress", "--exhaustive", "--fragments"];
     }
 
-    let mut checker = Checker {
-        show,
-        ..Checker::default()
-    };
+    let pool = Pool::new(jobs)?;
+    let pin = pool.oracle().pin().map_err(|c| format!("lexcheck: {c}"))?;
+    let mut checker = Checker::new(&pool, show);
     let started = Instant::now();
     for set in sets {
-        let before = checker.totals();
+        let before = checker.totals;
         let set_start = Instant::now();
         let label = match set {
             "--golden" => {
                 for input in golden_inputs()? {
-                    checker.check(&input);
+                    checker.add(&input);
                 }
                 "golden inputs".to_owned()
             }
             "--regress" => {
-                let dir = regress_dir()?;
+                let dir = paths::pg_tree()
+                    .map_err(|e| format!("lexcheck: {e}"))?
+                    .join(crate::corpus::REGRESS_SQL);
                 let mut scripts = std::fs::read_dir(&dir)
                     .map_err(|e| format!("lexcheck: {}: {e}", dir.display()))?
                     .filter_map(|entry| entry.ok().map(|e| e.path()))
@@ -231,52 +269,58 @@ pub fn run(args: &[String]) -> super::CmdResult {
                     .collect::<Vec<_>>();
                 scripts.sort();
                 for script in &scripts {
-                    checker.check_file(script)?;
+                    checker.add_file(script)?;
                 }
                 format!("{} regression scripts, whole and by line", scripts.len())
             }
             "--fragments" => {
-                fragments(|input| checker.check(input));
+                fragments(|input| checker.add(input));
                 format!("sequences of up to 3 of {} fragments", FRAGMENTS.len())
             }
             _ => {
-                enumerate(max_len, |input| checker.check(input));
+                enumerate(max_len, |input| checker.add(input));
                 format!(
                     "every string of up to {max_len} of {} symbols",
                     ALPHABET.len()
                 )
             }
         };
+        checker.flush();
         checker.report(&label, before, set_start);
     }
     if !files.is_empty() {
-        let before = checker.totals();
+        let before = checker.totals;
         let set_start = Instant::now();
         for file in &files {
-            checker.check_file(file)?;
+            checker.add_file(file)?;
         }
+        checker.flush();
         checker.report(
             &format!("{} file(s), whole and by line", files.len()),
             before,
             set_start,
         );
     }
-    let (inputs, runs, tokens, differences) = checker.totals();
+    let t = checker.totals;
     println!(
-        "lexcheck: total: {inputs} inputs, {runs} runs, {tokens} tokens compared, \
-         {differences} differences in {:.1}s ({})",
+        "lexcheck: total: {} inputs, {} runs, {} tokens compared, {} differences, \
+         {} not comparable in {:.1}s ({pin})",
+        t.inputs,
+        t.runs,
+        t.tokens,
+        t.differences,
+        t.not_comparable,
         started.elapsed().as_secs_f64(),
-        pg_oracle::pin()
     );
-    if differences > 0 {
-        return Err(format!("{differences} difference(s) from the oracle"));
+    if t.differences > 0 {
+        return Err(format!("{} difference(s) from the oracle", t.differences));
     }
     Ok(())
 }
 
 /// Every input of the lexer's golden files.
 fn golden_inputs() -> Result<Vec<String>, String> {
-    let dir = workspace_root()?.join("crates/pg-lexer/tests/golden");
+    let dir = paths::workspace_root()?.join("crates/pg-lexer/tests/golden");
     let mut inputs = Vec::new();
     for name in [
         "core_yylex_cases.txt",
@@ -290,37 +334,6 @@ fn golden_inputs() -> Result<Vec<String>, String> {
         inputs.extend(cases.into_iter().map(|case| case.input));
     }
     Ok(inputs)
-}
-
-fn workspace_root() -> Result<PathBuf, String> {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .ancestors()
-        .nth(2)
-        .map(Path::to_path_buf)
-        .ok_or_else(|| "lexcheck: cannot find the workspace root".into())
-}
-
-/// `src/test/regress/sql` of the source tree the oracle was built from
-/// (crates/pg-oracle/scripts/build-pg.sh puts it in the cache).
-fn regress_dir() -> Result<PathBuf, String> {
-    let cache = match std::env::var_os("TURSO_PG_PARSER_CACHE") {
-        Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(std::env::var_os("HOME").ok_or("lexcheck: HOME is not set")?)
-            .join(".cache/turso-pg-parser"),
-    };
-    let pin = pg_oracle::pin().replace(' ', "-");
-    let dir = cache
-        .join("postgres")
-        .join(pin)
-        .join("src/test/regress/sql");
-    if dir.is_dir() {
-        Ok(dir)
-    } else {
-        Err(format!(
-            "lexcheck: no regression scripts at {} (build the oracle first)",
-            dir.display()
-        ))
-    }
 }
 
 /// Call `f` on every string of `0..=max_len` symbols of [`ALPHABET`].
@@ -384,66 +397,236 @@ struct Rendered {
     notices: Vec<String>,
 }
 
-#[derive(Default)]
-struct Checker {
+/// What checking some inputs found.
+#[derive(Clone, Copy, Default)]
+struct Totals {
     inputs: u64,
+    /// Runs compared: those whose oracle process lived.
     runs: u64,
     tokens: u64,
     differences: u64,
-    show: usize,
+    /// Inputs with a run whose oracle process died.
+    not_comparable: u64,
 }
 
-impl Checker {
-    fn totals(&self) -> (u64, u64, u64, u64) {
-        (self.inputs, self.runs, self.tokens, self.differences)
+impl Totals {
+    fn add(&mut self, other: Totals) {
+        self.inputs += other.inputs;
+        self.runs += other.runs;
+        self.tokens += other.tokens;
+        self.differences += other.differences;
+        self.not_comparable += other.not_comparable;
+    }
+}
+
+/// Inputs that go to one worker in one request, back to back.
+#[derive(Default)]
+struct Batch {
+    text: String,
+    ends: Vec<usize>,
+}
+
+impl Batch {
+    fn inputs(&self) -> impl Iterator<Item = &str> {
+        let mut start = 0;
+        self.ends.iter().map(move |&end| {
+            let input = self.text.get(start..end).unwrap_or_default();
+            start = end;
+            input
+        })
+    }
+}
+
+/// A run whose two sides differ.
+struct Difference {
+    input: String,
+    level: LexLevel,
+    config: LexConfig,
+    ours: Rendered,
+    oracle: Rendered,
+}
+
+/// An input whose oracle process died, in one of its runs.
+struct NotComparable {
+    input: String,
+    level: LexLevel,
+    config: LexConfig,
+    crash: Crash,
+}
+
+/// What one batch found: its counts, and its first differences and
+/// crashes in full.
+#[derive(Default)]
+struct Found {
+    totals: Totals,
+    differences: Vec<Difference>,
+    not_comparable: Vec<NotComparable>,
+}
+
+/// Collects inputs into batches and checks them on the pool.
+struct Checker<'p> {
+    pool: &'p Pool,
+    show: usize,
+    pending: Vec<Batch>,
+    pending_inputs: usize,
+    totals: Totals,
+    /// How many differences and crashes have been printed.
+    printed: (usize, usize),
+}
+
+impl<'p> Checker<'p> {
+    fn new(pool: &'p Pool, show: usize) -> Self {
+        Checker {
+            pool,
+            show,
+            pending: Vec::new(),
+            pending_inputs: 0,
+            totals: Totals::default(),
+            printed: (0, 0),
+        }
     }
 
-    fn report(&self, label: &str, before: (u64, u64, u64, u64), started: Instant) {
-        let (inputs, runs, tokens, differences) = self.totals();
+    fn report(&self, label: &str, before: Totals, started: Instant) {
+        let t = self.totals;
         println!(
-            "lexcheck: {label}: {} inputs, {} runs, {} tokens compared, {} differences in {:.1}s",
-            inputs - before.0,
-            runs - before.1,
-            tokens - before.2,
-            differences - before.3,
+            "lexcheck: {label}: {} inputs, {} runs, {} tokens compared, {} differences, \
+             {} not comparable in {:.1}s",
+            t.inputs - before.inputs,
+            t.runs - before.runs,
+            t.tokens - before.tokens,
+            t.differences - before.differences,
+            t.not_comparable - before.not_comparable,
             started.elapsed().as_secs_f64()
         );
     }
 
     /// The file as one input, then each of its lines.
-    fn check_file(&mut self, path: &Path) -> Result<(), String> {
+    fn add_file(&mut self, path: &Path) -> Result<(), String> {
         let bytes =
             std::fs::read(path).map_err(|e| format!("lexcheck: {}: {e}", path.display()))?;
         let text = String::from_utf8_lossy(&bytes);
-        self.check(&text);
+        self.add(&text);
         for line in text.lines() {
-            self.check(line);
+            self.add(line);
         }
         Ok(())
     }
 
-    fn check(&mut self, input: &str) {
-        self.inputs += 1;
-        let configs = if input.contains('\'') {
-            &CONFIGS[..]
-        } else {
-            &CONFIGS[..1]
-        };
-        for &config in configs {
-            for level in [LexLevel::Core, LexLevel::Filtered] {
-                self.runs += 1;
-                let ours = ours(input, level, config);
-                let oracle = oracle(pg_oracle::lex(input, level, gucs(config)));
-                self.tokens += ours.tokens.len().min(oracle.tokens.len()) as u64;
-                if ours != oracle {
-                    self.differences += 1;
-                    if self.differences <= self.show as u64 {
-                        print_difference(input, level, config, &ours, &oracle);
-                    }
+    /// Queues an input; [`Checker::flush`] checks it.
+    fn add(&mut self, input: &str) {
+        let full = self.pending.last().is_none_or(|batch| {
+            batch.ends.len() >= BATCH_INPUTS
+                || (!batch.ends.is_empty() && batch.text.len() + input.len() > BATCH_BYTES)
+        });
+        if full {
+            self.pending.push(Batch::default());
+        }
+        if let Some(batch) = self.pending.last_mut() {
+            batch.text.push_str(input);
+            batch.ends.push(batch.text.len());
+        }
+        self.pending_inputs += 1;
+        if self.pending_inputs >= PENDING {
+            self.flush();
+        }
+    }
+
+    /// Checks the queued inputs, and prints what they found in their
+    /// order.
+    fn flush(&mut self) {
+        let batches = std::mem::take(&mut self.pending);
+        self.pending_inputs = 0;
+        let show = self.show;
+        let found = self
+            .pool
+            .map(&batches, |oracle, batch| check_batch(oracle, batch, show));
+        for f in found {
+            self.totals.add(f.totals);
+            for d in f.differences {
+                if self.printed.0 < self.show {
+                    self.printed.0 += 1;
+                    print_difference(&d.input, d.level, d.config, &d.ours, &d.oracle);
+                }
+            }
+            for n in f.not_comparable {
+                if self.printed.1 < self.show {
+                    self.printed.1 += 1;
+                    print_not_comparable(&n);
                 }
             }
         }
     }
+}
+
+/// The settings `input` runs under (module docs): all of [`CONFIGS`] if it
+/// has a quote, else the defaults alone.
+fn configs(input: &str) -> &'static [LexConfig] {
+    if input.contains('\'') {
+        &CONFIGS[..]
+    } else {
+        &CONFIGS[..1]
+    }
+}
+
+/// Every run of every input of `batch`: the oracle's side in one request,
+/// then ours, compared run by run.
+fn check_batch(oracle: &mut Oracle, batch: &Batch, show: usize) -> Found {
+    let inputs: Vec<&str> = batch.inputs().collect();
+    let runs: Vec<(usize, LexConfig, LexLevel)> = inputs
+        .iter()
+        .enumerate()
+        .flat_map(|(i, input)| {
+            configs(input)
+                .iter()
+                .flat_map(move |&config| LEVELS.map(|level| (i, config, level)))
+        })
+        .collect();
+    let calls: Vec<(&str, LexLevel, Gucs)> = runs
+        .iter()
+        .map(|&(i, config, level)| (inputs[i], level, gucs(config)))
+        .collect();
+    let results = oracle.lex_each(&calls);
+    let mut found = Found::default();
+    found.totals.inputs = inputs.len() as u64;
+    let mut crashed = vec![false; inputs.len()];
+    for (&(i, config, level), result) in runs.iter().zip(results) {
+        let input = inputs[i];
+        let run = match result {
+            Ok(run) => run,
+            Err(crash) => {
+                if !crashed[i] {
+                    crashed[i] = true;
+                    found.totals.not_comparable += 1;
+                    if found.not_comparable.len() < show {
+                        found.not_comparable.push(NotComparable {
+                            input: input.to_owned(),
+                            level,
+                            config,
+                            crash,
+                        });
+                    }
+                }
+                continue;
+            }
+        };
+        found.totals.runs += 1;
+        let ours = ours(input, level, config);
+        let oracle = rendered(run);
+        found.totals.tokens += ours.tokens.len().min(oracle.tokens.len()) as u64;
+        if ours != oracle {
+            found.totals.differences += 1;
+            if found.differences.len() < show {
+                found.differences.push(Difference {
+                    input: input.to_owned(),
+                    level,
+                    config,
+                    ours,
+                    oracle,
+                });
+            }
+        }
+    }
+    found
 }
 
 fn ours(input: &str, level: LexLevel, cfg: LexConfig) -> Rendered {
@@ -495,7 +678,7 @@ fn ours(input: &str, level: LexLevel, cfg: LexConfig) -> Rendered {
 
 /// The oracle's run in the same rendering. Its input stops at the first NUL,
 /// as ours does, so offsets refer to the same text.
-fn oracle(run: LexRun) -> Rendered {
+fn rendered(run: LexRun) -> Rendered {
     let message = |message: &Message| {
         let mut item = String::new();
         render_message(&mut item, message);
@@ -525,29 +708,8 @@ fn print_difference(
     ours: &Rendered,
     oracle: &Rendered,
 ) {
-    let shown = if input.len() > 300 {
-        let mut end = 300;
-        while !input.is_char_boundary(end) {
-            end -= 1;
-        }
-        &input[..end]
-    } else {
-        input
-    };
-    let mut line = String::new();
-    write_input(&mut line, shown, config);
-    let level = match level {
-        LexLevel::Core => "core_yylex",
-        LexLevel::Filtered => "base_yylex",
-    };
-    println!(
-        "DIFFERENCE {level}{}\nINPUT {line}",
-        if shown.len() < input.len() {
-            " (input cut to 300 bytes)"
-        } else {
-            ""
-        }
-    );
+    let (line, cut) = input_line(input, config);
+    println!("DIFFERENCE {}{cut}\nINPUT {line}", entry_point(level));
     let first = ours
         .tokens
         .iter()
@@ -580,4 +742,39 @@ fn print_difference(
         println!("    ours:   {}", ours.notices.join(" | "));
         println!("    oracle: {}", oracle.notices.join(" | "));
     }
+}
+
+/// The input as an `INPUT` line, settings included, cut to 300 bytes, and
+/// a note if it was cut.
+fn input_line(input: &str, config: LexConfig) -> (String, &'static str) {
+    let mut end = input.len().min(300);
+    while !input.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut line = String::new();
+    write_input(&mut line, &input[..end], config);
+    let cut = if end < input.len() {
+        " (input cut to 300 bytes)"
+    } else {
+        ""
+    };
+    (line, cut)
+}
+
+fn entry_point(level: LexLevel) -> &'static str {
+    match level {
+        LexLevel::Core => "core_yylex",
+        LexLevel::Filtered => "base_yylex",
+    }
+}
+
+/// An input whose oracle process died, as an `INPUT` line, and how it
+/// died.
+fn print_not_comparable(n: &NotComparable) {
+    let (line, cut) = input_line(&n.input, n.config);
+    println!(
+        "NOT COMPARABLE {}{cut}: {}\nINPUT {line}",
+        entry_point(n.level),
+        n.crash
+    );
 }
