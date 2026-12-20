@@ -40,6 +40,8 @@
 // Skeleton allowance. TODO(M1): remove once implemented.
 #![allow(unused_variables, dead_code)]
 
+mod scan;
+
 /// What psql does with one piece of the script.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Submission {
