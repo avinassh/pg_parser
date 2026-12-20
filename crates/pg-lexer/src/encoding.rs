@@ -367,7 +367,7 @@ mod tests {
     #[test]
     fn mbcliplen_never_splits_a_character() {
         // truncate_identifier's case: 62 ASCII bytes then a 2-byte char
-        // clips to 62 at limit 63 (spec_lexer.rs, long identifiers).
+        // clips to 62 at limit 63 (tests/golden/base_yylex_core_cases.txt).
         let mut s = vec![b'a'; 62];
         s.extend_from_slice("\u{e9}".as_bytes());
         assert_eq!(mbcliplen(&s, 63), 62);

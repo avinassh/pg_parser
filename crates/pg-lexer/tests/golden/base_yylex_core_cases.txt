@@ -114,3 +114,29 @@ INPUT "$1_000"
   ERROR 42601 "trailing junk after parameter at or near \"$1_000\"" cursor=1
 INPUT "$1_"
   ERROR 42601 "trailing junk after parameter at or near \"$1_\"" cursor=1
+INPUT "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  IDENT@0..70 s="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" EOF@70..70 NOTICE 42622 "identifier \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" will be truncated to \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"" cursor=0
+INPUT "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé"
+  IDENT@0..64 s="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" EOF@64..64 NOTICE 42622 "identifier \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaé\" will be truncated to \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"" cursor=0
+INPUT "x 'a\\nb\\tc'" standard_conforming_strings=off
+  IDENT@0..1 s="x" SCONST@2..11 s="a\nb\tc" EOF@11..11 WARNING 22P06 "nonstandard use of escape in a string literal" cursor=3 hint="Use the escape string syntax for escapes, e.g., E'\\r\\n'."
+INPUT "'a\\nb' 'c\\nd'" standard_conforming_strings=off
+  SCONST@0..6 s="a\nb" SCONST@7..13 s="c\nd" EOF@13..13 WARNING 22P06 "nonstandard use of escape in a string literal" cursor=1 hint="Use the escape string syntax for escapes, e.g., E'\\r\\n'." WARNING 22P06 "nonstandard use of escape in a string literal" cursor=8 hint="Use the escape string syntax for escapes, e.g., E'\\r\\n'."
+INPUT "'\\\\'" standard_conforming_strings=off
+  SCONST@0..4 s="\\" EOF@4..4 WARNING 22P06 "nonstandard use of \\\\ in a string literal" cursor=1 hint="Use the escape string syntax for backslashes, e.g., E'\\\\'."
+INPUT "'\\''" standard_conforming_strings=off
+  SCONST@0..4 s="'" EOF@4..4 WARNING 22P06 "nonstandard use of \\' in a string literal" cursor=1 hint="Use '' to write quotes in strings, or use the escape string syntax (E'...')."
+INPUT "E'a\\nb'" standard_conforming_strings=off
+  SCONST@0..7 s="a\nb" EOF@7..7
+INPUT "'a\\nb'" standard_conforming_strings=off escape_string_warning=off
+  SCONST@0..6 s="a\nb" EOF@6..6
+INPUT "E'a\\'b'" backslash_quote=off
+  ERROR 22P06 "unsafe use of \\' in a string literal" cursor=1 hint="Use '' to write quotes in strings. \\' is insecure in client-only encodings."
+INPUT "E'a\\'b'"
+  SCONST@0..7 s="a'b" EOF@7..7
+INPUT "U&'x'" standard_conforming_strings=off
+  ERROR 0A000 "unsafe use of string constant with Unicode escapes" cursor=1 detail="String constants with Unicode escapes cannot be used when \"standard_conforming_strings\" is off."
+INPUT "a\x00b"
+  IDENT@0..1 s="a" EOF@1..1
+INPUT "é bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb '" standard_conforming_strings=off
+  IDENT@0..2 s="é" IDENT@3..67 s="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ERROR 42601 "unterminated quoted string at or near \"'\"" cursor=68 NOTICE 42622 "identifier \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\" will be truncated to \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"" cursor=0

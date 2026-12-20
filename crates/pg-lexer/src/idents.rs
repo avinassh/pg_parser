@@ -199,8 +199,8 @@ mod tests {
         assert!(fold("ABC").1.is_empty());
     }
 
-    /// The expectations of `long_identifier_is_truncated_with_notice` in
-    /// tests/spec_lexer.rs, which the oracle confirmed.
+    /// The 70-byte identifier of `tests/golden/base_yylex_core_cases.txt`,
+    /// whose line the oracle wrote, folded from upper case.
     #[test]
     fn long_identifiers_are_clipped_with_a_notice() {
         let (value, notices) = fold(&"A".repeat(70));
