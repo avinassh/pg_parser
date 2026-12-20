@@ -127,6 +127,16 @@ jobs:
       - run: >-
           cargo run --release -p pg-difftest --features oracle --
           recognizer-check
+      # The statements derived from gram.y's automaton (decision D41):
+      # one per rule, one per (state, lookahead) action, and both sides of
+      # the stack's depth limit for 111 nesting cycles, each through the
+      # oracle's lexer, recognizer and raw_parser and through our driver
+      # on the oracle's tokens. About 30 s in all. The `cargo test` step
+      # above has already checked the rules set in a debug build
+      # (tests/sentences.rs).
+      - run: cargo run --release -p pg-difftest --features oracle -- sentences --check
+      - run: cargo run --release -p pg-difftest --features oracle -- sentences --set actions --check
+      - run: cargo run --release -p pg-difftest --features oracle -- sentences --set depth --check
 
   fuzz:
     # One minute of the `lex` target under AddressSanitizer, from an empty
