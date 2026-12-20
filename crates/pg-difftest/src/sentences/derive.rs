@@ -34,6 +34,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
 use pg_grammar_tables::{RuleId, StateId, SymbolKind};
+use pg_parser::driver::YYMAXDEPTH;
 
 use super::automaton::{Act, Automaton, Item};
 
@@ -635,9 +636,6 @@ pub enum Step {
     Rejected,
 }
 
-/// Bison's `YYMAXDEPTH`, as in `pg_parser::driver`.
-const YYMAXDEPTH: usize = 10_000;
-
 /// The automaton run over a token string exactly as `pg_parser::driver`
 /// runs it (and so as Bison's `yacc.c` does): the same decisions in the
 /// same order, without values or locations.
@@ -653,6 +651,10 @@ pub struct Machine<'a> {
     /// Every decision: the state and the lookahead it consulted, `None` if
     /// the state decides without one.
     pub decisions: Vec<(StateId, Option<SymbolKind>)>,
+    /// The deepest the state stack has been, state 0 included.
+    pub max_depth: usize,
+    /// Whether the stack reached `YYMAXDEPTH` ("memory exhausted").
+    pub exhausted: bool,
 }
 
 impl<'a> Machine<'a> {
@@ -662,6 +664,8 @@ impl<'a> Machine<'a> {
             states: vec![0],
             reductions: Vec::new(),
             decisions: Vec::new(),
+            max_depth: 1,
+            exhausted: false,
         }
     }
 
@@ -688,8 +692,7 @@ impl<'a> Machine<'a> {
                 self.decisions.push((state, Some(kind)));
                 match a.action_entry(state, kind) {
                     Some(Act::Shift(target)) => {
-                        self.states.push(target);
-                        if self.states.len() >= YYMAXDEPTH {
+                        if self.push(target) {
                             return Step::Rejected;
                         }
                         return if target == a.final_state() {
@@ -714,13 +717,20 @@ impl<'a> Machine<'a> {
             self.reductions.push(rule);
             let below = self.states[self.states.len() - 1];
             match a.goto(below, a.lhs(rule)) {
-                Some(target) => self.states.push(target),
+                Some(target) if self.push(target) => return Step::Rejected,
+                Some(_) => {}
                 None => return Step::Rejected,
             }
-            if self.states.len() >= YYMAXDEPTH {
-                return Step::Rejected;
-            }
         }
+    }
+
+    /// Pushes a state; true if that exhausts the stack, which yacc.c
+    /// checks before it looks at the state (driver.rs docs).
+    fn push(&mut self, state: StateId) -> bool {
+        self.states.push(state);
+        self.max_depth = self.max_depth.max(self.states.len());
+        self.exhausted = self.states.len() >= YYMAXDEPTH;
+        self.exhausted
     }
 
     /// Feeds a whole sentence and end of input; true if it is accepted.
@@ -899,5 +909,39 @@ mod tests {
         assert!(m.run(&[]));
         assert_eq!(m.reductions, [2]);
         assert_eq!(m.decisions, [(0, Some(0)), (1, Some(0))]);
+    }
+
+    /// The replay runs out of stack where the driver and vanilla
+    /// PostgreSQL do (`parentheses_exhaust_at_9994` in
+    /// crates/pg-oracle/tests/depth.rs and pg-parser's tests/driver.rs).
+    #[test]
+    fn gram_y_machine_exhausts_where_postgres_does() {
+        let a = crate::sentences::fixture::gram_y();
+        let k = |name: &str| a.symbol(name).unwrap();
+        let parens = |n: usize| {
+            let mut tokens = vec![k("SELECT")];
+            tokens.extend(std::iter::repeat_n(k("'('"), n));
+            tokens.push(k("ICONST"));
+            tokens.extend(std::iter::repeat_n(k("')'"), n));
+            tokens
+        };
+        let mut m = Machine::new(a);
+        assert!(m.run(&parens(9_993)));
+        assert!(!m.exhausted);
+        assert_eq!(m.max_depth, YYMAXDEPTH - 1);
+        // The stack runs out in default reductions after the first ')'
+        // (token 9,996) is shifted, before yacc.c reads another token, so
+        // the error names that ')'. `feed` makes reductions that need no
+        // lookahead when it is given the next token.
+        let mut m = Machine::new(a);
+        let tokens = parens(9_994);
+        let stopped = tokens.iter().position(|&t| m.feed(t) != Step::Shifted);
+        assert_eq!(stopped, Some(9_997));
+        assert_eq!(
+            m.decisions.last().map(|&(_, lookahead)| lookahead),
+            Some(None)
+        );
+        assert!(m.exhausted);
+        assert_eq!(m.max_depth, YYMAXDEPTH);
     }
 }
