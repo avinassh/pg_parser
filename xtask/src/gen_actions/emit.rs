@@ -1655,9 +1655,10 @@ impl<'a, 'm> Fx<'a, 'm> {
         }
     }
 
-    /// An argument of `cx.ast.lists_mut().op(..)`, which holds `cx.ast`
-    /// mutably while its arguments are evaluated: in a temporary first if
-    /// it uses `cx` at all.
+    /// An argument of `cx.ast.lists_mut().list_make(..)`, which holds
+    /// `cx.ast` mutably while its arguments are evaluated, or of the list
+    /// calls that can fail (`cx.lappend(..)?`): in a temporary first if it
+    /// uses `cx` at all.
     fn guard_all(&mut self, code: String) -> String {
         if mentions(&code, "cx") {
             self.hoist(code, Ty::Void).code
@@ -1671,6 +1672,9 @@ impl<'a, 'm> Fx<'a, 'm> {
         const MUT: &[&str] = &[
             "cx.ast.alloc(",
             "cx.ast.lists_mut()",
+            "cx.lappend(",
+            "cx.lcons(",
+            "cx.list_concat(",
             "cx.ast.get_mut(",
             "cx.ast.list_node(",
             "cx.ast.strs_mut()",
@@ -1772,7 +1776,8 @@ impl<'a, 'm> Fx<'a, 'm> {
                 let x = self.expr(x)?;
                 let x = self.elem(x)?;
                 let x = self.guard_all(x);
-                let code = format!("cx.ast.lists_mut().lappend({l}, {x})");
+                // list.c fails past 2^26 cells (decision D?).
+                let code = format!("cx.lappend({l}, {x})?");
                 Ok(self.result(code, Ty::List, top))
             }
             "lcons" => {
@@ -1785,7 +1790,7 @@ impl<'a, 'm> Fx<'a, 'm> {
                 let l = self.expr(l)?;
                 let l = self.conv(l, &Ty::List)?;
                 let l = self.guard_all(l);
-                let code = format!("cx.ast.lists_mut().lcons({x}, {l})");
+                let code = format!("cx.lcons({x}, {l})?");
                 Ok(self.result(code, Ty::List, top))
             }
             "list_concat" => {
@@ -1798,7 +1803,7 @@ impl<'a, 'm> Fx<'a, 'm> {
                 let b = self.expr(b)?;
                 let b = self.conv(b, &Ty::List)?;
                 let b = self.guard_all(b);
-                let code = format!("cx.ast.lists_mut().list_concat({a}, {b})");
+                let code = format!("cx.list_concat({a}, {b})?");
                 Ok(self.result(code, Ty::List, top))
             }
             "list_length" => {
