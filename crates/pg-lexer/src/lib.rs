@@ -34,6 +34,7 @@
 //! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25) | M2 | done, unit-tested |
 //! | Encoding ([`encoding`]): `utf8_mblen`, `char_count`, `invalid_byte_sequence`, `verify_literal`, `mbcliplen`, `is_valid_codepoint`, `push_utf8` | M2 | done, unit-tested |
 //! | [`diag::errcodes`]: every SQLSTATE of errcodes.txt, as `ERRCODE_*` constants that `cargo xtask gen-errors` generates | M4 | done; equal to the `errcodes.h` of the oracle's build |
+//! | [`site`]: the error sites of gram.y, scan.l, parser.c and the helpers whose errors the port raises, as constants `cargo xtask gen-errors` generates; every [`PgError`] and [`Notice`] carries its [`Site`] | M4 | done; `pg-difftest coverage` compares each site hit with the oracle's |
 //! | Speed against flex: [`Lexer`] vs `core_yylex`, [`Filter`] vs `base_yylex`, the [`Token`] layout | M5 | measured by `pg-difftest bench` in one process: over the regression corpus the lexer takes 0.62-0.68 of `core_yylex`'s time and the filter 0.66-0.71 of `base_yylex`'s; the filter's fast path is inlined ([`Filter::next_token`]) |
 //! | Golden files in `tests/golden/` | M1 | done: every line is the oracle's (`pg-difftest golden`) |
 //!
@@ -94,6 +95,7 @@
 //! | [`encoding`] | `pg_utf8_verifystr`, `report_invalid_encoding`, `pg_mbcliplen`, Unicode helpers |
 //! | [`filter`] + `uescape` | parser.c `base_yylex`, `str_udeescape`, `check_uescapechar` |
 //! | [`diag`] | SQLSTATEs, `scanner_yyerror`, `scanner_errposition`, notices |
+//! | [`site`] | the `ereport`, `elog` and yyerror-style calls of the C, by file and line |
 //! | [`dump`] | canonical token dump format shared with the oracle and golden files |
 //! | `scan` | libpg_query's `scan_tokens` (`src/pg_query_scan.c`), not PostgreSQL's: `core_yylex` to the end of the input |
 //!
@@ -108,6 +110,7 @@ pub mod dump;
 pub mod encoding;
 pub mod filter;
 pub mod keywords;
+pub mod site;
 pub mod token;
 
 mod classes;
@@ -128,6 +131,7 @@ pub use filter::Filter;
 pub use keywords::{Keyword, KeywordCategory, KeywordId};
 pub use lexer::Lexer;
 pub use scan::{Scan, ScanFailure, scan};
+pub use site::Site;
 pub use token::{Sink, StrSpan, Token, TokenValue};
 
 /// PostgreSQL's `NAMEDATALEN` (`pg_config_manual.h`): identifiers are

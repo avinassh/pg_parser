@@ -7,8 +7,16 @@
 //!   (`ERRCODE_SYNTAX_ERROR`), whose value is the SQLSTATE
 //!   (`SqlState(*b"42601")`), with the file's sections as comments, and
 //!   `ERRCODES`, every code in file order with its macro name.
+//! * `sites.rs`: one constant per error site of the parser's C, that is
+//!   per call of `ereport`, `elog` or a yyerror-style function in gram.y,
+//!   scan.l and parser.c and in the helpers of other files whose errors
+//!   the port reproduces ([`sites::SOURCES`]), named by file and line
+//!   (`gram_y::L19041`), and `SITES`, every site with its kind, level,
+//!   context and message. Errors and notices carry their site, and
+//!   `pg-difftest coverage` fails when one is not hit that its record
+//!   does not list.
 //!
-//! The vendored file must match its recorded SHA-256. The output
+//! The vendored files must match their recorded SHA-256. The output
 //! directory is a parameter so that `check-fresh` can generate into a
 //! temporary one; it is shared with `gen-keywords`, which writes
 //! `keywords.rs` there.
@@ -18,8 +26,10 @@ use std::path::{Path, PathBuf};
 
 use crate::pin::Pin;
 
+mod sites;
+
 /// The files `gen-errors` writes. `README.md` beside them is hand-written.
-pub const OUTPUTS: &[&str] = &["errcodes.rs"];
+pub const OUTPUTS: &[&str] = &["errcodes.rs", "sites.rs"];
 
 /// The vendored list of error codes, relative to the PostgreSQL tree.
 const ERRCODES_TXT: &str = "src/backend/utils/errcodes.txt";
@@ -33,9 +43,9 @@ pub fn output_dir(root: &Path, feature: &str) -> PathBuf {
 pub fn run(root: &Path, feature: &str) -> super::CmdResult {
     let pin = super::pin::load(root, feature)?;
     let out = output_dir(root, feature);
-    let codes = generate(root, &pin, &out)?;
+    let (codes, sites) = generate(root, &pin, &out)?;
     println!(
-        "gen-errors: wrote {} for {} {}: {} error codes in {} classes",
+        "gen-errors: wrote {} for {} {}: {} error codes in {} classes, {} error sites",
         out.strip_prefix(root).unwrap_or(&out).display(),
         pin.feature,
         pin.tag,
@@ -44,20 +54,35 @@ pub fn run(root: &Path, feature: &str) -> super::CmdResult {
             .iter()
             .filter(|l| matches!(l, Line::Section(_)))
             .count(),
+        sites.len(),
     );
     Ok(())
 }
 
-/// Read errcodes.txt and write [`OUTPUTS`] into `out`.
-pub fn generate(root: &Path, pin: &Pin, out: &Path) -> Result<Vec<Line>, String> {
+/// Read errcodes.txt and the sources of [`sites::SOURCES`], and write
+/// [`OUTPUTS`] into `out`.
+pub fn generate(
+    root: &Path,
+    pin: &Pin,
+    out: &Path,
+) -> Result<(Vec<Line>, Vec<sites::Site>), String> {
     let text = read_vendored(root, &pin.feature, ERRCODES_TXT)?;
     let shown = format!("vendor/postgres/{}/{ERRCODES_TXT}", pin.feature);
     let lines = parse_errcodes(&text).map_err(|e| format!("{shown}: {e}"))?;
+    let mut all = Vec::new();
+    for source in sites::SOURCES {
+        let text = read_vendored(root, &pin.feature, source.rel)?;
+        all.extend(sites::sites_of(source, &text)?);
+    }
     std::fs::create_dir_all(out).map_err(|e| format!("creating {}: {e}", out.display()))?;
-    let path = out.join("errcodes.rs");
-    std::fs::write(&path, render_errcodes(pin, &shown, &lines))
-        .map_err(|e| format!("writing {}: {e}", path.display()))?;
-    Ok(lines)
+    for (name, text) in [
+        ("errcodes.rs", render_errcodes(pin, &shown, &lines)),
+        ("sites.rs", sites::render(pin, &all)?),
+    ] {
+        let path = out.join(name);
+        std::fs::write(&path, text).map_err(|e| format!("writing {}: {e}", path.display()))?;
+    }
+    Ok((lines, all))
 }
 
 /// A vendored file as text, after checking it against `SHA256SUMS`.
