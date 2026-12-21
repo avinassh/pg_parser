@@ -5,12 +5,18 @@
 # median ratio to raw_parser is above max_ratio. It runs on demand, not on
 # every push: timings on shared runners are noisy, and the ratio within
 # one run absorbs that only in part. Give `runner` the label of a
-# dedicated runner for numbers worth comparing.
+# dedicated runner for numbers worth comparing. `major` picks the
+# PostgreSQL major both sides are built for (decision D68).
 name: bench
 
 on:
   workflow_dispatch:
     inputs:
+      major:
+        description: PostgreSQL major
+        type: choice
+        options: [pg18, pg19]
+        default: pg18
       runner:
         description: Runner label
         default: ubuntu-24.04
@@ -35,14 +41,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y bison flex
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
-      # The oracle job's cache key, so that the two share the build.
+      # The oracle job's cache key for the major, so that the two share
+      # the build.
       - uses: actions/cache@v6
         with:
           path: ~/.cache/turso-pg-parser/postgres
-          key: pg-oracle-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
-      # Builds PostgreSQL at the pin on a cold cache (about two minutes);
-      # the bench reads the regression scripts from that tree.
-      - run: cargo build --release -p pg-difftest --features oracle
+          key: pg-oracle-${{ inputs.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      # Builds PostgreSQL at the major's pin on a cold cache (about two
+      # minutes); the bench reads the regression scripts from that tree.
+      - run: >-
+          cargo build --release -p pg-difftest
+          ${{ inputs.major == 'pg18' && '--features oracle' || '--no-default-features --features pg19,oracle' }}
       # One CPU for both sides, so that they share its caches and its
       # clock. `shell: bash` sets pipefail, so the step fails when the
       # bench does; the inputs reach the script through `env`.
