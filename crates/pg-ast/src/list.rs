@@ -195,8 +195,8 @@ impl ListPool {
     /// Make room for `lists` more lists holding `items` more elements in
     /// all, as `Vec::reserve` does.
     pub fn reserve_lists(&mut self, lists: usize, items: usize) {
-        self.headers.reserve(lists);
-        self.items.reserve(items);
+        crate::ast::reserve(&mut self.headers, lists);
+        crate::ast::reserve(&mut self.items, items);
     }
 
     fn header_index(list: ListId) -> Option<usize> {
