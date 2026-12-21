@@ -44,8 +44,12 @@ use pg_grammar_tables::SymbolKind;
 
 use super::automaton::Automaton;
 
-/// kwlist.h at the pin: `PG_KEYWORD("abort", ABORT_P, UNRESERVED_KEYWORD, BARE_LABEL)`.
+/// kwlist.h at the pin of the build's major:
+/// `PG_KEYWORD("abort", ABORT_P, UNRESERVED_KEYWORD, BARE_LABEL)`.
+#[cfg(feature = "pg18")]
 const KWLIST_H: &str = include_str!("../../../../vendor/postgres/pg18/src/include/parser/kwlist.h");
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+const KWLIST_H: &str = include_str!("../../../../vendor/postgres/pg19/src/include/parser/kwlist.h");
 
 /// `raw_parser`'s parse mode, as `pg_oracle::RawParseMode` and
 /// `pg_parser::RawParseMode` name it.
@@ -424,8 +428,9 @@ mod tests {
     #[test]
     fn kwlist_has_every_keyword() {
         let words = keywords().unwrap();
-        // kwlist.h at the pin (pg-lexer's keywords.rs counts them too).
-        assert_eq!(words.len(), 494);
+        // kwlist.h at the pin, as pg-lexer's generated table has it (494
+        // in PostgreSQL 18, 499 in 19).
+        assert_eq!(words.len(), pg_lexer::keywords::all().len());
         assert_eq!(words[0], ("abort", "ABORT_P"));
     }
 

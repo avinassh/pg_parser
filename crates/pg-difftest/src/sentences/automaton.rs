@@ -714,10 +714,10 @@ pub(crate) mod tests {
     /// Facts about gram.y's automaton that the generator relies on.
     #[test]
     fn gram_y_facts() {
+        use pg_grammar_tables::Active;
         use pg_grammar_tables::Grammar;
-        use pg_grammar_tables::active::Pg18;
         let a = crate::sentences::fixture::gram_y();
-        assert_eq!(a.nrules(), Pg18::YYNRULES);
+        assert_eq!(a.nrules(), Active::YYNRULES);
         // Every state is reached by some transition in the tables.
         assert_eq!((0..a.nstates()).filter(|&s| !a.reached(s)).count(), 0);
         // The accepting state holds only `$accept: parse_toplevel $end .`.
@@ -727,8 +727,8 @@ pub(crate) mod tests {
         // The 63 explicit error slots of yytable (pg-grammar-tables' crate
         // docs) serve 181 (state, terminal) pairs: Bison gives states with
         // equal rows one row.
-        let slots = (0..=Pg18::YYLAST as usize)
-            .filter(|&i| Pg18::table(i) == Pg18::YYTABLE_NINF)
+        let slots = (0..=Active::YYLAST as usize)
+            .filter(|&i| Active::table(i) == Active::YYTABLE_NINF)
             .count();
         assert_eq!(slots, 63);
         let errors: usize = (0..a.nstates())

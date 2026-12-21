@@ -70,7 +70,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
-use pg_grammar_tables::active::Pg18;
+use pg_grammar_tables::Active;
 use pg_grammar_tables::{Grammar, SymbolKind, TokenCode};
 use pg_lexer::{
     Filter, KeywordCategory, KeywordId, LexConfig, Lexer, PgResult, Sink, Token, TokenSource,
@@ -408,7 +408,7 @@ fn filtered_kinds(sql: &str) -> Option<Vec<SymbolKind>> {
     let tokens = lex_all(&mut Filter::new(Lexer::new(sql, LexConfig::default())))?;
     tokens
         .iter()
-        .map(|t| Some(Pg18::translate(t.code)).filter(|&k| k != Pg18::YYUNDEF_KIND))
+        .map(|t| Some(Active::translate(t.code)).filter(|&k| k != Active::YYUNDEF_KIND))
         .collect()
 }
 

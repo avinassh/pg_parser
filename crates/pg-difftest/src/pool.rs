@@ -3,7 +3,7 @@
 //! PostgreSQL can crash on input it should only reject: at the pin,
 //! `exprLocation` recurses without a stack check, and 2,500,000 nested
 //! levels overflow even the oracle thread's 64 MiB stack, which aborts the
-//! process (decision D27, `known-differences.tsv`). In process, that would
+//! process (decision D27, `known-differences/<major>.tsv`). In process, that would
 //! end the run. So the commands that run the oracle over many inputs call
 //! it through [`Oracle`]: each of their threads owns one `pg-difftest
 //! oracle-worker` process and sends it requests over a pipe. When the

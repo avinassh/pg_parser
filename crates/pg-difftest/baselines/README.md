@@ -3,8 +3,8 @@
 `pg-difftest baseline` runs the oracle's `raw_parser` over every statement of
 a corpus and records its outcome: the tuple of levels L0-L3 described in
 `crates/pg-difftest/src/check.rs`. What is checked in here is one summary per
-(PostgreSQL version, corpus), such as `pg18-regress.tsv` for the regression
-corpus of `crates/pg-difftest/corpus/`.
+(PostgreSQL version, corpus), such as `pg18-regress.tsv` and
+`pg19-regress.tsv` for the regression corpora of `crates/pg-difftest/corpus/`.
 
 The outcomes themselves, one JSON line per statement (about 9 MB for the
 regression corpus), go to `target/pg-difftest/baselines/<name>.jsonl`, like
@@ -38,10 +38,11 @@ One JSON object per line, in corpus order:
 
 ## Coverage
 
-`coverage.txt` is not an oracle baseline: it records what `Parser::parse`
-does not cover on the default inputs of `pg-difftest coverage` (the golden
-inputs, `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in
-every position of its category, the regression corpus and the automaton's
+`pg18-coverage.txt` and `pg19-coverage.txt` are not oracle baselines:
+each records what `Parser::parse` does not cover, for its major, on the
+default inputs of `pg-difftest coverage` (the golden inputs,
+`inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
+position of its category, the regression corpus and the automaton's
 sentence for every rule), under the pin and the counts:
 
 - the rules of gram.y it does not reduce, one `not_reduced` line each, by
@@ -52,6 +53,9 @@ sentence for every rule), under the pin and the counts:
 - the keywords it does not see in a position of their category, one
   `pair_not_seen` line each, by the rule that uses the category and the
   keyword.
+
+A build for PostgreSQL 19 reads and writes the `pg19-` file
+(`--no-default-features --features pg19,coverage`).
 
 ```bash
 cargo run --release -p pg-difftest --features coverage -- coverage

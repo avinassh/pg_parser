@@ -225,8 +225,10 @@ pub fn regress_from(tree: &Path) -> Result<Corpus, String> {
 }
 
 /// What psql is given when pg_regress runs it, with fixed paths: the
-/// variables of psql's startup and connection (for psql 18 at `tag`),
-/// pg_regress's `-v` options, and the environment `\getenv` reads.
+/// variables of psql's startup and connection (for psql and the server at
+/// `tag`), pg_regress's `-v` options, and the environment `\getenv`
+/// reads. pg_regress and psql's startup give PostgreSQL 19 the same
+/// variables and environment as 18, apart from the version.
 pub fn pg_regress_options(tag: &str) -> Result<SplitOptions, String> {
     // REL_18_7 is 18.7, PG_VERSION_NUM 180007.
     let (major, minor) = tag
@@ -267,6 +269,9 @@ pub fn pg_regress_options(tag: &str) -> Result<SplitOptions, String> {
         variables,
         environment,
         settings: Settings::default(),
+        // A PostgreSQL 19 server refuses `standard_conforming_strings =
+        // off`, and the splitter applies a SET only as the server would.
+        server_version_num: major * 10_000 + minor,
     })
 }
 
@@ -330,11 +335,15 @@ impl Corpus {
     /// The checked-in description of the corpus.
     pub fn manifest(&self, jsonl_sha256: &str) -> String {
         let mut out = String::new();
+        let flags = match paths::cargo_flags(&[]) {
+            f if f.is_empty() => f,
+            f => format!(" {f}"),
+        };
         let _ = write!(
             out,
             "# The {name} corpus: the statements psql sends for each script of\n\
              # {REGRESS_SQL} at the pin, as crates/pg-difftest/src/corpus.rs builds\n\
-             # them. Written by `cargo run -p pg-difftest -- corpus --write`; do not\n\
+             # them. Written by `cargo run -p pg-difftest{flags} -- corpus --write`; do not\n\
              # edit. The statements are in target/pg-difftest/corpus/{name}.jsonl,\n\
              # whose SHA-256 is `jsonl_sha256`. Columns: the script, its git blob id,\n\
              # its statements, those with notes, and what the splitter did not model.\n",

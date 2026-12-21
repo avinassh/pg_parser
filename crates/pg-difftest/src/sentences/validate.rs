@@ -51,7 +51,7 @@
 
 use std::collections::BTreeMap;
 
-use pg_grammar_tables::active::Pg18;
+use pg_grammar_tables::Active;
 use pg_grammar_tables::{RuleId, SymbolKind, TokenCode};
 use pg_lexer::{
     Filter, LexConfig, Lexer, Notice, PgError, PgResult, Sink, Token, TokenSource, TokenValue,
@@ -383,7 +383,7 @@ fn plan(a: &Automaton, s: &Sentence) -> Vec<RuleId> {
 fn drive(tokens: &mut dyn TokenSource) -> Driven {
     let mut counting = Counting::default();
     let mut stacks = Stacks::default();
-    let verdict = driver::parse::<Pg18, _, _>(&mut stacks, tokens, &mut counting);
+    let verdict = driver::parse::<Active, _, _>(&mut stacks, tokens, &mut counting);
     Driven {
         verdict,
         reductions: counting.reductions,

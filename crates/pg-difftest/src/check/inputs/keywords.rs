@@ -20,8 +20,8 @@
 
 use std::collections::HashMap;
 
+use pg_grammar_tables::Active;
 use pg_grammar_tables::Grammar;
-use pg_grammar_tables::active::Pg18;
 use pg_oracle::Gucs;
 
 use super::super::Item;
@@ -49,9 +49,9 @@ const TEMPLATES: [(&str, &str); 8] = [
 pub fn items(items: &mut Vec<Item>) -> Result<(), String> {
     let words: HashMap<String, &str> = pg_lexer::keywords::all()
         .iter()
-        .map(|k| (Pg18::token_name(k.token).into_owned(), k.name))
+        .map(|k| (Active::token_name(k.token).into_owned(), k.name))
         .collect();
-    let sides = |rule: u16| Pg18::rule_signature(rule).split_once(": ");
+    let sides = |rule: u16| Active::rule_signature(rule).split_once(": ");
     for (keyword, user) in pg_parser::coverage::keyword_pairs() {
         let (Some((_, token)), Some((lhs, _))) = (sides(keyword), sides(user)) else {
             return Err(format!("keyword pair ({keyword}, {user}): not two rules"));
@@ -63,7 +63,7 @@ pub fn items(items: &mut Vec<Item>) -> Result<(), String> {
             .ok_or_else(|| {
                 format!(
                     "{}: no statement in the keywords set's templates",
-                    Pg18::rule_signature(user)
+                    Active::rule_signature(user)
                 )
             })?;
         let word = words

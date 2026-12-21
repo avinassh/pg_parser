@@ -86,7 +86,7 @@
 /// The size of the oracle thread's stack. `max_stack_depth` (2048 kB) stops
 /// PostgreSQL's own recursion long before this, except in functions that
 /// recurse without `check_stack_depth`; `exprLocation` at the pin is one
-/// (`crates/pg-difftest/known-differences.tsv`).
+/// (`crates/pg-difftest/known-differences/<major>.tsv`).
 pub const ORACLE_STACK_SIZE: usize = 64 << 20;
 
 #[cfg(feature = "oracle")]

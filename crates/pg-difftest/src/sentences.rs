@@ -142,8 +142,8 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::time::Instant;
 
+use pg_grammar_tables::Active;
 use pg_grammar_tables::Grammar;
-use pg_grammar_tables::active::Pg18;
 
 pub use generate::{Sentence, Set, Target};
 pub use render::Mode;
@@ -188,7 +188,7 @@ pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
     if set == Set::Mutations {
         return mutations(mutate::SEED, mutate::default_count());
     }
-    let a = Automaton::from_grammar::<Pg18>()?;
+    let a = Automaton::from_grammar::<Active>()?;
     let g = Generator::new(&a)?;
     Ok(to_records(&a, &g.generate(set).sentences))
 }
@@ -196,7 +196,7 @@ pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
 /// `count` mutants of the regression corpus, made with `seed`
 /// (`--set mutations --seed N --count N`).
 pub fn mutations(seed: u64, count: usize) -> Result<Vec<Record>, String> {
-    let a = Automaton::from_grammar::<Pg18>()?;
+    let a = Automaton::from_grammar::<Active>()?;
     let statements = crate::corpus::regress()?.statements;
     let m = mutate::generate(&a, &statements, seed, count)?;
     Ok(to_records(&a, &m.sentences))
@@ -274,7 +274,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
     }
 
     let started = Instant::now();
-    let a = Automaton::from_grammar::<Pg18>()?;
+    let a = Automaton::from_grammar::<Active>()?;
     // With `--out -` the records go to stdout, so the summary goes to stderr.
     let mut summary = String::new();
     let (sentences, title) = if set == Set::Mutations {
@@ -300,8 +300,8 @@ pub fn run(args: &[String]) -> super::CmdResult {
             "--set {}: {} statements derived from gram.y's automaton\n# ({}, Bison {})",
             set.name(),
             generated.sentences.len(),
-            Pg18::SOURCE,
-            Pg18::BISON_VERSION
+            Active::SOURCE,
+            Active::BISON_VERSION
         );
         (generated.sentences, title)
     };
@@ -645,14 +645,14 @@ fn target_text(a: &Automaton, target: Target) -> String {
 pub(crate) mod fixture {
     use std::sync::OnceLock;
 
-    use pg_grammar_tables::active::Pg18;
+    use pg_grammar_tables::Active;
 
     use super::automaton::Automaton;
     use super::generate::{Generated, Generator, Set};
 
     pub(crate) fn gram_y() -> &'static Automaton {
         static A: OnceLock<Automaton> = OnceLock::new();
-        A.get_or_init(|| Automaton::from_grammar::<Pg18>().expect("gram.y's tables"))
+        A.get_or_init(|| Automaton::from_grammar::<Active>().expect("gram.y's tables"))
     }
 
     pub(crate) fn rules() -> &'static Generated {

@@ -96,16 +96,24 @@ fn the_golden_inputs_and_a_sentence_per_rule_agree() {
     assert!(out.contains("; 0 failing, 0 panicked"), "{out}");
 }
 
+/// The regression corpus's statements, and how many the oracle accepts
+/// (the baseline's counts).
+#[cfg(feature = "pg18")]
+const CORPUS: [&str; 2] = ["51936", "51595"];
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+const CORPUS: [&str; 2] = ["55130", "54775"];
+
 #[test]
 fn the_corpus_agrees_and_is_the_baselines() {
     let (ok, out) = check(&["--corpus"]);
     assert!(ok, "{out}");
+    let feature = pg_grammar_tables::active::FEATURE;
     assert!(
-        out.contains(
+        out.contains(&format!(
             "baseline: the corpus and the oracle's outcomes on it are those of \
-             crates/pg-difftest/baselines/pg18-regress.tsv"
-        ),
+             crates/pg-difftest/baselines/{feature}-regress.tsv"
+        )),
         "{out}"
     );
-    assert_eq!(row(&out, "corpus")[..2], ["51936", "51595"], "{out}");
+    assert_eq!(row(&out, "corpus")[..2], CORPUS, "{out}");
 }

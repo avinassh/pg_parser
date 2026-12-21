@@ -49,7 +49,8 @@
 //! `client_encoding` to UTF8, `lc_messages` to C and a `statement_timeout`
 //! (`--timeout`, 60 s), and sets the scanner settings an input names
 //! (`standard_conforming_strings`, `backslash_quote`,
-//! `escape_string_warning`) with `SET` before it.
+//! `escape_string_warning`; only `backslash_quote` for PostgreSQL 19,
+//! whose server has no other) with `SET` before it.
 //!
 //! ## A parser error or an analysis error
 //!
@@ -97,7 +98,7 @@
 //!   oracle; a 1,000,000-term `+` chain, which raw parsing accepts and only
 //!   a tree walk with `check_stack_depth` refuses; and the 2,500,000-term
 //!   statement on which the oracle crashes in `exprLocation`
-//!   (`known-differences.tsv`);
+//!   (`known-differences/<major>.tsv`);
 //! * `--multibyte`: errors and notices after characters of two, three and
 //!   four bytes, whose cursors count characters, and an error position
 //!   inside a character, which raises 22021 instead (AGENT.md open
@@ -512,11 +513,28 @@ impl Rng {
 /// position inside a character, which raises 22021 instead (AGENT.md open
 /// question 4). The oracle gives the expected outcome of each.
 fn multibyte_inputs() -> Vec<Input> {
-    let off = Gucs {
-        standard_conforming_strings: false,
-        ..Gucs::default()
-    };
     let default = Gucs::default();
+    // Under a setting other than the default: PostgreSQL 18's warning for
+    // a backslash in a nonstandard string, or, since PostgreSQL 19's
+    // scanner reads only backslash_quote, its error for `\'`.
+    #[cfg(feature = "pg18")]
+    let other = (
+        "a nonstandard escape after 2 bytes",
+        "SELECT 'é', 'a\\nb'",
+        Gucs {
+            standard_conforming_strings: false,
+            ..Gucs::default()
+        },
+    );
+    #[cfg(not(feature = "pg18"))]
+    let other = (
+        "an unsafe \\' after 2 bytes",
+        "SELECT 'é', E'a\\'b'",
+        Gucs {
+            backslash_quote: pg_oracle::BackslashQuote::Off,
+            ..Gucs::default()
+        },
+    );
     let cases = [
         (
             "3 bytes, then a syntax error",
@@ -573,11 +591,7 @@ fn multibyte_inputs() -> Vec<Input> {
             "SELECT U&'日' UESCAPE '日'".to_owned(),
             default,
         ),
-        (
-            "a nonstandard escape after 2 bytes",
-            "SELECT 'é', 'a\\nb'".to_owned(),
-            off,
-        ),
+        (other.0, other.1.to_owned(), other.2),
         (
             "an identifier truncated before a character of 2 bytes",
             format!("SELECT {}é FROM", "a".repeat(62)),
@@ -954,13 +968,22 @@ impl<'a> Session<'a> {
         if self.gucs == gucs {
             return Ok(());
         }
-        let sql = format!(
-            "SET standard_conforming_strings = {}; SET backslash_quote = {}; \
-             SET escape_string_warning = {}",
-            on_off(gucs.standard_conforming_strings),
-            backslash_quote(gucs.backslash_quote),
-            on_off(gucs.escape_string_warning)
-        );
+        // PostgreSQL 19 refuses standard_conforming_strings = off and has
+        // no escape_string_warning; the oracle never asks for either there.
+        let sql = if cfg!(feature = "pg18") {
+            format!(
+                "SET standard_conforming_strings = {}; SET backslash_quote = {}; \
+                 SET escape_string_warning = {}",
+                on_off(gucs.standard_conforming_strings),
+                backslash_quote(gucs.backslash_quote),
+                on_off(gucs.escape_string_warning)
+            )
+        } else {
+            format!(
+                "SET backslash_quote = {}",
+                backslash_quote(gucs.backslash_quote)
+            )
+        };
         let Some(conn) = self.conn.as_mut() else {
             return Err("server-check: no connection".into());
         };
@@ -1082,7 +1105,13 @@ fn check_settings(session: &mut Session<'_>, pool: &Pool) -> Result<usize, Strin
         ),
         (
             "escape_string_warning",
-            on_off(defaults.escape_string_warning).to_owned(),
+            // PostgreSQL 19 has no such setting.
+            if cfg!(feature = "pg18") {
+                on_off(defaults.escape_string_warning)
+            } else {
+                "(none)"
+            }
+            .to_owned(),
             "Gucs::default()",
         ),
     ];

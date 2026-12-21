@@ -2,7 +2,7 @@
 //!
 //! A statement *fails* when our parser panicked, or when it differs from
 //! the oracle at a failing level (`--level`) and no entry of
-//! `known-differences.tsv` explains that difference. It is *known* when an
+//! `known-differences/<major>.tsv` explains that difference. It is *known* when an
 //! entry explains one of its differences, at any level, or the crash of
 //! the oracle's process on it. A statement can count in several columns.
 //! The report looks like this (the difference is made up):
