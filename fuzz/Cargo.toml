@@ -46,3 +46,10 @@ path = "fuzz_targets/diff.rs"
 test = false
 doc = false
 bench = false
+
+# Its own workspace root, so that cargo's search for one stops here. In a
+# checkout nested inside another cargo workspace (a git worktree inside
+# the main checkout, say), cargo would otherwise go on upward past the
+# root Cargo.toml, which excludes fuzz/, find the outer workspace, and
+# refuse to build this crate because that workspace does not list it.
+[workspace]
