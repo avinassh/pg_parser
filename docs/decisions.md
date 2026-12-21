@@ -324,7 +324,9 @@ when it rewrites SQL (independent review A1).
 | deep trees | the translator recurses with no depth guard | `ParseOutput::max_depth` (D21), checked by turso |
 
 The M6 estimate in `docs/design.md` (2 to 4 weeks) predates this inventory
-and is to be redone once the deparse question is settled.
+and is to be redone once the deparse question is settled. D54 settles it:
+no deparser; D51 and D53 give the view and its enums, and D55 the full
+list of what turso reads (97 node variants, not about 54).
 
 **Why.** The design assumed a read-only view and "mostly a codemod". Both
 reviews found the rest of the surface (self-review finding 3, independent
@@ -1604,3 +1606,178 @@ are not:
 
   The generator could also prefer, for each nonterminal, a derivation
   whose actions do not raise an error.
+
+## D51. turso reads trees through a generated view
+
+**Decision.** turso's translator reads trees through `pg_ast::view`:
+`NodeRef<'a>` (one variant per node type), `View<'a, T>` (a `Copy`
+borrow of one node with an accessor per field), `ListRef<'a>` and
+`Ast::view`. The accessors of 1,039 fields are generated into
+`crates/pg-ast/generated/pg18/view.rs` by `cargo xtask gen-ast`; those
+of the value nodes, `A_Const` and `List` are written by hand in
+`crates/pg-ast/src/view.rs`. An accessor returns:
+
+| C field | pg_query.rs | the view |
+|---|---|---|
+| `Node *`, or an abstract type (`Expr *`) | `Option<Box<Node>>`, then `.node` | `Option<NodeRef<'a>>` |
+| `T *` for a node type `T` | `Option<Box<T>>` | `Option<View<'a, T>>` |
+| `List *` | `Vec<Node>` | `ListRef<'a>`, elements `Option<NodeRef<'a>>` (D52) |
+| `char *` | `String`, `""` for NULL | `Option<&'a str>` |
+| `ParseLoc` | `i32` | `i32` |
+| `bool`, `int`, `int16`, ... | the same | the same |
+| `char` (`relpersistence`) | `String` of one character, `""` for `'\0'` | `u8` |
+| a C enum | `i32`, and a prost getter giving the protobuf enum | the enum, with C's values (D28, D53) |
+| `A_Const`'s value | `Option<a_const::Val>` holding value nodes | `Option<a_const::Val<'a>>` holding the values |
+| the supertype (`CreateForeignTableStmt.base`) | `Option<CreateStmt>` | `&'a CreateStmt` |
+
+* Names: a field's accessor is the field's name in pg_query.rs (D11,
+  D28), enum accessors included (`op()`, as prost's getter); `NodeRef`'s
+  variants are `NodeEnum`'s (`SqlvalueFunction`, `String`).
+* `NodeRef` is `#[non_exhaustive]` (PostgreSQL 19 adds node types, M7)
+  and has no `PartialEq`: comparing two trees is `walk::equal`.
+* The arena's layout stays private: accessors read through crate-private
+  lookups (`Ast::try_node`, `StrHeap::try_get`, `ListPool::try_items`)
+  that give `None` for an id the tree does not have. An id from another
+  tree, a made-up id, a dangling list or string id read as absent
+  (`None`, an empty list, `""`); nothing panics.
+* `NodeRef::descendants()` is a pre-order walk with an explicit stack,
+  the order of `walk::preorder`, over every child. pg_query.rs's
+  `nodes()` is breadth first over a hand-picked subset of fields (turso's
+  own comment at `postgres/parser/prepared.rs` L162-L164 notes that it
+  skips the rows of a VALUES list). turso calls `ParseResult::nodes()` 37
+  times, to take the first statement, and `NodeEnum::nodes()` 12 times,
+  to search a subtree; both port to the view
+  (`docs/research/turso_pg_query_use.md`, section 3), and each of the 12
+  searches has to be checked, since `descendants()` can find more.
+* Building and changing trees stays `Ast::alloc`, `Ast::copy_subtree` and
+  `Ast::get_mut`, with the ids the view gives (`View::id`, `NodeRef::id`,
+  `ListRef::id`).
+
+**Why.** D20's first row. The names make turso's port mostly mechanical
+(`Some(NodeEnum::AExpr(e))` becomes `Some(NodeRef::AExpr(e))`,
+`e.lexpr.as_deref()` becomes `e.lexpr()`), the borrow keeps the arena's
+layout free to change (M5), and "never panics" holds turso's code to
+rule 6 of `AGENT.md` without a check at every step.
+
+**Consequences.** The 8,545 generated lines add about 0.65 s to a dev
+build of pg-ast from clean and 0.95 s to a release build, and about
+1.3 s to a release binary with fat LTO that reads every node through the
+view (`docs/research/turso_pg_query_use.md`, section 5). That is outside
+D24's budget, which is the actions' share. Two pieces of what turso
+reads besides the tree remain (`TODO(M6)` in `src/view.rs`): its
+statements as views, and a whole input's tokens with their keyword
+categories for its `scan` sites.
+
+## D52. A NULL list element is `None` in the view
+
+**Decision.** This refines D33 for readers. A `ListRef`'s element is an
+`Option<NodeRef<'a>>`: `None` exactly where pg_query.rs has
+`Node { node: None }` and C has a NULL cell. `len()` is `list_length`,
+NULLs included; `iter()` yields them; `get`, `first` and `last` give
+`Option<Option<NodeRef>>`, as `Vec<Node>::get` and then `.node` do.
+
+```text
+SELECT DISTINCT a    distinct_clause() = [None]             len 1
+SELECT DISTINCT ON   distinct_clause() = [Some(ColumnRef)]  len 1
+SELECT a             distinct_clause() = []                 len 0
+```
+
+**Why.** A position or a length means something in C lists (`SELECT
+DISTINCT` is `list_make1(NIL)`, gram.y L13212), so dropping NULLs would
+lose information, and turso already handles `node: None` at each such
+place. Skipping NULLs stays one call, `.iter().flatten()`, where only a
+search is wanted.
+
+## D53. The view's enums are C's, checked against a C compiler
+
+**Decision.** The view returns pg-ast's enums, whose discriminants are
+C's values (D28). `ENUMS` in `generated/pg18/meta.rs` lists every
+enumerator with its C name and its compiled discriminant, and
+`crates/pg-ast/tests/enum_values.rs` compiles a C program against the
+oracle's headers that prints every enumerator, and compares names (in
+declaration order) and values: 399 enumerators of 58 enums. Without the
+oracle's build or `cc` it prints a note and passes, like pg-lexer's
+keyword-hash test (D31); CI's oracle job runs it with the build in its
+cache.
+
+For turso this means:
+
+* `x.field == E::V as i32` and `E::try_from(x.field)` become
+  `x.field() == E::V` and `x.field()`, which cannot fail;
+* protobuf's `Undefined` variants are gone, except the synthetic
+  `Undefined = 0` of `PartitionStrategy` and `FunctionParameterMode`,
+  which have no zero enumerator in C;
+* libpg_query's `LimitOption::Default` (its patch 05, "no limit present")
+  is not PostgreSQL's: a `SelectStmt` without `LIMIT` has
+  `LimitOption::Count` (0), and whether there is a limit is whether
+  `limit_count()` or `limit_offset()` is `Some`;
+* `x.field() as i32` is C's value: only code that prints or stores the
+  number sees a change.
+
+**Why.** pg_query.rs's protobuf enums number the enumerators from 1 in
+declaration order after an `UNDEFINED = 0`, and libpg_query patches
+`LimitOption`, so the integers differ from PostgreSQL's in every enum
+(`SETOP_NONE` is 0 in C, 1 in protobuf). The design asked for the enum
+integers to be re-checked against C ("Two cautions apply"); a compiler
+is the only check that does not trust a list typed by hand, and the
+discriminants it checks are the compiled ones.
+
+## D54. turso's three deparse uses take their text from the source
+
+**Decision.** This settles D20's open row and `AGENT.md`'s open
+questions 12 and 13. turso needs no deparser and no node end positions.
+Each `.deparse()` becomes a slice of the source, found with the
+statement's span (`RawStmt.stmt_location`, `stmt_len`), pg-lexer's
+tokens and node locations, as `crates/pg-parser/tests/turso_slices.rs`
+does:
+
+| Use | turso at `fec4b648` | The text |
+|---|---|---|
+| PREPARE's query | `postgres/parser/prepared.rs` L70-L130, deparse L107 | the statement after its first `AS` outside brackets, to its last token |
+| CREATE SCHEMA's elements | `postgres/parser/translator.rs` L10824-L10864, deparse L10857 (L10843-L10883, L10876 at `1fcf62e9`) | from each element's `CREATE` or `GRANT` to the next element's, the schema written before each unqualified relation |
+| a policy's `USING` / `WITH CHECK` | `postgres/parser/policy_condition.rs` L16-L36 and L138-L166, deparse L153 | between the clause's brackets, each column's qualifiers cut |
+
+The parser gets no new output. `docs/research/turso_pg_query_use.md`
+(section 2) has the analysis: the grammar rules that delimit each text
+(gram.y L12107-L12116, L1574-L1594, L5933-L5941), the five places where
+the reserved `CREATE` and `GRANT` stand inside an element and the token
+before each, and a run over the regression corpus in which every slice
+parsed back to the tree turso deparses (91 PREPAREs, 92 elements of 121
+CREATE SCHEMAs, 128 conditions of 118 CREATE POLICYs).
+
+**Why.** libpg_query's deparser is 12,681 lines of C, and porting it
+would add a second exactness problem (deparse output) to the first. The
+slices are the user's own text, so they parse back to the same tree by
+construction, where pg_query.rs's deparse fails on nodes it does not
+support (turso reports "this statement in PREPARE: ..." and "this
+expression in a policy condition" today). Every construct each site
+needs is delimited by grammar tokens: brackets, reserved keywords, and
+node locations for the first token of names.
+
+**Consequences.** turso's texts change from pg_query's normal form to
+the user's spelling. For PREPARE and CREATE SCHEMA the frontend only
+parses them again. A policy's condition is shown only when turso's own
+printer cannot print it as `pg_get_expr` does; for the five conditions
+(of four policies) that turso's conformance tests pin, the slices give
+the expected text byte for byte. Error positions inside a CREATE SCHEMA element point into the
+user's text.
+
+## D55. turso's use of pg_query is pinned by a test
+
+**Decision.** `crates/pg-parser/tests/turso_compat.rs` lists every node
+type, field and enum variant that turso uses (the inventory method is in
+`docs/research/turso_pg_query_use.md`, section 1), each with the type
+turso's code will get, and reads them through the view: a variant,
+accessor or enum variant renamed or removed, or an accessor returning
+another type, fails to compile. 103 statements must reach every listed
+type and give every listed field a value other than its default (one
+exception: `ColumnDef.is_not_null`, which gram.y always sets to false;
+only parse analysis sets it), and every listed enum variant must be its
+C enumerator's value in `ENUMS`. When turso starts to use something new,
+it goes into the list.
+
+**Why.** The design's "about 54 node variants" was a count by eye; the
+real number is 97 (105 node types, 380 fields and 161 variants of 27
+enums), and fields and enum variants had never been counted. A
+compile-time list keeps the view and turso's use in step through
+generator changes and the PostgreSQL 19 bump (M7).
