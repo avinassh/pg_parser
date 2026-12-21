@@ -23,9 +23,11 @@
 //! `keyword_kind()`, no comment tokens to filter out. Its test runs it on
 //! the SQL turso gives it. Two sites scan only because pg_query.rs's
 //! protobuf tree writes a NULL string as `""`; the view keeps them apart,
-//! and their tests show that too. The last test ports turso's reads of
-//! the statement list (`split_statements`, catalog.rs) to
-//! `ParseOutput::statements`.
+//! and their tests show that too. The last test ports turso's
+//! `split_statements` and its reads of the statement list in catalog.rs
+//! and copy.rs to `ParseOutput::statements`. turso's other reads take
+//! the first statement, the only one (as `only_statement` here does) or
+//! each in turn.
 //!
 //! Where pg_query 18.1.0 gives turso other tokens, a test shows our
 //! answer and says what pg_query gave a small program linked with it on
