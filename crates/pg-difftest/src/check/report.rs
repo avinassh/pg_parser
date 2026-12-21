@@ -574,7 +574,8 @@ mod tests {
         }
     }
 
-    /// Six statements: equal; an L1 difference (not failing by default);
+    /// Six statements: equal; an L1 difference (not failing with
+    /// [`options`]);
     /// an L2 difference; a panic; a crash that an entry explains; a
     /// difference in the notices.
     fn run() -> (Vec<Input>, Vec<Outcome>, Vec<Entry>) {
@@ -687,7 +688,7 @@ mod tests {
                 known::PATH
             ))
         );
-        // L1 fails only when asked for; a partial run has no stale entries.
+        // L1 fails when it is named; a partial run has no stale entries.
         let all = Options {
             failing: [true; 5],
             full: false,
