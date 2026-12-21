@@ -140,3 +140,11 @@ INPUT "a\x00b"
   IDENT@0..1 s="a" EOF@1..1
 INPUT "é bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb '" standard_conforming_strings=off
   IDENT@0..2 s="é" IDENT@3..67 s="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" ERROR 42601 "unterminated quoted string at or near \"'\"" cursor=68 NOTICE 42622 "identifier \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\" will be truncated to \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"" cursor=0
+INPUT "E'\\ud83dé'"
+  ERROR 42601 "invalid Unicode surrogate pair at or near \"�\"" cursor=9
+INPUT "E'\\ud83d€'"
+  ERROR 42601 "invalid Unicode surrogate pair at or near \"�\"" cursor=9
+INPUT "E'\\ud83d😀'"
+  ERROR 42601 "invalid Unicode surrogate pair at or near \"�\"" cursor=9
+INPUT "'\\ud83dé'" standard_conforming_strings=off
+  ERROR 42601 "invalid Unicode surrogate pair at or near \"�\"" cursor=8 WARNING 22P06 "nonstandard use of escape in a string literal" cursor=1 hint="Use the escape string syntax for escapes, e.g., E'\\r\\n'."

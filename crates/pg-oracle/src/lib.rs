@@ -71,6 +71,7 @@
 //! | `scripts/build-pg.sh`, `build.rs`, `csrc/` | M1 | done |
 //! | `scripts/install-pg.sh`: the same build, installed for `pg-difftest server-check` | M4 | done |
 //! | [`parse`], [`lex`], [`recognize`], [`pin`], [`max_stack_depth_kb`] | M1 | done |
+//! | [`parse_error_bytes`]: an error's texts before [`Message`] decodes them, for the one that is not UTF-8 | M4 | done |
 //! | [`bench`](fn@bench) (`raw_parser`, `core_yylex`, `base_yylex` and the action-free automaton timed inside C), [`on_oracle_thread`] | M5 | done; `pg-difftest bench` uses them (`tests/bench.rs`) |
 //! | `tests/` | M1 | done: soft errors; the thread and stack contract (`contract.rs`); depth limits (`depth.rs`); messages and their order (`messages.rs`); both scanner entry points and the scanner behaviours that `pg-lexer`'s golden files now hold, notices and settings included (`lex.rs`) |
 //!
@@ -140,6 +141,16 @@ pub struct Message {
     pub hint: Option<String>,
     /// 1-based character position, 0 if none.
     pub cursor: i32,
+}
+
+/// A [`Message`]'s texts as PostgreSQL's bytes. [`Message`] holds them as
+/// `String::from_utf8_lossy` decodes them: they are UTF-8 except where an
+/// "at or near" text ends inside a character (`tests/messages.rs`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MessageBytes {
+    pub message: Vec<u8>,
+    pub detail: Option<Vec<u8>>,
+    pub hint: Option<Vec<u8>>,
 }
 
 /// `raw_parser`'s verdict.
@@ -219,6 +230,18 @@ pub fn parse(sql: &str, mode: RawParseMode, gucs: Gucs) -> ParseVerdict {
                 notices: parsed.notices,
             },
         }
+    }
+    #[cfg(not(feature = "oracle"))]
+    no_oracle(sql, mode, gucs)
+}
+
+/// The texts of [`parse`]'s error as PostgreSQL's bytes, before
+/// [`Message`] decodes them; `None` when it accepts.
+pub fn parse_error_bytes(sql: &str, mode: RawParseMode, gucs: Gucs) -> Option<MessageBytes> {
+    #[cfg(feature = "oracle")]
+    {
+        let sql = sql.to_owned();
+        worker::run(move || ffi::parse_error_bytes(&sql, mode as i32, gucs))
     }
     #[cfg(not(feature = "oracle"))]
     no_oracle(sql, mode, gucs)
