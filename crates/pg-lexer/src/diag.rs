@@ -7,6 +7,7 @@
 use std::fmt;
 
 use crate::encoding::{char_count, report_invalid_encoding_int, utf8_mblen};
+use crate::site::{Site, mcxt_c};
 
 /// Every error code of errcodes.txt as a constant, named as the C macro
 /// in errcodes.h (`ERRCODE_SYNTAX_ERROR` is `SqlState(*b"42601")`), and
@@ -81,6 +82,8 @@ pub struct PgError {
     /// `str_udeescape` computes it with a deliberately reproduced off-by-some
     /// formula (see `uescape`).
     pub position: Option<u32>,
+    /// The C call that raised it ([`crate::site`]).
+    pub site: Site,
 }
 
 impl PgError {
@@ -163,6 +166,7 @@ pub fn errposition(source: &str, location: i32) -> Result<Option<u32>, PgError> 
 /// pin).
 pub fn input_too_long(len: usize) -> PgError {
     error_at(
+        mcxt_c::L1180,
         ERRCODE_INTERNAL_ERROR,
         format!(
             "invalid memory alloc request size {}",
@@ -192,6 +196,8 @@ pub struct Notice {
     /// scanner's warnings point at the string they are about; identifier
     /// truncation has none.
     pub position: Option<u32>,
+    /// The C call that raised it ([`crate::site`]).
+    pub site: Site,
 }
 
 impl Notice {
@@ -239,7 +245,16 @@ impl Notice {
 /// The position goes through [`errposition`], as `lexer_errposition()` does,
 /// so a location inside a multibyte character yields that function's error
 /// instead.
-pub fn scanner_yyerror(source: &str, message: &str, location: u32, match_end: u32) -> PgError {
+///
+/// `site` is the yyerror-style call (`scan_l::L742`); the error reports
+/// through one of the two `ereport`s above, [`Site::via`].
+pub fn scanner_yyerror(
+    site: Site,
+    source: &str,
+    message: &str,
+    location: u32,
+    match_end: u32,
+) -> PgError {
     let bytes = source.as_bytes();
     let start = usize::try_from(location).map_or(bytes.len(), |l| l.min(bytes.len()));
     let end = usize::try_from(match_end).map_or(bytes.len(), |e| e.clamp(start, bytes.len()));
@@ -259,6 +274,7 @@ pub fn scanner_yyerror(source: &str, message: &str, location: u32, match_end: u3
             detail: None,
             hint: None,
             position,
+            site,
         },
         Err(replacement) => replacement,
     }
@@ -271,13 +287,19 @@ pub fn scanner_yyerror(source: &str, message: &str, location: u32, match_end: u3
 /// A plain constructor, kept here so all error construction is greppable.
 /// `location` must already be a valid position; a computed location that may
 /// fall inside a multibyte character goes through [`errposition`] first.
-pub fn error_at(code: SqlState, message: impl Into<String>, location: Option<u32>) -> PgError {
+pub fn error_at(
+    site: Site,
+    code: SqlState,
+    message: impl Into<String>,
+    location: Option<u32>,
+) -> PgError {
     PgError {
         sqlstate: code,
         message: message.into(),
         detail: None,
         hint: None,
         position: location,
+        site,
     }
 }
 
@@ -285,13 +307,14 @@ pub fn error_at(code: SqlState, message: impl Into<String>, location: Option<u32
 mod tests {
     use super::errcodes::ERRCODE_CHARACTER_NOT_IN_REPERTOIRE;
     use super::*;
+    use crate::site::{gram_y, scan_l};
 
     /// Expected lines from `tests/golden/base_yylex_core_cases.txt`.
     #[test]
     fn cursor_counts_characters() {
         let at = |position| PgError {
             position,
-            ..error_at(ERRCODE_SYNTAX_ERROR, "x", None)
+            ..error_at(scan_l::L742, ERRCODE_SYNTAX_ERROR, "x", None)
         };
         assert_eq!(at(None).cursor("abc"), 0);
         assert_eq!(at(Some(0)).cursor("abc"), 1);
@@ -311,6 +334,7 @@ mod tests {
         // The message of `U&'''é\z'` in tests/golden/base_yylex_filter_cases.txt.
         let err = errposition("é", 1).unwrap_err();
         assert_eq!(err.sqlstate, ERRCODE_CHARACTER_NOT_IN_REPERTOIRE);
+        assert_eq!(err.site, crate::site::mbutils_c::L1849);
         assert_eq!(
             err.message,
             "invalid byte sequence for encoding \"UTF8\": 0xc3"
@@ -327,16 +351,17 @@ mod tests {
     /// Expected lines from the golden files of both crates.
     #[test]
     fn scanner_yyerror_formats_like_scan_l() {
-        let err = scanner_yyerror("😀 /* x", "unterminated /* comment", 5, 9);
+        let err = scanner_yyerror(scan_l::L483, "😀 /* x", "unterminated /* comment", 5, 9);
         assert_eq!(err.sqlstate, ERRCODE_SYNTAX_ERROR);
+        assert_eq!(err.site, scan_l::L483);
         assert_eq!(err.message, "unterminated /* comment at or near \"/* x\"");
         assert_eq!(err.cursor("😀 /* x"), 3);
 
         // crates/pg-parser/tests/golden/parse.txt
-        let err = scanner_yyerror("SELECT 1 FROM", "syntax error", 13, 13);
+        let err = scanner_yyerror(gram_y::L18694, "SELECT 1 FROM", "syntax error", 13, 13);
         assert_eq!(err.message, "syntax error at end of input");
         assert_eq!(err.cursor("SELECT 1 FROM"), 14);
-        let err = scanner_yyerror("SELEC 1", "syntax error", 0, 5);
+        let err = scanner_yyerror(gram_y::L18694, "SELEC 1", "syntax error", 0, 5);
         assert_eq!(err.message, "syntax error at or near \"SELEC\"");
         assert_eq!(err.cursor("SELEC 1"), 1);
     }
@@ -347,6 +372,7 @@ mod tests {
     fn input_too_long_reports_the_allocation_size() {
         let err = input_too_long(crate::MAX_INPUT_LEN + 1);
         assert_eq!(err.sqlstate, ERRCODE_INTERNAL_ERROR);
+        assert_eq!(err.site, mcxt_c::L1180);
         assert_eq!(
             err.message,
             format!(
@@ -366,7 +392,7 @@ mod tests {
     #[test]
     fn scanner_yyerror_never_panics_on_bad_spans() {
         for (location, end) in [(0, 0), (3, 1), (1, 2), (9, 99), (u32::MAX, u32::MAX)] {
-            let _ = scanner_yyerror("aé", "syntax error", location, end);
+            let _ = scanner_yyerror(gram_y::L18694, "aé", "syntax error", location, end);
         }
     }
 

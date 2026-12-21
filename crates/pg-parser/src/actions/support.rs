@@ -15,7 +15,8 @@
 
 pub use pg_ast::*;
 pub use pg_lexer::keywords::KeywordId;
-pub use pg_lexer::{PgError, PgResult, Severity};
+pub use pg_lexer::site::gram_y;
+pub use pg_lexer::{PgError, PgResult, Severity, Site};
 
 pub use crate::actions::Rhs;
 pub use crate::context::Cx;
@@ -31,7 +32,12 @@ pub use crate::slot::Slot;
 #[cold]
 pub fn bug(what: &'static str) -> Box<PgError> {
     debug_assert!(false, "gram.y action bug: {what}");
-    Box::new(pg_lexer::diag::error_at(ERRCODE_INTERNAL_ERROR, what, None))
+    Box::new(pg_lexer::diag::error_at(
+        Site::PORT,
+        ERRCODE_INTERNAL_ERROR,
+        what,
+        None,
+    ))
 }
 
 /// `*p` and `p->field`: C dereferences `p`, which must not be NULL.

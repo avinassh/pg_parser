@@ -53,7 +53,7 @@
 //! | Value-stack slot ([`slot`]) | M1, M3 | done, unit-tested; debug builds check the `%union` member of every slot an action reads (D7) |
 //! | LR driver ([`driver`]), [`Parser::recognize`], [`RawParseMode::mode_token`] | M1 | done; `tests/driver.rs`, and `tests/driver_vs_yacc.rs` against Bison's C parser |
 //! | Errors ([`errors`]): `syntax_error`, `memory_exhausted` | M1 | done |
-//! | Errors ([`errors`]): `action_error`, `action_notice`, `parser_yyerror`, `out_of_memory` | M3, M4 | done, unit-tested; the coverage gate over the `// gram.y L<line>` tags is M4 |
+//! | Errors ([`errors`]): `action_error`, `action_notice`, `parser_yyerror`, `out_of_memory` | M3, M4 | done, unit-tested; every error and notice names the call of PostgreSQL's C that raises it ([`pg_lexer::site`]), and `tests/action_hashes.rs` checks that every gram.y site is named where it is ported |
 //! | Runtime helpers ([`runtime`]: makefuncs, gram.y's epilogue, `exprLocation`, backend helpers) and the services of [`context::Cx`] | M3 | done; unit tests on hand-built trees, and `tests/runtime_oracle.rs` (feature `oracle`) checks every error reachable from SQL against PostgreSQL. `runtime::gram_private`'s slot packing is the actions' |
 //! | Actions ([`actions`]), [`Parser::parse`] and [`parse`] | M3 | done: `cargo xtask gen-actions` translates 2,273 of the 2,279 actions, and `actions/hand/` ports 6 (`tests/action_hashes.rs` ties each to its C). `tests/parse_oracle.rs` (feature `oracle`) finds no difference from PostgreSQL at L0-L3 or in the notices on 52,050 inputs: the golden inputs, the regression scripts and chosen statements. `pg-difftest check` finds none either, class by class, on the regression corpus and the statements derived from the automaton |
 //! | Coverage counters ([`coverage`]) | M3, M4 | reductions per rule are counted, and `pg-difftest coverage` fails when a rule it reduced before is not; the table of `ereport` sites is M4 |
@@ -309,6 +309,7 @@ impl Parser {
                 // The lexer checks every string it makes (pg-lexer, crate
                 // docs, "Encoding"), so this is a bug, not bad input.
                 Err(_) => pg_lexer::diag::error_at(
+                    pg_lexer::Site::PORT,
                     errors::ERRCODE_INTERNAL_ERROR,
                     "the parse produced text that is not UTF-8",
                     None,

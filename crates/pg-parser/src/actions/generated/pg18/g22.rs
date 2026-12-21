@@ -752,24 +752,20 @@ pub(crate) fn role_id_2457(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
             yyval = Slot::str(cx.ast.get(tmp2).rolename);
         }
         RoleSpecType::RolespecPublic => {
-            // gram.y L17471
             let tmp3 = format!("role name \"{}\" is reserved", "public");
-            return Err(cx.error(ERRCODE_RESERVED_NAME, tmp3, None, None, rhs.loc(1)).into());
+            return Err(cx.error(gram_y::L17471, ERRCODE_RESERVED_NAME, tmp3, None, None, rhs.loc(1)).into());
         }
         RoleSpecType::RolespecSessionUser => {
-            // gram.y L17478
             let tmp4 = format!("{} cannot be used as a role name here", "SESSION_USER");
-            return Err(cx.error(ERRCODE_RESERVED_NAME, tmp4, None, None, rhs.loc(1)).into());
+            return Err(cx.error(gram_y::L17478, ERRCODE_RESERVED_NAME, tmp4, None, None, rhs.loc(1)).into());
         }
         RoleSpecType::RolespecCurrentUser => {
-            // gram.y L17485
             let tmp5 = format!("{} cannot be used as a role name here", "CURRENT_USER");
-            return Err(cx.error(ERRCODE_RESERVED_NAME, tmp5, None, None, rhs.loc(1)).into());
+            return Err(cx.error(gram_y::L17485, ERRCODE_RESERVED_NAME, tmp5, None, None, rhs.loc(1)).into());
         }
         RoleSpecType::RolespecCurrentRole => {
-            // gram.y L17492
             let tmp6 = format!("{} cannot be used as a role name here", "CURRENT_ROLE");
-            return Err(cx.error(ERRCODE_RESERVED_NAME, tmp6, None, None, rhs.loc(1)).into());
+            return Err(cx.error(gram_y::L17492, ERRCODE_RESERVED_NAME, tmp6, None, None, rhs.loc(1)).into());
         }
     }
     Ok(yyval)
@@ -816,9 +812,8 @@ pub(crate) fn role_spec_2458(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         cx.ast.get_mut(tmp1).roletype = RoleSpecType::RolespecPublic;
     } else {
         if strcmp(cx, CStr::Heap(rhs.str(1)), CStr::Lit("none"))? == 0 {
-            // gram.y L17517
             let tmp2 = format!("role name \"{}\" is reserved", "none");
-            return Err(cx.error(ERRCODE_RESERVED_NAME, tmp2, None, None, rhs.loc(1)).into());
+            return Err(cx.error(gram_y::L17517, ERRCODE_RESERVED_NAME, tmp2, None, None, rhs.loc(1)).into());
         } else {
             n = Some(make_role_spec(cx, RoleSpecType::RolespecCstring, rhs.loc(1)));
             let tmp3 = nn(n)?;
@@ -931,8 +926,7 @@ pub(crate) fn p_lpg_sql_expr_2464(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         cx.ast.get_mut(n).limit_offset = priv_get(cx, rhs.selectlimit(9))?.limit_offset;
         cx.ast.get_mut(n).limit_count = priv_get(cx, rhs.selectlimit(9))?.limit_count;
         if !(!cx.ast.get(n).sort_clause.is_nil()) && (priv_get(cx, rhs.selectlimit(9))?.limit_option == (LimitOption::WithTies as i32)) {
-            // gram.y L17582
-            return Err(cx.error(ERRCODE_SYNTAX_ERROR, "WITH TIES cannot be specified without ORDER BY clause", None, None, priv_get(cx, rhs.selectlimit(9))?.option_loc).into());
+            return Err(cx.error(gram_y::L17582, ERRCODE_SYNTAX_ERROR, "WITH TIES cannot be specified without ORDER BY clause", None, None, priv_get(cx, rhs.selectlimit(9))?.option_loc).into());
         }
         cx.ast.get_mut(n).limit_option = enum_value(LimitOption::from_c(priv_get(cx, rhs.selectlimit(9))?.limit_option))?;
     }

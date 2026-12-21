@@ -86,6 +86,7 @@ pub fn unported(rule: u16) -> Box<PgError> {
     let signature = pg_grammar_tables::active::Pg18::rule_signature(rule);
     let line = pg_grammar_tables::active::Pg18::rule_line(rule);
     Box::new(pg_lexer::diag::error_at(
+        pg_lexer::Site::PORT,
         crate::errors::ERRCODE_INTERNAL_ERROR,
         format!("the action of rule {rule} ({signature}, gram.y L{line}) is not ported"),
         None,

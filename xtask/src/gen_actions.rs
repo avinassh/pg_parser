@@ -363,8 +363,8 @@ pub fn translate(
 }
 
 /// The gram.y lines of the `ereport(` and `parser_yyerror(` calls in an
-/// action, in order: each gets a `// gram.y L<line>` comment, as the
-/// runtime's sites do, for the coverage gate of milestone M4.
+/// action, in order: each error names its site, `gram_y::L<line>` of
+/// `pg_lexer::site`, as the runtime's do, for the coverage gate.
 ///
 /// The manifest has the line of the rule (`yyrline`), not of the action,
 /// and the action's text with `$$`, `$n` and `@n` as placeholders. So the

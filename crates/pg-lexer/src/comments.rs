@@ -6,6 +6,7 @@
 use crate::classes::{is_newline, is_space};
 use crate::diag::PgResult;
 use crate::lexer::Lexer;
+use crate::site::scan_l;
 
 impl Lexer<'_> {
     /// Skip whitespace and comments starting at `pos`; return when the next
@@ -60,7 +61,12 @@ impl Lexer<'_> {
         loop {
             match s.get(pos) {
                 None => {
-                    return Err(self.yyerror("unterminated /* comment", start, s.len()));
+                    return Err(self.yyerror(
+                        scan_l::L483,
+                        "unterminated /* comment",
+                        start,
+                        s.len(),
+                    ));
                 }
                 // {xcstart}: `/*` plus op_chars beats `{op_chars}` (one
                 // byte); yyless(2) keeps only the `/*`.

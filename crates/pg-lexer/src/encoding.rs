@@ -118,6 +118,7 @@ pub(crate) fn report_invalid_encoding_int(mbstr: &[u8], mblen: usize) -> PgError
         detail: None,
         hint: None,
         position: None,
+        site: crate::site::mbutils_c::L1849,
     }
 }
 

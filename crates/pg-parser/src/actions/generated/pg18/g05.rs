@@ -216,9 +216,8 @@ pub(crate) fn key_actions_579(cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 #[inline(never)]
 pub(crate) fn key_update_580(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     if !priv_get(cx, rhs.keyaction(3))?.cols.is_nil() {
-        // gram.y L4544
         let tmp1 = format!("a column list with {} is only supported for ON DELETE actions", if ((priv_get(cx, rhs.keyaction(3))?.action as i32) == (FKCONSTR_ACTION_SETNULL as i32)) { "SET NULL" } else { "SET DEFAULT" });
-        return Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, tmp1, None, None, rhs.loc(1)).into());
+        return Err(cx.error(gram_y::L4544, ERRCODE_FEATURE_NOT_SUPPORTED, tmp1, None, None, rhs.loc(1)).into());
     }
     let yyval = Slot::keyaction(rhs.keyaction(3));
     Ok(yyval)

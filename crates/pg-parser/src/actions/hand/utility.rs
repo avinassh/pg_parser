@@ -25,9 +25,9 @@ pub fn zone_value_238(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
             _ => return Err(bug("an opt_interval list without an Integer first")),
         };
         if (ival & !(interval_mask(HOUR) | interval_mask(MINUTE))) != 0 {
-            // gram.y L1866
             return Err(cx
                 .error(
+                    gram_y::L1866,
                     ERRCODE_SYNTAX_ERROR,
                     "time zone interval must be HOUR or HOUR TO MINUTE",
                     None,

@@ -21,6 +21,7 @@
 use crate::classes::{is_ident_cont, is_ident_start};
 use crate::diag::PgResult;
 use crate::lexer::Lexer;
+use crate::site::scan_l;
 use crate::token::{StrSpan, Token, TokenValue};
 use pg_grammar_tables::pg18::tok;
 
@@ -181,11 +182,19 @@ impl Lexer<'_> {
                 end,
                 TokenValue::Str(source_span(start, end)),
             )),
-            Rule::Hexfail => Err(self.yyerror("invalid hexadecimal integer", start, end)),
-            Rule::Octfail => Err(self.yyerror("invalid octal integer", start, end)),
-            Rule::Binfail => Err(self.yyerror("invalid binary integer", start, end)),
+            Rule::Hexfail => {
+                Err(self.yyerror(scan_l::L1028, "invalid hexadecimal integer", start, end))
+            }
+            Rule::Octfail => Err(self.yyerror(scan_l::L1032, "invalid octal integer", start, end)),
+            Rule::Binfail => Err(self.yyerror(scan_l::L1036, "invalid binary integer", start, end)),
             Rule::Realfail | Rule::IntegerJunk | Rule::NumericJunk | Rule::RealJunk => {
-                Err(self.yyerror("trailing junk after numeric literal", start, end))
+                let site = match best.rule {
+                    Rule::Realfail => scan_l::L1056,
+                    Rule::IntegerJunk => scan_l::L1060,
+                    Rule::NumericJunk => scan_l::L1064,
+                    _ => scan_l::L1068,
+                };
+                Err(self.yyerror(site, "trailing junk after numeric literal", start, end))
             }
         }
     }

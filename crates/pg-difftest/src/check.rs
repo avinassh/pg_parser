@@ -158,7 +158,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use pg_lexer::dump::{read_input, write_error, write_input, write_message};
-use pg_lexer::{Filter, LexConfig, Lexer, PgError, PgResult, Sink, SqlState, TokenSource};
+use pg_lexer::{Filter, LexConfig, Lexer, PgError, PgResult, Sink, Site, SqlState, TokenSource};
 use pg_oracle::{Gucs, LexLevel, LexRun, Message, ParseVerdict, RawParseMode};
 use pg_parser::Parser;
 
@@ -732,6 +732,7 @@ fn pg_error(m: &Message, source: &str) -> PgError {
         detail: m.detail.clone(),
         hint: m.hint.clone(),
         position,
+        site: Site::PORT,
     }
 }
 

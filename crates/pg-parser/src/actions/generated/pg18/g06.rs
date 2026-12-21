@@ -261,8 +261,7 @@ pub(crate) fn create_extension_opt_item_690(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //     }
 #[inline(never)]
 pub(crate) fn create_extension_opt_item_691(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    // gram.y L5263
-    Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "CREATE EXTENSION ... FROM is no longer supported", None, None, rhs.loc(1)).into())
+    Err(cx.error(gram_y::L5263, ERRCODE_FEATURE_NOT_SUPPORTED, "CREATE EXTENSION ... FROM is no longer supported", None, None, rhs.loc(1)).into())
 }
 
 // gram.y L5268: create_extension_opt_item: CASCADE
@@ -1706,9 +1705,8 @@ pub(crate) fn row_security_default_permissive_772(cx: &mut Cx, rhs: Rhs<'_>) -> 
         if strcmp(cx, CStr::Heap(rhs.str(2)), CStr::Lit("restrictive"))? == 0 {
             yyval = Slot::boolean(false);
         } else {
-            // gram.y L5961
             let tmp1 = format!("unrecognized row security option \"{}\"", cx.percent_s(rhs.str(2)));
-            return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp1, None, Some("Only PERMISSIVE or RESTRICTIVE policies are supported currently."), rhs.loc(2)).into());
+            return Err(cx.error(gram_y::L5961, ERRCODE_SYNTAX_ERROR, tmp1, None, Some("Only PERMISSIVE or RESTRICTIVE policies are supported currently."), rhs.loc(2)).into());
         }
     }
     Ok(yyval)

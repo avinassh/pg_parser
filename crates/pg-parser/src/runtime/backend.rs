@@ -12,6 +12,7 @@
 
 use pg_ast::{DefElem, Id, Integer, ListId, Loc, NodeTag, PgString};
 use pg_lexer::PgResult;
+use pg_lexer::site::{define_c, namespace_c};
 
 use super::nth;
 use crate::context::Cx;
@@ -53,8 +54,14 @@ pub fn def_get_int32(cx: &Cx, def: Option<Id<DefElem>>) -> PgResult<i32> {
         return Ok(i.ival);
     }
     // define.c L151-L155 (no argument) and L160-L164 (not an Integer).
+    let site = if def.arg.is_none() {
+        define_c::L152
+    } else {
+        define_c::L161
+    };
     Err(cx
         .error(
+            site,
             ERRCODE_SYNTAX_ERROR,
             format!("{} requires an integer value", cx.percent_s(def.defname)),
             None,
@@ -89,6 +96,7 @@ pub fn name_list_to_string(cx: &Cx, names: ListId) -> PgResult<String> {
             let tag = name.map_or("NULL", |n| cx.ast.tag(n).meta().c_name);
             return Err(cx
                 .error(
+                    namespace_c::L3616,
                     ERRCODE_INTERNAL_ERROR,
                     format!("unexpected node type in name list: {tag}"),
                     None,

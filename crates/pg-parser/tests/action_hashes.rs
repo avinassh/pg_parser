@@ -14,7 +14,7 @@
 //! C and updates the port (and its hash). `cargo xtask gen-actions` refuses
 //! the same stale port; this test catches it without regenerating.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use pg_parser::actions::registry::{self, ActionSource};
@@ -182,50 +182,63 @@ fn every_action_is_translated_or_ported() {
     assert!(unported.is_empty(), "{}", unported.join("\n"));
 }
 
-/// Every `// gram.y L<line>` tag of an error site in the actions, generated
-/// or hand-written, points at a line of gram.y with an `ereport(` or a
-/// `parser_yyerror(` call (the coverage gate of M4 relies on them).
+/// Every error site of gram.y is named where it is ported: each
+/// `ereport`, `elog` and `parser_yyerror` of a rule's action by the action
+/// (`gram_y::L<line>`, generated or hand-written), and each of the
+/// epilogue's by `runtime/`. The constants exist only for lines with such
+/// a call, so the compiler has already checked each name; this checks
+/// that none is missing, for the coverage gate.
 #[test]
-fn error_site_tags_point_at_error_calls() {
+fn every_gram_y_error_site_is_named_where_it_is_ported() {
     let gram_path = crate_dir().join("../../vendor/postgres/pg18/src/backend/parser/gram.y");
     let gram = std::fs::read_to_string(&gram_path)
         .unwrap_or_else(|e| panic!("reading {}: {e}", gram_path.display()));
-    let gram: Vec<&str> = gram.lines().collect();
-    let mut files = Vec::new();
-    for dir in ["src/actions/hand", "src/actions/generated/pg18"] {
-        let dir = crate_dir().join(dir);
-        for entry in std::fs::read_dir(&dir).expect("actions directory") {
-            let path = entry.expect("directory entry").path();
-            if path.extension().is_some_and(|x| x == "rs") {
-                files.push(path);
+    // The rules end at the second `%%`; the epilogue follows.
+    let rules_end = gram
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| l.trim() == "%%")
+        .nth(1)
+        .map(|(i, _)| i + 1)
+        .expect("gram.y has two %% lines");
+    let named_in = |dirs: &[&str]| -> BTreeSet<u32> {
+        let mut named = BTreeSet::new();
+        for dir in dirs {
+            let dir = crate_dir().join(dir);
+            for entry in std::fs::read_dir(&dir).expect("source directory") {
+                let path = entry.expect("directory entry").path();
+                if path.extension().is_none_or(|x| x != "rs") {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).expect("source");
+                for (i, _) in text.match_indices("gram_y::L") {
+                    let digits: String = text[i + "gram_y::L".len()..]
+                        .chars()
+                        .take_while(char::is_ascii_digit)
+                        .collect();
+                    // Prose such as `gram_y::L<line>` names no site.
+                    if let Ok(line) = digits.parse::<u32>() {
+                        named.insert(line);
+                    }
+                }
             }
         }
-    }
-    files.sort();
-    let mut tags = 0;
-    let mut wrong = Vec::new();
-    for path in &files {
-        let text = std::fs::read_to_string(path).expect("action source");
-        for (i, line) in text.lines().enumerate() {
-            let Some(n) = line.trim().strip_prefix("// gram.y L") else {
-                continue;
-            };
-            // Only the bare tag: the generated functions' headers read
-            // `// gram.y L<line>: <signature>`.
-            let Ok(n) = n.parse::<usize>() else {
-                continue;
-            };
-            tags += 1;
-            let at = gram.get(n.wrapping_sub(1)).copied().unwrap_or("");
-            if !at.contains("ereport(") && !at.contains("parser_yyerror(") {
-                let name = path
-                    .file_name()
-                    .map_or_else(String::new, |f| f.to_string_lossy().into_owned());
-                wrong.push(format!("{name}:{}: gram.y L{n} is {at:?}", i + 1));
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        named
+    };
+    let sites = |actions: bool| -> BTreeSet<u32> {
+        pg_lexer::site::SITES
+            .iter()
+            .filter(|info| info.file == "gram.y")
+            .map(|info| info.line)
+            .filter(|&line| (line < rules_end as u32) == actions)
+            .collect()
+    };
+    let in_actions = named_in(&["src/actions/hand", "src/actions/generated/pg18"]);
+    assert_eq!(in_actions, sites(true));
     // 65 `ereport(` and one `parser_yyerror(` in gram.y's actions.
-    assert_eq!(tags, 66);
+    assert_eq!(in_actions.len(), 66);
+    let in_runtime = named_in(&["src/runtime"]);
+    assert_eq!(in_runtime, sites(false));
+    // 23 `ereport(`, one `elog(` and five `parser_yyerror(` in the epilogue.
+    assert_eq!(in_runtime.len(), 29);
 }

@@ -22,6 +22,7 @@ use crate::TokenSource;
 use crate::diag::PgResult;
 use crate::idents::truncate_identifier;
 use crate::lexer::Lexer;
+use crate::site::parser_c;
 use crate::token::{Sink, StrSpan, Token, TokenValue};
 use crate::uescape::{check_uescapechar, str_udeescape};
 use pg_grammar_tables::TokenCode;
@@ -175,6 +176,7 @@ impl<'src> Filter<'src> {
                 TokenValue::Str(span) if third.code == tok::SCONST => span.bytes(source, sink.buf),
                 _ => {
                     return Err(self.core.yyerror(
+                        parser_c::L273,
                         "UESCAPE must be followed by a simple string literal",
                         start,
                         end,
@@ -184,9 +186,12 @@ impl<'src> Filter<'src> {
             match *escstr {
                 [c] if check_uescapechar(c) => escape = c,
                 _ => {
-                    return Err(self
-                        .core
-                        .yyerror("invalid Unicode escape character", start, end));
+                    return Err(self.core.yyerror(
+                        parser_c::L278,
+                        "invalid Unicode escape character",
+                        start,
+                        end,
+                    ));
                 }
             }
             cur.end = third.end;

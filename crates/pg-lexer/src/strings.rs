@@ -18,6 +18,7 @@ use crate::encoding::{
     surrogate_pair_to_codepoint, verify_literal,
 };
 use crate::lexer::{Lexer, Literal};
+use crate::site::{Site, scan_l};
 use crate::token::{Sink, Token, TokenValue};
 use pg_grammar_tables::pg18::tok;
 
@@ -58,6 +59,7 @@ impl Lexer<'_> {
     ) -> PgResult<Token> {
         if !self.cfg.standard_conforming_strings {
             let mut err = error_at(
+                scan_l::L565,
                 ERRCODE_FEATURE_NOT_SUPPORTED,
                 "unsafe use of string constant with Unicode escapes",
                 Some(start as u32),
@@ -121,12 +123,12 @@ impl Lexer<'_> {
         loop {
             match s.get(pos) {
                 None => {
-                    let message = match quote {
-                        Quote::Bit => "unterminated bit string literal",
-                        Quote::Hex => "unterminated hexadecimal string literal",
-                        _ => "unterminated quoted string",
+                    let (site, message) = match quote {
+                        Quote::Bit => (scan_l::L503, "unterminated bit string literal"),
+                        Quote::Hex => (scan_l::L517, "unterminated hexadecimal string literal"),
+                        _ => (scan_l::L742, "unterminated quoted string"),
                     };
-                    return Err(self.yyerror(message, start, s.len()));
+                    return Err(self.yyerror(site, message, start, s.len()));
                 }
                 Some(b'\'') => {
                     // {xqdouble} is longer than {quote}.
@@ -289,6 +291,7 @@ impl Lexer<'_> {
                     // BACKSLASH_QUOTE_SAFE_ENCODING errs only for client-only
                     // encodings, and the client encoding is UTF-8.
                     let mut err = error_at(
+                        scan_l::L712,
                         ERRCODE_NONSTANDARD_USE_OF_ESCAPE_CHARACTER,
                         "unsafe use of \\' in a string literal",
                         Some(start as u32),
@@ -325,12 +328,12 @@ impl Lexer<'_> {
         let s = self.bytes();
         self.check_escape_warning(start, esc, sink);
         if is_utf16_surrogate_second(c) {
-            return Err(self.yyerror("invalid Unicode surrogate pair", pos, end));
+            return Err(self.yyerror(scan_l::L663, "invalid Unicode surrogate pair", pos, end));
         }
         if !is_utf16_surrogate_first(c) {
             // addunicode (L1379-L1395)
             if !is_valid_codepoint(c) {
-                return Err(self.yyerror("invalid Unicode escape value", pos, end));
+                return Err(self.yyerror(scan_l::L1385, "invalid Unicode escape value", pos, end));
             }
             lit.add_utf8(s, c, sink.buf);
             return Ok(end);
@@ -351,7 +354,12 @@ impl Lexer<'_> {
         match second {
             Some((c2, end2)) => {
                 if !is_utf16_surrogate_second(c2) {
-                    return Err(self.yyerror("invalid Unicode surrogate pair", p, end2));
+                    return Err(self.yyerror(
+                        scan_l::L679,
+                        "invalid Unicode surrogate pair",
+                        p,
+                        end2,
+                    ));
                 }
                 lit.add_utf8(s, surrogate_pair_to_codepoint(c, c2), sink.buf);
                 Ok(end2)
@@ -361,7 +369,7 @@ impl Lexer<'_> {
             // message that is not UTF-8 at PostgreSQL (scanner_yyerror).
             None => {
                 let match_end = (p + 1).min(s.len());
-                Err(self.yyerror("invalid Unicode surrogate pair", p, match_end))
+                Err(self.yyerror(scan_l::L695, "invalid Unicode surrogate pair", p, match_end))
             }
         }
     }
@@ -374,23 +382,26 @@ impl Lexer<'_> {
         esc: &mut Escapes,
         sink: &mut Sink<'_>,
     ) {
-        let (message, hint) = match c {
+        let (site, message, hint) = match c {
             b'\'' => (
+                scan_l::L1429,
                 "nonstandard use of \\' in a string literal",
                 "Use '' to write quotes in strings, or use the escape string syntax (E'...').",
             ),
             b'\\' => (
+                scan_l::L1439,
                 "nonstandard use of \\\\ in a string literal",
                 "Use the escape string syntax for backslashes, e.g., E'\\\\'.",
             ),
             _ => return self.check_escape_warning(start, esc, sink),
         };
-        self.escape_warning(message, hint, start, esc, sink);
+        self.escape_warning(site, message, hint, start, esc, sink);
     }
 
     /// `check_escape_warning` (scan.l L1450-L1460).
     fn check_escape_warning(&self, start: usize, esc: &mut Escapes, sink: &mut Sink<'_>) {
         self.escape_warning(
+            scan_l::L1454,
             "nonstandard use of escape in a string literal",
             "Use the escape string syntax for escapes, e.g., E'\\r\\n'.",
             start,
@@ -403,6 +414,7 @@ impl Lexer<'_> {
     /// at the string start (`lexer_errposition()`).
     fn escape_warning(
         &self,
+        site: Site,
         message: &str,
         hint: &str,
         start: usize,
@@ -417,6 +429,7 @@ impl Lexer<'_> {
                 detail: None,
                 hint: Some(hint.into()),
                 position: Some(start as u32),
+                site,
             });
         }
         esc.warn_on_first_escape = false;
@@ -435,6 +448,7 @@ fn hex_value(s: &[u8], from: usize, digits: usize) -> Option<u32> {
 /// no "at or near" text.
 fn xeunicodefail(pos: usize) -> crate::diag::PgError {
     let mut err = error_at(
+        scan_l::L700,
         ERRCODE_INVALID_ESCAPE_SEQUENCE,
         "invalid Unicode escape",
         Some(pos as u32),
