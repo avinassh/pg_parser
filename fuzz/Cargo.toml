@@ -15,16 +15,27 @@ publish = false
 [package.metadata]
 cargo-fuzz = true
 
+# The PostgreSQL major the targets build, as in the workspace (decisions
+# D4 and D?a): PostgreSQL 18 by default, or 19 with
+#   cargo +nightly fuzz run parse --no-default-features --features pg19
+# CI fuzzes the default only (decision D?h). For `diff` under pg19, the
+# worker is `pg-difftest` built with `--no-default-features --features
+# pg19,oracle`.
+[features]
+default = ["pg18"]
+pg18 = ["pg-lexer/pg18", "pg-parser/pg18", "pg-node-text/pg18", "pg-difftest/pg18"]
+pg19 = ["pg-lexer/pg19", "pg-parser/pg19", "pg-node-text/pg19", "pg-difftest/pg19"]
+
 [dependencies]
 libfuzzer-sys = "0.4"
-pg-lexer = { path = "../crates/pg-lexer" }
-pg-parser = { path = "../crates/pg-parser" }
-pg-node-text = { path = "../crates/pg-node-text" }
+pg-lexer = { path = "../crates/pg-lexer", default-features = false }
+pg-parser = { path = "../crates/pg-parser", default-features = false }
+pg-node-text = { path = "../crates/pg-node-text", default-features = false }
 # For `diff`: its comparison and the oracle pool's protocol. Without its
 # `oracle` feature, PostgreSQL is not linked into the fuzzer: `diff` talks
 # to `pg-difftest oracle-worker`, built with the feature, in another
 # process.
-pg-difftest = { path = "../crates/pg-difftest" }
+pg-difftest = { path = "../crates/pg-difftest", default-features = false }
 
 [[bin]]
 name = "lex"
