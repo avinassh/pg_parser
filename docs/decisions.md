@@ -328,7 +328,10 @@ when it rewrites SQL (independent review A1).
 The M6 estimate in `docs/design.md` (2 to 4 weeks) predates this inventory
 and is to be redone once the deparse question is settled. D54 settles it:
 no deparser; D51 and D53 give the view and its enums, and D55 the full
-list of what turso reads (97 node variants, not about 54).
+list of what turso reads (97 node variants, not about 54). D61 gives
+the `split_with_parser` and `scan` rows their API:
+`ParseOutput::statements` with `View<RawStmt>::text`, and
+`pg_lexer::scan`.
 
 **Why.** The design assumed a read-only view and "mostly a codemod". Both
 reviews found the rest of the surface (self-review finding 3, independent
@@ -2134,3 +2137,129 @@ the comparison against the oracle in `cargo test -p pg-difftest
 and making it do so needs `unsafe`. So a `PG_DIFFTEST_WORKER` that
 exits without reading kills the fuzzer with status 141; the target
 names the program before it starts it.
+
+## D61. turso reads its statements through `ParseOutput::statements` and its tokens through `pg_lexer::scan`
+
+**Decision.** D20 planned two of turso's uses of pg_query, the statement
+list and the scanner. That plan becomes this API.
+
+- **Statements.**
+  - `ParseOutput::statements()` returns `Statements<'_>`: the `RawStmt`s
+    of `ParseOutput::stmts`, in order, as `View<'_, RawStmt>`s. It is
+    exact-size, double-ended, fused and `Clone`. In the default parse
+    mode its `len()` is the number of statements.
+  - `View<RawStmt>::text()` is a statement's text: `stmt_len` bytes from
+    `stmt_location`, or the rest of the source when `stmt_len` is 0
+    (parsenodes.h L2091-L2092). That is the piece libpg_query's
+    `pg_query_split_with_parser` cuts. It is `None` for a location of -1
+    or for a span outside the source.
+  - `ParseOutput::stmt_spans` stays, computed through `statements()`.
+    D20's `split_with_parser` row planned to iterate with it; turso now
+    reads views and text instead.
+- **Tokens.**
+  - `pg_lexer::scan(src, cfg)` runs the core scanner (`Lexer`,
+    `core_yylex`) to the end of the input, as libpg_query's
+    `scan_tokens` does (`src/pg_query_scan.c` L31-L84 at libpg_query
+    18.1.0).
+  - It returns a `Scan`: the tokens without the end-of-input token, the
+    side buffer that rewritten values live in, and the notices.
+    `Scan::text` and `Scan::str_value` read a token's text and string
+    value.
+  - `Token::keyword` gives the token's keyword, and
+    `Token::keyword_category` gives kwlist.h's category, which is
+    libpg_query's `keyword_kind`.
+  - The first error ends the scan. `ScanFailure` holds the `PgError` and
+    the notices raised before it, and the tokens are dropped, as
+    libpg_query drops them.
+  - Tokens are named by `pg_grammar_tables::pg18::tok` codes; a
+    single-byte token's code is the byte.
+
+What turso will see that differs from pg_query.rs 18.1.0's `scan`, as
+the probe showed:
+
+| Input | pg_query 18.1.0 | `pg_lexer::scan` |
+|---|---|---|
+| a comment | an `SQL_COMMENT` (without its newline) or `C_COMMENT` token (libpg_query's patch 04) | nothing: PostgreSQL's scanner treats it as whitespace |
+| `$1abc` | `PARAM` `$1`, then `IDENT` `abc` (patch 09 removes `{param_junk}`) | 42601 "trailing junk after parameter at or near "$1abc"" (scan.l L424, L1005-L1008) |
+| a NUL | an error: pg_query.rs passes a C string | the end of the input (D6) |
+| an error | `Error::Scan`, the message only | the whole `PgError`, cursor included, and the notices before it |
+| token numbers | libpg_query's own (it adds the two comment tokens) | gram.y's; code compares names, never numbers |
+
+For every token both produce, `start`, `end` and the keyword category
+agree:
+
+- `start` is `yylloc`.
+- `end` is `yylloc + yyleng`, the end of the last match, except for
+  strings and identifiers. For those it is `yyextra.yyllocend`, which
+  libpg_query's patch 03 sets at the ten places scan.l returns one
+  (scan.l L541, L609, L612, L624, L627, L764, L809, L817, L836, L1094).
+  It is the end of that rule's match, which is `Token::end`.
+- `keyword_kind` equals kwlist.h's category for all 494 keywords.
+
+**Why.** turso reads its statement list in about a dozen places
+(`docs/research/turso_pg_query_use.md`, section 4):
+
+- the first statement;
+- the only one;
+- each in turn;
+- how many there are;
+- where the second starts;
+- `split_with_parser`'s pieces.
+
+It scans in ten places (`scan` 9, `scan_tokens` 1).
+
+- **An iterator of views, not the `ListRef`.** In the default mode every
+  element of the list is a `RawStmt` and none is NULL (gram.y
+  L961-L979), so callers need not match `NodeRef::RawStmt`.
+- **A named type, not `impl Iterator`.** turso asks for the length
+  (`stmts.len() > 1`) and for the second statement (`stmts.get(1)`). The
+  type counts the `RawStmt`s once, when it is made, so `len()` is exact
+  even on a hand-built list with other elements.
+- **`text()` cuts what `split_with_parser` cuts.** turso's
+  `split_statements` keeps its output and comes from one parse, without
+  parsing each piece again (D20). On four inputs with comments, empty
+  statements and trailing space, pg_query 18.1.0's `split_with_parser`
+  gave the same pieces.
+- **The core scanner, not the filter, because libpg_query's is.**
+  turso's `replace_string_constant` walks `USCONST`, `UESCAPE` and
+  `SCONST`, which the filter merges into one `SCONST`. A `NOT` must not
+  become `NOT_LA`.
+- **It lives in pg-lexer.** It needs no grammar, and turso's sites read
+  no tree.
+- **No comment tokens.** PostgreSQL has none (rule 1), and turso only
+  drops them or is misled by them (D20).
+- **`$1abc` fails, as in PostgreSQL.** No statement PostgreSQL accepts
+  contains it outside quotes and comments.
+- **Tokens are spans with `Copy` values.** A scan allocates its token
+  vector, a side buffer only when a value is rewritten, and nothing per
+  token. turso's sites read a few tokens and their text.
+
+**Consequences.**
+
+- **Porting.** Each of turso's ten `scan` sites ports by renaming:
+  `tok::` codes for `protobuf::Token` variants, `keyword_category()` for
+  `keyword_kind()`, and no comment filtering.
+  `crates/pg-parser/tests/turso_scan.rs` ports each one and runs it on
+  the SQL turso gives it. With the `oracle` feature it compares every
+  scan it makes with `core_yylex`.
+- **Comments between tokens.** Three sites read the token after a known
+  one: `replace_string_constant`, `identity_constraint_end` and
+  `qualified_name_end`. Where a comment stands between the two, their
+  answer changes from a wrong one to the one turso's code means:
+  `U&'x' /* c */ UESCAPE '!'`, `IDENTITY /* c */ (...)`,
+  `s /* c */ . t` and `s . /* c */ t`.
+- **Two sites turso can drop.** `unsupported_alter_enum` and copy.rs's
+  `TO STDOUT` check scan only because the protobuf writes a NULL string
+  as `""`. The view answers both from the tree: `AlterEnumStmt`'s
+  `old_val()` and `new_val_neighbor()`, and `CopyStmt`'s `filename()`.
+- **Pinned names.** `crates/pg-parser/tests/turso_compat.rs` pins the
+  scanner's names turso uses: the 21 `protobuf::Token` variants against
+  `tok::` codes, and `KeywordKind`'s `NoKeyword` and `UnreservedKeyword`
+  against `keyword_category()`.
+- **`TypeName` mode.** `statements()` yields nothing there, because the
+  list holds a `TypeName`; read `stmts` there.
+- **Untrimmed text.** `text()` is the untrimmed piece, with any space
+  and comments before the `;`, as `split_with_parser` gives it. turso
+  trims it.
+- **What M6 owes.** The view's last `TODO(M6)` goes. M6 still owes the
+  license and turso's own port.
