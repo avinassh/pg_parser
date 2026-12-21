@@ -281,9 +281,11 @@ prototype already passed its buffer per call (`spike/bisonrust2/rec/src/lex.rs`,
   variant holding the index. `NodeKind` resolves through the arena
   (`get(&Node, &BigNodes)`), so code outside pg-ast never reads fields by
   matching on `Node`. The 32-byte threshold is a starting point for M5.
-* **Reuse.** `Ast::into_buffers` and `Ast::with_buffers` move the
-  allocations from one parse to the next. `Parser::recycle(ParseOutput)`
-  keeps them, and `Parser::parse` uses them.
+* **Reuse.** A `Parser` keeps one arena: `Parser::parse` resets it in
+  place (`Ast::reset`) and moves it out in the `ParseOutput`, and
+  `Parser::recycle(ParseOutput)` gives it back (decision D58).
+  `Ast::into_buffers` and `Ast::with_buffers` move the allocations
+  between arenas, for callers that keep arenas themselves.
 * **Tests, not benchmarks, guard this.** The dev-only crate `alloc-count`
   provides a counting global allocator. `pg-ast/tests/alloc_reuse.rs`
   checks that a warmed-up, recycled arena makes no allocation, and
@@ -1317,9 +1319,10 @@ a person, which the hash check names.
 index plus one, so that 0 is NULL. Actions that change a struct they were
 given (`select_limit: limit_clause offset_clause`) change it in place, as
 in C. The vectors, like `Cx::scratch`, the buffer `psprintf` formats
-into, move from a finished `Cx` to the next one cleared, so a warmed-up
-`Parser` allocates nothing per statement (D19; `tests/alloc.rs` sets a
-GUC to exercise the scratch buffer).
+into, belong to the `Parser`'s one `Cx`, which `Cx::reset` clears for the
+next statement (decision D58), so a warmed-up `Parser` allocates nothing
+per statement (D19; `tests/alloc.rs` sets a GUC to exercise the scratch
+buffer).
 
 **Why.** None of these values reaches the tree, so they need no node
 type, and handles keep the slot one word (D7).
@@ -1876,3 +1879,174 @@ FILE` reports one as a difference.
 Where the oracle accepts, the check shows only that the server's raw
 parser accepts too, with the same notices: a server sends no tree, so
 trees (L2) and statement spans (L3) remain the oracle's to judge.
+
+## D57. The bench times PostgreSQL inside C and reports a ratio within one run
+
+**Decision.** `pg-difftest bench` (feature `oracle`) is milestone M5's
+yardstick and M2's comparison of the lexer with flex. It runs in one
+process, on the oracle's thread (`pg_oracle::on_oracle_thread`). Each
+round runs every engine once over the same statements, and the order
+moves by one engine each round, after a warm-up round (`--rounds`,
+default 21; `--warmup`, default 1). For each engine the report gives the
+median and p25-p75 of the time per statement over the rounds. For each
+Rust engine it also gives the median and p25-p75 of its time divided by
+its C counterpart's time in the same round. What it counts as fair:
+
+- **The statements.** The regression corpus (D36), each under the
+  settings psql sent it with, keeping those PostgreSQL accepts: 51,595
+  of 51,936 (3.87 MB, 728,731 tokens). Before any timing, the oracle's
+  `raw_parser` and `Parser::parse` must agree on every verdict and
+  statement span (L0 and L3), since a parser that stops early is not
+  faster.
+- **PostgreSQL is timed inside C** (`pg_oracle::bench`, in
+  `csrc/oracle.c`). The loop reads `CLOCK_MONOTONIC` before and after a
+  whole batch, so no FFI call is timed, and neither is any conversion of
+  trees or tokens into Rust values. The objects are PostgreSQL's own
+  build, and the oracle's C is compiled with PostgreSQL's own `CFLAGS`
+  (`-O2`, as PostgreSQL ships; `csrc/flags.mk`). Each statement runs in
+  an AllocSet context that is reset after it, as a backend resets
+  `MessageContext` once per query (postgres.c L4353-L4361 and
+  L4542-L4547 at the pin, in the oracle's source tree; not vendored). A
+  second C engine, "C raw_parser, new context", creates and deletes a
+  context per statement instead. It costs about the same (0.95-1.01 of
+  the reset loop), because AllocSet keeps deleted contexts on a free
+  list.
+- **Rust, reused:** one `Parser` per pass, with every output given back
+  through `Parser::recycle` inside the timing, the counterpart of C's
+  reset. M5's exit criterion reads this ratio, and `--max-ratio R` fails
+  the run when its median is above R.
+- **Rust, fresh:** `pg_parser::parse` per statement, which makes a new
+  `Parser`, with new stacks and a new arena, and drops its output inside
+  the timing. It is divided by the same C loop. A backend never parses
+  without a memory context that already exists, so this ratio measures
+  what a caller pays for not keeping a `Parser`; it is not a fair race.
+- **Lexing.** `pg_lexer::Lexer` against `core_yylex`, and
+  `pg_lexer::Filter` against `base_yylex`. On both sides the timing
+  covers the scanner's setup, every token to the end of input and the
+  teardown, per statement. The side buffer and the notice list are
+  reused, cleared before each statement.
+- **The automaton alone,** to find where the time goes. C runs
+  `raw_parser`'s steps with gram.y's action-free automaton (the
+  oracle's recognizer, `csrc/yacc-noact.c`) in place of `base_yyparse`.
+  Rust runs `driver::parse` over a `Filter` with the `Recognizer`. With
+  the lexing engines, this splits each side into lexing, the LR driver,
+  and the actions with the tree.
+- **Checksums.** Every pass computes the C loop's checksum: the number
+  of statements parsed, or `(code << 32) + location` summed over the
+  tokens. It must equal the checksum the set was selected with, so that
+  no engine skips work.
+- **Noise.** The report prints the load average before and after the
+  rounds, and how many CPUs the process may use. Pin it to one CPU
+  (`taskset -c N`), so that both sides share its caches and its clock,
+  and read the ratios, not the absolute times.
+
+**Why.** design.md ("Pipeline, versions and speed") asks for pgtk's
+discipline: the C oracle in the same process, parity before timing,
+rotation after a warm-up, the median with p25-p75, and a ratio within
+one run, because runners are noisy. It also asks for a C baseline built
+at `-O2`, like a real build, and for a lexer-only ratio. Timing C inside
+C keeps the oracle's copying out of the C side; `pg_oracle::parse` and
+`lex` copy every tree and token, which would swamp it. The reused parser
+is the like-for-like comparison, since a backend's context is always
+there. The fresh one is reported because `pg_parser::parse` is the
+simplest call. On this shared 4-CPU machine, the absolute times of one
+build varied by more than half between runs at different loads, while
+the reused parser's median ratio stayed between 0.85 and 0.93.
+
+## D58. A `Parser` keeps its context and its stacks, and a new arena gets room up front
+
+**Decision.**
+
+- **One `Cx` per `Parser`.** A `Parser` owns one `Cx` (the arena,
+  gram.y's private structs, the notices and the scratch string that
+  `psprintf` formats into) and one `driver::Stacks`, for its whole life.
+  `Parser::parse` resets the `Cx` in place (`Cx::reset`, `Ast::reset`,
+  `StrHeap::reset`), and the actions borrow it (`ActionReducer { cx:
+  &mut Cx }`). A successful parse moves the arena out in its
+  `ParseOutput` and leaves an empty one behind. `Parser::recycle` puts
+  the arena back, with the output's notice list.
+- **The driver's stacks are storage,** as yacc.c's arrays are. Each
+  vector's length is the stack's size, not its depth. The fields of
+  `driver::Stacks` are public, so code that reads `states.len()` as the
+  depth is now wrong; none in the workspace does. `driver::parse` keeps
+  the depth in a local and writes in place. Before a push that would
+  fill the stacks, it doubles all three, up to `YYMAXDEPTH`. It reports
+  "memory exhausted" at exactly the depth yacc.c does, and leaves the
+  stacks at their size for the next parse. They start at 64 entries, not
+  `YYINITDEPTH`'s 200. The first size cannot be observed, since the
+  doubling stops at `YYMAXDEPTH` either way. One statement of the
+  regression corpus needs more than 64.
+- **Room up front.** `Cx::reset` reserves room in the arena in
+  proportion to the source (`Ast::reserve`, with `pg_ast::ArenaRoom`).
+  For `n` the source's length in bytes, at most 4,096, it reserves
+  `n * 3 / 10 + 4` nodes, `n / 6 + 2` list headers, `n / 4 + 4` list
+  elements and `n / 8 + 2` strings. These are the regression corpus's
+  90th percentiles per byte of source (0.28, 0.15, 0.23 and 0.11). A
+  reused arena already has the room.
+
+`Ast::into_buffers` and `Ast::with_buffers` stay, for callers that keep
+arenas themselves; `Parser` no longer uses them.
+
+**Why.** Measured in M5 with the bench (D57). The median statement is
+under 100 bytes, so the work a parse does around the statement counts as
+much as the parsing itself:
+
+- Building a `Cx` (768 bytes) around an `Ast` (544 bytes) and taking it
+  apart again moved about ten such structs per statement.
+- `Vec` pushes and truncates made the driver reload and store each
+  vector's header around every call into the lexer and the actions:
+  about 30 instructions per reduction, where yacc.c keeps three pointers
+  in registers.
+- A new arena grew each vector one doubling at a time, 4.12
+  reallocations per statement.
+- With 200-entry stacks, a new parser filled 2,800 bytes, and its value
+  stack was too large for glibc's per-thread cache (blocks up to 1,032
+  bytes). With 64 entries it fills 896, and the cache serves all three.
+
+Together with the filter's inlined fast path (pg-lexer), these changes
+took the reused parser from 1.00 of `raw_parser`'s time to 0.85-0.93,
+and a new parser per statement from 1.63 to 1.07-1.21. No output
+changed.
+
+## D59. M5 is met, with the workspace's release profile
+
+**Decision.** M5 is done. Over the regression corpus, in the same run, a
+reused `Parser` takes 0.85-0.93 of `raw_parser`'s time, and the gate is
+that ratio (`bench --max-ratio 1.0`). The lexer takes 0.62-0.68 of
+`core_yylex`'s time and the filter 0.66-0.71 of `base_yylex`'s, which
+meets M2's "at least as fast as flex". `pg_parser::parse`, a new parser
+per statement, takes 1.07-1.21; it is reported, not gated. The
+workspace keeps its release profile (fat LTO, one codegen unit). With
+turso's profile (thin LTO, 4 units; D24's table), the reused parser
+measured 0.96-0.97 in runs where ours measured 0.86-0.87.
+
+Not done, and not needed for the gate:
+
+- **Unchecked stack reads.** They need `unsafe`; the prototype measured
+  them 3-10% faster. The reused parser is under 1.0 without them, and
+  the LR driver with the filter and the recognizer takes 0.79-0.83 of
+  the C automaton's time.
+- **Packing `Token` into 8 bytes** (pg-lexer's `Token` docs). With the
+  filter's fast path inlined, the filter costs about 14% on top of the
+  lexer, not the prototype's 40%.
+- **Fewer allocations for a new parser.** Its remaining cost is about
+  ten `malloc`/`free` pairs per statement (the stacks, the arena's
+  vectors, the string heap), against C's free list of contexts. Both
+  parsers also move the 544-byte `Ast` in and out of `ParseOutput`: on
+  empty input, about 440 of a parse's fixed 1,600 instructions are
+  `memcpy`. Boxing `BigNodes`' 15 side vectors lazily would shrink `Ast`
+  to about 190 bytes. Callers that parse more than one statement should
+  keep a `Parser`.
+- **The rest of design.md's report:** ratios per statement class,
+  allocation counts and iai-callgrind's instruction counts.
+
+**Why.** design.md's exit criterion for M5 is "no slower than
+PostgreSQL's `raw_parser` in the same run". A backend always parses
+with a memory context that already exists, so the reused parser is the
+comparison the criterion means. The profile result matters to M6:
+turso builds these crates with its own profile, where the margin is a
+few hundredths. So M6 should run the bench in that profile, or turso can
+raise the parser crates' optimization there
+(`[profile.release.package.pg-parser] codegen-units = 1`, and the same
+for `pg-lexer`, `pg-ast` and `pg-grammar-tables`; LTO is set per
+profile, not per package). That override was not measured.
