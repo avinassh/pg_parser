@@ -10,18 +10,25 @@
 //!   report against the old pin            report against pg18, the newest major before it
 //! ```
 //!
-//! The report names the vendored files whose content changed and the
+//! The report names the vendored files whose content changed, the
 //! actions whose C changed (by rule signature, with the hash of
-//! `actions.manifest`), marking those that a hand port covered. Both are
-//! the review list for the hand-written code: a changed `scan.l` means the
-//! lexer, a changed action under a hand port means a new port. A generator
-//! that fails is reported and the others still run (except after
-//! `gen-grammar`, whose manifest `gen-actions` reads), so one command shows
-//! everything a release asks for. Nothing is committed and nothing outside
-//! `pins.tsv`, `vendor/postgres/<feature>/` and the generators' outputs is
-//! written; the checks that need the oracle are printed as next steps.
+//! `actions.manifest`), marking those that a hand port covered, and the
+//! error sites whose constant changed, that appeared or that went away.
+//! All three are the review list for the hand-written code: a changed
+//! `scan.l` means the lexer, a changed action under a hand port means a
+//! new port, and code names a site by its constant, which is a line. A
+//! generator that fails is reported and the others still run (except
+//! after `gen-grammar`, whose manifest `gen-actions` reads), so one
+//! command shows everything a release asks for.
+//!
+//! Every major names its sites by the lines of the oldest major in
+//! `pins.tsv` (decision D?), so when that major moves, the other majors'
+//! `gen-errors` and `gen-actions` run again too. Nothing is committed and
+//! nothing outside `pins.tsv`, `vendor/postgres/<feature>/` and the
+//! generators' outputs is written; the checks that need the oracle are
+//! printed as next steps.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::process::Command;
 
@@ -135,15 +142,45 @@ fn run(root: &Path, new: &Pin, before: &Snapshot, cmd: &str) -> super::CmdResult
     }
 
     let major = major_of(&new.feature);
-    let mut failed: Vec<(&str, String)> = Vec::new();
+    // (generator, major) of each failure.
+    let mut failed: Vec<(&str, u32)> = Vec::new();
     for &(name, generate) in GENERATORS {
-        if name == "gen-actions" && failed.iter().any(|(n, _)| *n == "gen-grammar") {
-            failed.push((name, "not run: gen-grammar failed".into()));
+        if name == "gen-actions" && failed.contains(&("gen-grammar", major)) {
+            eprintln!("{cmd}: gen-actions --pg {major} not run: gen-grammar failed");
+            failed.push((name, major));
             continue;
         }
         if let Err(e) = generate(root, &new.feature) {
             eprintln!("{cmd}: {name} --pg {major} failed: {e}");
-            failed.push((name, e));
+            failed.push((name, major));
+        }
+    }
+
+    // Every major names its error sites by the oldest major's lines
+    // (decision D?): when the oldest moves, the others' site tables and
+    // the actions that name their sites follow.
+    let mut followers = Vec::new();
+    if crate::gen_errors::oldest_major(root)? == new.feature {
+        for pin in read_pins(root)?
+            .into_iter()
+            .filter(|p| p.feature != new.feature)
+        {
+            let m = major_of(&pin.feature);
+            println!(
+                "{cmd}: {} names its error sites by {}'s lines; running gen-errors and \
+                 gen-actions --pg {m}",
+                pin.feature, new.feature
+            );
+            for &(name, generate) in GENERATORS {
+                if !matches!(name, "gen-errors" | "gen-actions") {
+                    continue;
+                }
+                if let Err(e) = generate(root, &pin.feature) {
+                    eprintln!("{cmd}: {name} --pg {m} failed: {e}");
+                    failed.push((name, m));
+                }
+            }
+            followers.push(pin);
         }
     }
 
@@ -152,10 +189,17 @@ fn run(root: &Path, new: &Pin, before: &Snapshot, cmd: &str) -> super::CmdResult
         "{}",
         report(before, &after, &crate::gen_actions::hand_ports(root)?)
     );
-    for (name, _) in &failed {
-        println!("{cmd}: {name} failed; fix it, then run `cargo xtask {name} --pg {major}`");
+    for (name, m) in &failed {
+        println!("{cmd}: {name} failed; fix it, then run `cargo xtask {name} --pg {m}`");
     }
     print!("{}", next_steps(new, cmd));
+    for pin in &followers {
+        println!(
+            "  cargo test --workspace{}   ({}'s error sites and actions were regenerated)",
+            features_flags(&pin.feature),
+            pin.feature
+        );
+    }
     if cmd == "bump-pin" && before.pin.tag != new.tag {
         let files = naming(root, &before.pin.tag);
         if !files.is_empty() {
@@ -172,12 +216,11 @@ fn run(root: &Path, new: &Pin, before: &Snapshot, cmd: &str) -> super::CmdResult
         Ok(())
     } else {
         Err(format!(
-            "{} of {} generators failed: {}",
+            "{} generator runs failed: {}",
             failed.len(),
-            GENERATORS.len(),
             failed
                 .iter()
-                .map(|(n, _)| *n)
+                .map(|(n, m)| format!("{n} --pg {m}"))
                 .collect::<Vec<_>>()
                 .join(", ")
         ))
@@ -335,13 +378,17 @@ fn set_pin(text: &str, pin: &Pin) -> Result<String, String> {
     Ok(out)
 }
 
-/// What the report compares: one pin's vendored files and actions.
+/// What the report compares: one pin's vendored files, actions and
+/// error sites.
 struct Snapshot {
     pin: Pin,
     /// path → sha256, from `SHA256SUMS`.
     files: BTreeMap<String, String>,
     /// signature → (rule number, gram.y line, sha256), from `actions.manifest`.
     actions: BTreeMap<String, Vec<(u16, u32, String)>>,
+    /// The error sites of the vendored C, named as `pins.tsv` names them
+    /// when the snapshot is taken, or why they could not be read.
+    sites: Result<Vec<crate::gen_errors::SiteConstant>, String>,
 }
 
 impl Snapshot {
@@ -365,6 +412,7 @@ impl Snapshot {
             pin: pin.clone(),
             files,
             actions,
+            sites: crate::gen_errors::site_constants(root, &pin.feature),
         })
     }
 
@@ -464,18 +512,73 @@ fn report(before: &Snapshot, after: &Snapshot, ports: &[crate::gen_actions::Hand
     for line in changed.iter().chain(&added).chain(&removed) {
         let _ = writeln!(out, "  {line}");
     }
+    out.push_str(&sites_report(&before.sites, &after.sites));
     out
+}
+
+/// The error sites whose constant changed, that appeared and that went
+/// away. A site is the same call in both when [`crate::gen_errors`]'s key
+/// is, and it is the n-th call with that key in both (decision D?).
+fn sites_report(
+    before: &Result<Vec<crate::gen_errors::SiteConstant>, String>,
+    after: &Result<Vec<crate::gen_errors::SiteConstant>, String>,
+) -> String {
+    use std::fmt::Write as _;
+    let (old, new) = match (before, after) {
+        (Ok(old), Ok(new)) => (old, new),
+        (Err(e), _) | (_, Err(e)) => return format!("error sites: not compared: {e}\n"),
+    };
+    let mut left: HashMap<&str, std::collections::VecDeque<usize>> = HashMap::new();
+    for (i, s) in old.iter().enumerate() {
+        left.entry(&s.key).or_default().push_back(i);
+    }
+    let mut renamed = Vec::new();
+    let mut added = Vec::new();
+    for s in new {
+        match left.get_mut(s.key.as_str()).and_then(|q| q.pop_front()) {
+            Some(i) if old[i].constant != s.constant => renamed.push(format!(
+                "renamed  {} -> {}  {}",
+                old[i].constant, s.constant, s.what
+            )),
+            Some(_) => {}
+            None => added.push(format!("added    {}  {}", s.constant, s.what)),
+        }
+    }
+    let mut gone: Vec<usize> = left.into_values().flatten().collect();
+    gone.sort_unstable();
+    let removed: Vec<String> = gone
+        .into_iter()
+        .map(|i| format!("removed  {}  {}", old[i].constant, old[i].what))
+        .collect();
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "error sites: {} of {} renamed, {} added, {} removed (code names a site by its constant)",
+        renamed.len(),
+        new.len(),
+        added.len(),
+        removed.len()
+    );
+    for line in renamed.iter().chain(&added).chain(&removed) {
+        let _ = writeln!(out, "  {line}");
+    }
+    out
+}
+
+/// The cargo flags that build `feature`'s major: none for the default.
+fn features_flags(feature: &str) -> String {
+    if major_of(feature) == crate::DEFAULT_MAJOR {
+        String::new()
+    } else {
+        format!(" --no-default-features --features {feature}")
+    }
 }
 
 /// What to run next: the checks that need the oracle, which this command
 /// does not run.
 fn next_steps(pin: &Pin, cmd: &str) -> String {
     let major = major_of(&pin.feature);
-    let features = if major == crate::DEFAULT_MAJOR {
-        String::new()
-    } else {
-        format!(" --no-default-features --features {}", pin.feature)
-    };
+    let features = features_flags(&pin.feature);
     let oracle = if features.is_empty() {
         " --features oracle".to_string()
     } else {
@@ -634,6 +737,7 @@ mod tests {
             pin: pin("pg18", "REL_18_6", 'a'),
             files: BTreeMap::new(),
             actions: BTreeMap::new(),
+            sites: Ok(Vec::new()),
         };
         before.files.insert("gram.y".into(), "1".into());
         before.files.insert("scan.l".into(), "2".into());
@@ -651,6 +755,7 @@ mod tests {
             pin: pin("pg18", "REL_18_7", 'b'),
             files: before.files.clone(),
             actions: BTreeMap::new(),
+            sites: Err("scan.l: no site in scanner_init".into()),
         };
         after.files.insert("scan.l".into(), "9".into());
         after.files.remove("gone.h");
@@ -679,7 +784,42 @@ mod tests {
             actions: 1 of 3 changed, 1 added, 1 removed\n  \
               changed  rule 6 (gram.y L111) a: C  [hand port actions::hand::expr::a_c]\n  \
               added    rule 8 (gram.y L130) e: F\n  \
-              removed  rule 7 (gram.y L120) d: %empty\n";
+              removed  rule 7 (gram.y L120) d: %empty\n\
+            error sites: not compared: scan.l: no site in scanner_init\n";
         assert_eq!(text, expected);
+    }
+
+    /// A site is matched by its call, n-th with n-th: one that moved is
+    /// renamed, and the others appear or go away.
+    #[test]
+    fn the_report_names_renamed_added_and_removed_sites() {
+        let site = |key: &str, constant: &str| crate::gen_errors::SiteConstant {
+            key: key.into(),
+            constant: constant.into(),
+            what: format!("{key}: message"),
+        };
+        let before = vec![
+            site("a", "gram_y::L10"),
+            site("b", "gram_y::L20"),
+            site("b", "gram_y::L30"),
+            site("c", "scan_l::L5"),
+        ];
+        let after = vec![
+            site("a", "gram_y::L10"),
+            site("b", "gram_y::L22"),
+            site("d", "gram_y::L25_PG19"),
+            site("b", "gram_y::L32"),
+            site("b", "gram_y::L40_PG19"),
+        ];
+        assert_eq!(
+            sites_report(&Ok(before), &Ok(after)),
+            "error sites: 2 of 5 renamed, 2 added, 1 removed (code names a site by its \
+             constant)\n  \
+               renamed  gram_y::L20 -> gram_y::L22  b: message\n  \
+               renamed  gram_y::L30 -> gram_y::L32  b: message\n  \
+               added    gram_y::L25_PG19  d: message\n  \
+               added    gram_y::L40_PG19  b: message\n  \
+               removed  scan_l::L5  c: message\n"
+        );
     }
 }

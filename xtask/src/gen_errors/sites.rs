@@ -447,7 +447,7 @@ pub fn sites_of(source: &Source, text: &str) -> Result<Vec<Site>, String> {
 }
 
 /// `gram.y` → `gram_y`: the module of a file's constants.
-fn module_of(file: &str) -> String {
+pub fn module_of(file: &str) -> String {
     file.replace('.', "_")
 }
 
@@ -482,12 +482,6 @@ impl Site {
 /// it is that call's n-th in both. A call that the oldest major does not
 /// have is named by its own line and its major, `L19897_PG19`.
 pub fn names(sites: &[Site], oldest: Option<&[Site]>, feature: &str) -> Vec<String> {
-    let key = |x: &Site| {
-        format!(
-            "{}\0{:?}\0{}\0{}\0{:?}",
-            x.file, x.kind, x.level, x.context, x.message
-        )
-    };
     let Some(oldest) = oldest else {
         return sites.iter().map(|x| format!("L{}", x.line)).collect();
     };
@@ -505,6 +499,16 @@ pub fn names(sites: &[Site], oldest: Option<&[Site]>, feature: &str) -> Vec<Stri
             },
         )
         .collect()
+}
+
+/// What makes two sites, in two majors or two releases, the same call
+/// when it is also the n-th such call in both: file, kind, level, context
+/// and message ([`names`]).
+pub fn key(x: &Site) -> String {
+    format!(
+        "{}\0{:?}\0{}\0{}\0{:?}",
+        x.file, x.kind, x.level, x.context, x.message
+    )
 }
 
 /// The text of `sites.rs`: a module of constants per file of [`SOURCES`],
