@@ -126,7 +126,8 @@
 //! * `--inputs`: `crates/pg-difftest/inputs/recognizer.txt`, statements
 //!   chosen for the grammar's corners: the filter's lookahead tokens,
 //!   precedence and associativity, keywords as names, errors at many
-//!   positions, and lexer errors;
+//!   positions, lexer errors, and the error sites and rules that no
+//!   other input of `coverage` reaches;
 //! * `--depth`: for each of eleven kinds of nesting, the depth at which
 //!   Bison's stack is exhausted, found with the oracle, and the depths
 //!   just below and above it and at 10,000; then a 1,000,000-term `+`
