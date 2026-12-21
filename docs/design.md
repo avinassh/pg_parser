@@ -306,17 +306,17 @@ Counting M6 at its old 2–4 weeks, that totals roughly 32–48 engineer-weeks, 
 
 The risks, from most to least consequential, follow.
 
-**Compile time of 2,279 real actions** could repeat the 4× blowup seen with naive inlining. M0 must measure it with realistic bodies.
+**Compile time of 2,279 real actions** could repeat the 4× blowup seen with naive inlining. M0 must measure it with realistic bodies. (Measured: the actions cost 8.8 s of a release build from clean, within decision D24's budget of 9 s, with each action kept out of line.)
 
-**Lexer throughput** is unmeasured. A third of PG's parse time is flex, and a hand-written lexer has to win that back without the `unsafe` tricks oxc relies on.
+**Lexer throughput** is unmeasured. A third of PG's parse time is flex, and a hand-written lexer has to win that back without the `unsafe` tricks oxc relies on. (Measured in M5: the lexer takes 0.62–0.68 of flex's time in the same process, without `unsafe`; decision D59.)
 
-**Translator coverage** is a guess. If templates cover 70% rather than 85–90% of actions, M3 grows by weeks.
+**Translator coverage** is a guess. If templates cover 70% rather than 85–90% of actions, M3 grows by weeks. (The translator handles 2,273 of the 2,279 actions, and 6 are ported by hand; decision D42.)
 
 **Foreign-skeleton fragility** is contained only by pinning Bison 3.8.2. Upgrading Bison means re-checking about 15 muscles.
 
 **Unverified behaviours** still need a live server or targeted test: the exact "memory exhausted" message and cursor; whether PG builds made with Bison 2.x produce behaviour-identical tables (believed equivalent, since the LALR and default-reduction policy is the same, but untested); `pg_utf8_islegal` versus Rust's UTF-8 validator on overlong and surrogate edge cases; notice ordering for peeked identifiers; and whether pgtk's oracle build links under sanitizers for in-process fuzzing.
 
-**turso-side migration hazards** are outside the parser but block integration. Fields or enum numberings turso may rely on from its current tree source will differ in a vanilla-PG tree. The translator's recursion is the last unguarded stack. And turso deparses trees back to SQL in three places; libpg_query's deparser is 12,681 lines of C, so whether to port one or to slice the source instead decides much of M6 (D20).
+**turso-side migration hazards** are outside the parser but block integration. Fields or enum numberings turso may rely on from its current tree source will differ in a vanilla-PG tree. The translator's recursion is the last unguarded stack. And turso deparses trees back to SQL in three places; libpg_query's deparser is 12,681 lines of C, so whether to port one or to slice the source instead decides much of M6 (D20). (Decision D54 slices the source.)
 
 ## Conclusion
 
