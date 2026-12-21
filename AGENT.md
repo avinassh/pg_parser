@@ -29,33 +29,38 @@ These apply to every change. If a TODO or a doc seems to require breaking one,
 stop, and write the conflict down (in the TODO or as a new decision) instead of
 working around it.
 
-1. **Vanilla PostgreSQL at the pin is the specification.** The pin is in
-   `pins.tsv`: `pg18` is `REL_18_7`, commit `f5c41f6681c9`. Where our behaviour
-   differs from it, we are wrong. That holds even when libpg_query,
-   pg_query.rs, the spike or a research note agrees with us.
+1. **Vanilla PostgreSQL at the pin is the specification.** The pins are in
+   `pins.tsv`: `pg18` is `REL_18_7`, commit `f5c41f6681c9`, and `pg19` is
+   `REL_19_0`, commit `5c839a2a08b9`. Where our behaviour differs from the
+   PostgreSQL of the build's major, we are wrong. That holds even when
+   libpg_query, pg_query.rs, the spike or a research note agrees with us.
 2. **Never change an expected result to make a test pass.** Golden files,
-   spec tests, baselines and `known-differences.tsv` are evidence about
-   PostgreSQL. Expected results come from PostgreSQL: from the oracle once it
-   exists (M1), and from the probe described in `spike/README.md` for the
-   golden files that exist today. If you think an expectation is wrong, show
-   PostgreSQL's actual output and say so in the change. This covers expected
-   results that describe PostgreSQL. A test of our own design, such as how
-   rules are numbered, can change with the design, as long as the change is
-   recorded as a decision.
+   spec tests, baselines and the known differences
+   (`known-differences/<major>.tsv`) are evidence about PostgreSQL. Expected
+   results come from PostgreSQL: from the oracle once it exists (M1), and
+   from the probe described in `spike/README.md` for the golden files that
+   exist today. If you think an expectation is wrong, show PostgreSQL's
+   actual output and say so in the change. This covers expected results that
+   describe PostgreSQL. A test of our own design, such as how rules are
+   numbered, can change with the design, as long as the change is recorded
+   as a decision.
 3. **libpg_query is not an oracle** (decision D2). It is patched PostgreSQL.
    Every file derived from it says so in its header, and those files get
    regenerated from the vanilla oracle once it works.
-4. **Do not hand-edit generated or vendored files.** Change the generator, or
-   its inputs, and run it again:
+4. **Do not hand-edit generated or vendored files.** Change the generator,
+   or its inputs, and run it again. Each command takes the major, `--pg 18`
+   or `--pg 19` (`NN` below), and writes that major's folder, `pg18/` or
+   `pg19/`:
 
    | Path | Produced by |
    |---|---|
-   | `crates/pg-grammar-tables/generated/` | `cargo xtask gen-grammar --pg 18` (M0, done) |
-   | `crates/pg-lexer/src/generated/` | `cargo xtask gen-keywords --pg 18` (M2, done: `keywords.rs`) and `cargo xtask gen-errors --pg 18` (M4, done: `errcodes.rs`, `sites.rs`) |
-   | `crates/pg-ast/generated/` | `cargo xtask gen-ast --pg 18` (M3, done) |
-   | `crates/pg-node-text/generated/` | `cargo xtask gen-node-text --pg 18` (M3, done) |
-   | `crates/pg-parser/src/actions/generated/` | `cargo xtask gen-actions --pg 18` (M3, done) |
-   | `vendor/postgres/` | `cargo xtask vendor --pg 18`, after editing `vendor/postgres/FILES` or `pins.tsv` (needs network) |
+   | `crates/pg-grammar-tables/generated/` | `cargo xtask gen-grammar --pg NN` (M0, done) |
+   | `crates/pg-lexer/src/generated/` | `cargo xtask gen-keywords --pg NN` (M2, done: `keywords.rs`) and `cargo xtask gen-errors --pg NN` (M4, done: `errcodes.rs`, `sites.rs`) |
+   | `crates/pg-ast/generated/` | `cargo xtask gen-ast --pg NN` (M3, done) |
+   | `crates/pg-node-text/generated/` | `cargo xtask gen-node-text --pg NN` (M3, done) |
+   | `crates/pg-parser/src/actions/generated/` | `cargo xtask gen-actions --pg NN` (M3, done) |
+   | `vendor/postgres/` | `cargo xtask vendor --pg NN`, after editing `vendor/postgres/FILES` or `pins.tsv` (needs network) |
+   | `pins.tsv`, `vendor/postgres/pgNN/` and every generated folder of one major | `cargo xtask bump-pin --pg NN <tag>` (another release of that major) or `cargo xtask add-major --pg NN <tag>` (a new major), which run all of the above (M7, done); see [PostgreSQL majors and releases](#postgresql-majors-and-releases) |
 
    Every generator exists. An action the translator cannot handle is
    ported by hand in `crates/pg-parser/src/actions/hand/`, never by
@@ -89,10 +94,13 @@ working around it.
    ship inside turso, so they stay dependency-free or close to it.
 9. **Keep PostgreSQL's names and cite the C source.** A port keeps the C
    function's name in snake case (`process_integer_literal`; `doNegate`
-   becomes `do_negate`) and its message text byte for byte. Cite the vendored
-   file and lines, as in `scan.l L1140-L1152` (`scanner_errposition`), meaning
-   those lines of `vendor/postgres/pg18/src/backend/parser/scan.l`. Rust type
-   and field names follow decision D11.
+   becomes `do_negate`) and its message text byte for byte. Cite the
+   vendored file and lines, as in `scan.l L1140-L1152`
+   (`scanner_errposition`), meaning those lines of
+   `vendor/postgres/pg18/src/backend/parser/scan.l`. Code that every major
+   shares cites PostgreSQL 18's lines; code for one later major alone cites
+   that major's pin and says so (`nodeFuncs.c L1740-L1742 at REL_19_0`;
+   decision D68). Rust type and field names follow decision D11.
 10. **Say what you did not verify.** Mark a claim about PostgreSQL's behaviour
     `UNVERIFIED` unless the oracle or the probe has confirmed it, and say what
     would confirm it. Spec tests (`tests/spec_*.rs`) hold such claims; they are
@@ -119,6 +127,23 @@ cargo test --workspace
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```
 
+CI runs the four checks once per PostgreSQL major (decision D68), and a
+task is done when they pass for both. As written, every command in this
+section builds PostgreSQL 18, the default major. For PostgreSQL 19, add
+`--no-default-features --features pg19`, and write `--features oracle`
+as `--no-default-features --features pg19,oracle` (the same for
+`coverage`). The command then reads and writes PostgreSQL 19's files
+(`tests/golden/pg19/`, `corpus/pg19-regress.tsv`, and so on; decision
+D69). For example:
+
+```bash
+cargo test --workspace --no-default-features --features pg19
+```
+
+```bash
+cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- check
+```
+
 CI also checks that the oldest supported Rust still builds the workspace (the
 `msrv` job; install that toolchain first with
 `rustup toolchain install 1.85 --profile minimal`):
@@ -135,10 +160,10 @@ changing a generator, its inputs or `xtask/skeleton/rust.m4`:
 cargo xtask check-fresh
 ```
 
-CI also fuzzes the lexer, the parser and the comparison with PostgreSQL
-for a minute each (the `fuzz` job). It needs nightly Rust and
-`cargo-fuzz` ([Environment](#environment)); without `-max_total_time` it
-runs until it finds something:
+CI also fuzzes the lexer, the parser and the comparison with PostgreSQL for
+a minute each (the `fuzz` job), in PostgreSQL 18 only (decision D75). It
+needs nightly Rust and `cargo-fuzz` ([Environment](#environment)); without
+`-max_total_time` it runs until it finds something:
 
 ```bash
 cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
@@ -151,10 +176,13 @@ cargo +nightly fuzz run parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
 The `diff` target compares `Parser::parse` with PostgreSQL on fuzzed
 input (decision D60). The oracle runs in a worker process, the
 `pg-difftest` binary built with the oracle, which `PG_DIFFTEST_WORKER`
-names. A difference at any level, L1 included, that
-`known-differences.tsv` does not explain is a finding, and
+names. A difference at any level, L1 included, that the major's
+`known-differences/<major>.tsv` does not explain is a finding, and
 `fuzz/fuzz_targets/diff.rs` says how to minimise it and keep it as a
-golden case:
+golden case. For PostgreSQL 19, the targets take `--no-default-features
+--features pg19` (`cargo +nightly fuzz run parse --no-default-features
+--features pg19 -- ...`), and the worker is built with
+`--no-default-features --features pg19,oracle`:
 
 ```bash
 cargo build --release -p pg-difftest --features oracle
@@ -230,7 +258,7 @@ action's C from `actions.manifest` and types it against the node model,
 gram.y's `%union` and the runtime helpers' signatures; an action it
 cannot translate is dispatched to its hand port in `actions/hand/`, found
 by its ``Rule `...`, sha256 `...` `` doc line, or else listed in
-`generated/pg18/UNPORTED.txt` (decision D42). It prints how many it
+`generated/<major>/UNPORTED.txt` (decision D42). It prints how many it
 translated:
 
 ```bash
@@ -240,7 +268,8 @@ cargo xtask gen-actions --pg 18
 Regenerate the SQLSTATE table and the table of error sites (about 3
 seconds; decisions D63 and D65). It reads the vendored errcodes.txt and
 the C of every file whose errors the port raises, and prints how many
-codes and sites it wrote (269 and 141 at the pin):
+codes and sites it wrote (269 and 141 at PostgreSQL 18's pin, 269 and
+142 at 19's):
 
 ```bash
 cargo xtask gen-errors --pg 18
@@ -326,7 +355,8 @@ Build the regression corpus: the statements psql sends for each script of
 `src/test/regress/sql` at the pin, split by `pg-psql-split` the way
 pg_regress runs psql (decision D36), from the oracle's source tree
 in the cache or from `--tree DIR`. It writes
-`target/pg-difftest/corpus/pg18-regress.jsonl` (51,936 statements) and
+`target/pg-difftest/corpus/pg18-regress.jsonl` (51,936 statements from
+237 scripts; PostgreSQL 19's `pg19-regress.jsonl` has 55,130 from 245) and
 fails unless the checked-in manifest
 `crates/pg-difftest/corpus/pg18-regress.tsv` still describes it;
 `--write` replaces the manifest, which is a corpus bump. It needs no
@@ -359,23 +389,22 @@ checked. A difference prints the input as an `INPUT` line:
 cargo run --release -p pg-difftest --features oracle -- recognizer-check
 ```
 
-Derive statements from gram.y's automaton and check them against the
-oracle (decision D41): one per rule (`--set rules`, the default: 2,677
-statements), one per (state, lookahead) action of the tables,
-precedence-resolved conflicts included (`--set actions`: 470,062, about
-20 s), or both sides of the stack's depth limit for each nesting cycle
-(`--set depth`: 222). `--set mutations` takes statements of the
-regression corpus instead and swaps one keyword in each for another of
-the same or another category (unreserved, col_name, type_func_name,
-reserved), from a seeded generator: `--seed N` (default 0) and
-`--count N` (default four per keyword, 1,976, so that every keyword is
-put once where a keyword of each category stood; decision D46). The
-oracle lexes each statement (it must give exactly the intended tokens),
-its recognizer and `raw_parser` judge it, and `pg_parser::driver` runs on
-the oracle's tokens and on `pg_lexer`'s: verdicts, errors and reductions
-must agree. Errors that actions raise for valid input are counted by
-message, not failures. `--out FILE` (or `-`) writes the statements, one
-per line with its parse mode:
+Derive statements from gram.y's automaton and check them against the oracle
+(decision D41): one per rule (`--set rules`, the default: 2,677 statements,
+2,709 in PostgreSQL 19), one per (state, lookahead) action of the tables,
+precedence-resolved conflicts included (`--set actions`: 470,062, 478,915 in
+19, about 20 s), or both sides of the stack's depth limit for each nesting
+cycle (`--set depth`: 222). `--set mutations` takes statements of the
+regression corpus instead and swaps one keyword in each for another of the
+same or another category (unreserved, col_name, type_func_name, reserved),
+from a seeded generator: `--seed N` (default 0) and `--count N` (default
+four per keyword, 1,976, or 1,996 in 19, so that every keyword is put once
+where a keyword of each category stood; decision D46). The oracle lexes each
+statement (it must give exactly the intended tokens), its recognizer and
+`raw_parser` judge it, and `pg_parser::driver` runs on the oracle's tokens
+and on `pg_lexer`'s: verdicts, errors and reductions must agree. Errors that
+actions raise for valid input are counted by message, not failures. `--out
+FILE` (or `-`) writes the statements, one per line with its parse mode:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- sentences --check
@@ -392,12 +421,13 @@ and in the notices, statement by statement and class by class
 in every position of its category (decision D66), the stack limits of
 eleven kinds of nesting, the regression corpus (whose outcomes on the
 oracle must be the baseline's, D37) and the four sets of sentences
-(D41, D46), 529,763 statements in about 20 s (release build, 4 CPUs).
-It fails on a difference at any level, L1 included (decision D62), or
-in the notices, that `crates/pg-difftest/known-differences.tsv` does
-not explain, on a panic in our parser, and on an entry of that file
-that explains nothing (decision D49); `--level` names the failing
-levels (`--level L0,L2,L3,notices` only counts differences at L1).
+(D41, D46), 529,763 statements (541,911 for PostgreSQL 19) in about
+20-30 s (release build, 4 CPUs). It fails on a difference at any level,
+L1 included (decision D62), or in the notices, that the major's
+`crates/pg-difftest/known-differences/<major>.tsv` does not explain, on
+a panic in our parser, and on an entry of that file that explains
+nothing (decision D49); `--level` names the failing levels (`--level
+L0,L2,L3,notices` only counts differences at L1).
 `--golden`, `--inputs`, `--keywords`, `--depth`, `--corpus`,
 `--corpus-file FILE` and `--sentences rules|actions|depth|mutations|all`
 pick sets, psql scripts given as arguments are split and checked,
@@ -412,16 +442,17 @@ cargo run --release -p pg-difftest --features oracle -- check
 
 Count what `Parser::parse` covers on the golden inputs,
 `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
-position of its category, the regression corpus and the sentences for
-every rule (57,435 statements, about a second in a release build): the
-rules of gram.y it reduces (decision D50), the error sites of the
-parser's C it hits with PostgreSQL's message and site (decision D65),
-and the keywords it sees in each position of their category (decision
-D66). It fails if a rule, a site or a keyword pair is not covered that
-`crates/pg-difftest/baselines/coverage.txt` does not list, or if a
-message equal to PostgreSQL's names another site; `--write` rewrites
-that list. It needs the `coverage` feature, which links the oracle too:
-the oracle parses every input whose parse raises an error or a notice:
+position of its category, the regression corpus and the sentences for every
+rule (57,435 statements, 60,710 for PostgreSQL 19, about a second in a
+release build): the rules of gram.y it reduces (decision D50), the error
+sites of the parser's C it hits with PostgreSQL's message and site (decision
+D65), and the keywords it sees in each position of their category (decision
+D66). It fails if a rule, a site or a keyword pair is not covered that the
+major's record, `crates/pg-difftest/baselines/<major>-coverage.txt`, does
+not list, or if a message equal to PostgreSQL's names another site;
+`--write` rewrites that list. It needs the `coverage` feature, which links
+the oracle too: the oracle parses every input whose parse raises an error or
+a notice:
 
 ```bash
 cargo run --release -p pg-difftest --features coverage -- coverage
@@ -437,7 +468,8 @@ Where the oracle rejects, the server's error must be the same (SQLSTATE,
 message, detail, hint, cursor) and so must its notices, in order; where
 the oracle accepts, the server's raw parser must accept with the same
 notices. Without flags it sends `check`'s sets in the default parse mode
-and 15 multibyte inputs, 525,824 in about 40 s (release build, 4 CPUs);
+and 15 multibyte inputs, 525,824 (537,927 for PostgreSQL 19) in about a
+minute (release build, 4 CPUs);
 it takes `check`'s set flags and scripts, `--multibyte`, `--count N` and
 `--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
 A difference prints the input as an `INPUT` line, then both outcomes. As
@@ -452,15 +484,16 @@ inputs, inputs for the other parse modes and the regression scripts. Each
 tree it prints is read back with `pg_node_text::read_list` and written
 again, which must give the same bytes (about 8 s). With
 `TURSO_PG_NODE_TEXT_WRITE=1`, the `golden_file` test rewrites the expected
-lines of `crates/pg-node-text/tests/golden/node_text.txt` instead:
+lines of `crates/pg-node-text/tests/golden/<major>/node_text.txt`
+instead:
 
 ```bash
 cargo test -p pg-node-text --features oracle -- --nocapture
 ```
 
-Check every generated enum against a C compiler's reading of
-PostgreSQL's headers: names in declaration order and values, 399
-enumerators of 58 enums (decision D53). It needs the oracle's build in
+Check every generated enum against a C compiler's reading of PostgreSQL's
+headers: names in declaration order and values, 399 enumerators of 58 enums,
+or 427 of 62 in PostgreSQL 19 (decision D53). It needs the oracle's build in
 the cache (the first `pg-oracle` build above) and `cc`; without them it
 prints a note and passes:
 
@@ -491,6 +524,98 @@ cargo build --release -p pg-difftest --features oracle
 taskset -c 1 target/release/pg-difftest bench
 ```
 
+## PostgreSQL majors and releases
+
+`pins.tsv` pins one release per major: `pg18` (`REL_18_7`, the default
+feature) and `pg19` (`REL_19_0`). A build targets exactly one
+(decisions D4 and D68). Each major has its own vendored files,
+generated files, golden files, corpus manifest, baselines, coverage
+record and known differences (D69). Code that is the same for every
+major names the build's through `pg_grammar_tables::active` and
+`Active`, and code that differs is gated:
+
+| Gate | Means |
+|---|---|
+| `#[cfg(feature = "pg18")]` | PostgreSQL 18's behaviour |
+| `#[cfg(not(feature = "pg18"))]` | the behaviour of 19 and every later major |
+| `#[cfg(feature = "pg18")]` and `#[cfg(all(feature = "pg19", not(feature = "pg18")))]` | a value each major must state: a module, a file, a line or a count a test expects |
+
+Error sites are named by their line in the oldest major, PostgreSQL 18,
+in every major (`gram_y::L19041` is line 19347 in 19), and a call that
+18 does not have is `L<line>_PG19` (D74). A setting that PostgreSQL
+19's scanner does not have (`standard_conforming_strings = off`,
+`escape_string_warning`) is refused in its golden files and left out of
+shared input lists (D70).
+
+### A new release of a major (a minor release)
+
+Minor releases rarely touch the parser (design.md). This needs the
+network and Bison 3.8.2.
+
+1. `cargo xtask bump-pin --pg 18 REL_18_8`. It updates `pins.tsv`,
+   vendors the release, runs every generator for the major (and, when
+   it is the oldest, the other majors' `gen-errors` and `gen-actions`),
+   and prints what changed: vendored files, actions (with the hand port
+   that covered a changed one), and error sites renamed, added or
+   removed (D71).
+2. Work through that list. A changed scan.l or parser.c is a change to
+   the lexer or the filter; a changed action under a hand port needs a
+   new port (`gen-actions` refuses the old one); a renamed site is a
+   rename of its constant wherever code names it; a removed site's code
+   goes behind the major's gate.
+3. Run the next steps it prints: every check of the major. The oracle
+   is rebuilt for the new pin on first use. A golden difference is a
+   change in PostgreSQL: understand it, then `golden --write` and review
+   the diff. If the regression scripts changed, run `corpus --write` and
+   `baseline --write` (a corpus bump); if rules or sites changed,
+   `coverage --write`.
+4. `check` fails on a known difference that no longer happens (decision
+   D49): if the release fixed it, delete the entry.
+5. Update the files it lists that still name the old tag (this file,
+   README.md, golden headers, summary headers).
+6. Commit the vendored files, the generated files and the expected
+   results each in their own commits, and the hand-written changes apart
+   from them.
+
+### A new major
+
+1. `cargo xtask add-major --pg 20 REL_20_0` (or a beta, to start
+   early): the pin, the vendored files, every generator's output, and
+   the review list against the newest older major. If `gen-actions`
+   leaves actions unported, teach the translator or write hand ports
+   (D42); a helper whose C signature changed gets a gated parameter
+   (D72).
+2. Features: add `pg20` beside `pg19` in every crate that has `pg19`,
+   forwarded the same way, and to the `compile_error!`s of
+   pg-grammar-tables, pg-ast and pg-node-text and to pg-oracle's
+   `active_version` (`build.rs`). Add the module lists (`src/pg20.rs` in
+   pg-grammar-tables and pg-ast, the generated modules in pg-lexer,
+   pg-node-text and pg-parser's actions) and an arm for every value gate
+   (the build fails until each exists).
+3. Port what the review list names, by layer: scan.l to `pg-lexer`,
+   parser.c to the filter, makefuncs.c, nodeFuncs.c and gram.y's
+   epilogue to `pg-parser/src/runtime`, psql's files to
+   `pg-psql-split`, and what elog.c and the settings need to the
+   oracle's `csrc/`. For settings the new scanner lacks, see D70.
+4. Expected results, all from the new oracle: copy the newest major's
+   golden inputs, drop the settings the new major lacks, add cases for
+   what changed, then `golden --write` (and `TURSO_PG_NODE_TEXT_WRITE=1`
+   for node text); `corpus --write`, `baseline --write` and `coverage
+   --write`; and a known-differences file with only the entries whose
+   evidence the new pin confirms, measured again.
+5. Every check with the new flags, then a CI row (the matrices in
+   `.github/workflows/ci.yml`).
+
+### Dropping the oldest major
+
+Delete its `pins.tsv` line, `vendor/postgres/pgNN/`, its generated
+folders, its data files and the arms of its gates. Then run
+`gen-errors` and `gen-actions` for the others, whose site names move to
+the next oldest major's lines, and rename the constants the code names
+(the compiler lists each). xtask's own unit tests read PostgreSQL 18's
+vendored files (`c_header.rs`, `gen_ast.rs`, `gen_errors.rs`, `pin.rs`,
+`vendored.rs`) and move to the next oldest's.
+
 ## Picking a task
 
 ### Milestone dependencies
@@ -500,13 +625,14 @@ M0 grammar tables ─┬─► M1 LR driver ────────────
                    │                               ├─► M3 actions and trees ─► M4 errors ─► M6 turso
                    └─► M2 lexer and filter ────────┤        (one statement class at a time)
 M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performance overlaps M3 and M4
-                                                       M7 PostgreSQL 19 comes after M6
+                                                       M7 PostgreSQL 19 builds on M0-M4
 ```
 
 - **M0 is done.** The token codes are generated into
-  `pg_grammar_tables::pg18::tok`; the lexer, the keyword table and the
-  actions name tokens from there, and the driver reads the tables through
-  the `Grammar` trait.
+  `pg_grammar_tables::pg18::tok` (and `pg19::tok`); the lexer, the keyword
+  table and the actions name tokens through `active::tok`, the build's
+  major's (D68), and the driver reads the tables through the `Grammar`
+  trait.
 - **The M1 driver is done** (`pg_parser::driver`, `Parser::recognize`).
   `tests/driver.rs` feeds it hand-tokenized SQL, and
   `tests/driver_vs_yacc.rs` checks it against Bison's own C parser on about
@@ -543,29 +669,27 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   compared them with flex: in the same process, over the regression
   corpus, the lexer takes 0.62-0.68 of `core_yylex`'s time and the
   filter 0.66-0.71 of `base_yylex`'s (decision D59).
-- **M3 is done** (`cargo xtask gen-actions`,
-  `Parser::parse`, decision D42): the translator handles 2,273 of the
-  2,279 actions and 6 are ported by hand. `tests/parse_oracle.rs` finds
-  no difference from PostgreSQL at L0-L3 or in the notices on 52,050
-  inputs. `pg-difftest check` runs the golden inputs, the regression
-  corpus, the automaton-derived sentences and the corpus mutations
-  (decision D46) class by class (expressions and SELECT; DML; MERGE and
-  WITH; table DDL; other DDL; utility statements including GRANT and
-  COPY; JSON and XML; decision D47) and finds no difference at any level
-  on 527,404 statements (decision D48); the oracle cannot answer for two
-  (it crashes in `exprLocation` on one, which `known-differences.tsv`
-  records, decision D49, and cannot print the other's tree).
-  `pg-difftest coverage` shows that its default inputs reduce 3,433 of
-  gram.y's 3,434 rules (decisions D50 and D67). A two-hour cargo-fuzz run of the
-  `parse` target on nightly, under AddressSanitizer with the SQL
-  dictionary, found nothing in 12.5 million inputs. The `diff` fuzz
-  target compares `Parser::parse` with the oracle on fuzzed input, the
+- **M3 is done** (`cargo xtask gen-actions`, `Parser::parse`, decision D42):
+  the translator handles 2,273 of the 2,279 actions and 6 are ported by
+  hand. `tests/parse_oracle.rs` finds no difference from PostgreSQL at L0-L3
+  or in the notices on 52,050 inputs. `pg-difftest check` runs the golden
+  inputs, the regression corpus, the automaton-derived sentences and the
+  corpus mutations (decision D46) class by class (expressions and SELECT;
+  DML; MERGE and WITH; table DDL; other DDL; utility statements including
+  GRANT and COPY; JSON and XML; decision D47) and finds no difference at any
+  level on 527,404 statements (decision D48); the oracle cannot answer for
+  two (it crashes in `exprLocation` on one, which
+  `known-differences/pg18.tsv` records, decision D49, and cannot print the
+  other's tree). `pg-difftest coverage` shows that its default inputs reduce
+  3,433 of gram.y's 3,434 rules (decisions D50 and D67). A two-hour
+  cargo-fuzz run of the `parse` target on nightly, under AddressSanitizer
+  with the SQL dictionary, found nothing in 12.5 million inputs. The `diff`
+  fuzz target compares `Parser::parse` with the oracle on fuzzed input, the
   oracle in a worker process (decision D60). On nightly under
   AddressSanitizer, two hours found no difference in 13 million inputs
   before M5, and 20 minutes none in 1.1 million on M5's parser, after
-  comparing every input of the earlier runs' corpora, the golden
-  inputs, the rules sentences, the regression corpus and the `parse`
-  run's corpus.
+  comparing every input of the earlier runs' corpora, the golden inputs, the
+  rules sentences, the regression corpus and the `parse` run's corpus.
 - **M4's gate is met** (decisions D62-D67). `pg-difftest check` fails on a
   difference at L1 as at every other level, and finds none: of its
   529,763 statements, both sides reject 23,524, and every error is
@@ -616,6 +740,18 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   and, with the `oracle` feature, compares each scan with `core_yylex`.
   What M6 still owes is the license and turso's own port behind a
   feature flag.
+- **M7 is done** (decisions D68-D75). `cargo xtask bump-pin` moves a
+  major to another release in one command, and `cargo xtask add-major`
+  adds one; in a clone, `add-major --pg 19 REL_19_0` rebuilt the
+  committed PostgreSQL 19 tree byte for byte. PostgreSQL 19
+  (`REL_19_0`) builds behind `--no-default-features --features pg19`,
+  and every check passes against its oracle with no difference: `check`
+  on 541,911 statements, `server-check` on 537,927, `lexcheck` on
+  4,107,846 inputs, the sentences of every rule and action, and
+  `coverage` (3,475 of 3,476 rules, 131 of 142 sites, every keyword
+  pair). PostgreSQL 19.0 still has 18.7's crash in `exprLocation` (open
+  question 14), recorded as its known difference. PostgreSQL 18's build
+  and outputs are unchanged.
 
 ### Tasks that can start now
 
@@ -624,13 +760,14 @@ These need nothing that is unbuilt:
 | Task | Milestone | Files | Proved by |
 |---|---|---|---|
 | PostgreSQL's limit of 2^26 cells per list (D67) | M4 | `pg-ast/src/list.rs`, the action translator (`xtask/src/gen_actions/emit.rs`), the hand ports in `pg-parser/src/actions/hand/` | the oracle's error for `SELECT 1::int` and 2^26 + 1 `[]`, and its acceptance of 2^26, in a run by hand (about 2 GiB) |
-| PostgreSQL 19 behind a `pg19` feature, and `cargo xtask bump-pin` | M7 | `pins.tsv`, `xtask/src/main.rs`, every crate's features | every check passing against a PostgreSQL 19 oracle |
+| Ratios per statement class and allocation counts in `bench`'s report (design.md), and fewer allocations for a new `Parser` (D59) | M5 (optional) | `pg-difftest/src/bench.rs`, `pg-parser/src/lib.rs` | `pg-difftest bench`'s report, run as under [Commands](#commands) |
+| A long fuzz run of a pg19 build (D75) | M7 (optional) | none: `fuzz/` builds either major | no finding in an hour or more under AddressSanitizer, as the long runs of the `lex`, `parse` and `diff` targets were done |
 
 Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when M4 had landed (decisions D62-D67),
+Counts are a snapshot taken when M7 had landed (decisions D68-D75),
 on 2026-12-21. To recount, run the `grep` commands under
 [Commands](#commands).
 
@@ -643,7 +780,7 @@ on 2026-12-21. To recount, run the `grep` commands under
 | M4 | 2 | 0 | 0 | the gate is met: `pg-difftest server-check` (D22, D56), `check` failing on L1 (D62), `cargo xtask gen-errors` with the SQLSTATE table (D63) and the table of error sites that every error and notice names (D65), error text that is not UTF-8 (D64), the parser's side of the notice order (open question 2), `pg-difftest coverage`'s counters for error sites and for keywords in each category position with the `keywords` input set (D65, D66), the inputs that reach every reachable site, `inputs/modes.txt` among them, and the literal limit (D67); left: PostgreSQL's limit of 2^26 cells per list (`pg-ast/src/list.rs`) and messages too long for elog.c to format (`pg-lexer/src/diag.rs`, UNVERIFIED) (D67) |
 | M5 | 0 | 0 | 0 | done: `pg-difftest bench`, `pg_oracle::bench`, the CI workflow that runs it on demand, and the changes that put a reused `Parser` at 0.85-0.93 of `raw_parser`'s time (D57-D59) |
 | M6 | 1 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55), the deparse question (`turso_slices.rs`, D54) and what turso reads besides the tree (`ParseOutput::statements`, `View<RawStmt>::text` and `pg_lexer::scan`, with turso's ten `scan` sites ported in `turso_scan.rs`; D61); left: the license in `Cargo.toml`, and turso's own port behind a feature flag |
-| M7 | 1 | 0 | 0 | `cargo xtask bump-pin` |
+| M7 | 0 | 0 | 0 | done: `cargo xtask bump-pin` and `add-major` (D71), PostgreSQL 19 behind the `pg19` feature (D68-D70, D72-D75), its golden files, corpus, baseline, coverage record and known difference |
 
 What each milestone has to show, from `docs/design.md`:
 
@@ -684,7 +821,8 @@ A task is done when all of these hold:
    from outside the crate, either golden cases (output from PostgreSQL, never
    hand-written) or spec tests (cited, and marked `UNVERIFIED` until the
    oracle confirms them).
-4. The four checks pass.
+4. The four checks pass, for PostgreSQL 18 and for 19
+   ([Commands](#commands)).
 5. The docs are still true:
    - the status table in the crate's `lib.rs` docs;
    - the milestone table in `README.md`, when a milestone finishes;
@@ -702,8 +840,8 @@ These come from decision D14 and the code that already exists.
   `// TODO(Mx): how` comment.
 - **`PLACEHOLDER(Mx)`** marks a hand-written stand-in for generated code. It
   goes when the generator exists: the generated file replaces it, except in
-  `pg-grammar-tables/src/pg18.rs`, which becomes a small hand-written wrapper
-  over the generated modules.
+  `pg-grammar-tables/src/pg18.rs` and `pg19.rs`, which are small
+  hand-written wrappers over the generated modules.
 - **Hand ports** of gram.y actions live in
   `crates/pg-parser/src/actions/hand/<class>.rs`, each under a doc line
   ``/// Rule `<signature>`, sha256 `<hash>`.`` naming the rule and the
@@ -717,7 +855,8 @@ These come from decision D14 and the code that already exists.
 - **Golden files** have a fixed format and fixed rules:
   `crates/pg-lexer/tests/golden/README.md`. The parser's format is in
   `crates/pg-parser/tests/golden/README.md`, and the node-text format in
-  `crates/pg-node-text/tests/golden/README.md`.
+  `crates/pg-node-text/tests/golden/README.md`. Each major's golden files
+  are in their own folder, `tests/golden/<major>/` (D69).
 - **Locations** are byte offsets (`pg_ast::Loc`, an `i32`); -1 means unknown.
   `Default` gives 0, as C's `makeNode` does (D12). The 1-based character
   cursor that PostgreSQL reports is computed only when reporting
@@ -733,8 +872,13 @@ These come from decision D14 and the code that already exists.
   `cx.error(gram_y::L19041, ERRCODE_SYNTAX_ERROR, ...)`, and the port's
   own internal errors use `Site::PORT`. `pg-difftest coverage` compares
   each site with the one PostgreSQL reports (D65).
-- **Versions:** code that depends on the PostgreSQL major sits behind the
-  crate's `pg18` feature (D4).
+- **Versions:** a build targets one PostgreSQL major, `pg18` by default
+  or `pg19` (D4, D68). Code that is the same for every major names
+  `pg_grammar_tables::active` and `Active`. Code that differs sits behind
+  `#[cfg(feature = "pg18")]` / `#[cfg(not(feature = "pg18"))]`, and a
+  value each major must state behind `#[cfg(feature = "pg18")]` /
+  `#[cfg(all(feature = "pg19", not(feature = "pg18")))]`. Expected
+  results live in per-major files (D69).
 - **Comments** say why, and cite the C. Do not narrate what the next line does.
 
 ## Repository map
@@ -742,28 +886,34 @@ These come from decision D14 and the code that already exists.
 Each crate's `lib.rs` (or `main.rs`) docs go into more detail.
 
 ```text
-pins.tsv                    pinned PostgreSQL version per feature (read by scripts and xtask)
-vendor/postgres/FILES       which PostgreSQL files are vendored; pg18/ holds them, with SHA256SUMS and PIN
+pins.tsv                    the pinned release of each PostgreSQL major, pg18 and pg19 (read by
+                            scripts and xtask)
+vendor/postgres/FILES       which PostgreSQL files are vendored; pg18/ and pg19/ hold them, each
+                            with SHA256SUMS and PIN
 scripts/vendor-pg.sh        fetches FILES at the pinned commit
 crates/
-  pg-grammar-tables/        Grammar trait (grammar.rs); pg18.rs wraps the generated modules (done)
-    generated/pg18/         tables.rs, tokens.rs, symbols.rs, actions.manifest from gen-grammar;
+  pg-grammar-tables/        Grammar trait (grammar.rs); pg18.rs and pg19.rs wrap the generated
+                            modules through wrapper.rs's grammar_impl!; `active` and `Active`
+                            name the build's major (D68) (done)
+    generated/pg18/, pg19/  tables.rs, tokens.rs, symbols.rs, actions.manifest from gen-grammar;
                             README.md describes them
-    tests/pg18_tables.rs    the tables equal Bison's C output for gram.y (needs Bison 3.8.2)
+    tests/tables.rs         the build's major's tables equal Bison's C output for its gram.y
+                            (needs Bison 3.8.2)
   pg-lexer/                 lexer.rs (core_yylex), filter.rs (base_yylex), one module per scan.l
                             rule family, keywords.rs, diag.rs (PgError, Notice, the SQLSTATEs),
                             site.rs (Site: where PostgreSQL raises each error; D65), dump.rs
                             (golden format), scan.rs (a whole input's tokens, for turso; D61)
                             (done)
-    generated/pg18/         keywords.rs from gen-keywords; errcodes.rs and sites.rs from
+    generated/pg18/, pg19/  keywords.rs from gen-keywords; errcodes.rs and sites.rs from
                             gen-errors; README.md describes them
-    tests/golden/           token-stream golden files, notices and settings included (from the
-                            oracle; `pg-difftest golden`)
+    tests/golden/           token-stream golden files per major (pg18/, pg19/), notices and
+                            settings included (from the oracle; `pg-difftest golden`)
   pg-ast/                   ids.rs, values.rs (value nodes, A_Const, List), list.rs, strs.rs, ast.rs,
                             walk.rs (iterative children, equal, copy, depth), meta.rs (done);
-                            pg18.rs wraps the generated modules; view.rs (View, ListRef, the
-                            value nodes' accessors; done, D51)
-    generated/pg18/         nodes.rs, enums.rs, node_enum.rs, children.rs, equal.rs, meta.rs
+                            pg18.rs and pg19.rs wrap the generated modules with node_macros.rs's
+                            macros; view.rs (View, ListRef, the value nodes' accessors; done,
+                            D51)
+    generated/pg18/, pg19/  nodes.rs, enums.rs, node_enum.rs, children.rs, equal.rs, meta.rs
                             (NODES, ENUMS), view.rs (NodeRef, an accessor per field) from
                             gen-ast; README.md describes them
     tests/alloc_reuse.rs    a recycled arena allocates nothing
@@ -772,7 +922,8 @@ crates/
                             context.rs, actions/ (dispatch, support.rs, generated/ from gen-actions,
                             hand/ by statement class) (done, D42),
                             runtime/ (makefuncs, gram.y epilogue helpers, exprLocation; done, D34)
-    tests/golden/parse.txt  accept/reject verdicts and statement spans (from the oracle)
+    tests/golden/           parse.txt per major (pg18/, pg19/): accept/reject verdicts and
+                            statement spans (from the oracle)
     tests/driver.rs         the LR driver on hand-tokenized SQL: verdicts, errors, depth limits
     tests/driver_vs_yacc.rs the LR driver against Bison's C parser (yacc/ holds the C harness;
                             needs Bison 3.8.2 and cc); common/ has the test token sources
@@ -785,19 +936,20 @@ crates/
     tests/action_hashes.rs  hand ports name the current C; every action is translated or ported;
                             every error site of gram.y is named in the port
     tests/turso_compat.rs   every node type, field and enum variant turso uses, read through the
-                            view (D55)
+                            view (D55); PostgreSQL 18 only (D75)
     tests/turso_slices.rs   turso's three deparse uses done by slicing the source (D54)
     tests/turso_scan.rs     turso's ten scan sites ported to pg_lexer::scan, and its
                             split_statements to ParseOutput::statements; with feature `oracle`,
                             each scan against core_yylex (D61)
   pg-node-text/             nodeToStringWithLocations writer (write.rs, special.rs, token.rs),
                             strict reader (read.rs), first_difference (diff.rs) (done, D35)
-    generated/pg18/         fields.rs (field access by position) from gen-node-text; README.md
+    generated/pg18/, pg19/  fields.rs (field access by position) from gen-node-text; README.md
     tests/                  oracle_roundtrip.rs (L2 without actions, feature `oracle`),
-                            golden/node_text.txt (from the oracle), depth.rs (256 KiB thread)
-  pg-oracle/                vanilla PostgreSQL at the pin (done, D27): scripts/build-pg.sh, build.rs,
-                            csrc/ (entry points, the timing loops, stubs for unreachable code),
-                            lib.rs (safe API);
+                            golden/<major>/node_text.txt (from the oracle), depth.rs (256 KiB
+                            thread)
+  pg-oracle/                vanilla PostgreSQL at the build's major's pin (done, D27):
+                            scripts/build-pg.sh, build.rs, csrc/ (entry points, the timing
+                            loops, stubs for unreachable code), lib.rs (safe API);
                             feature `oracle`; tests/ hold what the oracle confirmed;
                             scripts/install-pg.sh installs the build for server-check
   pg-psql-split/            psql-faithful statement splitter (done): scan.rs (psqlscan.l),
@@ -805,22 +957,29 @@ crates/
                             (MainLoop, SendQuery); checked against psql's own log
   pg-difftest/              a library (lib.rs; main.rs only calls it): golden, lexcheck, corpus,
                             baseline, recognizer-check, sentences, check (L0-L3 by statement
-                            class, known-differences.tsv), coverage (rules, error sites and
+                            class, known-differences/), coverage (rules, error sites and
                             keyword positions), server-check
                             (server_check/: protocol.rs, a protocol 3.0 client; server.rs, the
                             throwaway server), bench (same-run ratios against the C parser and
                             scanners), the oracle pool, and fuzz.rs, the `diff` fuzz target's
-                            comparison (done); corpus/ and baselines/ hold the checked-in
-                            summaries and coverage.txt, inputs/ the chosen statements
-                            (recognizer.txt) and those in the other parse modes (modes.txt)
+                            comparison (done); corpus/ and baselines/ hold
+                            each major's checked-in summaries and coverage record
+                            (pg18-regress.tsv, pg18-coverage.txt, ...), known-differences/ each
+                            major's known differences (pg18.tsv, pg19.tsv), and inputs/ the
+                            statements every major shares: the chosen ones (recognizer.txt) and
+                            those in the other parse modes (modes.txt); paths.rs names each
+                            major's files (D69)
   alloc-count/              dev-only counting global allocator for allocation tests
 xtask/                      generators (gen_*.rs, all done; gen_actions/ holds the action
                             translator: cparse.rs, env.rs, emit.rs, output.rs; gen_errors/sites.rs
                             finds the error sites in the vendored C), c_header.rs (reads
                             node headers as gen_node_support.pl does), skeleton/rust.m4, fresh.rs
                             (check-fresh, every generator),
-                            bison.rs, vendored.rs, sha256.rs, tmp.rs, pin.rs
-fuzz/                       cargo-fuzz targets: lex, parse and diff (done); dict/sql.dict
+                            bison.rs, vendored.rs, sha256.rs, tmp.rs, pin.rs, bump.rs (bump-pin
+                            and add-major; D71), cfg.rs (the version gates the generators read
+                            in hand-written code; D72)
+fuzz/                       cargo-fuzz targets: lex, parse and diff, for either major (done; D75);
+                            dict/sql.dict
 spike/                      frozen prototype; README.md maps each file to where it goes
 docs/                       design.md, decisions.md, research/, reviews/
 ```
@@ -833,7 +992,7 @@ docs/                       design.md, decisions.md, research/, reviews/
 | Why is the code shaped like this? Where does it depart from the design? | `docs/decisions.md` |
 | Evidence and numbers for one area | `docs/research/`; its README says which note covers what |
 | How did the prototype do it? | `spike/`; `spike/README.md` maps prototype files to their destinations |
-| What does PostgreSQL do? | the C source in `vendor/postgres/pg18/`, then the oracle |
+| What does PostgreSQL do? | the C source in `vendor/postgres/pg18/` (or `pg19/`), then the oracle built for that major |
 | What is left in a crate? | the crate's `lib.rs` docs, and `grep -rn "TODO(M"` |
 | Where did a golden file come from? | the `README.md` next to it |
 | What did reviewers find? | `docs/reviews/`; reviews are inputs, and only decisions bind |
@@ -993,18 +1152,20 @@ Settle these with evidence, then update the test or doc that cites them.
 13. **Node end positions.** Answered: not needed (decision D54). The
    statement's span, pg-lexer's tokens and node locations find every text
    turso needs, so the parser gets no output beyond PostgreSQL's.
-14. **The pin.** At `REL_18_7`, `exprLocation` recurses without a stack check,
-   so PostgreSQL can crash on deep input that reaches it; a later
-   REL_18_STABLE commit (`0c7f4f62c144`) adds the check. The oracle shows
-   it: 2,500,000 levels overflow even its 64 MiB thread (decision D27). A
-   server built at the pin, with an 8 MB stack, crashes from about
-   262,000 levels: its backend dies of SIGSEGV, and the postmaster ends
-   every other session while it restarts (`pg-difftest server-check`,
-   decision D56). Stay,
-   and keep the known difference recorded in
-   `crates/pg-difftest/known-differences.tsv` (a `crash` entry that
-   `check` matches, and that goes stale, failing `check`, once the pin
-   moves past the fix; decision D49), or move the pin (D21)?
+14. **The pin.** At `REL_18_7`, `exprLocation` recurses without a stack
+    check, so PostgreSQL can crash on deep input that reaches it; a later
+    REL_18_STABLE commit (`0c7f4f62c144`) adds the check. The oracle shows
+    it: 2,500,000 levels overflow even its 64 MiB thread (decision D27). A
+    server built at the pin, with an 8 MB stack, crashes from about 262,000
+    levels: its backend dies of SIGSEGV, and the postmaster ends every other
+    session while it restarts (`pg-difftest server-check`, decision D56).
+    Stay, and keep the known difference recorded in
+    `crates/pg-difftest/known-differences/pg18.tsv` (a `crash` entry that
+    `check` matches, and that goes stale, failing `check`, once the pin
+    moves past the fix; decision D49), or move the pin (D21)? PostgreSQL
+    19.0 has the same crash: REL_19_0's `exprLocation` has no stack check
+    either, and its oracle and a server built from it fail at about the same
+    depths as 18's (`known-differences/pg19.tsv`).
 15. **libpg_query behaviour that turso relies on.** turso's ten `scan`
    sites need none of libpg_query's scanner patches (decision D61). They
    drop patch 04's comment tokens, or are misled by them: three read a
