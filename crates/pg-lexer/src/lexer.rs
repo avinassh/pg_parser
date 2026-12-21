@@ -14,11 +14,11 @@
 
 use crate::classes::{is_ident_start, is_op_char, is_self};
 use crate::config::LexConfig;
-use crate::diag::{PgError, PgResult, input_too_long, scanner_yyerror};
+use crate::diag::{PgError, PgResult, input_too_long, literal_too_long, scanner_yyerror};
 use crate::site::Site;
 use crate::strings::Quote;
 use crate::token::{Sink, StrSpan, Token, TokenValue};
-use crate::{MAX_INPUT_LEN, TokenSource};
+use crate::{MAX_INPUT_LEN, MAX_LITERAL_LEN, TokenSource};
 use pg_grammar_tables::TokenCode;
 use pg_grammar_tables::pg18::tok;
 
@@ -233,7 +233,9 @@ impl TokenSource for Lexer<'_> {
 /// A literal's value as `addlit`/`addlitchar` build it (scan.l L1310-L1343):
 /// a span of the source while the value is a verbatim copy of it, else
 /// bytes appended to `sink.buf`. Values that PostgreSQL would copy
-/// unchanged cost no allocation.
+/// unchanged cost no allocation. Like `literalbuf`, it holds at most
+/// [`MAX_LITERAL_LEN`] bytes: adding past that fails with
+/// [`literal_too_long`], wherever the literal is.
 pub(crate) struct Literal {
     /// Start of the value: in the source while `in_buf` is false, else in
     /// the side buffer.
@@ -254,35 +256,66 @@ impl Literal {
 
     /// `addlit` of `src[from..to]`.
     #[inline]
-    pub(crate) fn add_src(&mut self, src: &[u8], from: usize, to: usize, buf: &mut Vec<u8>) {
+    pub(crate) fn add_src(
+        &mut self,
+        src: &[u8],
+        from: usize,
+        to: usize,
+        buf: &mut Vec<u8>,
+    ) -> PgResult<()> {
+        self.grow(to - from)?;
         if !self.in_buf {
             if self.len == 0 {
                 self.start = from;
             }
             if self.start + self.len == from {
                 self.len += to - from;
-                return;
+                return Ok(());
             }
             self.spill(src, buf);
         }
         buf.extend_from_slice(&src[from..to]);
         self.len += to - from;
+        Ok(())
     }
 
     /// `addlitchar(b)`.
     #[inline]
-    pub(crate) fn add_byte(&mut self, src: &[u8], b: u8, buf: &mut Vec<u8>) {
+    pub(crate) fn add_byte(&mut self, src: &[u8], b: u8, buf: &mut Vec<u8>) -> PgResult<()> {
+        self.grow(1)?;
         self.spill(src, buf);
         buf.push(b);
         self.len += 1;
+        Ok(())
     }
 
-    /// Append the UTF-8 encoding of `c` (`addunicode`'s `addlit`).
-    pub(crate) fn add_utf8(&mut self, src: &[u8], c: u32, buf: &mut Vec<u8>) {
+    /// Append the UTF-8 encoding of `c` (`addunicode`'s `addlit` of
+    /// `pg_mblen` bytes).
+    pub(crate) fn add_utf8(&mut self, src: &[u8], c: u32, buf: &mut Vec<u8>) -> PgResult<()> {
+        // As many bytes as `push_utf8` writes, for any `c`.
+        let n = match c {
+            0..=0x7F => 1,
+            0x80..=0x7FF => 2,
+            0x800..=0xFFFF => 3,
+            _ => 4,
+        };
+        self.grow(n)?;
         self.spill(src, buf);
-        let before = buf.len();
         crate::encoding::push_utf8(c, buf);
-        self.len += buf.len() - before;
+        self.len += n;
+        Ok(())
+    }
+
+    /// Room for `n` more bytes of value. `addlit` and `addlitchar` grow
+    /// `literalbuf` to a power of two larger than the value (scan.l
+    /// L1310-L1338), and a value of 2^29 bytes would need 2^30, which
+    /// `repalloc` refuses: [`crate::diag::literal_too_long`].
+    #[inline]
+    fn grow(&self, n: usize) -> PgResult<()> {
+        if n > MAX_LITERAL_LEN - self.len {
+            return Err(Box::new(literal_too_long()));
+        }
+        Ok(())
     }
 
     /// Move the value into the side buffer, if it is not there yet.
@@ -319,5 +352,43 @@ impl Literal {
         } else {
             StrSpan::Source { start, len }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diag::errcodes::ERRCODE_INTERNAL_ERROR;
+    use crate::site::mcxt_c;
+
+    /// A value of `MAX_LITERAL_LEN` bytes fits, and adding one more byte
+    /// fails, whichever way it is added. A span grows without reading the
+    /// source, so the test needs no 512 MiB input; the oracle's own
+    /// thresholds are in [`literal_too_long`]'s docs.
+    #[test]
+    fn a_literal_holds_at_most_max_literal_len_bytes() {
+        let mut buf = Vec::new();
+        let mut lit = Literal::new(0);
+        lit.add_src(&[], 0, MAX_LITERAL_LEN - 3, &mut buf).unwrap();
+        // U+1F600 takes 4 bytes, one more than is left.
+        let err = lit.add_utf8(&[], 0x1F600, &mut buf).unwrap_err();
+        assert_eq!(*err, literal_too_long());
+        lit.add_src(&[], MAX_LITERAL_LEN - 3, MAX_LITERAL_LEN, &mut buf)
+            .unwrap();
+        assert_eq!(lit.len(), MAX_LITERAL_LEN);
+        let errors = [
+            lit.add_src(&[], MAX_LITERAL_LEN, MAX_LITERAL_LEN + 1, &mut buf),
+            lit.add_byte(&[], b'x', &mut buf),
+            lit.add_utf8(&[], u32::from('x'), &mut buf),
+        ];
+        for err in errors {
+            let err = err.unwrap_err();
+            assert_eq!(err.sqlstate, ERRCODE_INTERNAL_ERROR);
+            assert_eq!(err.message, "invalid memory alloc request size 1073741824");
+            assert_eq!(err.position, None);
+            assert_eq!(err.site, mcxt_c::L1180);
+        }
+        assert_eq!(lit.len(), MAX_LITERAL_LEN);
+        assert!(buf.is_empty());
     }
 }

@@ -2,8 +2,9 @@
 //!
 //! scan.l L272-L292 (definitions), L744-L786 (rules).
 
+use crate::MAX_LITERAL_LEN;
 use crate::classes::{is_dolq_cont, is_dolq_start};
-use crate::diag::PgResult;
+use crate::diag::{PgResult, literal_too_long};
 use crate::lexer::Lexer;
 use crate::site::scan_l;
 use crate::token::{StrSpan, Token, TokenValue};
@@ -28,6 +29,11 @@ impl Lexer<'_> {
     /// * `<<EOF>>` in `xdolq`: `yyerror("unterminated dollar-quoted
     ///   string")`, at the opening delimiter and quoting the rest of the
     ///   input.
+    /// * Every rule but the closing delimiter's adds its text to the
+    ///   value (`addlit`, `addlitchar`), so a body of more than
+    ///   [`MAX_LITERAL_LEN`] bytes fails with
+    ///   [`literal_too_long`](crate::diag::literal_too_long) before the
+    ///   end is reached, or EOF is.
     ///
     /// Those rules look at every `$` of the body as a possible delimiter
     /// (none is ever inside a tag), and the delimiter starting at a `$`
@@ -60,6 +66,9 @@ impl Lexer<'_> {
                 .get(pos..)
                 .and_then(|rest| rest.iter().position(|&b| b == b'$'))
             else {
+                if s.len() - body_start > MAX_LITERAL_LEN {
+                    return Err(Box::new(literal_too_long()));
+                }
                 return Err(self.yyerror(
                     scan_l::L787,
                     "unterminated dollar-quoted string",
@@ -73,6 +82,9 @@ impl Lexer<'_> {
             }
             pos += 1;
         };
+        if body_end - body_start > MAX_LITERAL_LEN {
+            return Err(Box::new(literal_too_long()));
+        }
         let value = StrSpan::Source {
             start: body_start as u32,
             len: (body_end - body_start) as u32,

@@ -93,6 +93,8 @@ impl Lexer<'_> {
     ///   xe, xus), "unterminated bit string literal" (xb), "unterminated
     ///   hexadecimal string literal" (xh); "at or near" runs from the
     ///   literal start to end of input (`'abc` gives `at or near "'abc"`).
+    /// * A value that reaches 2^29 bytes fails as it grows
+    ///   ([`crate::diag::literal_too_long`]), before EOF is seen.
     pub(crate) fn lex_quoted(
         &mut self,
         start: usize,
@@ -104,8 +106,8 @@ impl Lexer<'_> {
         let mut lit = Literal::new(body_start);
         // startlit(), and the marker byte xb and xh begin with.
         match quote {
-            Quote::Bit => lit.add_byte(s, b'b', sink.buf),
-            Quote::Hex => lit.add_byte(s, b'x', sink.buf),
+            Quote::Bit => lit.add_byte(s, b'b', sink.buf)?,
+            Quote::Hex => lit.add_byte(s, b'x', sink.buf)?,
             _ => {}
         }
         let extended = matches!(quote, Quote::Extended { .. });
@@ -133,7 +135,7 @@ impl Lexer<'_> {
                 Some(b'\'') => {
                     // {xqdouble} is longer than {quote}.
                     if doubling && s.get(pos + 1) == Some(&b'\'') {
-                        lit.add_byte(s, b'\'', sink.buf);
+                        lit.add_byte(s, b'\'', sink.buf)?;
                         pos += 2;
                         continue;
                     }
@@ -157,7 +159,7 @@ impl Lexer<'_> {
                     {
                         end += 1;
                     }
-                    lit.add_src(s, pos, end, sink.buf);
+                    lit.add_src(s, pos, end, sink.buf)?;
                     pos = end;
                 }
             }
@@ -249,7 +251,7 @@ impl Lexer<'_> {
         let s = self.bytes();
         let Some(&c) = s.get(pos + 1) else {
             // "This is only needed for \ just before EOF"
-            lit.add_byte(s, b'\\', sink.buf);
+            lit.add_byte(s, b'\\', sink.buf)?;
             return Ok(pos + 1);
         };
         match c {
@@ -270,7 +272,7 @@ impl Lexer<'_> {
                 };
                 let value = hex_value(s, pos + 2, len).unwrap_or(0);
                 self.check_escape_warning(start, esc, sink);
-                add_escaped_byte(s, value as u8, lit, esc, sink);
+                add_escaped_byte(s, value as u8, lit, esc, sink)?;
                 Ok(pos + 2 + len)
             }
             b'0'..=b'7' => {
@@ -282,7 +284,7 @@ impl Lexer<'_> {
                 }
                 self.check_escape_warning(start, esc, sink);
                 // `unsigned char c = strtoul(...)` keeps the low 8 bits.
-                add_escaped_byte(s, value as u8, lit, esc, sink);
+                add_escaped_byte(s, value as u8, lit, esc, sink)?;
                 Ok(end)
             }
             _ => {
@@ -304,7 +306,7 @@ impl Lexer<'_> {
                     return Err(Box::new(err));
                 }
                 self.check_string_escape_warning(c, start, esc, sink);
-                add_escaped_byte(s, unescape_single_char(c), lit, esc, sink);
+                add_escaped_byte(s, unescape_single_char(c), lit, esc, sink)?;
                 Ok(pos + 2)
             }
         }
@@ -335,7 +337,7 @@ impl Lexer<'_> {
             if !is_valid_codepoint(c) {
                 return Err(self.yyerror(scan_l::L1385, "invalid Unicode escape value", pos, end));
             }
-            lit.add_utf8(s, c, sink.buf);
+            lit.add_utf8(s, c, sink.buf)?;
             return Ok(end);
         }
         // BEGIN(xeu): the only way on is the second half.
@@ -361,7 +363,7 @@ impl Lexer<'_> {
                         end2,
                     ));
                 }
-                lit.add_utf8(s, surrogate_pair_to_codepoint(c, c2), sink.buf);
+                lit.add_utf8(s, surrogate_pair_to_codepoint(c, c2), sink.buf)?;
                 Ok(end2)
             }
             // <xeu>. | <xeu>\n | <xeu><<EOF>>: one byte, or the end. The
@@ -459,11 +461,18 @@ fn xeunicodefail(pos: usize) -> crate::diag::PgError {
 
 /// `addlitchar` of a byte an escape produced, noting `saw_non_ascii` for a
 /// NUL or high-bit byte (scan.l L726-L736, and `unescape_single_char`).
-fn add_escaped_byte(s: &[u8], b: u8, lit: &mut Literal, esc: &mut Escapes, sink: &mut Sink<'_>) {
-    lit.add_byte(s, b, sink.buf);
+fn add_escaped_byte(
+    s: &[u8],
+    b: u8,
+    lit: &mut Literal,
+    esc: &mut Escapes,
+    sink: &mut Sink<'_>,
+) -> PgResult<()> {
+    lit.add_byte(s, b, sink.buf)?;
     if b == 0 || b >= 0x80 {
         esc.saw_non_ascii = true;
     }
+    Ok(())
 }
 
 /// `unescape_single_char` (scan.l L1397-L1421): `b f n r t v` map to their

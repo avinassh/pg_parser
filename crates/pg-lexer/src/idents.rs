@@ -88,7 +88,7 @@ impl Lexer<'_> {
                 }
                 // {xddouble} is longer than {xdstop}.
                 Some(b'"') if s.get(pos + 1) == Some(&b'"') => {
-                    lit.add_byte(s, b'"', sink.buf);
+                    lit.add_byte(s, b'"', sink.buf)?;
                     pos += 2;
                 }
                 Some(b'"') => {
@@ -100,7 +100,7 @@ impl Lexer<'_> {
                     while s.get(end).is_some_and(|&b| b != b'"') {
                         end += 1;
                     }
-                    lit.add_src(s, pos, end, sink.buf);
+                    lit.add_src(s, pos, end, sink.buf)?;
                     pos = end;
                 }
             }
