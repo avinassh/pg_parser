@@ -156,6 +156,17 @@ impl ListPool {
         self.push_header(start, items.len(), items.len())
     }
 
+    // TODO(M4): PostgreSQL's lists stop at 2^26 cells. `enlarge_list`
+    // (list.c L155-L229) grows the cell array to a power of two, so the
+    // (2^26 + 1)th cell of an `lappend`, `lcons` or `list_concat` asks
+    // for 2^30 bytes, and mcxt.c raises XX000 "invalid memory alloc
+    // request size 1073741824", no cursor (`pg_lexer::site::mcxt_c::L1180`).
+    // Confirmed with the oracle's `raw_parser`: `SELECT 1::int` followed
+    // by 2^26 + 1 `[]` fails so (`opt_array_bounds`), with 2^26 it
+    // parses, and this pool accepts both. `new_list` (L91-L145, for
+    // `list_copy` and `list_concat` onto NIL) fails from 2^26 - 2 cells
+    // (UNVERIFIED). Porting it means these functions return `PgResult`
+    // and the action translator and the hand ports pass the error on.
     /// `lappend(list, x)`: `NIL` makes a new list; otherwise append in place
     /// and return the same id. `x` may be NULL (`None`).
     pub fn lappend(&mut self, list: ListId, item: Option<NodeId>) -> ListId {

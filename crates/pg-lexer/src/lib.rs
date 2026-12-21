@@ -33,6 +33,7 @@
 //! | [`scan()`], [`Scan`], [`ScanFailure`], [`Token::keyword`], [`Token::keyword_category`]: a whole input's tokens with their text and keyword category, for turso's `scan` sites (libpg_query's `pg_query_scan`) | M6 | done, unit-tested; pg-parser's `tests/turso_scan.rs` ports turso's ten sites and, with the `oracle` feature, compares each scan with `core_yylex` |
 //! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25) | M2 | done, unit-tested |
 //! | The literal limit: a value of 2^29 bytes fails as `literalbuf`'s growth does ([`MAX_LITERAL_LEN`], `diag::literal_too_long`) | M4 | done, unit-tested; the oracle's thresholds checked by hand (too big for the suite) |
+//! | A message too long for elog.c to format, from an input within about 100 bytes of [`MAX_INPUT_LEN`] | M4 | not done: the TODO at `diag::scanner_yyerror`, UNVERIFIED |
 //! | Encoding ([`encoding`]): `utf8_mblen`, `char_count`, `invalid_byte_sequence`, `verify_literal`, `mbcliplen`, `is_valid_codepoint`, `push_utf8` | M2 | done, unit-tested |
 //! | [`diag::errcodes`]: every SQLSTATE of errcodes.txt, as `ERRCODE_*` constants that `cargo xtask gen-errors` generates | M4 | done; equal to the `errcodes.h` of the oracle's build |
 //! | [`site`]: the error sites of gram.y, scan.l, parser.c and the helpers whose errors the port raises, as constants `cargo xtask gen-errors` generates; every [`PgError`] and [`Notice`] carries its [`Site`] | M4 | done; `pg-difftest coverage` compares each site hit with the oracle's |
