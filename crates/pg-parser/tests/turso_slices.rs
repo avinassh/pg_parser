@@ -1,7 +1,8 @@
 //! turso's three uses of pg_query.rs's `deparse`, done by slicing the
-//! source instead (open questions 12 and 13 in `AGENT.md`). turso turns a
-//! part of a parsed statement back into SQL in three places
-//! (tursodatabase/turso at `fec4b648`, the same at `1fcf62e9`):
+//! source instead (decision D54, which answers open questions 12 and 13
+//! in `AGENT.md`). turso turns a part of a parsed statement back into SQL
+//! in three places (tursodatabase/turso at `fec4b648`, the same at
+//! `1fcf62e9`):
 //!
 //! | What | turso | Its text here |
 //! |---|---|---|
@@ -340,9 +341,9 @@ fn without_qualifiers(
 #[test]
 fn a_policy_condition_is_the_text_in_its_parentheses() {
     for (sql, conditions) in [
-        // The four conditions that turso's conformance tests show as
-        // written (row-security/catalog.sqltest L140-L195), with the text
-        // they expect.
+        // The four policies (five conditions) that turso's conformance
+        // tests show as written (row-security/catalog.sqltest L140-L195),
+        // with the text they expect.
         (
             "CREATE POLICY p1 ON pp_docs_10 USING (owner LIKE 'a%' AND v IN ('a', 'b'))",
             &["owner LIKE 'a%' AND v IN ('a', 'b')"][..],

@@ -3,7 +3,7 @@
 //! the synthetic `Undefined` of an enum that has no enumerator with value
 //! 0), and each discriminant is the C value. The view hands these enums to
 //! turso, so a value that drifted from C's would be a silent difference
-//! from PostgreSQL (`src/view.rs`, "Enums").
+//! from PostgreSQL (`src/view.rs`, "Enums"; decision D53).
 //!
 //! The names come from a plain reading of the enum blocks; the values from
 //! `cc`, which compiles a program printing each enumerator against the
