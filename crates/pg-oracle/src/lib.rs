@@ -47,7 +47,8 @@
 //! nothing: each statement runs in a memory context that is reset after
 //! it, as a backend resets `MessageContext` once per query.
 //! [`on_oracle_thread`] lets a benchmark time Rust code on the same thread
-//! (`pg-difftest bench`).
+//! (`pg-difftest bench`). [`bench_memory`] runs `raw_parser` the same way,
+//! untimed, and counts what each statement asks of its memory context.
 //!
 //! ## One thread, a known stack, and subprocesses (decision D22)
 //!
@@ -78,6 +79,7 @@
 //! | [`parse`], [`lex`], [`recognize`], [`pin`], [`max_stack_depth_kb`] | M1 | done |
 //! | [`parse_error_bytes`]: an error's texts before [`Message`] decodes them, for the one that is not UTF-8 | M4 | done |
 //! | [`bench`](fn@bench) (`raw_parser`, `core_yylex`, `base_yylex` and the action-free automaton timed inside C), [`on_oracle_thread`] | M5 | done; `pg-difftest bench` uses them (`tests/bench.rs`) |
+//! | [`bench_memory`]: what each statement asks of `raw_parser`'s memory context, untimed | M5 | done; `pg-difftest bench` built with `count-allocations` reports it (`tests/bench.rs`) |
 //! | `tests/` | M1 | done: soft errors; the thread and stack contract (`contract.rs`); depth limits (`depth.rs`); messages and their order (`messages.rs`); both scanner entry points and the scanner behaviours that `pg-lexer`'s golden files now hold, notices and settings included (`lex.rs`) |
 //!
 //! `pg-difftest golden` checks the golden files of `pg-lexer` and
@@ -420,6 +422,47 @@ pub fn bench(batch: &BenchBatch, target: BenchTarget) -> Result<BenchRun, Box<Be
     }
     #[cfg(not(feature = "oracle"))]
     no_oracle("", (batch, target), Gucs::default())
+}
+
+/// What one statement asked of its memory context, from [`bench_memory`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StmtMemory {
+    /// Calls that reach the context's alloc method: `palloc`, `palloc0`,
+    /// `palloc_extended`, `MemoryContextAlloc` and the like. `repalloc`
+    /// and `pfree` reach AllocSet through the chunk's header, not the
+    /// context, and are not counted.
+    pub palloc_calls: u64,
+    /// The sizes those calls asked for, before AllocSet rounds them up and
+    /// adds its chunk header.
+    pub palloc_bytes: u64,
+    /// Blocks the context holds after the statement beyond those it held
+    /// empty: the blocks AllocSet `malloc`'d for the statement and kept. A
+    /// block freed during the statement (a large chunk's) is not seen.
+    pub blocks: u64,
+    /// Those blocks' bytes (`MemoryContextMemConsumed`'s `totalspace`,
+    /// less the empty context's).
+    pub block_bytes: u64,
+}
+
+/// Runs `raw_parser` over every statement of `batch` as
+/// [`BenchTarget::RawParser`] does, in the same kind of memory context,
+/// reset after each statement, but untimed, and reports what each
+/// statement asked of the context ([`StmtMemory`]). The context's alloc
+/// method is wrapped to count, which is why this is not timed. An ERROR
+/// ends the loop.
+pub fn bench_memory(batch: &BenchBatch) -> Result<Vec<StmtMemory>, Box<BenchError>> {
+    #[cfg(feature = "oracle")]
+    {
+        let batch = batch.clone();
+        worker::run(move || ffi::bench_memory(&batch.data.texts, &batch.data.gucs)).map_err(
+            |failed| {
+                let (statement, error) = *failed;
+                Box::new(BenchError { statement, error })
+            },
+        )
+    }
+    #[cfg(not(feature = "oracle"))]
+    no_oracle("", batch, Gucs::default())
 }
 
 /// Runs `f` on the oracle thread and returns what it returns; a panic in

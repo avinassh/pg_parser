@@ -173,6 +173,37 @@ typedef struct PgoBenchResult
 void		pgo_bench(int target, const char *texts, size_t len, size_t n,
 					  const PgoGucs *gucs, PgoBenchResult *out);
 
+/*
+ * Memory, for `pg-difftest bench` built with its count-allocations
+ * feature: raw_parser over a batch as PGO_BENCH_RAW_PARSER runs it, in
+ * the same kind of context, reset after each statement, untimed. For each
+ * statement:
+ *
+ *  palloc_calls, palloc_bytes: the calls that reach the context's alloc
+ *    method (palloc, palloc0, palloc_extended, MemoryContextAlloc and the
+ *    like), and the sizes they ask for. repalloc and pfree reach AllocSet
+ *    through the chunk's header, not the context, and are not counted;
+ *  blocks, block_bytes: the blocks the context holds after the statement,
+ *    beyond those it held empty (MemoryContextMemConsumed's nblocks and
+ *    totalspace, less the empty context's), so the blocks AllocSet
+ *    malloc'd for the statement and still holds. A block freed during
+ *    the statement, a large chunk's, is not seen.
+ *
+ * stmt_out has n elements. out's checksum and error are pgo_bench's for
+ * PGO_BENCH_RAW_PARSER; elapsed_ns is 0.
+ */
+typedef struct PgoStmtMemory
+{
+	uint64_t	palloc_calls;
+	uint64_t	palloc_bytes;
+	uint64_t	blocks;
+	uint64_t	block_bytes;
+} PgoStmtMemory;
+
+void		pgo_bench_memory(const char *texts, size_t len, size_t n,
+							 const PgoGucs *gucs, PgoStmtMemory *stmt_out,
+							 PgoBenchResult *out);
+
 /* "<tag> <commit>" of the PostgreSQL this library was built from. */
 const char *pgo_pin(void);
 
