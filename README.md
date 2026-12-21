@@ -23,8 +23,7 @@ project replaces that path with safe Rust and no FFI.
 > every error site of PostgreSQL's parser that SQL can reach gives
 > PostgreSQL's error (M4), as do its allocation limits. A port of turso's
 > frontend to it, behind a feature of turso's, awaits turso's review
-> (M6). What is left is the license and that review (M6); the remaining
-> work is marked `TODO(Mx)`.
+> (M6). What is left is that review; AGENT.md lists the optional work.
 > **Start with [AGENT.md](AGENT.md)** if you are going to work on it,
 > whether you are a person or a coding agent.
 
@@ -157,6 +156,7 @@ Some later steps need more tools:
 | `xtask` | `cargo xtask ...`: code generators, freshness check, vendoring, `bump-pin` and `add-major` |
 | `fuzz` | cargo-fuzz targets (nightly; outside the workspace) |
 | `vendor/postgres` | The subset of PostgreSQL sources the generators and ports read, at the pinned commit |
+| `LICENSE`, `NOTICE.md` | The MIT License, and which parts come from PostgreSQL, under its license (decision D86) |
 | `pins.tsv` | The pinned release of each PostgreSQL major: `pg18` is `REL_18_7` (`f5c41f6681c9`), `pg19` is `REL_19_0` (`5c839a2a08b9`) |
 | `spike` | Frozen prototype code from the design research (reference only, not built) |
 | `docs` | Design, decision log, research notes |
@@ -171,7 +171,7 @@ Some later steps need more tools:
 | M3 | Actions and trees, one statement class at a time | L2 and L3 byte equality per class | done: the actions (decision D42): `cargo xtask gen-actions` translates 2,273 of the 2,279 actions of gram.y and 6 are ported by hand; `pg-difftest check` finds `Parser::parse`'s trees (L2), statement spans (L3), errors and notices equal to PostgreSQL's in every statement class on all 527,404 statements it reads (the golden inputs, the regression corpus, the sentences derived from the automaton and 1,976 corpus statements with one keyword swapped; D46-D49), with the node types (D28), walkers (D29), runtime helpers (D34) and node-text writer (D35); `pg-difftest coverage` shows that 3,430 of gram.y's 3,434 rules are reduced (D50); a two-hour cargo-fuzz run of the `parse` target on nightly under AddressSanitizer (12.5 million inputs) found nothing; the `diff` fuzz target, with the oracle in a worker process (D60), found no difference in two hours of nightly AddressSanitizer fuzzing before M5 (13 million inputs) or in 20 minutes after it (1.1 million) |
 | M4 | Errors from every `ereport` site in gram.y, scan.l and parser.c | L1 equality including detail and hint | done (decisions D62-D67, D79-D81): `pg-difftest check` fails on an L1 difference and finds none on 529,763 statements, 23,524 of them rejected by both sides; the SQLSTATEs are generated from errcodes.txt; every error and notice names the call of PostgreSQL's C that raises it, and `pg-difftest coverage` hits, with PostgreSQL's message and site, every error site of gram.y, scan.l and parser.c that SQL can reach (128 of 134; D67 says why the other 6 cannot be reached) and sees every keyword in every position of its category (2,290 pairs); `pg-difftest server-check` finds the oracle's errors, cursors, details, hints and notices equal to those of a server built from the same commit on all 525,823 inputs it compares (D22, D56); PostgreSQL's allocation limits, which only statements of 134 MB to 1 GiB reach, fail as its own do: 2^26 cells per list (D79) and texts too long for elog.c to build (D80), each confirmed with the oracle on both sides, in runs by hand (`tests/limits.rs`, D81) |
 | M5 | Performance | No slower than PostgreSQL's `raw_parser` in the same run | done (decisions D57-D59, D82-D85): `pg-difftest bench` runs our parser and `raw_parser` in one process, PostgreSQL's side timed inside C, over the regression corpus; a reused `Parser` takes 0.85-0.93 of `raw_parser`'s time, a new `Parser` per statement 1.01-1.05, and the lexer and filter 0.62-0.71 of flex's; the report also gives the ratios by statement class, by size and on deep expressions, and allocation counts, ours and PostgreSQL's |
-| M6 | turso integration through a borrowed `NodeRef` view | turso's test suites pass | turso's port is written, behind its `pg_parser` feature, as a patch series on turso's head (D76-D78): turso's `turso_pg_parser` reads trees through the view (`pg_ast::view`, D51-D55), statements and tokens through `ParseOutput::statements` and `pg_lexer::scan` (D61), and cuts from the source the three texts it deparsed (D54); its crate tests, integration tests and conformance corpora pass with the feature on and off, except two conformance gap tests that record pg_query.rs's protobuf depth limit; a tree deeper than 100 levels is refused before turso's recursive translator sees it. Left: the license, and turso's review of the port |
+| M6 | turso integration through a borrowed `NodeRef` view | turso's test suites pass | turso's port is written, behind its `pg_parser` feature, as a patch series on turso's head (D76-D78): turso's `turso_pg_parser` reads trees through the view (`pg_ast::view`, D51-D55), statements and tokens through `ParseOutput::statements` and `pg_lexer::scan` (D61), and cuts from the source the three texts it deparsed (D54); its crate tests, integration tests and conformance corpora pass with the feature on and off, except two conformance gap tests that record pg_query.rs's protobuf depth limit; a tree deeper than 100 levels is refused before turso's recursive translator sees it; the code is under the MIT License, and what comes from PostgreSQL keeps PostgreSQL's notice (D86). Left: turso's review of the port |
 | M7 | PostgreSQL 19 | Adding a major version works end to end | done (decisions D68-D75): `cargo xtask add-major --pg 19 REL_19_0` pins, vendors and regenerates a major in one command, and `bump-pin` moves a major to another release; PostgreSQL 19 builds behind the `pg19` feature, and every check finds no difference from a PostgreSQL 19 oracle: `check` on 541,911 statements, `server-check` on 537,927 inputs, `lexcheck` on 4.1 million, the automaton's sentences, and `coverage` (3,475 of 3,476 rules, 131 of 146 sites); an hour of each fuzz target built for 19, on nightly under AddressSanitizer, found nothing (21.0, 4.1 and 4.9 million inputs to `lex`, `parse` and `diff`); PostgreSQL 18's build and outputs are unchanged |
 
 The skeleton itself (layout, interfaces, stubs, acceptance tests, vendored
@@ -192,7 +192,9 @@ sources, golden files) is done.
 
 ## License
 
-Not chosen yet (TODO(M6), with the turso maintainers; turso itself is MIT).
-The files under `vendor/postgres` are PostgreSQL source code under the
-PostgreSQL License (`vendor/postgres/pg18/COPYRIGHT`,
-`vendor/postgres/pg19/COPYRIGHT`).
+MIT ([LICENSE](LICENSE)), copyright Avinash Sajjanshetty. Much of the code
+comes from PostgreSQL: it is generated from PostgreSQL's files or
+translated from its C. Those parts keep PostgreSQL's copyright notice, under
+the PostgreSQL License, and [NOTICE.md](NOTICE.md) says which they are. The
+files under `vendor/postgres` are PostgreSQL's own, and
+`vendor/postgres/pg18/COPYRIGHT` holds that license's text (decision D86).

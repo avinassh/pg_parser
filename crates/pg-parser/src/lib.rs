@@ -53,8 +53,8 @@
 //! * **M5** performance: no slower than `raw_parser` (done).
 //! * **M6** turso integration: the view and what turso reads besides the
 //!   tree are done, and turso's port is written behind its `pg_parser`
-//!   feature (decisions D76-D78). Left: the license, and turso's review
-//!   of the port.
+//!   feature (decisions D76-D78). The license is MIT (D86). Left:
+//!   turso's review of the port.
 //! * **M7** PostgreSQL 19 behind the `pg19` feature, and `cargo xtask
 //!   bump-pin` (done; decisions D68-D75).
 //!

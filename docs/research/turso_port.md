@@ -364,7 +364,9 @@ about the same on both paths.
 
 ## 7. What is left
 
-- **The license** of this repository's crates (open question 11).
+- **turso's `NOTICE.md`** names the crates, under the MIT License and,
+  for what comes from PostgreSQL, PostgreSQL's (decision D86), when the
+  series moves past `21d3006`.
 - **turso's review** of the port, and the choice of when turso parses
   with this parser by default. Until it removes pg_query, a change to
   code that reads trees is made in both copies.
