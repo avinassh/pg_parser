@@ -756,8 +756,12 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   `coverage` (3,475 of 3,476 rules, 131 of 142 sites, every keyword
   pair). PostgreSQL 19.0 still has 18.7's crash in `exprLocation` (open
   question 14), recorded as its known difference. PostgreSQL 18's build
-  and outputs are unchanged. `docs/research/pg19_port.md` records what 19
-  changed in each layer and what it cost.
+  and outputs are unchanged. Built for 19, each fuzz target ran for an
+  hour on nightly under AddressSanitizer with the SQL dictionary, from
+  the corpora of 18's runs, and found nothing: 21.0 million inputs to
+  `lex`, 4.1 million to `parse`, and 4.9 million to `diff`, with no
+  difference from 19's oracle. `docs/research/pg19_port.md` records what
+  19 changed in each layer and what it cost.
 
 ### Tasks that can start now
 
@@ -767,7 +771,6 @@ These need nothing that is unbuilt:
 |---|---|---|---|
 | PostgreSQL's limit of 2^26 cells per list (D67) | M4 | `pg-ast/src/list.rs`, the action translator (`xtask/src/gen_actions/emit.rs`), the hand ports in `pg-parser/src/actions/hand/` | the oracle's error for `SELECT 1::int` and 2^26 + 1 `[]`, and its acceptance of 2^26, in a run by hand (about 2 GiB) |
 | Ratios per statement class and allocation counts in `bench`'s report (design.md), and fewer allocations for a new `Parser` (D59) | M5 (optional) | `pg-difftest/src/bench.rs`, `pg-parser/src/lib.rs` | `pg-difftest bench`'s report, run as under [Commands](#commands) |
-| A long fuzz run of a pg19 build (D75) | M7 (optional) | none: `fuzz/` builds either major | no finding in an hour or more under AddressSanitizer, as the long runs of the `lex`, `parse` and `diff` targets were done |
 
 Several of these can run in parallel; they touch different files.
 
@@ -786,7 +789,7 @@ on 2026-12-21. To recount, run the `grep` commands under
 | M4 | 2 | 0 | 0 | the gate is met: `pg-difftest server-check` (D22, D56), `check` failing on L1 (D62), `cargo xtask gen-errors` with the SQLSTATE table (D63) and the table of error sites that every error and notice names (D65), error text that is not UTF-8 (D64), the parser's side of the notice order (open question 2), `pg-difftest coverage`'s counters for error sites and for keywords in each category position with the `keywords` input set (D65, D66), the inputs that reach every reachable site, `inputs/modes.txt` among them, and the literal limit (D67); left: PostgreSQL's limit of 2^26 cells per list (`pg-ast/src/list.rs`) and messages too long for elog.c to format (`pg-lexer/src/diag.rs`, UNVERIFIED) (D67) |
 | M5 | 0 | 0 | 0 | done: `pg-difftest bench`, `pg_oracle::bench`, the CI workflow that runs it on demand, and the changes that put a reused `Parser` at 0.85-0.93 of `raw_parser`'s time (D57-D59) |
 | M6 | 1 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55), the deparse question (`turso_slices.rs`, D54), what turso reads besides the tree (`ParseOutput::statements`, `View<RawStmt>::text` and `pg_lexer::scan`, with turso's ten `scan` sites ported in `turso_scan.rs`; D61) and turso's port behind its `pg_parser` feature, with `Ast: Clone` and a depth limit of 100 (D76-D78; `docs/research/turso_port.md`); left: the license in `Cargo.toml`, and turso's review of the port |
-| M7 | 0 | 0 | 0 | done: `cargo xtask bump-pin` and `add-major` (D71), PostgreSQL 19 behind the `pg19` feature (D68-D70, D72-D75), its golden files, corpus, baseline, coverage record and known difference |
+| M7 | 0 | 0 | 0 | done: `cargo xtask bump-pin` and `add-major` (D71), PostgreSQL 19 behind the `pg19` feature (D68-D70, D72-D75), its golden files, corpus, baseline, coverage record and known difference, and an hour of each fuzz target built for it |
 
 What each milestone has to show, from `docs/design.md`:
 
