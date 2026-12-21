@@ -12,7 +12,7 @@ For PostgreSQL 19 at `REL_19_0`:
   multipliers 257 and 8191, a table of 999 entries.
 - `errcodes.rs`: the same 269 error codes as PostgreSQL 18, in the same
   order.
-- `sites.rs`: 142 error sites (PostgreSQL 18: 141): gram.y 100 (95),
+- `sites.rs`: 146 error sites (PostgreSQL 18: 145): gram.y 100 (95),
   scan.l 29 (33) and parser.c 6 (6), and the same helpers of other files.
   scan.l lost the `U&'...'` refusal and the three nonstandard-escape
   WARNINGs with `standard_conforming_strings`; gram.y gained three
