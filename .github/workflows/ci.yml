@@ -2,6 +2,12 @@
 # plus a build with the oldest supported Rust, the generated files'
 # freshness, the comparisons with the oracle and a minute of fuzzing per
 # target. The bench runs on demand instead (bench.yml).
+#
+# Every job that builds the crates runs once per PostgreSQL major, a row
+# of its matrix each: the default feature, PostgreSQL 18, then each other
+# major alone (decision D68). A new major is one row more. fmt needs no
+# row, check-fresh regenerates every major of pins.tsv, and fuzz runs the
+# default major only (decision D75).
 name: CI
 
 on:
@@ -25,39 +31,75 @@ jobs:
       - run: cargo fmt --all --check
 
   clippy:
+    name: clippy (${{ matrix.major }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            features: ""
+          - major: pg19
+            features: "--no-default-features --features pg19"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets ${{ matrix.features }} -- -D warnings
 
   test:
+    name: test (${{ matrix.major }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            features: ""
+          - major: pg19
+            features: "--no-default-features --features pg19"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --workspace
+      - run: cargo test --workspace ${{ matrix.features }}
 
   doc:
+    name: doc (${{ matrix.major }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            features: ""
+          - major: pg19
+            features: "--no-default-features --features pg19"
     env:
       RUSTDOCFLAGS: -D warnings
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo doc --workspace --no-deps
+      - run: cargo doc --workspace --no-deps ${{ matrix.features }}
 
   msrv:
     # Keep in step with `rust-version` in the root Cargo.toml.
+    name: msrv (${{ matrix.major }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            features: ""
+          - major: pg19
+            features: "--no-default-features --features pg19"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: "1.85"
-      - run: cargo check --workspace --all-targets
+      - run: cargo check --workspace --all-targets ${{ matrix.features }}
 
   check-fresh:
     # Regenerate every generated file and fail on any difference; compare the
@@ -65,6 +107,8 @@ jobs:
     # C parser on the same token streams (that test also needs cc). Ubuntu
     # 24.04's bison package is 3.8.2, the only version the generators accept
     # (D1). Elsewhere these tests skip when Bison is missing; here they fail.
+    # check-fresh regenerates every major of pins.tsv; the two comparisons
+    # with Bison's C output run once per major.
     runs-on: ubuntu-24.04
     env:
       TURSO_PG_PARSER_REQUIRE_BISON: "1"
@@ -75,19 +119,37 @@ jobs:
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
       - run: cargo xtask check-fresh
       - run: cargo test -p pg-grammar-tables
+      - run: cargo test -p pg-grammar-tables --no-default-features --features pg19
       - run: cargo test -p pg-parser --test driver_vs_yacc
+      - run: cargo test -p pg-parser --no-default-features --features pg19 --test driver_vs_yacc
 
   oracle:
-    # Vanilla PostgreSQL at the pin, built and linked by pg-oracle's build.rs
-    # (decision D27): the oracle's own tests, then every golden file, the
-    # corpus, the baseline, the recognizer, the sentences, `check` (M3's
-    # and M4's gate) and `coverage` against it (`pg-difftest`), the oracle
-    # against a server built from the same tree (`server-check`), and the
-    # tests of the crates that compare with it. The PostgreSQL build
-    # is cached per pin and build script; a cold build takes about two
-    # minutes. Tests that compare with the build tree (pg-lexer's keyword
-    # hash, pg-ast's enums) skip without it elsewhere; here they fail.
+    # Vanilla PostgreSQL at each major's pin, one row per major, built and
+    # linked by pg-oracle's build.rs (decision D27): the oracle's own
+    # tests, then every golden file, the corpus, the baseline, the
+    # recognizer, the sentences, `check` (M3's and M4's gate) and
+    # `coverage` against it (`pg-difftest`), the oracle against a server
+    # built from the same tree (`server-check`), and the tests of the
+    # crates that compare with it. The PostgreSQL build
+    # is cached per major, pin and build script; a cold build takes about
+    # two minutes. Tests that compare with the build tree (pg-lexer's
+    # keyword hash, pg-ast's enums) skip without it elsewhere; here they
+    # fail. A row's `oracle` and `coverage` are its major's flags for
+    # those features, and `plain` its flags without them.
+    name: oracle (${{ matrix.major }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            plain: ""
+            oracle: "--features oracle"
+            coverage: "--features coverage"
+          - major: pg19
+            plain: "--no-default-features --features pg19"
+            oracle: "--no-default-features --features pg19,oracle"
+            coverage: "--no-default-features --features pg19,coverage"
     env:
       TURSO_PG_PARSER_REQUIRE_ORACLE: "1"
     steps:
@@ -98,45 +160,45 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.cache/turso-pg-parser/postgres
-          key: pg-oracle-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
-      - run: cargo test -p pg-oracle --features oracle
-      - run: cargo test -p pg-difftest --features oracle
+          key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      - run: cargo test -p pg-oracle ${{ matrix.oracle }}
+      - run: cargo test -p pg-difftest ${{ matrix.oracle }}
       # The runtime helpers' errors against PostgreSQL's, at every gram.y
       # site that SQL can reach, their sites included (decisions D34 and
       # D65).
-      - run: cargo test -p pg-parser --features oracle --test runtime_oracle
+      - run: cargo test -p pg-parser ${{ matrix.oracle }} --test runtime_oracle
       # Parser::parse against raw_parser at L0-L3 and in the notices
       # (decision D44): the golden inputs, the regression scripts, chosen
       # statements and the other parse modes. About 15 s.
-      - run: cargo test -p pg-parser --features oracle --test parse_oracle
+      - run: cargo test -p pg-parser ${{ matrix.oracle }} --test parse_oracle
       # turso's ten scan sites, ported to pg_lexer::scan, and every scan
       # they make against core_yylex: tokens, spans, values, the error and
       # the notices (decision D61). Under a second.
-      - run: cargo test -p pg-parser --features oracle --test turso_scan
+      - run: cargo test -p pg-parser ${{ matrix.oracle }} --test turso_scan
       # Level L2 without actions (decision D35): every tree the oracle
       # prints for the golden inputs, the other parse modes and the
       # regression scripts reads back and prints byte for byte, and
       # node_text.txt is checked against the oracle. About 8 s.
-      - run: cargo test -p pg-node-text --features oracle
+      - run: cargo test -p pg-node-text ${{ matrix.oracle }}
       # The workspace clippy job compiles the oracle tests out, and
       # pg-oracle's FFI and timing loops with them.
-      - run: cargo clippy -p pg-parser -p pg-node-text -p pg-difftest -p pg-oracle --all-targets --features oracle -- -D warnings
+      - run: cargo clippy -p pg-parser -p pg-node-text -p pg-difftest -p pg-oracle --all-targets ${{ matrix.oracle }} -- -D warnings
       # Nor does any other job compile pg_parser::coverage, the counters
       # under the coverage feature (decisions D50, D65 and D66).
-      - run: cargo clippy -p pg-difftest -p pg-parser --all-targets --features coverage -- -D warnings
+      - run: cargo clippy -p pg-difftest -p pg-parser --all-targets ${{ matrix.coverage }} -- -D warnings
       # With the oracle's build in the cache, pg-lexer's keyword-hash test
       # compares the generated table with the build's kwlist_d.h instead of
       # skipping (decision D31).
-      - run: cargo test -p pg-lexer
+      - run: cargo test -p pg-lexer ${{ matrix.plain }}
       # With the oracle's headers in the cache, every generated enum is
       # compared with what cc makes of PostgreSQL's own headers instead of
       # skipping (decision D53).
-      - run: cargo test -p pg-ast --test enum_values
+      - run: cargo test -p pg-ast ${{ matrix.plain }} --test enum_values
       # The lexer and the filter against core_yylex and base_yylex: golden
       # inputs, the regression scripts, every string of up to 4 of 43
       # symbols and 474,397 fragment sequences, on the oracle pool in
       # batches (decision D45), in one to two minutes on 4 CPUs.
-      - run: cargo run --release -p pg-difftest --features oracle -- lexcheck
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- lexcheck
       # Milestone M1's gate for the LR driver: Parser::recognize, fed the
       # oracle's own tokens and then pg_lexer's, against the oracle's
       # recognizer on the golden inputs, inputs/recognizer.txt, the stack
@@ -146,48 +208,50 @@ jobs:
       # their checked-in summaries and the pool's crash test; this step
       # prints the table for each set.
       - run: >-
-          cargo run --release -p pg-difftest --features oracle --
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} --
           recognizer-check
       # The statements derived from gram.y's automaton (decision D41):
       # one per rule, one per (state, lookahead) action, and both sides of
       # the stack's depth limit for 111 nesting cycles, each through the
       # oracle's lexer, recognizer and raw_parser and through our driver
       # on the oracle's tokens and on pg_lexer's; then 1,976 corpus
-      # statements with one keyword swapped across the keyword categories
-      # (decision D46). About 30 s in all. The `cargo test` step above has
+      # statements (1,996 in 19) with one keyword swapped across the keyword
+      # categories (decision D46). About 30 s in all. The `cargo test` step above has
       # already checked the rules and mutations sets in a debug build
       # (tests/sentences.rs); these steps print their tables.
-      - run: cargo run --release -p pg-difftest --features oracle -- sentences --check
-      - run: cargo run --release -p pg-difftest --features oracle -- sentences --set actions --check
-      - run: cargo run --release -p pg-difftest --features oracle -- sentences --set depth --check
-      - run: cargo run --release -p pg-difftest --features oracle -- sentences --set mutations --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set actions --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set depth --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set mutations --check
       # Milestones M3's and M4's gate: Parser::parse against raw_parser at
       # L0-L3 and in the notices, class by class, on the golden inputs,
       # inputs/recognizer.txt and inputs/modes.txt, every keyword in every
       # position of its category, the stack limits, the regression corpus
       # (held to its baseline, decision D37) and the four sets of
-      # sentences: 529,763 statements in about 20 s (decisions D47-D49).
-      # A difference at any level fails, L1 included (decision D62);
-      # known-differences.tsv explains what it lists, and an entry that
-      # explains nothing fails.
-      - run: cargo run --release -p pg-difftest --features oracle -- check
+      # sentences: 529,763 statements for PostgreSQL 18 and 541,911 for 19,
+      # in about 20-30 s (decisions D47-D49). A difference at any level
+      # fails, L1 included (decision D62); the major's
+      # known-differences/<major>.tsv explains what it lists (decision
+      # D69), and an entry that explains nothing fails.
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
       # The rules of gram.y that Parser::parse reduces, the error sites of
       # the parser's C that it hits with PostgreSQL's message and site, and
       # the keywords it sees in each position of their category, against
-      # crates/pg-difftest/baselines/coverage.txt (decisions D50, D65 and
-      # D66). The coverage feature rebuilds pg-parser with its counters and
+      # the major's record, crates/pg-difftest/baselines/<major>-coverage.txt
+      # (decisions D50, D65, D66 and D69). The coverage feature rebuilds pg-parser with its counters and
       # links the oracle, which parses each input whose parse raises an
       # error or a notice.
-      - run: cargo run --release -p pg-difftest --features coverage -- coverage
+      - run: cargo run --release -p pg-difftest ${{ matrix.coverage }} -- coverage
       # Decision D22's server check (decision D56): a server installed from
       # the oracle's build runs on a Unix socket in a temporary directory,
       # and every input of `check`'s sets in the default parse mode, and 15
       # multibyte ones, goes to it as a Parse message, which never
       # executes. The oracle's errors, cursors, details, hints and notices
-      # must be the server's. 525,824 inputs in about 40 s on 4 CPUs. The
+      # must be the server's. 525,824 inputs for PostgreSQL 18 and 537,927
+      # for 19, in about a minute on 4 CPUs. The
       # `cargo test` step above has already run it on the golden, depth and
       # multibyte inputs (tests/server_check.rs).
-      - run: cargo run --release -p pg-difftest --features oracle -- server-check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
 
   fuzz:
     # One minute of each target under AddressSanitizer, from an empty
@@ -196,7 +260,8 @@ jobs:
     # (fuzz/fuzz_targets/lex.rs, parse.rs); and the parser agrees with
     # PostgreSQL at L0-L3 and in the notices (diff.rs, decision D60).
     # That finds regressions, not deep bugs; long runs are done by hand
-    # (AGENT.md, "Environment").
+    # (AGENT.md, "Environment"). It fuzzes PostgreSQL 18, the default
+    # major, only (decision D75).
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -217,7 +282,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.cache/turso-pg-parser/postgres
-          key: pg-oracle-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+          key: pg-oracle-pg18-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
       - run: cargo build --release -p pg-difftest --features oracle
       - run: cargo +nightly fuzz run diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
         env:
