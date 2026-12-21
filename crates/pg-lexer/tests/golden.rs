@@ -3,13 +3,18 @@
 //!
 //! Besides checking that the files are well formed and name real tokens,
 //! each case is lexed with [`dump`] at the file's level, with the settings
-//! its `INPUT` line names, and compared with its expected line.
+//! its `INPUT` line names, and compared with its expected line; and
+//! [`scan`] is checked against the core dump of every input.
 
 use std::collections::HashSet;
 
 use pg_grammar_tables::Grammar;
 use pg_grammar_tables::active::Pg18;
-use pg_lexer::dump::{DumpLevel, GoldenCase, dump, read_golden, read_quoted, token_name};
+use pg_lexer::dump::{
+    DumpLevel, GoldenCase, dump, read_golden, read_quoted, token_name, write_error, write_notice,
+    write_token,
+};
+use pg_lexer::scan;
 
 const CORE: &str = include_str!("golden/core_yylex_cases.txt");
 const BASE_CORE: &str = include_str!("golden/base_yylex_core_cases.txt");
@@ -186,5 +191,61 @@ fn base_yylex_filter_cases() {
         "base_yylex_filter_cases.txt",
         BASE_FILTER,
         DumpLevel::Filtered,
+    );
+}
+
+/// [`scan`] is [`pg_lexer::Lexer`] run to the end of the input, as
+/// libpg_query's `pg_query_scan` runs `core_yylex`: on every golden input
+/// it gives the core dump's tokens without `EOF@n..n` and its notices, or,
+/// where the dump ends in an error, only that error and the notices. For
+/// `core_yylex_cases.txt` the core dump is the oracle's line
+/// (`core_yylex_cases` above).
+#[test]
+fn scan_gives_the_core_tokens_without_eof() {
+    let mut failures = Vec::new();
+    let mut scanned = 0;
+    for (file, text) in FILES {
+        for case in cases(text) {
+            let core = dump(&case.input, DumpLevel::Core, case.config);
+            let source = case.input.split('\0').next().unwrap_or_default();
+            let mut got = String::new();
+            let same = match scan(&case.input, case.config) {
+                Ok(out) => {
+                    for token in out.tokens() {
+                        write_token(&mut got, token, out.source(), out.buf());
+                        got.push(' ');
+                    }
+                    let n = out.source().len();
+                    got.push_str(&format!("EOF@{n}..{n}"));
+                    for notice in out.notices() {
+                        got.push(' ');
+                        write_notice(&mut got, notice, out.source());
+                    }
+                    got == core
+                }
+                Err(failure) => {
+                    write_error(&mut got, &failure.error, source);
+                    for notice in &failure.notices {
+                        got.push(' ');
+                        write_notice(&mut got, notice, source);
+                    }
+                    core.ends_with(&got)
+                }
+            };
+            scanned += 1;
+            if !same {
+                failures.push(format!(
+                    "{file}:{} input {:?}\n  core dump: {core}\n  scan:      {got}",
+                    case.line, case.input
+                ));
+            }
+        }
+    }
+    assert!(scanned > 100, "only {scanned} golden inputs");
+    assert!(
+        failures.is_empty(),
+        "{} difference(s):\n{}",
+        failures.len(),
+        failures.join("\n")
     );
 }
