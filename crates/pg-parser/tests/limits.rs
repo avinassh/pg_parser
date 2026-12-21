@@ -44,20 +44,25 @@
 //!
 //! ## Running them
 //!
-//! The statements take 134 MB to 1 GiB, and a parse takes this parser up
-//! to 4.2 GiB and the oracle up to 7 GiB, so the tests are ignored. Run
-//! them by hand, one at a time, in a release build (add
-//! `--no-default-features --features pg19` for PostgreSQL 19):
+//! The statements take 134 MB to 1 GiB, and a test takes this parser 2.8
+//! to 7.3 GiB and the oracle 2.1 to 7.3 GiB, so the tests are ignored. Run
+//! them by hand, in a release build (add `--no-default-features
+//! --features pg19` for PostgreSQL 19):
 //!
 //! ```text
 //! cargo test --release -p pg-parser --test limits -- --ignored --test-threads 1
 //! ```
+//!
+//! Each test holds [`ONE_AT_A_TIME`] while it runs, so that they run one
+//! at a time even on several test threads, as `--include-ignored` runs
+//! them: the four largest at once would take this parser 20 GiB.
 //!
 //! With `--features oracle` (or `pg19,oracle`), each test also runs the
 //! oracle on its statements and checks that PostgreSQL still gives the
 //! outcomes written here, with the file and line of the call.
 
 use std::ops::Range;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use pg_lexer::site::{gram_y, mcxt_c, psprintf_c, scan_l, scansup_c, stringinfo_c};
 use pg_lexer::{MAX_MESSAGE_LEN, Site};
@@ -319,6 +324,16 @@ mod oracle {
     }
 }
 
+/// Held by each test while it runs (see the module docs).
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// Wait for the other tests, and keep them waiting until the guard is
+/// dropped. A test that failed poisons the lock, which the next one
+/// ignores: it shares nothing with it.
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 const CELLS: usize = 1 << 26;
 
 /// `opt_array_bounds: opt_array_bounds '[' ']'` appends to its list
@@ -327,6 +342,7 @@ const CELLS: usize = 1 << 26;
 #[test]
 #[ignore = "by hand: 134 MB statements, about 3 GiB each; see the module docs"]
 fn lappend_stops_at_2_26_cells() {
+    let _one = one_at_a_time();
     let sql = |n| repeat("SELECT 1::int", "[]", n, "");
     check(&sql(CELLS), &ACCEPT);
     check(&sql(CELLS + 1), &too_long());
@@ -340,6 +356,7 @@ fn lappend_stops_at_2_26_cells() {
 #[test]
 #[ignore = "by hand: 134 MB statements, about 3 GiB each; see the module docs"]
 fn lcons_stops_at_2_26_cells_before_check_func_name() {
+    let _one = one_at_a_time();
     let sql = |n| repeat("SELECT a", ".*", n, "()");
     check(
         &sql(CELLS - 1),
@@ -358,6 +375,7 @@ fn lcons_stops_at_2_26_cells_before_check_func_name() {
 #[test]
 #[ignore = "by hand: 671 MB statements, about 6 GiB each; see the module docs"]
 fn list_concat_stops_at_2_26_cells_before_the_offset_error() {
+    let _one = one_at_a_time();
     let sql = |n| {
         repeat(
             "(SELECT 1 FOR SHARE OFFSET 1) ",
@@ -386,6 +404,7 @@ fn list_concat_stops_at_2_26_cells_before_the_offset_error() {
 #[test]
 #[ignore = "by hand: 134 MB statements, about 3 GiB each; see the module docs"]
 fn list_copy_tail_copies_at_most_2_26_minus_3_cells() {
+    let _one = one_at_a_time();
     let sql = |n| repeat("SELECT a.b[1]", ".*", n, "");
     check(
         &sql(CELLS - 4),
@@ -406,6 +425,7 @@ fn list_copy_tail_copies_at_most_2_26_minus_3_cells() {
 #[test]
 #[ignore = "by hand: 134 MB statements, about 5 GiB each; see the module docs"]
 fn list_concat_onto_nil_copies_at_most_2_26_minus_3_cells() {
+    let _one = one_at_a_time();
     let sql = |n: usize| {
         repeat(
             "CREATE TRIGGER t BEFORE INSERT OR UPDATE OF a",
@@ -421,10 +441,12 @@ fn list_concat_onto_nil_copies_at_most_2_26_minus_3_cells() {
 /// `TableFuncTypeName` copies the only column's type, `copyObject`
 /// (gram.y L19306-L19323), and `list_copy_deep` copies its array bounds
 /// with `new_list`: 2^26 - 3 `[]` pass, 2^26 - 2 do not (134 MB, 4.3 GiB
-/// for the oracle).
+/// for the oracle, and 7.3 GiB for this parser, whose `copy_subtree` puts
+/// a step for each element on its work list).
 #[test]
-#[ignore = "by hand: 134 MB statements, about 5 GiB each; see the module docs"]
+#[ignore = "by hand: 134 MB statements, about 7 GiB each; see the module docs"]
 fn copy_object_copies_lists_of_at_most_2_26_minus_3_cells() {
+    let _one = one_at_a_time();
     let sql = |n| {
         repeat(
             "CREATE FUNCTION f() RETURNS TABLE (a int",
@@ -446,6 +468,7 @@ fn copy_object_copies_lists_of_at_most_2_26_minus_3_cells() {
 #[test]
 #[ignore = "by hand: 1 GiB statements, about 7 GiB each; see the module docs"]
 fn an_at_or_near_text_stops_at_2_30_minus_3_bytes() {
+    let _one = one_at_a_time();
     let sql = |message: usize| repeat("/*", "a", message - 37 - 2, "");
     let longest = sql(MAX_MESSAGE_LEN);
     let message = Text {
@@ -470,6 +493,7 @@ fn an_at_or_near_text_stops_at_2_30_minus_3_bytes() {
 #[test]
 #[ignore = "by hand: 1 GiB statements, about 8 GiB each; see the module docs"]
 fn a_notice_stops_at_2_30_minus_3_bytes_and_its_error_ends_the_parse() {
+    let _one = one_at_a_time();
     let sql = |message: usize| repeat("SELECT ", "a", message - 100, "");
     let longest = sql(MAX_MESSAGE_LEN);
     let notice = Message {
@@ -506,6 +530,7 @@ fn a_notice_stops_at_2_30_minus_3_bytes_and_its_error_ends_the_parse() {
 #[test]
 #[ignore = "by hand: 1 GiB statements, about 8 GiB each; see the module docs"]
 fn a_qualified_name_too_long_to_name_fails_in_its_place() {
+    let _one = one_at_a_time();
     let parts = (1 << 24) - 1;
     let sql = |message: usize| {
         let first = message - 43 - "TABLE ".len() - 64 * parts;
