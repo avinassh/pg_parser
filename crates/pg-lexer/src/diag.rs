@@ -176,6 +176,30 @@ pub fn input_too_long(len: usize) -> PgError {
     )
 }
 
+/// The error for a literal value that reaches 2^29 bytes, one more than
+/// [`crate::MAX_LITERAL_LEN`]: growing `literalbuf` for it (scan.l
+/// L1310-L1338) asks `repalloc` for 2^30 bytes, and mcxt.c raises
+/// `elog(ERROR, "invalid memory alloc request size %zu", size)`: SQLSTATE
+/// XX000, no cursor. The size is always 2^30, because a value is never
+/// longer than its source, which is shorter than 2^30 bytes (D25). The
+/// scanner raises it while it adds to the value, before any later error
+/// in the same literal, "unterminated" ones included.
+///
+/// Confirmed against vanilla PostgreSQL with `pg-oracle` (its
+/// `core_yylex`): quoted, `E''`, bit, dollar-quoted and delimited values
+/// of 2^29 bytes give exactly this error, unterminated quoted and
+/// dollar-quoted ones too, and values of 2^29 - 1 bytes are accepted
+/// (`b'` and 2^29 - 1 zeros fails: its value starts with `b`). Each run
+/// needs about 3 GiB of memory, so it is not in the test suite.
+pub fn literal_too_long() -> PgError {
+    error_at(
+        mcxt_c::L1180,
+        ERRCODE_INTERNAL_ERROR,
+        "invalid memory alloc request size 1073741824",
+        None,
+    )
+}
+
 impl fmt::Display for PgError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} {}", self.sqlstate, self.message)
