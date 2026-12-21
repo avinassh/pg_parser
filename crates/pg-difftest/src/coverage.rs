@@ -1,6 +1,7 @@
-//! `coverage`: which of gram.y's rules `Parser::parse` reduces, and which
-//! error sites of the parser's C it hits with PostgreSQL's message, against
-//! the checked-in record of those it did not before.
+//! `coverage`: which of gram.y's rules `Parser::parse` reduces, which
+//! error sites of the parser's C it hits with PostgreSQL's message, and
+//! which keywords it sees in each position of their category, against the
+//! checked-in record of those it did not before.
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features coverage -- coverage \
@@ -31,8 +32,8 @@
 //! Without flags it parses its default inputs, the golden inputs,
 //! `inputs/recognizer.txt`, the regression corpus and the statements
 //! derived from the automaton for every rule ([`DEFAULT_SETS`]), and
-//! compares the rules reduced and the sites hit with
-//! `baselines/coverage.txt`. That file lists the rules of gram.y that the
+//! compares the rules reduced, the sites hit and the keyword pairs seen
+//! with `baselines/coverage.txt`. That file lists the rules of gram.y that the
 //! default inputs do not reduce, one `not_reduced` line each, in gram.y's
 //! order, by signature (`Grammar::rule_signature`; rule numbers change
 //! between PostgreSQL versions, signatures rarely), and the sites they do
@@ -45,12 +46,15 @@
 //! file from the default inputs; the commit has to say why a rule or a
 //! site joins the list. With flags, nothing is compared.
 //!
-//! TODO(M4): the third counter of docs/design.md's coverage gate. Every
-//! keyword lexed in each category position needs pairs of counts: the
-//! rule that reduced a keyword to its category (`unreserved_keyword:
-//! ABORT_P`) with the rule that then used the category (`ColId:
-//! unreserved_keyword`); the counters here only say that each keyword
-//! rule was reduced somewhere.
+//! The third counter is for keywords in each category position
+//! ([`pg_parser::coverage::keyword_pairs`]): a pair is a rule that
+//! reduces a keyword to its category (`unreserved_keyword: ABORT_P`) and
+//! a rule that then uses the category (`ColId: unreserved_keyword`). A
+//! rule reduced says only that its keyword was seen somewhere; a pair
+//! says it was seen where the category stands in that rule. The record
+//! lists the pairs not seen, one `pair_not_seen` line each, by the rule
+//! that uses the category, in gram.y's order, then by keyword, and the
+//! run fails when any other pair is not seen.
 
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
@@ -76,8 +80,8 @@ const PATH: &str = "crates/pg-difftest/baselines/coverage.txt";
 /// The input sets of a run without flags, whose rules [`PATH`] records.
 pub const DEFAULT_SETS: &str = "golden, inputs, corpus, sentences-rules";
 
-/// How many panics, rules not reduced, sites not hit and differences the
-/// run prints.
+/// How many panics, rules not reduced, sites not hit, keyword pairs not
+/// seen and differences the run prints.
 const SHOWN: usize = 20;
 
 pub fn run(args: &[String]) -> crate::CmdResult {
@@ -202,6 +206,28 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             not_hit.len() - SHOWN
         );
     }
+    let pairs = pg_parser::coverage::keyword_pairs();
+    let seen: HashSet<(u16, u16)> = pg_parser::coverage::pairs_snapshot()
+        .into_iter()
+        .map(|(pair, _)| pair)
+        .collect();
+    let pairs_seen: Vec<bool> = pairs.iter().map(|pair| seen.contains(pair)).collect();
+    let not_seen: Vec<(u16, u16)> = pairs
+        .iter()
+        .zip(&pairs_seen)
+        .filter(|&(_, &seen)| !seen)
+        .map(|(&pair, _)| pair)
+        .collect();
+    for &pair in not_seen.iter().take(SHOWN) {
+        let _ = writeln!(out, "NOT SEEN {}", describe_pair(pair));
+    }
+    if not_seen.len() > SHOWN {
+        let _ = writeln!(
+            out,
+            "... and {} more not seen ({PATH} lists them all)",
+            not_seen.len() - SHOWN
+        );
+    }
     for line in wrong.iter().chain(&differs).take(SHOWN) {
         let _ = writeln!(out, "{line}");
     }
@@ -209,14 +235,16 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     let sites_hit: Vec<bool> = Site::all().map(|site| hit.contains(&site)).collect();
     println!(
         "coverage: {} statements in {:.1?}; {} of {} rules reduced; {} of {} error sites hit \
-         with PostgreSQL's message and site; {} message(s) from the wrong site, {} different \
-         from PostgreSQL's (`check` reports them); {} panicked",
+         with PostgreSQL's message and site; {} of {} keyword pairs seen; {} message(s) from \
+         the wrong site, {} different from PostgreSQL's (`check` reports them); {} panicked",
         read.list.len(),
         started.elapsed(),
         reduced.iter().filter(|&&r| r).count(),
         reduced.len(),
         sites_hit.iter().filter(|&&h| h).count(),
         sites_hit.len(),
+        pairs.len() - not_seen.len(),
+        pairs.len(),
         wrong.len(),
         differs.len(),
         panics.len()
@@ -234,7 +262,15 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     let path = paths::workspace_root()?.join(PATH);
     if write {
         let (_, tag, commit) = paths::pin()?;
-        let text = record(&tag, &commit, &rules, &reduced, &sites_hit);
+        let text = record(
+            &tag,
+            &commit,
+            &rules,
+            &reduced,
+            &sites_hit,
+            &pairs,
+            &pairs_seen,
+        );
         paths::write_file(&path, text.as_bytes())?;
         println!("wrote {PATH}");
     } else if default {
@@ -256,6 +292,15 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             problems.push(format!(
                 "{} error site(s) not hit that {PATH} does not list; if that is intended, run \
                  `coverage --write` and say why in the commit",
+                change.lost
+            ));
+        }
+        let change = compare_pairs(&listed.pair_not_seen, &pairs, &pairs_seen);
+        print!("{}", change.text);
+        if change.lost > 0 {
+            problems.push(format!(
+                "{} keyword pair(s) not seen that {PATH} does not list; if that is intended, \
+                 run `coverage --write` and say why in the commit",
                 change.lost
             ));
         }
@@ -372,20 +417,31 @@ fn table(out: &mut String, sets: &[SetRules], reduced: &[bool]) {
 }
 
 /// The text of [`PATH`]. `hit` is by site, in the order of
-/// [`pg_lexer::site::SITES`].
-fn record(tag: &str, commit: &str, rules: &Rules, reduced: &[bool], hit: &[bool]) -> String {
+/// [`pg_lexer::site::SITES`], and `seen` by pair, in the order of `pairs`.
+fn record(
+    tag: &str,
+    commit: &str,
+    rules: &Rules,
+    reduced: &[bool],
+    hit: &[bool],
+    pairs: &[(u16, u16)],
+    seen: &[bool],
+) -> String {
     let mut out = String::new();
     let _ = write!(
         out,
-        "# The rules of gram.y that Parser::parse does not reduce, and the error\n\
+        "# The rules of gram.y that Parser::parse does not reduce, the error\n\
          # sites of the parser's C (pg_lexer::site::SITES) that it does not hit\n\
-         # with PostgreSQL's message and site, on the default inputs of\n\
+         # with PostgreSQL's message and site, and the keywords it does not see\n\
+         # in a position of their category, on the default inputs of\n\
          # `pg-difftest coverage` ({DEFAULT_SETS}).\n\
          # Written by `cargo run --release -p pg-difftest --features coverage --\n\
          # coverage --write`; do not edit. One line per rule, in gram.y's order,\n\
-         # by signature, then one per site, in the table's order, by file and\n\
-         # line, with its context and message. `coverage` fails when any other\n\
-         # rule is not reduced or any other site is not hit.\n"
+         # by signature; then one per site, in the table's order, by file and\n\
+         # line, with its context and message; then one per keyword pair, by\n\
+         # the rule that uses the category, in gram.y's order, and the keyword.\n\
+         # `coverage` fails when any other rule is not reduced, site not hit or\n\
+         # pair not seen.\n"
     );
     let _ = writeln!(out, "pin\t{tag}\t{commit}");
     let _ = writeln!(out, "rules\t{}", reduced.len());
@@ -407,7 +463,32 @@ fn record(tag: &str, commit: &str, rules: &Rules, reduced: &[bool], hit: &[bool]
             );
         }
     }
+    let _ = writeln!(out, "pairs\t{}", pairs.len());
+    let _ = writeln!(out, "seen\t{}", seen.iter().filter(|&&s| s).count());
+    for (&pair, &seen) in pairs.iter().zip(seen) {
+        if !seen {
+            let _ = writeln!(out, "pair_not_seen\t{}", pair_key(pair));
+        }
+    }
     out
+}
+
+/// `ColId: unreserved_keyword\tABORT_P`: the key of a keyword pair in
+/// the record, the rule that uses the category and the keyword's token.
+fn pair_key((keyword, user): (u16, u16)) -> String {
+    let token = Pg18::rule_signature(keyword)
+        .split_once(": ")
+        .map_or("", |(_, token)| token);
+    format!("{}\t{token}", Pg18::rule_signature(user))
+}
+
+/// `unreserved_keyword: ABORT_P, then ColId: unreserved_keyword`.
+fn describe_pair((keyword, user): (u16, u16)) -> String {
+    format!(
+        "{}, then {}",
+        Pg18::rule_signature(keyword),
+        Pg18::rule_signature(user)
+    )
 }
 
 /// What [`PATH`] lists.
@@ -417,9 +498,11 @@ struct Listed<'a> {
     not_reduced: Vec<&'a str>,
     /// Sites not hit, by key (`scan.l L742`).
     site_not_hit: Vec<&'a str>,
+    /// Keyword pairs not seen, by key ([`pair_key`]).
+    pair_not_seen: Vec<&'a str>,
 }
 
-/// The rules and sites [`PATH`] lists.
+/// The rules, sites and keyword pairs [`PATH`] lists.
 fn read_record(text: &str) -> Result<Listed<'_>, String> {
     let mut listed = Listed::default();
     for (n, line) in text.lines().enumerate() {
@@ -430,12 +513,13 @@ fn read_record(text: &str) -> Result<Listed<'_>, String> {
             .split_once('\t')
             .ok_or_else(|| format!("{}: no tab in {line:?}", n + 1))?;
         match key {
-            "pin" | "rules" | "reduced" | "sites" | "hit" => {}
+            "pin" | "rules" | "reduced" | "sites" | "hit" | "pairs" | "seen" => {}
             "not_reduced" => listed.not_reduced.push(value),
             // The key, then the description, which is for the reader.
             "site_not_hit" => listed
                 .site_not_hit
                 .push(value.split_once('\t').map_or(value, |(key, _)| key)),
+            "pair_not_seen" => listed.pair_not_seen.push(value),
             _ => return Err(format!("{}: {key:?} is not a line of this file", n + 1)),
         }
     }
@@ -490,6 +574,37 @@ fn compare(listed: &Listed<'_>, rules: &Rules, reduced: &[bool]) -> Change {
 /// [`compare`] for the sites: `hit` is by site, in the order of
 /// [`pg_lexer::site::SITES`].
 fn compare_sites(listed: &[&str], hit: &[bool]) -> Change {
+    let items = Site::all().zip(hit).map(|(site, &hit)| {
+        let key = sites::key(site);
+        let describe = format!("{key} {}", sites::describe(site));
+        (key, describe, hit)
+    });
+    compare_keyed(listed, items, ["site", "HIT NOW", "a site"])
+}
+
+/// [`compare`] for the keyword pairs: `seen` is by pair, in the order of
+/// `pairs`.
+fn compare_pairs(listed: &[&str], pairs: &[(u16, u16)], seen: &[bool]) -> Change {
+    let items = pairs
+        .iter()
+        .zip(seen)
+        .map(|(&pair, &seen)| (pair_key(pair), describe_pair(pair), seen));
+    compare_keyed(
+        listed,
+        items,
+        ["keyword pair", "SEEN NOW", "a keyword pair"],
+    )
+}
+
+/// [`compare`] for a list keyed by text: `items` gives each key, what the
+/// output says of it, and whether the run covered it; `words` names the
+/// thing, what a covered listed one is, and what a listed key no longer
+/// is.
+fn compare_keyed(
+    listed: &[&str],
+    items: impl Iterator<Item = (String, String, bool)>,
+    [what, now, gone]: [&str; 3],
+) -> Change {
     let mut change = Change {
         text: String::new(),
         lost: 0,
@@ -497,17 +612,15 @@ fn compare_sites(listed: &[&str], hit: &[bool]) -> Change {
     let listed: HashSet<&str> = listed.iter().copied().collect();
     let mut dropped = 0;
     let mut known = HashSet::new();
-    for (site, &hit) in Site::all().zip(hit) {
-        let key = sites::key(site);
-        let describe = || format!("{key} {}", sites::describe(site));
-        match (hit, listed.contains(key.as_str())) {
+    for (key, describe, covered) in items {
+        match (covered, listed.contains(key.as_str())) {
             (false, false) => {
                 change.lost += 1;
-                let _ = writeln!(change.text, "LOST {}", describe());
+                let _ = writeln!(change.text, "LOST {describe}");
             }
             (true, true) => {
                 dropped += 1;
-                let _ = writeln!(change.text, "HIT NOW {}", describe());
+                let _ = writeln!(change.text, "{now} {describe}");
             }
             _ => {}
         }
@@ -515,11 +628,11 @@ fn compare_sites(listed: &[&str], hit: &[bool]) -> Change {
     }
     for &key in listed.iter().filter(|k| !known.contains(**k)) {
         dropped += 1;
-        let _ = writeln!(change.text, "GONE {key}: no longer a site");
+        let _ = writeln!(change.text, "GONE {key}: no longer {gone}");
     }
     let _ = writeln!(
         change.text,
-        "coverage: against {PATH}: {} site(s) lost, {dropped} listed site(s) to drop{}",
+        "coverage: against {PATH}: {} {what}(s) lost, {dropped} listed {what}(s) to drop{}",
         change.lost,
         if dropped > 0 {
             " (`coverage --write` drops them)"
@@ -559,16 +672,37 @@ mod tests {
         assert_eq!(counts().len(), rules.signatures.len());
     }
 
+    /// The rule of `signature`.
+    fn rule(signature: &str) -> u16 {
+        (2..=Pg18::YYNRULES)
+            .find(|&r| Pg18::rule_signature(r) == signature)
+            .expect("a rule of gram.y")
+    }
+
     #[test]
     fn the_record_reads_back() {
         let mut hit = hits(&[]);
         hit.iter_mut().skip(1).for_each(|h| *h = true);
-        let text = record("REL_18_7", "f5c41f66", &rules(), &[true, false, true], &hit);
+        let abort = rule("unreserved_keyword: ABORT_P");
+        let pairs = [
+            (abort, rule("ColId: unreserved_keyword")),
+            (abort, rule("ColLabel: unreserved_keyword")),
+        ];
+        let text = record(
+            "REL_18_7",
+            "f5c41f66",
+            &rules(),
+            &[true, false, true],
+            &hit,
+            &pairs,
+            &[false, true],
+        );
         let first = Site::all().next().expect("a site");
         assert!(
             text.ends_with(&format!(
                 "\npin\tREL_18_7\tf5c41f66\nrules\t3\nreduced\t2\nnot_reduced\ta: %empty\n\
-                 sites\t{}\nhit\t{}\nsite_not_hit\t{}\t{}\n",
+                 sites\t{}\nhit\t{}\nsite_not_hit\t{}\t{}\n\
+                 pairs\t2\nseen\t1\npair_not_seen\tColId: unreserved_keyword\tABORT_P\n",
                 hit.len(),
                 hit.len() - 1,
                 sites::key(first),
@@ -582,6 +716,7 @@ mod tests {
             Ok(Listed {
                 not_reduced: vec!["a: %empty"],
                 site_not_hit: vec![key.as_str()],
+                pair_not_seen: vec!["ColId: unreserved_keyword\tABORT_P"],
             })
         );
         assert!(read_record("not_reduced a: b").is_err_and(|e| e.starts_with("1: no tab")));
@@ -611,10 +746,37 @@ mod tests {
     }
 
     #[test]
+    fn only_pairs_neither_seen_nor_listed_fail() {
+        let abort = rule("unreserved_keyword: ABORT_P");
+        let absent = rule("unreserved_keyword: ABSENT");
+        let col_id = rule("ColId: unreserved_keyword");
+        let pairs = [(abort, col_id), (absent, col_id)];
+        let change = compare_pairs(
+            &[
+                "ColId: unreserved_keyword\tABORT_P",
+                "ColId: unreserved_keyword\tNO_SUCH_KEYWORD",
+            ],
+            &pairs,
+            &[true, false],
+        );
+        assert_eq!(change.lost, 1, "{}", change.text);
+        assert_eq!(
+            change.text,
+            format!(
+                "SEEN NOW unreserved_keyword: ABORT_P, then ColId: unreserved_keyword\n\
+                 LOST unreserved_keyword: ABSENT, then ColId: unreserved_keyword\n\
+                 GONE ColId: unreserved_keyword\tNO_SUCH_KEYWORD: no longer a keyword pair\n\
+                 coverage: against {PATH}: 1 keyword pair(s) lost, 2 listed keyword pair(s) \
+                 to drop (`coverage --write` drops them)\n"
+            )
+        );
+    }
+
+    #[test]
     fn only_rules_neither_reduced_nor_listed_fail() {
         let listed = |not_reduced| Listed {
             not_reduced,
-            site_not_hit: vec![],
+            ..Listed::default()
         };
         let change = compare(
             &listed(vec!["a: %empty", "c: C"]),
