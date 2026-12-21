@@ -234,12 +234,17 @@ fn main() {
     }
 }
 
-/// The PostgreSQL major selected by the crate's version feature (decision D4).
+/// The PostgreSQL major selected by the crate's version feature: exactly
+/// one (decisions D4 and D?).
 fn active_version() -> &'static str {
-    if env::var_os("CARGO_FEATURE_PG18").is_some() {
-        "pg18"
-    } else {
-        panic!("pg-oracle: enable a PostgreSQL version feature (pg18)")
+    let on: Vec<&'static str> = ["pg18", "pg19"]
+        .into_iter()
+        .filter(|f| env::var_os(format!("CARGO_FEATURE_{}", f.to_uppercase())).is_some())
+        .collect();
+    match on[..] {
+        [one] => one,
+        [] => panic!("pg-oracle: enable a PostgreSQL version feature (pg18 or pg19)"),
+        _ => panic!("pg-oracle: features {on:?} are all on; a build targets one major"),
     }
 }
 

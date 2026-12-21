@@ -249,15 +249,36 @@ pgo_check_gucs(const char *where, const PgoGucs *gucs)
 		gucs->backslash_quote != BACKSLASH_QUOTE_ON &&
 		gucs->backslash_quote != BACKSLASH_QUOTE_SAFE_ENCODING)
 		pgo_fatal(where, "backslash_quote must be 0, 1 or 2");
+#if PG_VERSION_NUM >= 190000
+
+	/*
+	 * PostgreSQL 19's scanner reads only backslash_quote. Its server refuses
+	 * standard_conforming_strings = off (variable.c,
+	 * check_standard_conforming_strings) and has no escape_string_warning,
+	 * so a request for either describes no PG 19 session.
+	 */
+	if (gucs->standard_conforming_strings == 0)
+		pgo_fatal(where, "PostgreSQL 19 has no standard_conforming_strings = off");
+	if (gucs->escape_string_warning == 0)
+		pgo_fatal(where, "PostgreSQL 19 has no escape_string_warning");
+#endif
 }
 
-/* scanner_init copies these into the scanner (scan.l L1265-L1267) */
+/*
+ * scanner_init copies these into the scanner (scan.l L1265-L1267);
+ * PostgreSQL 19's copies only backslash_quote, and its
+ * standard_conforming_strings is a static of guc_tables.c.
+ */
 static inline void
 pgo_set_gucs(const PgoGucs *gucs)
 {
+#if PG_VERSION_NUM < 190000
 	standard_conforming_strings = gucs->standard_conforming_strings != 0;
+#endif
 	backslash_quote = gucs->backslash_quote;
+#if PG_VERSION_NUM < 190000
 	escape_string_warning = gucs->escape_string_warning != 0;
+#endif
 }
 
 static void

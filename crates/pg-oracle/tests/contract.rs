@@ -12,13 +12,19 @@ fn parse_default(sql: &str) -> ParseVerdict {
     parse(sql, RawParseMode::Default, Gucs::default())
 }
 
+/// The build's major, as `pins.tsv` names it.
+#[cfg(feature = "pg18")]
+const FEATURE: &str = "pg18";
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+const FEATURE: &str = "pg19";
+
 #[test]
 fn built_from_the_pin_in_pins_tsv() {
     let pins = include_str!("../../../pins.tsv");
     let line = pins
         .lines()
-        .find(|l| l.starts_with("pg18\t"))
-        .expect("pins.tsv has a pg18 line");
+        .find(|l| l.starts_with(&format!("{FEATURE}\t")))
+        .expect("pins.tsv has a line for the build's major");
     let fields: Vec<&str> = line.split('\t').collect();
     assert_eq!(pin(), format!("{} {}", fields[1], fields[2]));
 }

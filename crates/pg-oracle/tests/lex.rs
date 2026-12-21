@@ -130,6 +130,38 @@ fn scanner_settings_reach_postgresql() {
     assert_eq!(value(&run, 3), str_value("'"));
     assert_eq!(run.notices, []);
 
+    // PostgreSQL 19's scanner has no standard_conforming_strings and no
+    // escape_string_warning; the oracle refuses both (csrc/oracle.c).
+    #[cfg(feature = "pg18")]
+    scs_off_escapes(sql);
+
+    // backslash_quote off: \' is an error even in E'' strings.
+    let run = lex(
+        sql,
+        LexLevel::Core,
+        Gucs {
+            backslash_quote: BackslashQuote::Off,
+            ..Gucs::default()
+        },
+    );
+    let error = run.error.expect("rejected");
+    assert_eq!(
+        (
+            error.sqlstate.as_str(),
+            error.message.as_str(),
+            error.cursor
+        ),
+        ("22P06", "unsafe use of \\' in a string literal", 16)
+    );
+    assert_eq!(run.tokens.len(), 3, "SELECT, the first string and ','");
+}
+
+/// PostgreSQL 18 only: `standard_conforming_strings` and
+/// `escape_string_warning` reach the scanner.
+#[cfg(feature = "pg18")]
+fn scs_off_escapes(sql: &str) {
+    let value = |run: &LexRun, i: usize| -> TokenValue { run.tokens[i].value.clone() };
+
     // standard_conforming_strings off: an escape, and a warning
     // (scan.l L1450-L1460, check_escape_warning).
     let gucs = Gucs {
@@ -163,26 +195,6 @@ fn scanner_settings_reach_postgresql() {
     );
     assert_eq!(value(&run, 1), str_value("a\nb"));
     assert_eq!(run.notices, []);
-
-    // backslash_quote off: \' is an error even in E'' strings.
-    let run = lex(
-        sql,
-        LexLevel::Core,
-        Gucs {
-            backslash_quote: BackslashQuote::Off,
-            ..Gucs::default()
-        },
-    );
-    let error = run.error.expect("rejected");
-    assert_eq!(
-        (
-            error.sqlstate.as_str(),
-            error.message.as_str(),
-            error.cursor
-        ),
-        ("22P06", "unsafe use of \\' in a string literal", 16)
-    );
-    assert_eq!(run.tokens.len(), 3, "SELECT, the first string and ','");
 }
 
 /// Claims that `crates/pg-lexer/tests/spec_lexer.rs` made before the
@@ -192,6 +204,7 @@ fn scanner_settings_reach_postgresql() {
 mod spec_lexer {
     use super::*;
 
+    #[cfg(feature = "pg18")]
     fn scs_off() -> Gucs {
         Gucs {
             standard_conforming_strings: false,
@@ -242,6 +255,7 @@ mod spec_lexer {
     }
 
     #[test]
+    #[cfg(feature = "pg18")]
     fn scs_off_escapes_warn_once() {
         let run = lex(r"x 'a\nb\tc'", LexLevel::Core, scs_off());
         assert_eq!(
@@ -319,6 +333,7 @@ mod spec_lexer {
     }
 
     #[test]
+    #[cfg(feature = "pg18")]
     fn unicode_string_requires_scs() {
         let run = lex("U&'x'", LexLevel::Core, scs_off());
         assert_eq!(run.tokens, []);

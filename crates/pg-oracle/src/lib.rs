@@ -21,6 +21,11 @@
 //! access to fetch PostgreSQL (`build.rs`). Without the feature every
 //! function here panics with a pointer to it.
 //!
+//! The major is the build's: `pg18` (the default) builds REL_18_7, `pg19`
+//! (with default features off) builds PostgreSQL 19's pin, each once into
+//! its own directory of the cache. The C side follows `PG_VERSION_NUM`
+//! where the two differ (`csrc/oracle.c`, `csrc/backend_stubs.c`).
+//!
 //! ## What is linked (decision D27)
 //!
 //! `build.rs` builds PostgreSQL itself (`scripts/build-pg.sh`) and links its
@@ -98,6 +103,12 @@ pub enum BackslashQuote {
 }
 
 /// Scanner settings, set as PostgreSQL's GUC variables before each call.
+///
+/// PostgreSQL 19's scanner reads only `backslash_quote`: its server
+/// refuses `standard_conforming_strings = off` and has no
+/// `escape_string_warning`. With the `pg19` feature the oracle aborts on a
+/// call that turns either off, since no PostgreSQL 19 session has those
+/// settings (decision D?).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gucs {
     pub standard_conforming_strings: bool,
