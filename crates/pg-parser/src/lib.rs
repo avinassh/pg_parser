@@ -72,12 +72,13 @@
 //! | Allocation limits: the list functions fail past 2^26 cells ([`errors::list_too_long`]; actions call them through [`context::Cx`], `cx.lappend(..)?`), and a text of an action too long for elog.c to build gives elog.c's error ([`errors::action_error`]) (decisions D79 and D80) | M4 | done, unit-tested; `tests/limits.rs` holds each limit's statements on both sides with the oracle's outcomes, run by hand (134 MB to 1 GiB each) |
 //! | [`ParseOutput::stmt_spans`], [`ParseOutput::max_depth`] | M3 | done, unit-tested on hand-built trees |
 //! | [`ParseOutput::statements`] ([`Statements`]) and each statement's text (`View<RawStmt>::text` in [`pg_ast::view`]): the statements as views, for turso | M6 | done; unit-tested, and `tests/turso_scan.rs` and `tests/turso_compat.rs` read turso's statement lists through it |
-//! | Speed against `raw_parser` | M5 | done: in one process, over the regression corpus, a reused [`Parser`] takes 0.85-0.93 of `raw_parser`'s time and [`parse`] (a new parser per statement) 1.07-1.21 (`pg-difftest bench`, ten runs on a shared machine); a [`Parser`] keeps its stacks and its [`context::Cx`] from one statement to the next |
+//! | Speed against `raw_parser` | M5 | done: in one process, over the regression corpus, a reused [`Parser`] takes 0.85-0.93 of `raw_parser`'s time and [`parse`] (a new parser per statement) about 1.01-1.05 (`pg-difftest bench` on a shared machine; 1.07-1.21 before decision D?); a [`Parser`] keeps its stacks and its [`context::Cx`] from one statement to the next, and a new one starts with the first 64 entries of its stacks inside it and room for its text: about 7 allocations per statement, 3 fewer than before |
 //!
 //! ## Invariants
 //!
-//! * No recursion anywhere: the parser stack is a heap `Vec` capped at
-//!   [`driver::YYMAXDEPTH`], and every tree walk is iterative.
+//! * No recursion anywhere: the parser stack is an array of 64 entries,
+//!   then a heap `Vec` capped at [`driver::YYMAXDEPTH`], and every tree
+//!   walk is iterative.
 //! * Inputs longer than [`pg_lexer::MAX_INPUT_LEN`] fail before lexing, as in
 //!   PostgreSQL (decision D25).
 //! * Per-token and per-reduction code returns [`PgResult`], whose error is
