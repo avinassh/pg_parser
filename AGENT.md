@@ -820,7 +820,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   variants; decision D55), `tests/turso_slices.rs` cuts turso's three
   deparsed texts from the source (decision D54), and `tests/turso_scan.rs`
   ports turso's ten `scan` sites to `pg_lexer::scan` (decision D61).
-  turso's own port is a series of 13 commits on turso `1fcf62e9e63c`:
+  turso's own port is a series of 13 commits on turso `1fcf62e9e63c`
+  (the branch `pg-parser-experiment` of <https://github.com/avinassh/limbo>):
   its crate `turso_pg_parser` parses with this repository's crates when
   its feature `pg_parser` is on, through a second copy of the modules
   that read trees, and with pg_query.rs otherwise (decision D76). The
