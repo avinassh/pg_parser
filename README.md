@@ -160,6 +160,7 @@ Some later steps need more tools:
 | `vendor/postgres` | The subset of PostgreSQL sources the generators and ports read, at the pinned commit |
 | `LICENSE`, `NOTICE.md` | The MIT License, and which parts come from PostgreSQL, under its license (decision D86) |
 | `TODO.md` | The verification work that is still to build, numbered, with what shows that each item is done |
+| `TODO-TASKS.md` | The other work, numbered the same way: what turso needs to ship the parser, cheaper builds, and parsers for PostgreSQL's other grammars |
 | `pins.tsv` | The pinned release of each PostgreSQL major: `pg18` is `REL_18_7` (`f5c41f6681c9`), `pg19` is `REL_19_0` (`5c839a2a08b9`) |
 | `spike` | Frozen prototype code from the design research (reference only, not built) |
 | `docs` | Design, decision log, research notes |
@@ -186,6 +187,9 @@ sources, golden files) is done.
   done, conventions. Read it before changing code.
 - [TODO.md](TODO.md): the verification work that is still to build,
   numbered, with what shows that each item is done.
+- [TODO-TASKS.md](TODO-TASKS.md): the other work, numbered the same
+  way: what turso needs to ship the parser, cheaper builds, and parsers
+  for PostgreSQL's other grammars.
 - [docs/design.md](docs/design.md): the design and the reasons behind it.
 - [docs/decisions.md](docs/decisions.md): numbered decisions (D1, D2, ...),
   including where the code departs from the design.
