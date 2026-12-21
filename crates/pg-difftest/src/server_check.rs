@@ -3,8 +3,9 @@
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- server-check
-//!     [--user NAME] [--golden] [--inputs] [--depth] [--multibyte] [--corpus]
-//!     [--corpus-file FILE] [--sentences rules|actions|depth|mutations|all]
+//!     [--user NAME] [--golden] [--inputs] [--keywords] [--depth] [--multibyte]
+//!     [--corpus] [--corpus-file FILE]
+//!     [--sentences rules|actions|depth|mutations|all]
 //!     [--count N] [--seed N] [--timeout SECONDS] [--jobs N] [SCRIPT...]
 //! ```
 //!
@@ -89,6 +90,7 @@
 //! * `--golden`: every input of the golden files of pg-lexer, pg-parser
 //!   and pg-node-text, with the settings their `INPUT` lines name;
 //! * `--inputs`: `crates/pg-difftest/inputs/recognizer.txt`;
+//! * `--keywords`: every keyword in every position of its category;
 //! * `--depth`: for eleven kinds of nesting, the depths around the one
 //!   where Bison's stack runs out ("memory exhausted"), found with the
 //!   oracle; a 1,000,000-term `+` chain, which raw parsing accepts and only
@@ -222,6 +224,7 @@ impl Options {
             opts.selection = Selection {
                 golden: true,
                 inputs: true,
+                keywords: true,
                 depth: true,
                 corpus: true,
                 sentences: inputs::SENTENCES.to_vec(),

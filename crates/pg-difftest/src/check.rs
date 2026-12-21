@@ -18,8 +18,8 @@
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- check \
 //!     [--level L0,L1,L2,L3,notices|all] [--class NAME] [--limit N]
-//!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--depth]
-//!     [--corpus] [--corpus-file FILE]
+//!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--keywords]
+//!     [--depth] [--corpus] [--corpus-file FILE]
 //!     [--sentences rules|actions|depth|mutations|all] [SCRIPT...]
 //! ```
 //!
@@ -30,9 +30,10 @@
 //! ([`compare`]); a panic in our parser is a failure of its own, and the
 //! run goes on ([`ours`]).
 //! Without flags it runs every input set ([`inputs`]): the golden inputs,
-//! `inputs/recognizer.txt`, the depth inputs, the regression corpus, the
-//! three sets of statements derived from the automaton and the corpus
-//! statements with a keyword swapped.
+//! `inputs/recognizer.txt`, every keyword in every position of its
+//! category, the depth inputs, the regression corpus, the three sets of
+//! statements derived from the automaton and the corpus statements with a
+//! keyword swapped.
 //!
 //! `--level` names the levels at which a difference fails the run. The
 //! default is every level: L0, L2, L3 and the notices, M3's gate, and L1,

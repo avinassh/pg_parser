@@ -5,7 +5,7 @@
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features coverage -- coverage \
-//!     [--write] [--jobs N] [--golden] [--inputs] [--corpus]
+//!     [--write] [--jobs N] [--golden] [--inputs] [--keywords] [--corpus]
 //!     [--corpus-file FILE] [--sentences rules|actions|depth|mutations|all]
 //!     [SCRIPT...]
 //! ```
@@ -30,8 +30,9 @@
 //! `oracle`.
 //!
 //! Without flags it parses its default inputs, the golden inputs,
-//! `inputs/recognizer.txt`, the regression corpus and the statements
-//! derived from the automaton for every rule ([`DEFAULT_SETS`]), and
+//! `inputs/recognizer.txt`, every keyword in every position of its
+//! category, the regression corpus and the statements derived from the
+//! automaton for every rule ([`DEFAULT_SETS`]), and
 //! compares the rules reduced, the sites hit and the keyword pairs seen
 //! with `baselines/coverage.txt`. That file lists the rules of gram.y that the
 //! default inputs do not reduce, one `not_reduced` line each, in gram.y's
@@ -78,7 +79,7 @@ mod sites;
 const PATH: &str = "crates/pg-difftest/baselines/coverage.txt";
 
 /// The input sets of a run without flags, whose rules [`PATH`] records.
-pub const DEFAULT_SETS: &str = "golden, inputs, corpus, sentences-rules";
+pub const DEFAULT_SETS: &str = "golden, inputs, keywords, corpus, sentences-rules";
 
 /// How many panics, rules not reduced, sites not hit, keyword pairs not
 /// seen and differences the run prints.
@@ -124,6 +125,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         selection = Selection {
             golden: true,
             inputs: true,
+            keywords: true,
             corpus: true,
             sentences: vec![Set::Rules],
             ..Selection::default()
