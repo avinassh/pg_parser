@@ -8,7 +8,11 @@
 
 use crate::classes::{is_newline, is_non_newline_space, is_space};
 use crate::config::BackslashQuote;
-use crate::diag::{Notice, PgResult, Severity, SqlState, error_at};
+use crate::diag::errcodes::{
+    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_ESCAPE_SEQUENCE,
+    ERRCODE_NONSTANDARD_USE_OF_ESCAPE_CHARACTER,
+};
+use crate::diag::{Notice, PgResult, Severity, error_at};
 use crate::encoding::{
     is_utf16_surrogate_first, is_utf16_surrogate_second, is_valid_codepoint,
     surrogate_pair_to_codepoint, verify_literal,
@@ -54,7 +58,7 @@ impl Lexer<'_> {
     ) -> PgResult<Token> {
         if !self.cfg.standard_conforming_strings {
             let mut err = error_at(
-                SqlState::FEATURE_NOT_SUPPORTED,
+                ERRCODE_FEATURE_NOT_SUPPORTED,
                 "unsafe use of string constant with Unicode escapes",
                 Some(start as u32),
             );
@@ -285,7 +289,7 @@ impl Lexer<'_> {
                     // BACKSLASH_QUOTE_SAFE_ENCODING errs only for client-only
                     // encodings, and the client encoding is UTF-8.
                     let mut err = error_at(
-                        SqlState::NONSTANDARD_USE_OF_ESCAPE_CHARACTER,
+                        ERRCODE_NONSTANDARD_USE_OF_ESCAPE_CHARACTER,
                         "unsafe use of \\' in a string literal",
                         Some(start as u32),
                     );
@@ -406,7 +410,7 @@ impl Lexer<'_> {
         if esc.warn_on_first_escape && self.cfg.escape_string_warning {
             sink.notices.push(Notice {
                 severity: Severity::Warning,
-                sqlstate: SqlState::NONSTANDARD_USE_OF_ESCAPE_CHARACTER,
+                sqlstate: ERRCODE_NONSTANDARD_USE_OF_ESCAPE_CHARACTER,
                 message: message.into(),
                 detail: None,
                 hint: Some(hint.into()),
@@ -429,7 +433,7 @@ fn hex_value(s: &[u8], from: usize, digits: usize) -> Option<u32> {
 /// no "at or near" text.
 fn xeunicodefail(pos: usize) -> crate::diag::PgError {
     let mut err = error_at(
-        SqlState::INVALID_ESCAPE_SEQUENCE,
+        ERRCODE_INVALID_ESCAPE_SEQUENCE,
         "invalid Unicode escape",
         Some(pos as u32),
     );

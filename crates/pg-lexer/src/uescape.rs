@@ -7,7 +7,8 @@
 //! knows the escape character.
 
 use crate::classes::is_space;
-use crate::diag::{PgError, PgResult, SqlState, errposition};
+use crate::diag::errcodes::ERRCODE_SYNTAX_ERROR;
+use crate::diag::{PgError, PgResult, errposition};
 use crate::encoding::{
     is_utf16_surrogate_first, is_utf16_surrogate_second, is_valid_codepoint, push_utf8,
     surrogate_pair_to_codepoint,
@@ -132,7 +133,7 @@ pub(crate) fn str_udeescape(
 fn located(source: &str, message: &str, location: i32) -> Result<PgError, Box<PgError>> {
     match errposition(source, location) {
         Ok(position) => Ok(PgError {
-            sqlstate: SqlState::SYNTAX_ERROR,
+            sqlstate: ERRCODE_SYNTAX_ERROR,
             message: message.into(),
             detail: None,
             hint: None,
@@ -153,6 +154,7 @@ fn invalid_pair(source: &str, location: i32) -> Box<PgError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diag::errcodes::ERRCODE_CHARACTER_NOT_IN_REPERTOIRE;
 
     #[test]
     fn uescape_characters() {
@@ -257,7 +259,7 @@ mod tests {
     #[test]
     fn a_position_inside_a_character_reports_the_encoding_error() {
         let e = run("U&'''\u{e9}\\z'", "'\u{e9}\\z", b'\\', 0).unwrap_err();
-        assert_eq!(e.sqlstate, SqlState::CHARACTER_NOT_IN_REPERTOIRE);
+        assert_eq!(e.sqlstate, ERRCODE_CHARACTER_NOT_IN_REPERTOIRE);
         assert_eq!(
             e.message,
             "invalid byte sequence for encoding \"UTF8\": 0xc3"

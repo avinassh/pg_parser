@@ -6,6 +6,7 @@
 //! | `gen-keywords --pg 18` | M2 (done) | `crates/pg-lexer/src/generated/pg18/keywords.rs` from kwlist.h, with PostgreSQL's own perfect hash (`PerfectHash.pm` algorithm) |
 //! | `gen-ast --pg 18` | M3 (done) | `crates/pg-ast/generated/pg18/*`: the node types gram.y can construct, from the vendored node headers, gram.y and makefuncs.c (`c_header.rs` reads the headers as gen_node_support.pl does) |
 //! | `gen-node-text --pg 18` | M3 (done) | `crates/pg-node-text/generated/pg18/fields.rs`: field access by position (`get`, `make`) for pg-node-text's table-driven writer and reader, from gen-ast's model |
+//! | `gen-errors --pg 18` | M4 | `crates/pg-lexer/src/generated/pg18/errcodes.rs`: a constant per SQLSTATE of errcodes.txt, named as errcodes.h names it |
 //! | `gen-actions --pg 18` | M3 (done) | `crates/pg-parser/src/actions/generated/pg18/*`: gram.y's actions translated to Rust from `actions.manifest` (`gen_actions.rs`), with the dispatcher, the registry, the slot accessors and the list of actions left to port by hand |
 //! | `check-fresh` | M0 (done) | nothing: checks `vendor/` against its SHA256SUMS, regenerates everything into a temp dir and fails on any diff (CI) |
 //! | `vendor --pg 18` | done | runs `scripts/vendor-pg.sh pg18` |
@@ -19,6 +20,7 @@ mod c_header;
 mod fresh;
 mod gen_actions;
 mod gen_ast;
+mod gen_errors;
 mod gen_grammar;
 mod gen_keywords;
 mod gen_node_text;
@@ -44,6 +46,7 @@ fn main() -> ExitCode {
         "gen-keywords" => pg_feature(rest).and_then(|pg| gen_keywords::run(&root, &pg)),
         "gen-ast" => pg_feature(rest).and_then(|pg| gen_ast::run(&root, &pg)),
         "gen-node-text" => pg_feature(rest).and_then(|pg| gen_node_text::run(&root, &pg)),
+        "gen-errors" => pg_feature(rest).and_then(|pg| gen_errors::run(&root, &pg)),
         "gen-actions" => pg_feature(rest).and_then(|pg| gen_actions::run(&root, &pg)),
         "check-fresh" => fresh::run(&root),
         "vendor" => pg_feature(rest).and_then(|pg| vendor(&root, &pg)),
@@ -63,7 +66,7 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: cargo xtask <gen-grammar|gen-keywords|gen-ast|gen-node-text|gen-actions|check-fresh|vendor|bump-pin> [--pg 18]";
+const USAGE: &str = "usage: cargo xtask <gen-grammar|gen-keywords|gen-ast|gen-node-text|gen-errors|gen-actions|check-fresh|vendor|bump-pin> [--pg 18]";
 
 /// The repository root (the parent of `xtask/`).
 fn repo_root() -> PathBuf {

@@ -739,7 +739,7 @@ impl<'a, 'm> Fx<'a, 'm> {
                         return Err("errcode argument".into());
                     };
                     if !self.env.errcode_consts.contains(c) {
-                        return Err(format!("{c} is not in crate::errors"));
+                        return Err(format!("{c} is not an error code of errcodes.txt"));
                     }
                     code = Some(c.clone());
                 }

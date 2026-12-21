@@ -5,7 +5,8 @@
 
 use crate::NAMEDATALEN;
 use crate::classes::is_ident_cont;
-use crate::diag::{Notice, PgResult, Severity, SqlState};
+use crate::diag::errcodes::ERRCODE_NAME_TOO_LONG;
+use crate::diag::{Notice, PgResult, Severity};
 use crate::encoding::mbcliplen;
 use crate::keywords;
 use crate::lexer::{Lexer, Literal};
@@ -163,7 +164,7 @@ pub(crate) fn truncate_identifier(text: &[u8], warn: bool, notices: &mut Vec<Not
     if warn {
         notices.push(Notice {
             severity: Severity::Notice,
-            sqlstate: SqlState::NAME_TOO_LONG,
+            sqlstate: ERRCODE_NAME_TOO_LONG,
             message: format!(
                 "identifier \"{}\" will be truncated to \"{}\"",
                 String::from_utf8_lossy(text),
@@ -209,7 +210,7 @@ mod tests {
             notices,
             [Notice {
                 severity: Severity::Notice,
-                sqlstate: SqlState::NAME_TOO_LONG,
+                sqlstate: ERRCODE_NAME_TOO_LONG,
                 message: format!(
                     "identifier \"{}\" will be truncated to \"{}\"",
                     "a".repeat(70),

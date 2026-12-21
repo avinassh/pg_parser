@@ -33,7 +33,7 @@
 //! | [`scan()`], [`Scan`], [`ScanFailure`], [`Token::keyword`], [`Token::keyword_category`]: a whole input's tokens with their text and keyword category, for turso's `scan` sites (libpg_query's `pg_query_scan`) | M6 | done, unit-tested; pg-parser's `tests/turso_scan.rs` ports turso's ten sites and, with the `oracle` feature, compares each scan with `core_yylex` |
 //! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25) | M2 | done, unit-tested |
 //! | Encoding ([`encoding`]): `utf8_mblen`, `char_count`, `invalid_byte_sequence`, `verify_literal`, `mbcliplen`, `is_valid_codepoint`, `push_utf8` | M2 | done, unit-tested |
-//! | [`diag::SqlState`]: the full table from errcodes.txt | M4 | partial |
+//! | [`diag::errcodes`]: every SQLSTATE of errcodes.txt, as `ERRCODE_*` constants that `cargo xtask gen-errors` generates | M4 | done; equal to the `errcodes.h` of the oracle's build |
 //! | Speed against flex: [`Lexer`] vs `core_yylex`, [`Filter`] vs `base_yylex`, the [`Token`] layout | M5 | measured by `pg-difftest bench` in one process: over the regression corpus the lexer takes 0.62-0.68 of `core_yylex`'s time and the filter 0.66-0.71 of `base_yylex`'s; the filter's fast path is inlined ([`Filter::next_token`]) |
 //! | Golden files in `tests/golden/` | M1 | done: every line is the oracle's (`pg-difftest golden`) |
 //!

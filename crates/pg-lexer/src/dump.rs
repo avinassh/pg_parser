@@ -394,7 +394,8 @@ mod tests {
     /// golden files' error text byte for byte.
     #[test]
     fn write_error_matches_golden_lines() {
-        use crate::diag::{SqlState, error_at, scanner_yyerror};
+        use crate::diag::errcodes::ERRCODE_INVALID_ESCAPE_SEQUENCE;
+        use crate::diag::{error_at, scanner_yyerror};
         use crate::encoding::invalid_byte_sequence;
 
         let cases = read_golden(include_str!("../tests/golden/base_yylex_core_cases.txt")).unwrap();
@@ -418,7 +419,7 @@ mod tests {
 
         let src = "e'\\u12'";
         let mut err = error_at(
-            SqlState::INVALID_ESCAPE_SEQUENCE,
+            ERRCODE_INVALID_ESCAPE_SEQUENCE,
             "invalid Unicode escape",
             Some(2),
         );
