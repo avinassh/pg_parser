@@ -1,0 +1,60 @@
+# Milestone M5's yardstick (decision D57): `pg-difftest bench` times our
+# parser against PostgreSQL's raw_parser, and our lexer and filter against
+# core_yylex and base_yylex, in one process over the regression corpus,
+# with PostgreSQL's side timed inside C. It fails when a reused Parser's
+# median ratio to raw_parser is above max_ratio. It runs on demand, not on
+# every push: timings on shared runners are noisy, and the ratio within
+# one run absorbs that only in part. Give `runner` the label of a
+# dedicated runner for numbers worth comparing.
+name: bench
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner label
+        default: ubuntu-24.04
+      rounds:
+        description: Rounds after the warm-up
+        default: "21"
+      max_ratio:
+        description: Fail when the reused Parser's median Rust/C ratio is above this
+        default: "1.0"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bench:
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bison flex
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      # The oracle job's cache key, so that the two share the build.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      # Builds PostgreSQL at the pin on a cold cache (about two minutes);
+      # the bench reads the regression scripts from that tree.
+      - run: cargo build --release -p pg-difftest --features oracle
+      # One CPU for both sides, so that they share its caches and its
+      # clock. `shell: bash` sets pipefail, so the step fails when the
+      # bench does; the inputs reach the script through `env`.
+      - shell: bash
+        env:
+          ROUNDS: ${{ inputs.rounds }}
+          MAX_RATIO: ${{ inputs.max_ratio }}
+        run: taskset -c 1 target/release/pg-difftest bench --rounds "$ROUNDS" --max-ratio "$MAX_RATIO" | tee bench.txt
+      - if: always()
+        run: |
+          {
+            echo '```text'
+            cat bench.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
