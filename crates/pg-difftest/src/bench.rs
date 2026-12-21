@@ -19,7 +19,7 @@
 //! rounds of the time per statement, the median time per token and the
 //! throughput, and the median and p25-p75 of the Rust/C ratios.
 //!
-//! ## What is timed (decision D?, the bench's fairness)
+//! ## What is timed (decision D57, the bench's fairness)
 //!
 //! * The statements: the regression corpus (`corpus`, or `--corpus FILE`),
 //!   each under the settings psql sent it with, reduced to the statements

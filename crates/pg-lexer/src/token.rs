@@ -7,7 +7,7 @@ use pg_grammar_tables::TokenCode;
 /// One token: PostgreSQL's `(token code, core_YYSTYPE, yylloc)` triple plus
 /// the hidden end position (crate docs, "Spans").
 ///
-/// The layout was measured in M5 (`pg-difftest bench`, decision D?): the
+/// The layout was measured in M5 (`pg-difftest bench`, decision D59): the
 /// prototype's 24-byte token, copied through `Result<Tok, Box<_>>` and an
 /// `Option<Tok>` lookahead, made its filter cost about 40% on top of core
 /// lexing. This one is as big, and so is a `PgResult<Token>`, but with the
