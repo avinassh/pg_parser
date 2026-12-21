@@ -1,6 +1,7 @@
 # The four checks every change must pass (AGENT.md, "Definition of done"),
-# plus a build with the oldest supported Rust. Later milestones add the jobs
-# sketched at the end of this file.
+# plus a build with the oldest supported Rust, the generated files'
+# freshness, the comparisons with the oracle and a minute of fuzzing per
+# target. The bench runs on demand instead (bench.yml).
 name: CI
 
 on:
@@ -192,6 +193,3 @@ jobs:
       # parse on recycled buffers gives the same tree
       # (fuzz/fuzz_targets/parse.rs).
       - run: cargo +nightly fuzz run parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
-
-  # TODO(M5): `pg-difftest bench` on a dedicated runner, on demand rather than
-  # on every push (timings on shared runners are noise).
