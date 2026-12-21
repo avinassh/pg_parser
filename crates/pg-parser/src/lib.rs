@@ -51,7 +51,10 @@
 //!   pg-lexer's `diag.rs`, UNVERIFIED); both need inputs of more than
 //!   100 MB.
 //! * **M5** performance: no slower than `raw_parser` (done).
-//! * **M6** turso integration.
+//! * **M6** turso integration: the view and what turso reads besides the
+//!   tree are done, and turso's port is written behind its `pg_parser`
+//!   feature (decisions D76-D78). Left: the license, and turso's review
+//!   of the port.
 //! * **M7** PostgreSQL 19 behind the `pg19` feature, and `cargo xtask
 //!   bump-pin` (done; decisions D68-D75).
 //!

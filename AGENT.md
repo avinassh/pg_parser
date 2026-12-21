@@ -725,21 +725,26 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   Not done, and not needed for the gate: ratios per statement class and
   allocation counts in the report (design.md), and fewer allocations
   for a new parser (D59).
-- **The M6 view is done** (`pg_ast::view`, decisions D51-D53):
-  `NodeRef`, `View` and `ListRef`, with an accessor per field named as
-  pg_query.rs names it, so that turso's translator can be ported to it
-  mostly mechanically. `pg-parser/tests/turso_compat.rs` reads every node
-  type, field and enum variant turso uses through it (97 node variants,
-  380 fields, 161 enum variants; decision D55), and
-  `tests/turso_slices.rs` shows that turso's three uses of deparse can
-  slice the source instead (decision D54). What turso reads besides the
-  tree is done too (decision D61). `ParseOutput::statements` gives the
-  statements as views, and `View<RawStmt>::text` each one's text.
-  `pg_lexer::scan` gives a whole input's tokens with their keyword
-  categories. `tests/turso_scan.rs` ports turso's ten `scan` sites to it
-  and, with the `oracle` feature, compares each scan with `core_yylex`.
-  What M6 still owes is the license and turso's own port behind a
-  feature flag.
+- **M6's port is written, behind a feature of turso's** (decisions D51-D55,
+  D61, D76-D78). The view (`pg_ast::view`): `NodeRef`, `View` and
+  `ListRef`, with an accessor per field named as pg_query.rs names it.
+  `pg-parser/tests/turso_compat.rs` reads every node type, field and enum
+  variant turso uses through it (97 node variants, 380 fields, 161 enum
+  variants; decision D55), `tests/turso_slices.rs` cuts turso's three
+  deparsed texts from the source (decision D54), and `tests/turso_scan.rs`
+  ports turso's ten `scan` sites to `pg_lexer::scan` (decision D61).
+  turso's own port is a series of 13 commits on turso `1fcf62e9e63c`:
+  its crate `turso_pg_parser` parses with this repository's crates when
+  its feature `pg_parser` is on, through a second copy of the modules
+  that read trees, and with pg_query.rs otherwise (decision D76). The
+  translator builds its own trees in a clone of the parse's arena
+  (`Ast: Clone`, decision D77), and turso refuses a tree deeper than 100
+  levels before its recursive translator sees it, with PostgreSQL's
+  54001 (decision D78). Every suite of turso's that reaches the parser and
+  needs no PostgreSQL server passes on both paths, except two
+  conformance gap tests that record pg_query's answer and fail with the
+  feature (`docs/research/turso_port.md`). What M6 still owes is the
+  license, and turso's review of the port.
 - **M7 is done** (decisions D68-D75). `cargo xtask bump-pin` moves a
   major to another release in one command, and `cargo xtask add-major`
   adds one; in a clone, `add-major --pg 19 REL_19_0` rebuilt the
@@ -780,7 +785,7 @@ on 2026-12-21. To recount, run the `grep` commands under
 | M3 | 0 | 0 | 0 | done: the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target and its two-hour nightly run, the fuzz `diff` target and its runs, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps (D28, D29, D33-D35, D41, D42, D46-D50, D60) |
 | M4 | 2 | 0 | 0 | the gate is met: `pg-difftest server-check` (D22, D56), `check` failing on L1 (D62), `cargo xtask gen-errors` with the SQLSTATE table (D63) and the table of error sites that every error and notice names (D65), error text that is not UTF-8 (D64), the parser's side of the notice order (open question 2), `pg-difftest coverage`'s counters for error sites and for keywords in each category position with the `keywords` input set (D65, D66), the inputs that reach every reachable site, `inputs/modes.txt` among them, and the literal limit (D67); left: PostgreSQL's limit of 2^26 cells per list (`pg-ast/src/list.rs`) and messages too long for elog.c to format (`pg-lexer/src/diag.rs`, UNVERIFIED) (D67) |
 | M5 | 0 | 0 | 0 | done: `pg-difftest bench`, `pg_oracle::bench`, the CI workflow that runs it on demand, and the changes that put a reused `Parser` at 0.85-0.93 of `raw_parser`'s time (D57-D59) |
-| M6 | 1 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55), the deparse question (`turso_slices.rs`, D54) and what turso reads besides the tree (`ParseOutput::statements`, `View<RawStmt>::text` and `pg_lexer::scan`, with turso's ten `scan` sites ported in `turso_scan.rs`; D61); left: the license in `Cargo.toml`, and turso's own port behind a feature flag |
+| M6 | 1 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55), the deparse question (`turso_slices.rs`, D54), what turso reads besides the tree (`ParseOutput::statements`, `View<RawStmt>::text` and `pg_lexer::scan`, with turso's ten `scan` sites ported in `turso_scan.rs`; D61) and turso's port behind its `pg_parser` feature, with `Ast: Clone` and a depth limit of 100 (D76-D78; `docs/research/turso_port.md`); left: the license in `Cargo.toml`, and turso's review of the port |
 | M7 | 0 | 0 | 0 | done: `cargo xtask bump-pin` and `add-major` (D71), PostgreSQL 19 behind the `pg19` feature (D68-D70, D72-D75), its golden files, corpus, baseline, coverage record and known difference |
 
 What each milestone has to show, from `docs/design.md`:
@@ -1135,13 +1140,17 @@ Settle these with evidence, then update the test or doc that cites them.
    0.66-0.71 of `base_yylex`'s (decision D59). On a shared 4-CPU machine
    the lexer took between 21 and 51 ns per token, depending on what else
    ran; the ratios moved far less.
-10. **turso's translator recurses** (`translate_expr` calls
-   `translate_a_expr`, which calls `translate_expr`). It needs an explicit
-   stack, or a depth check with `ParseOutput::max_depth` before deep trees
-   reach it (decision D21). Which limit and which error turso reports is
-   turso's choice; PostgreSQL itself fails only later, in parse analysis
-   (M6). The view itself never recurses: `NodeRef::descendants` walks
-   with an explicit stack, as `walk::preorder` does.
+10. **turso's translator recurses.** Answered: turso checks
+   `ParseOutput::max_depth` before a tree reaches its translator, and
+   refuses one deeper than 100 levels with 54001 "stack depth limit
+   exceeded" (decision D78). 100 keeps every tree that pg_query.rs could
+   give turso (prost decodes at most 100 nested messages) and, in a debug
+   build, fits the stack that nested arithmetic needs on tursopg's 2 MiB
+   threads. PostgreSQL's raw parser accepts deeper statements (the
+   oracle); where PostgreSQL itself stops is in a later stage, which the
+   oracle does not run (UNVERIFIED). The view never recurses:
+   `NodeRef::descendants` walks with an explicit stack, as
+   `walk::preorder` does.
 11. **License** for this code (M6).
 12. **Deparse.** Answered: turso needs no deparser (decision D54). Each of
    its three uses takes its text from the source: PREPARE's query is the
@@ -1174,15 +1183,22 @@ Settle these with evidence, then update the test or doc that cites them.
    libpg_query scans as `$1` and `abc` and PostgreSQL rejects, is in no
    statement PostgreSQL accepts, outside quotes and comments.
    `crates/pg-parser/tests/turso_scan.rs` shows each case.
-   Still open: whether turso's tests or users rely on statements that
-   patched libpg_query accepts and PostgreSQL rejects
-   (`docs/research/postgres_parser_exactness.md` lists the patches).
-   One example: pg_query 18.1.0 parses `SELECT $1abc` as `SELECT $1 AS
-   abc`, while PostgreSQL and this parser raise "trailing junk after
-   parameter" (M6). One enum patch: turso names libpg_query's
-   `LimitOption::Default` (patch 05) once, to build the SELECT that its
-   policy-condition deparse needs (`postgres/parser/policy_condition.rs`
-   L149), which slicing removes (decision D54).
+   turso's tests do not rely on statements that patched libpg_query
+   accepts and PostgreSQL rejects: every suite passes with turso's
+   `pg_parser` feature (decision D76) but two conformance gap tests, which
+   record pg_query.rs's protobuf depth limit, not a patch
+   (`docs/research/turso_port.md`, section 3). Its users might: pg_query
+   18.1.0 runs `SELECT $1abc` as `SELECT $1 AS abc` (patch 09) and
+   `EXTRACT($1 FROM ...)` (patch 01), and parses patch 01's `$n` in
+   `PASSWORD` and in `SET`, `SET ROLE`, `SET SCHEMA`, `SET SESSION
+   AUTHORIZATION` and `SET TIME ZONE`, which turso's translator then
+   refuses with 0A000. PostgreSQL and this parser raise 42601 for each.
+   The libpg_query that pg_query 18.1.0 vendors has no patch 16, so it
+   refuses `NOTIFY chan, $1` as PostgreSQL does. One enum patch: turso
+   names libpg_query's `LimitOption::Default` (patch 05) once, to build
+   the SELECT that its policy-condition deparse needs
+   (`postgres/parser/policy_condition.rs` L149), which slicing removes
+   (decision D54).
 
 ## When you stop
 
