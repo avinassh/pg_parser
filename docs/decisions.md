@@ -1781,3 +1781,98 @@ real number is 97 (105 node types, 380 fields and 161 variants of 27
 enums), and fields and enum variants had never been counted. A
 compile-time list keeps the view and turso's use in step through
 generator changes and the PostgreSQL 19 bump (M7).
+
+## D56. The server check sends Parse messages to a throwaway server installed from the oracle's build
+
+**Decision.** `pg-difftest server-check` (feature `oracle`) is decision
+D22's server check.
+
+- **The server.** `crates/pg-oracle/scripts/install-pg.sh` runs `make
+  install` in the oracle's tree, under `build-pg.sh`'s lock, into the
+  prefix that `configure` was given (`install/` next to the tree in the
+  cache). It fails if anything in the tree outside `install/` changed,
+  so the objects `pg-oracle` links stay as they are, and it writes
+  `install/.done` last, holding its own checksum: an installation
+  without it, or made by another version of the script, is redone. Each
+  run creates a cluster in a new directory under `$TMPDIR` (`initdb
+  --auth=trust --encoding=UTF8 --locale=C`, superuser `postgres`) and
+  starts `postgres` on a Unix socket there, with `listen_addresses = ''`
+  (no TCP), `fsync = off`, `log_min_messages = log` and
+  `log_min_error_statement = panic`; every other setting keeps its
+  default. A shell script, the lifeline, starts `postgres` in its own
+  process group and asks for a fast shutdown (SIGINT) when its stdin, a
+  pipe from `pg-difftest`, closes: when the run ends, after an error or a
+  panic, or when the process is killed. If the group is still there 30 s
+  later, `pg-difftest` kills it; then it removes the directory. As root,
+  `--user NAME` runs `initdb` and `postgres` as that user through
+  `setpriv`, on a copy of the installation.
+- **The client.** Protocol 3.0 over the socket, in
+  `server_check/protocol.rs`, with no dependency. The session sets
+  `client_encoding` to UTF8, `lc_messages` to C and `statement_timeout`
+  (60 s, `--timeout`), and sets the three scanner settings with `SET`
+  before an input that names other values.
+- **The comparison.** Each input goes as Parse and Sync, which run
+  `raw_parser` on the whole string, then parse analysis, and never
+  execute. Where the oracle rejects, the server's error must equal the
+  oracle's in severity, SQLSTATE, message, detail, hint and cursor, and
+  its NOTICEs and WARNINGs must too, in order. Where the oracle accepts,
+  the input goes as a probe, followed by `"\n;SELECT 1;SELECT 1"`, and
+  the server must answer "cannot insert multiple commands into a
+  prepared statement" (42601) after the oracle's notices; the oracle's
+  verdict on the probe must be its verdict on the input, or the input is
+  not comparable. Where the oracle's writer runs out of stack (54001),
+  the input also goes as it is, and a 54001 from the server's parse
+  analysis must be the same error. A server backend that dies where the
+  oracle answers is a difference; an oracle crash, a statement timeout or
+  no answer makes the input not comparable. The settings the oracle
+  assumes (version, encoding, `max_stack_depth`, `client_min_messages`,
+  the scanner settings' defaults) are compared first. The command fails
+  on any difference and never writes expected results.
+- **The sample.** `check`'s sets, with its flags (golden, inputs, depth,
+  corpus, the four sets of sentences, psql scripts), in the default
+  parse mode, and 15 multibyte inputs (`--multibyte`). Without flags,
+  every one of them. `--count N` sends a seeded sample of the corpus
+  instead (`--seed`), which keeps every statement the oracle rejects,
+  reports a notice for or cannot answer.
+
+**Why.** Installing the oracle's own tree is "built from the same
+source" exactly: the same `configure`, the same objects, the same
+`gram.c`, and no second build (5 s, 36 MB). The checksum in `.done`
+matters because CI's cache is keyed on `build-pg.sh`, not on the
+installer.
+
+A Parse message executes nothing, so any statement can be sent, and the
+raw parser runs on the whole string before anything else. The probe is
+needed because an accepted input's own answer is parse analysis's
+(`relation "t" does not exist`), and analysis can run the raw parser
+again, on a `'...'::regtype` literal for example; the multiple-commands
+error comes after raw parsing and before analysis, so it isolates raw
+parsing and its notices.
+
+D22 asks for a sample. The server answers 523,482 Parse messages in
+9-12 s, and the whole run takes under 40 s, against 12 s for the 8,362
+inputs of a run with a 3,000-statement corpus sample and without the
+actions sentences. So every input goes by default, and the sample stays
+as `--count`.
+
+PostgreSQL refuses to run as root (`initdb` and `postgres` both check),
+and some development machines run as root; CI does not.
+
+**Consequences.** At the pin, the server and the oracle agree on all
+523,480 comparable inputs: every error, cursor, detail, hint and notice
+the oracle reported for them is the server's. The one input not
+comparable is the 2,500,000-term `exprLocation` statement, on which both
+crash. On a real server that crash starts much earlier: with an 8 MB
+stack, near 262,000 terms (8 MiB at 32 bytes a level is 262,144). In
+runs on 2026-12-20 and 2026-12-21, up to 261,600 terms got the error,
+from 262,000 the backend died of SIGSEGV, and 261,700 did either from
+run to run, as the stack's start moves (`known-differences.tsv`,
+AGENT.md open question 14). The oracle, on its 64 MiB thread, reports
+the error up to 2,000,000 terms. Between
+the two limits the oracle and a server disagree. The default sample
+holds no such statement, since it would fail every run; `server-check
+FILE` reports one as a difference.
+
+Where the oracle accepts, the check shows only that the server's raw
+parser accepts too, with the same notices: a server sends no tree, so
+trees (L2) and statement spans (L3) remain the oracle's to judge.
