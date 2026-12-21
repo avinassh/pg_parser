@@ -11,8 +11,10 @@
 //!
 //! let out = parse("SELECT 1; SELECT 2", &ParseOptions::default()).map_err(|f| f.error)?;
 //! // Two RawStmt nodes, at bytes 0 and 10; the last runs to the end (0).
-//! assert_eq!(out.ast.lists().items(out.stmts).len(), 2);
+//! assert_eq!(out.statements().len(), 2);
 //! assert_eq!(out.stmt_spans(), [(0, 8), (10, 0)]);
+//! let last = out.statements().next_back().and_then(|s| s.text());
+//! assert_eq!(last, Some("SELECT 2"));
 //! # Ok::<(), pg_parser::PgError>(())
 //! ```
 //!
@@ -56,6 +58,7 @@
 //! | Actions ([`actions`]), [`Parser::parse`] and [`parse`] | M3 | done: `cargo xtask gen-actions` translates 2,273 of the 2,279 actions, and `actions/hand/` ports 6 (`tests/action_hashes.rs` ties each to its C). `tests/parse_oracle.rs` (feature `oracle`) finds no difference from PostgreSQL at L0-L3 or in the notices on 52,050 inputs: the golden inputs, the regression scripts and chosen statements. `pg-difftest check` finds none either, class by class, on the regression corpus and the statements derived from the automaton |
 //! | Coverage counters ([`coverage`]) | M3, M4 | reductions per rule are counted, and `pg-difftest coverage` fails when a rule it reduced before is not; the table of `ereport` sites is M4 |
 //! | [`ParseOutput::stmt_spans`], [`ParseOutput::max_depth`] | M3 | done, unit-tested on hand-built trees |
+//! | [`ParseOutput::statements`] ([`Statements`]) and each statement's text (`View<RawStmt>::text` in [`pg_ast::view`]): the statements as views, for turso | M6 | done; unit-tested, and `tests/turso_scan.rs` checks the text against the spans on the golden inputs |
 //! | Speed against `raw_parser` | M5 | done: in one process, over the regression corpus, a reused [`Parser`] takes 0.85-0.93 of `raw_parser`'s time and [`parse`] (a new parser per statement) 1.07-1.21 (`pg-difftest bench`, ten runs on a shared machine); a [`Parser`] keeps its stacks and its [`context::Cx`] from one statement to the next |
 //!
 //! ## Invariants
@@ -79,7 +82,11 @@ pub mod errors;
 pub mod runtime;
 pub mod slot;
 
-use pg_ast::{Ast, ListId, RawStmt};
+use std::fmt;
+use std::iter::FusedIterator;
+
+use pg_ast::view::NodeRef;
+use pg_ast::{Ast, ListId, ListRef, NodeId, RawStmt, View};
 use pg_grammar_tables::TokenCode;
 
 use crate::context::Cx;
@@ -142,16 +149,49 @@ pub struct ParseOutput {
     /// All nodes, lists and strings of the parse, and the source text.
     pub ast: Ast,
     /// The result list (C's `List *` returned by `raw_parser`): `RawStmt`
-    /// nodes in `Default` mode, a single `TypeName` or other node otherwise.
-    /// `NIL` for empty input (`""` and `";"` both give `[]`). No element is
-    /// NULL: `stmtmulti` adds a `RawStmt` only for a statement that is there
-    /// (gram.y L961-L979).
+    /// nodes in `Default` mode, one `RawStmt` in the PL/pgSQL modes and one
+    /// `TypeName` in `TypeName` mode (gram.y L914-L952); read the
+    /// `RawStmt`s with [`ParseOutput::statements`]. `NIL` for empty input
+    /// (`""` and `";"` both give `[]`). No element is NULL: `stmtmulti`
+    /// adds a `RawStmt` only for a statement that is there (gram.y
+    /// L961-L979).
     pub stmts: ListId,
     /// NOTICEs and WARNINGs, in the order PostgreSQL emits them.
     pub notices: Vec<Notice>,
 }
 
 impl ParseOutput {
+    /// The statements, in order: the `RawStmt`s of [`ParseOutput::stmts`],
+    /// through the view, as pg_query.rs's `ParseResult::protobuf.stmts`
+    /// gives them to turso (decision D?).
+    ///
+    /// In [`RawParseMode::Default`] and the PL/pgSQL modes every element of
+    /// `raw_parser`'s list is a `RawStmt`, and none is NULL: `stmtmulti`
+    /// adds one only for a statement that is there, and drops empty ones
+    /// (gram.y L914-L952, L961-L979). So `statements().len()` is the
+    /// number of statements, `next()` the first, `nth(i)` the `i`-th, and
+    /// [`View::text`](pg_ast::View) each one's text, without parsing it
+    /// again (decision D20):
+    ///
+    /// ```
+    /// use pg_parser::{ParseOptions, parse};
+    ///
+    /// let out = parse("SELECT 1; /* c */ SELECT 2 ;", &ParseOptions::default())
+    ///     .map_err(|f| f.error)?;
+    /// let texts: Vec<_> = out.statements().filter_map(|s| s.text()).collect();
+    /// assert_eq!(texts, ["SELECT 1", "SELECT 2 "]);
+    /// assert_eq!(out.statements().len(), 2);
+    /// # Ok::<(), pg_parser::PgError>(())
+    /// ```
+    ///
+    /// [`RawParseMode::TypeName`] gives a `TypeName`, not a `RawStmt`, so
+    /// there it yields nothing; read [`ParseOutput::stmts`] instead. An
+    /// element that is not a `RawStmt` (a hand-built output) is skipped,
+    /// and the length counts only the others.
+    pub fn statements(&self) -> Statements<'_> {
+        Statements::new(&self.ast, self.stmts)
+    }
+
     /// `(stmt_location, stmt_len)` of every `RawStmt` in [`ParseOutput::stmts`]
     /// (level L3). `stmt_len == 0` means "to the end of the string", as in
     /// PostgreSQL. turso can split multi-statement input with these spans
@@ -160,13 +200,8 @@ impl ParseOutput {
     /// ([`RawParseMode::PlpgsqlExpr`]), whose `makeRawStmt` gets the
     /// location of an empty rule (gram.y L924-L928).
     pub fn stmt_spans(&self) -> Vec<(i32, i32)> {
-        self.ast
-            .lists()
-            .items(self.stmts)
-            .iter()
-            .flatten()
-            .filter_map(|&id| self.ast.try_get::<RawStmt>(id))
-            .map(|s| (s.stmt_location.0, s.stmt_len.0))
+        self.statements()
+            .map(|s| (s.stmt_location(), s.stmt_len()))
             .collect()
     }
 
@@ -315,6 +350,76 @@ impl Parser {
     }
 }
 
+/// The statements of a [`ParseOutput`], in order: what
+/// [`ParseOutput::statements`] returns.
+///
+/// It knows its length: it counts the `RawStmt`s of the list when it is
+/// made, a pass over a slice of ids, and one less after each statement it
+/// gives.
+#[derive(Clone)]
+pub struct Statements<'a> {
+    ast: &'a Ast,
+    ids: std::slice::Iter<'a, Option<NodeId>>,
+    /// How many of `ids` are `RawStmt`s.
+    len: usize,
+}
+
+impl<'a> Statements<'a> {
+    fn new(ast: &'a Ast, stmts: ListId) -> Self {
+        let ids = ListRef::new(ast, stmts).ids();
+        let len = ids
+            .iter()
+            .filter(|&&id| raw_stmt(ast, id).is_some())
+            .count();
+        Statements {
+            ast,
+            ids: ids.iter(),
+            len,
+        }
+    }
+}
+
+/// The element `id` as a `RawStmt`, if it is one.
+fn raw_stmt(ast: &Ast, id: Option<NodeId>) -> Option<View<'_, RawStmt>> {
+    match ast.view(id?)? {
+        NodeRef::RawStmt(raw) => Some(raw),
+        _ => None,
+    }
+}
+
+impl fmt::Debug for Statements<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.ids.as_slice()).finish()
+    }
+}
+
+impl<'a> Iterator for Statements<'a> {
+    type Item = View<'a, RawStmt>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let ast = self.ast;
+        let raw = self.ids.by_ref().find_map(|&id| raw_stmt(ast, id))?;
+        self.len = self.len.saturating_sub(1);
+        Some(raw)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (self.len, Some(self.len))
+    }
+}
+
+impl DoubleEndedIterator for Statements<'_> {
+    fn next_back(&mut self) -> Option<Self::Item> {
+        let ast = self.ast;
+        let raw = self.ids.by_ref().rev().find_map(|&id| raw_stmt(ast, id))?;
+        self.len = self.len.saturating_sub(1);
+        Some(raw)
+    }
+}
+
+impl ExactSizeIterator for Statements<'_> {}
+impl FusedIterator for Statements<'_> {}
+
 /// Parse with a fresh [`Parser`]. In loops, reuse one `Parser` and hand each
 /// output back with [`Parser::recycle`].
 pub fn parse(sql: &str, opts: &ParseOptions) -> Result<ParseOutput, ParseFailure> {
@@ -378,6 +483,66 @@ mod tests {
         };
         assert_eq!(empty.stmt_spans(), []);
         assert_eq!(empty.max_depth(), 0);
+    }
+
+    #[test]
+    fn statements_are_the_raw_stmts_in_order() {
+        let out = two_statements();
+        let mut it = out.statements();
+        assert_eq!(it.len(), 2);
+        let first = it.next().unwrap();
+        assert_eq!(it.len(), 1);
+        assert_eq!((first.stmt_location(), first.stmt_len()), (0, 8));
+        assert_eq!(first.text(), Some("SELECT 1"));
+        let last = it.next_back().unwrap();
+        assert_eq!(last.text(), Some(" SELECT 1 + 1"));
+        assert!(matches!(last.stmt(), Some(NodeRef::SelectStmt(_))));
+        assert_eq!(it.len(), 0);
+        assert!(it.next().is_none());
+        assert!(it.next_back().is_none());
+        assert_eq!(out.statements().rev().count(), 2);
+        assert_eq!(
+            out.statements().map(|s| s.id().node()).collect::<Vec<_>>(),
+            out.ast
+                .lists()
+                .items(out.stmts)
+                .iter()
+                .flatten()
+                .copied()
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// A NULL element, a node that is not a `RawStmt` (as in
+    /// `RawParseMode::TypeName`) and a list the tree does not have are
+    /// skipped, and do not count.
+    #[test]
+    fn statements_skip_what_is_not_a_raw_stmt() {
+        let mut out = two_statements();
+        let raw: Vec<_> = out.ast.lists().items(out.stmts).to_vec();
+        let other = out.ast.alloc(Integer { ival: 7 }).node();
+        out.stmts = out
+            .ast
+            .lists_mut()
+            .list_make(&[None, raw[0], Some(other), None, raw[1], None]);
+        let mut it = out.statements();
+        assert_eq!(it.len(), 2);
+        assert_eq!(it.next_back().map(|s| s.stmt_location()), Some(9));
+        assert_eq!(it.len(), 1);
+        assert_eq!(it.next().map(|s| s.stmt_location()), Some(0));
+        assert_eq!(it.len(), 0);
+        assert!(it.next().is_none());
+        assert_eq!(out.stmt_spans(), [(0, 8), (9, 0)]);
+
+        out.stmts = out.ast.lists_mut().list_make(&[Some(other)]);
+        assert_eq!(out.statements().len(), 0);
+        let foreign = ParseOutput {
+            ast: Ast::new(""),
+            ..two_statements()
+        };
+        assert_eq!(foreign.statements().len(), 0);
+        assert!(foreign.statements().next().is_none());
+        assert_eq!(foreign.stmt_spans(), []);
     }
 
     #[test]
