@@ -356,8 +356,10 @@ about the same on both paths.
 - **turso's review** of the port, and the choice of when turso parses
   with this parser by default. Until it removes pg_query, a change to
   code that reads trees is made in both copies.
-- **The dependency.** turso names the four crates by path, on a local
-  checkout; a release needs them published or as git dependencies.
+- **The dependency.** turso names the four crates as git dependencies
+  on this repository at `af50007`, the commit its suites ran against
+  (`cargo test -p turso_pg_parser` passes the same 359 tests built from
+  it); a release needs published versions.
 - **CI.** `--all-features` builds and tests the new path in turso's
   nextest and clippy jobs, while the conformance jobs, without
   `FEATURES`, test pg_query's. To test both in each, turso would add

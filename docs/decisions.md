@@ -2950,7 +2950,10 @@ format-patch`). Its parts follow D20's inventory:
   SQLSTATE (42P20, 0A000) carry it.
 - The four crates are path dependencies on a local checkout; a release
   of turso needs them published or as git dependencies, and the license
-  (open question 11).
+  (open question 11). (Since then the series names them as git
+  dependencies on this repository at `af50007`, the commit its suites
+  ran against, so it builds on any machine; a release still needs
+  published versions and the license.)
 - Every suite of turso's that reaches the parser and needs no PostgreSQL
   server passes with the feature off, and with it on except two
   conformance gap tests that record pg_query's answer
