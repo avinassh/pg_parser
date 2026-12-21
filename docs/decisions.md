@@ -512,6 +512,9 @@ value reaches 2^29 bytes, and the port raises it there too
 delimited values, each run about 3 GiB). It also comes from list.c for
 a list of 2^26 + 1 cells, which the port does not reproduce yet (D67).
 
+Since D79, the port gives list.c's error too (`pg_ast::ListTooLong`,
+`errors::list_too_long`).
+
 ## D26. Errors travel boxed on the hot paths
 
 **Decision.** Everything called per token or per reduction returns
@@ -2480,6 +2483,10 @@ With two majors, a constant is named by its line in the oldest major of
 `pins.tsv`, and `Site::line()` gives the line in the build's own major
 (D74).
 
+D80 adds `pvsnprintf` (psprintf.c, 2 sites) and `enlargeStringInfo`
+(stringinfo.c, 2): 145 sites at PostgreSQL 18's pin and 146 at 19's, of
+which `coverage` hits 130 and 131.
+
 ## D66. Keywords are counted in each position of their category
 
 **Decision.** The third counter of design.md's gate counts pairs. A pair
@@ -2607,6 +2614,16 @@ and sees all 2,290 keyword pairs. The parser's side of open question 2
 is answered by a test. A new reachable site after a pin bump needs an
 input, in recognizer.txt or modes.txt, and the oracle gives its
 expected result.
+
+D79 and D80 port the list limit and the message limit, the message limit
+confirmed with the oracle since; the two `TODO(M4)`s are gone, and M4 is
+done. The coverage record lists psprintf.c's and stringinfo.c's four
+sites as not hit: L113 and L351 guard against a failing `vsnprintf` and
+a negative request, which no text of the parser causes, and L138 and
+L360 need a text of 2^30 - 2 bytes or more, from an input within about
+100 bytes of `MAX_INPUT_LEN`, as mcxt.c L1180 needs a statement of
+134 MB or more. `pg-parser/tests/limits.rs` reaches all three from SQL,
+by hand (D81).
 
 ## D68. A build targets one major; code that is the same for every major names `active`
 
@@ -3084,3 +3101,207 @@ trying the SQLite parser.
   overflows on that tree. Nested `CASE` takes time exponential in its
   depth after the translation, in turso's engine: 16 levels take 3.3 s,
   24 more than 300 s; pg_query accepts up to 23 levels.
+
+## D79. Lists stop at 2^26 cells, failing where list.c's allocations fail
+
+**Decision.**
+
+- `pg_ast::ListPool` fails where list.c's allocation would pass
+  `MaxAllocSize` (2^30 - 1 bytes), with `ListTooLong { request }`, the
+  bytes list.c asks for, and leaves the list as it was. The limits are
+  computed from list.c's own sizes for a 64-bit build (8-byte cells),
+  which is what the oracle and PostgreSQL's servers run, not counted by
+  hand:
+
+  | Operation | Allocation in list.c | Fails when the list it makes would have |
+  |---|---|---|
+  | `lappend`, `lcons`, `list_concat` of two lists | `enlarge_list` (L155-L229): `8 * pg_nextpower2_32(Max(16, n))` bytes, from `repalloc`, or from `MemoryContextAlloc` while the cells are still in the header's block | more than `MAX_LIST_LEN` = 2^26 cells |
+  | `list_copy`, `list_copy_tail`, `list_concat` onto NIL, `list_copy_deep` (for `copyObject`) | `new_list` (L91-L145): `8 * pg_nextpower2_32(Max(8, n + 3))` bytes from `palloc`, the header's 24 bytes and the cells | more than `MAX_NEW_LIST_LEN` = 2^26 - 3 cells |
+  | `list_make1` .. `list_make5`, and `lappend` or `lcons` onto NIL | `new_list` of at most 5 cells | never |
+
+  Every failure asks for exactly 2^30 bytes, since no list is longer than
+  2^26 cells, and mcxt.c checks the size of all three allocators in one
+  function, so PostgreSQL reports each failure from the same `elog`:
+  `MemoryContextSizeFailure`, mcxt.c L1180 at 18's pin and L1224 at 19's.
+- pg-ast's API: `ListPool::lappend`, `lcons`, `list_concat`, `list_copy`
+  and `list_copy_tail` return `Result<ListId, ListTooLong>`;
+  `ListPool::new_list(&[..])` makes a list of any length and can fail;
+  `ListPool::list_make` takes an array of at most five elements
+  (`&[Option<NodeId>; N]`, `N <= 5` checked at compile time), as
+  `list_make1..5` do, and cannot fail; `Ast::copy_subtree` returns
+  `Result<NodeId, ListTooLong>`; `ListPool::items_mut` writes cells in
+  place (`linitial(l) = x`). `MAX_LIST_LEN`, `MAX_NEW_LIST_LEN` and
+  `ListTooLong` are public. The pool never holds a list longer than
+  2^26 cells: its growth clamps the capacity there.
+- pg-parser reports `ListTooLong` as PostgreSQL does: XX000 "invalid
+  memory alloc request size 1073741824", no cursor, site `mcxt_c::L1180`
+  (`errors::list_too_long`, `#[cold]`, through
+  `pg_lexer::diag::memory_context_size_failure(size)`, which D25's
+  `input_too_long` and the literal limit now share).
+- The actions and the runtime helpers call the list functions through
+  `Cx` (`cx.lappend(l, x)?`, `cx.lcons(x, l)?`, `cx.list_concat(a, b)?`,
+  `cx.list_copy_tail(l, n)?`, `cx.copy_object(n)?`), and pass the error
+  on with `?` from the call itself. `gen-actions` translates C's
+  `lappend`, `lcons` and `list_concat` so (`xtask/src/gen_actions/emit.rs`;
+  126, 22 and 4 calls in PostgreSQL 18's actions, 124, 22 and 4 in 19's).
+  Six epilogue helpers that build lists and could not fail before return
+  `PgResult` now (`extract_arg_types`, `extract_aggr_arg_types`,
+  `make_and_expr`, `make_or_expr`, `table_func_type_name`,
+  `make_recursive_view_select`), and seven that could fail already pass
+  the error on (`make_column_ref`, `make_ordered_set_args`,
+  `insert_select_options`, `merge_table_func_parameters`,
+  `make_range_var_from_qualified_name`, `split_col_qual_list`,
+  `preprocess_pub_all_objtype_list`). The hand port's `set_linitial`
+  writes the first cell in place, as C does, instead of copying the list.
+- pg-node-text's reader builds each list with `lappend`, as `nodeRead`
+  does (read.c L452), and refuses a list too long to build with a read
+  error at the list.
+
+**Why.** Rule 1, and the oracle shows every limit from SQL at both pins
+(`docs/research/allocation_limits.md`, section 1). How the error reaches
+the parse was the choice:
+
+| Way | Against it |
+|---|---|
+| a count of cells in the actions | misses `copy_subtree` and the helpers' lists, and repeats list.c's arithmetic in a second place |
+| a flag in the pool, set by a failing operation and checked after each action | the action goes on after the failure, and can raise its own error or a notice first: `check_func_name`'s syntax error after `lcons`, `insertSelectOptions`' "multiple OFFSET clauses not allowed" after `list_concat`. The flag would have to override the action's error and drop the notices raised after it, and the rest of the action would run on a list that did not grow |
+| the operations return `Result`, and every caller passes it on with `?` | chosen: the error leaves at the C call's place, before anything after it, by construction |
+
+The oracle confirms the order for both cases above (`tests/limits.rs`,
+`lcons_stops_at_2_26_cells_before_check_func_name` and
+`list_concat_stops_at_2_26_cells_before_the_offset_error`). The check
+runs only when a list must grow past its capacity, so a list that fits
+costs the `Result` alone. `list_make` stays infallible because gram.y's
+270 `list_make1..4` calls (278 in 19) cannot fail in C either.
+
+Cost, measured with `pg-difftest bench`
+(`docs/research/allocation_limits.md`, section 2): this change alone
+moved the median ratio of a reused parser from 0.867 to 0.875
+(PostgreSQL 18), and that of a new parser per statement not measurably
+(1.097 and 1.094).
+
+**Consequences.**
+
+- pg-ast's list API changed (above). turso's port (D76) builds trees in a
+  clone of the parse's arena (D77) and names this repository at
+  `af50007`; when it moves past this change, its calls of the changed
+  functions need `?` or a mapping of `ListTooLong`. UNVERIFIED which
+  calls those are: the port's source is not in this repository.
+- mcxt.c L1180 stays in the coverage record's list of sites not hit:
+  only statements of 134 MB or more reach it, which `coverage` does not
+  run; `tests/limits.rs` reaches it by hand (D81).
+- `tests/limits.rs` holds six list tests, one per operation and
+  allocator, each with both sides of its limit and the oracle's outcome.
+  pg-ast's unit test builds lists of the full length (0.7 s and 500 MB
+  in a debug build).
+- docs/design.md's example `ast.lists_mut().lappend(bool_expr.args,
+  rhs)` is now `cx.lappend(bool_expr.args, rhs)?`.
+
+## D80. A text too long for elog.c to build gives the error PostgreSQL raises in its place
+
+**Decision.**
+
+- `pg_lexer::diag::evaluate_message(len)` ports what `EVALUATE_MESSAGE`
+  (elog.c L997-L1026, which `errmsg`, `errdetail` and `errhint` run,
+  L1078-L1093, L1211-L1225, L1325-L1339) does with a text of `len` bytes
+  (C's bytes, without the NUL). The text is formatted into a new
+  1024-byte `StringInfo` (`initStringInfo`, stringinfo.c L97-L100) by
+  `appendStringInfoVA` (L187-L221), which learns the length from
+  `pvsnprintf` (psprintf.c L103-L148) and leaves its caller to grow the
+  buffer with `enlargeStringInfo` (stringinfo.c L337-L400):
+
+  | Text | PostgreSQL | Site |
+  |---|---|---|
+  | 2^30 - 1 bytes or more | 54000 "out of memory" (`pvsnprintf`) | `psprintf_c::L138` |
+  | 2^30 - 2 bytes | 54000 "string buffer exceeds maximum allowed length (1073741823 bytes)", detail "Cannot enlarge string buffer containing 0 bytes by 1073741823 more bytes." (`enlargeStringInfo`) | `stringinfo_c::L360` |
+  | at most `MAX_MESSAGE_LEN` = 2^30 - 3 bytes | the text | |
+
+  Neither error has a cursor: it is raised inside `errmsg` (or
+  `errdetail`, `errhint`), before the `errposition` that follows. And
+  `errstart` (elog.c L423-L443) drops the report it interrupts, so a
+  NOTICE whose text fails ends the parse with that error, and the NOTICE
+  is never sent.
+- It is applied wherever a text can get that long, which takes a text
+  that quotes the input, since a literal value stops at 2^29 bytes (D25,
+  D67): `scanner_yyerror`'s "at or near" text, before the cursor;
+  `truncate_identifier`'s NOTICE, for an unquoted identifier (the lexer's
+  and the filter's paths to it return `PgResult` now); and every text of
+  pg-parser's `action_error` and `action_notice` (message, detail and
+  hint, `errors::evaluate_texts`), which covers gram.y's "improper
+  qualified name (too many dotted names): %s" (`NameListToString`,
+  gram.y L19393-L19397). Every other message of the port is a fixed text.
+- The lexer's identifier fast path stays inline, and folding moves out of
+  line (`folded_identifier_value`, `#[inline(never)]`).
+- elog.c, psprintf.c and stringinfo.c are vendored at both pins
+  (`vendor/postgres/FILES`), and `gen-errors` reads `pvsnprintf` and
+  `enlargeStringInfo` (`xtask/src/gen_errors/sites.rs`): four more sites,
+  145 at PostgreSQL 18's pin and 146 at 19's. psprintf.c L138 and
+  stringinfo.c L360 are the two errors above; L113 (`vsnprintf failed`)
+  and L351 (a negative request) are their guards, which no text of the
+  parser reaches: PostgreSQL's own `pg_vsnprintf` fails only on a bad
+  format (`dopr`, snprintf.c L752-L755) or a failed `%p` or float
+  conversion (`fmtptr` L1037, `fmtfloat` L1305), none of which the
+  parser's formats have, and `appendStringInfoVA` asks for at most
+  `MaxAllocSize` bytes, since `pvsnprintf` fails first.
+
+**Why.** The TODO said UNVERIFIED; the oracle now shows the behaviour at
+both pins for three texts (`docs/research/allocation_limits.md`, section
+1), so the port follows it (rule 1). The length is computed from the
+parts before the text is built, so that a text that fails is never
+built: it would be a 1 GiB string thrown away. It is C's length, the
+input's bytes, even where our message holds U+FFFD for an invalid byte
+(D64), because that is what PostgreSQL allocates. A NOTICE's error
+replaces the NOTICE and ends the parse, since that is what PostgreSQL
+does.
+
+Cost (`docs/research/allocation_limits.md`, section 2): on statements
+PostgreSQL accepts, one comparison per identifier that is truncated and
+per error or notice. The port of both limits moved a reused parser's
+median ratio from 0.867 to 0.890 (18), of which this change 0.875 to
+0.890; the lexer's ratio did not move (0.646, 0.644), the filter's moved
+from 0.653 to 0.663.
+
+**Consequences.**
+
+- `truncate_identifier`, `downcase_truncate_identifier`,
+  `identifier_value` and `lex_xufailed` return `PgResult` (all
+  crate-internal); `pg_lexer::MAX_MESSAGE_LEN` is public.
+- The coverage record lists the four new sites as not hit: 130 of 145
+  sites hit in 18, 131 of 146 in 19.
+- `tests/limits.rs` holds the three texts' limits, by hand (D81), and
+  pg-lexer has two by-hand unit tests for the "at or near" text and the
+  NOTICE without the parser (2 GiB each, 2.6 s for both in release).
+- That gram.y's qualified-name text is built at 2^30 - 3 bytes is
+  UNVERIFIED: the statement would take the oracle about 10 GiB (an
+  estimate) and was not run. scan.l's and scansup.c's texts show the same
+  length built, by the same code of elog.c.
+
+## D81. Tests too big for the suite are ignored as `by hand`, and run one at a time
+
+**Decision.** A test that needs more than the suite should take (here,
+statements of 134 MB to 1 GiB and 2 to 8 GiB of memory) is
+`#[ignore = "by hand: <what it takes>; <how to run it>"]`. It is not an
+acceptance test: it waits for no code, and the milestone greps, which
+look for `#[ignore = "Mx`, do not count it. Its expected results come
+from the oracle, as every other's do; with the `oracle` feature it runs
+the oracle on its statements too, and checks that PostgreSQL still gives
+them, file and line of the C call included. A file of such tests runs
+them one at a time: each test holds a static lock (`ONE_AT_A_TIME` in
+`pg-parser/tests/limits.rs`) for as long as it runs.
+
+**Why.** The brief asked for the statement-level check "as a check you
+can run by hand, with the oracle's result as the expected one". An
+ignored test keeps the statements, the expected outcomes and the oracle
+comparison in code that every check compiles (clippy `--all-targets`, the
+MSRV check), where a script would rot. The `by hand:` prefix keeps them
+apart from acceptance tests. The lock is there because AGENT.md's
+`cargo test -p pg-parser -- --include-ignored` runs ignored tests on one
+thread per CPU, and the four largest of `tests/limits.rs` at once would
+take this parser 20 GiB; with it, a four-thread run of all nine peaks at
+7.25 GiB, the largest single test's.
+
+**Consequences.** `cargo test --workspace -- --list --ignored` lists the
+eleven by-hand tests (nine in `pg-parser/tests/limits.rs`, two in
+pg-lexer's unit tests) and four ignored doc examples. `--include-ignored`
+runs them, which takes minutes and gigabytes, slowly in a debug build. CI
+compiles them and does not run them.
