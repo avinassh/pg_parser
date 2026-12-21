@@ -196,7 +196,8 @@ impl<'t, 'a> Reader<'t, 'a> {
                     return self.start_value(t);
                 }
                 self.frames.pop();
-                let l = list::make(self.ast, &self.elems[base..]);
+                let l = list::make(self.ast, &self.elems[base..])
+                    .map_err(|e| error(at, e.to_string()))?;
                 self.elems.truncate(base);
                 Ok(Some((Got::List(l), at)))
             }
