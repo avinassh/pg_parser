@@ -335,7 +335,10 @@ no deparser; D51 and D53 give the view and its enums, and D55 the full
 list of what turso reads (97 node variants, not about 54). D61 gives
 the `split_with_parser` and `scan` rows their API:
 `ParseOutput::statements` with `View<RawStmt>::text`, and
-`pg_lexer::scan`.
+`pg_lexer::scan`. D76 records the port itself, behind turso's
+`pg_parser` feature. Its translator builds its trees in a clone of the
+parse's arena (D77) rather than with `Ast::copy_subtree`, and D78 is
+turso's depth check.
 
 **Why.** The design assumed a read-only view and "mostly a codemod". Both
 reviews found the rest of the surface (self-review finding 3, independent
@@ -352,7 +355,8 @@ runs trees far deeper than `YYMAXDEPTH` on a 256 KiB thread: a million-term
 chains, and nested calls and sub-selects. `ParseOutput::max_depth()`
 measures depth without recursion, so a caller whose own passes recurse, like
 turso's translator, can reject deep trees itself (outside the exactness
-contract).
+contract). turso's port does: it refuses a tree deeper than 100 levels
+with 54001 before its translator sees it (D78).
 
 At the pin, PostgreSQL's `exprLocation` recurses without `check_stack_depth()`
 (added by the later REL_18_STABLE commit `0c7f4f62c144`, whose `nodeFuncs.c`
@@ -2844,3 +2848,228 @@ its compat test moves with it, written against 19's tree. Fuzzing finds
 panics and differences in code that both majors share, which is all
 but a few gated lines; a second minute per target in CI would add
 little, and a long run of a pg19 build by hand remains possible.
+
+## D76. turso parses with turso-pg-parser behind its `pg_parser` feature
+
+**Decision.** turso's PostgreSQL frontend parses with this repository's
+crates when its feature `pg_parser` is on, and with pg_query.rs otherwise.
+The port is a series of 13 commits on turso `1fcf62e9e63c`, the last a
+note for reviewers (branch `pg-parser-port`, exported with `git
+format-patch`). Its parts follow D20's inventory:
+
+- **The feature.** `turso_pg_parser` (`postgres/parser/Cargo.toml`)
+  makes `pg_query` optional, behind a default feature of the same name,
+  and adds `pg_parser`, which turns on `pg-parser`, `pg-ast`, `pg-lexer`
+  and `pg-grammar-tables` with their default features, so PostgreSQL 18
+  (D68). With both on, `pg_parser` wins; with neither, the crate is a
+  `compile_error!`. `turso_pg`, `turso_pg_server`, `tursopg`,
+  `turso_pg_tests` and `sqltest-pg` forward a feature of the same name,
+  and turso's conformance Makefile takes `FEATURES=pg_parser`.
+- **The boundary.** Every public item of `turso_pg_parser` keeps its
+  name and signature. With the feature, `ParseResult` is turso's own
+  struct that owns a `ParseOutput`, where the default build re-exports
+  pg_query's. One function is new on both paths, `statement_starts`, for
+  the one place outside the crate that read pg_query's statement list
+  (`postgres/frontend/catalog.rs`). No other file outside the crate
+  changes, so `frontend/session.rs` keeps its `(Cow<str>, ParseResult)`.
+- **Two copies of the code that reads trees.** `lib.rs` keeps the items
+  that read no tree. The modules that read trees (`translator.rs` with
+  `translator/type_names.rs`, `cmdtag.rs`, `copy.rs`,
+  `create_function.rs`, `names.rs`, `policy_condition.rs`, `prepared.rs`,
+  `type_name.rs`, and lib.rs's tree-reading items) have a second version
+  under `postgres/parser/pg_parser/`, mounted with `#[path]` at the same
+  module paths. The series copies each file unchanged before porting it,
+  so that each port reads as a diff. The translator's 5,148 lines of
+  tests (`translator/tests.rs`) run on both paths.
+- **Trees, tokens and statements** are read as D51-D53 and D61 planned:
+  `NodeRef` and `View` accessors, `ListRef`, `Option<&str>` where
+  pg_query wrote NULL as `""`, typed enums, `NodeRef::descendants` where
+  turso called pg_query's `nodes()` to search a subtree,
+  `ParseOutput::statements` and `View<RawStmt>::text` for the statement
+  list and `split_statements`, and `pg_lexer::scan` for the ten scan
+  sites. Token codes are named through `pg_grammar_tables::active::tok`,
+  the build's major's (D68).
+- **Trees turso builds.** `parse_stored_table` puts a relation's engine
+  name back into its parse with `Ast::get_mut`. The translator builds
+  trees of its own in six places: SELECT INTO's query without INTO, a
+  set-returning function of the select list moved into FROM, the select
+  list of `EXISTS (SELECT FROM t)`, a SQL function's parameters as casts
+  of `$n`, its result type without modifiers, and the type of a cast an
+  argument needs. The first five build on the parse, in a clone of its
+  arena (D77, `Ast` is `Clone`); the last takes nothing from it and gets
+  an arena of its own. `translate_cast` takes an expression and a type
+  as separate views, so the two can come from different arenas.
+- **No deparse.** PREPARE's query, a policy's condition and CREATE
+  SCHEMA's elements are cut from the source, as D54 planned.
+- **Errors.** A parse error is `ParseError::Sqlstate` with PostgreSQL's
+  SQLSTATE (one of the 15 that its raw parser raises), message and hint.
+  pg_query gave a message only, from which turso derived the SQLSTATE:
+  42601 unless it knew the message.
+- **Depth.** A tree deeper than 100 levels is refused before it reaches
+  the translator (D78, the depth limit).
+- **Not ported.** `get_tables`, `normalize` and `fingerprint`, which only
+  turso's tests called (D20). turso's test tools that parse SQL with
+  pg_query.rs themselves keep it: `testing/sqltest`'s PostgreSQL
+  backends (`split_with_parser`, a CREATE ROLE check),
+  `postgres/dump-fuzzer`'s tests and `testing/differential-oracle`'s
+  `sql_gen`. They check SQL that a real PostgreSQL runs, not turso's
+  frontend.
+
+**Why.**
+
+- **A copy, not a shared layer.** Measured before porting: of the
+  modules' 15,700 non-test lines, about 11,500 are inside functions that
+  read trees. A layer for the rest (98 translator functions, 1,734
+  lines) would save about 13% of the copy, and only by rewriting the
+  default path's files; a facade that lets one translator read both
+  kinds of tree would rewrite the default path entirely. The copy leaves
+  the default build as it was, apart from `cfg` attributes, the move of
+  the translator's tests to their own file and `statement_starts`.
+- **`pg_parser` wins** because Cargo's features are additive: turso's
+  crates depend on `turso_pg_parser` with its default features, so a
+  crate that turns `pg_parser` on cannot turn `pg_query` off.
+- **One `ParseError`.** `frontend/session.rs` matches on its variants;
+  the `PgQuery` variant stays and is never built with the feature.
+
+**Consequences.**
+
+- turso's CI tests both paths on every pull request: `cargo clippy` and
+  `cargo nextest run` with `--all-features` build and test the new path
+  (and still compile pg_query, unused), and the conformance jobs (`make
+  -C postgres/conformance run` and `run-embedded`, without `FEATURES`)
+  test the pg_query path.
+- Until turso removes pg_query, a change to code that reads trees is
+  made in both copies.
+- With `--no-default-features --features pg_parser`, turso_pg_parser
+  compiles no C and needs no libclang (pg_query's build does both).
+- The texts that PREPARE, CREATE SCHEMA and policies keep are the
+  user's spelling, not pg_query's normal form (D54).
+- Statements that only libpg_query's patches accept (`$1abc`,
+  `EXTRACT($1 FROM ...)`, `$n` in `PASSWORD` and `SET`) fail with
+  PostgreSQL's 42601, and errors that the grammar raises with another
+  SQLSTATE (42P20, 0A000) carry it.
+- The four crates are path dependencies on a local checkout; a release
+  of turso needs them published or as git dependencies, and the license
+  (open question 11).
+- Every suite of turso's that reaches the parser and needs no PostgreSQL
+  server passes with the feature off, and with it on except two
+  conformance gap tests that record pg_query's answer
+  (`docs/research/turso_port.md`, sections 2 and 3).
+
+## D77. An `Ast` can be cloned
+
+**Decision.** `pg_ast::Ast` derives `Clone`, and so do the string heap
+(`StrHeap`, `Text`) and the list pool (`ListPool`) it holds. A clone holds
+the same nodes under the same ids, so an `Id` or a `View` of the original
+names the same node in the clone; nodes added to the clone get ids the
+original does not have. The test
+`a_clone_builds_on_the_ids_of_the_original` (`crates/pg-ast/src/view.rs`)
+pins this.
+
+**Why.** turso's translator builds trees that the parse does not hold,
+in five places around parts of the parse (D76, turso's port): SELECT
+INTO's query without INTO, a set-returning function of the select list
+moved into FROM, the select list `1` of `EXISTS (SELECT FROM t)`, a SQL
+function's parameters as casts of `$n` to their types without modifiers,
+and its result type without modifiers.
+pg_query's trees were values, and the translator cloned a node and
+changed the clone. Here a node's children are ids into its arena, so a
+changed node has to live in an arena that holds its children. Of three
+ways to give it one:
+
+- `Ast::copy_subtree` into a new arena gives the copied nodes new ids,
+  and every id the translator already holds into the subtree would have
+  to be mapped;
+- `Ast::get_mut` on the parse itself needs `&mut` access to a
+  `ParseResult` that the frontend shares, and the parse would then no
+  longer be the user's statement;
+- a clone of the arena keeps every id valid, and costs one copy of the
+  statement's arena (its copy of the source included), on the five paths
+  that build a tree.
+
+The third is the smallest change, and the parse stays as parsed.
+
+**Consequences.** `Ast::clone` copies; a clone and its original are
+independent afterwards. Nothing else in the crates changes, and no
+output changes.
+
+## D78. turso refuses a tree deeper than 100 levels before translating it
+
+**Decision.** This answers open question 10. turso's `parse`
+(`postgres/parser/pg_parser/lib.rs`) refuses a parse whose
+`ParseOutput::max_depth()` is above `MAX_TREE_DEPTH` = 100, with
+PostgreSQL's error for a statement too deep to process: SQLSTATE 54001
+(`ERRCODE_STATEMENT_TOO_COMPLEX`), "stack depth limit exceeded", the
+error of PostgreSQL's `check_stack_depth`. No deeper tree reaches the
+translator or the helpers in lib.rs, which recurse once per level.
+`split_statements` walks no tree and keeps no limit. A tursopg session
+reports the error; for statements that turso's engine parses for itself,
+`PostgresDialect::parse` answers it as it answers every parse error, by
+trying the SQLite parser.
+
+**Why 100.**
+
+- **It keeps every tree pg_query gave turso.** pg_query's trees reach
+  Rust as protobuf, and prost decodes at most 100 nested messages. Each
+  level of a tree is at least one nested message, so pg_query failed,
+  with "failed to decode Protobuf message ... recursion limit reached",
+  where the tree was about 100 deep. Measured with pg_query 18.1.0:
+
+  | Statement | pg_query's deepest | Its depth here |
+  |---|---|---|
+  | `1+(1+(...))`, `'a' LIKE ('a' LIKE (...))` | 46 levels | 52 |
+  | `- - ... - abs(1)` | 45 | 52 |
+  | nested `abs(...)`, `NOT`, `AND` and `OR`, `coalesce(...)`, `ARRAY[...]` | 46 | 97 |
+  | `1::int8::int8...` | 46 | 53 |
+  | `((1 IS NULL) IS NULL)...` | 46 | 51 |
+  | nested `IN (...)`, `BETWEEN`, `CASE` | 23 | 74 |
+  | nested `(SELECT ...)`, `EXISTS (SELECT ...)` | 15 | 65 |
+
+- **It keeps the stack.** tursopg runs each statement on a thread with a
+  2 MiB stack. Without the limit, in a debug build on x86_64 Linux, the
+  translator alone and `Connection::execute` (parse, translate, plan and
+  run) ran these on 2 MiB:
+
+  | Statement | Translator: deepest (depth) | `Connection::execute`: deepest (depth) |
+  |---|---|---|
+  | `1+(1+(...))` | 101 (107) | 100 (106) |
+  | `- - ... - abs(1)` | 100 (107) | 99 (106) |
+  | `abs(abs(...))` | 149 (303) | 59 (123) |
+  | `(SELECT (SELECT ...))` | 92 (373) | 79 (321) |
+  | `NOT NOT ...` | 239 (483) | 181 (367) |
+  | `1::int8::int8...` | 349 (356) | 313 (320) |
+
+  Nested arithmetic needs the most stack for each level: about 20 KiB
+  in the translator, 17.2 KiB of it in the frames of `translate_a_expr`
+  (8,752 bytes) and `translate_binary_expr` (8,816 bytes). With the
+  limit, `1+(1+(...))` runs up to 94 levels.
+- **The parse is not the problem.** This parser needs 96 KiB of stack
+  in a debug build at any depth, a 100,000-term chain included (D21). On
+  the pg_query path, pg_query's parse of 40 levels of arithmetic (with
+  its protobuf decoding and the drop of the tree) needed 1,520 KiB, as
+  much as the whole statement, and the translation 784 KiB; here the
+  whole statement needs 864 KiB, the translation's.
+
+**Consequences.**
+
+- PostgreSQL's parser takes deeper statements: the oracle's
+  `raw_parser` accepts a 1,000-term `+` chain, 95 levels of `1+(` and 64
+  nested scalar subqueries. turso refuses earlier, with PostgreSQL's
+  SQLSTATE for a statement too deep; the pg_query path refused earlier
+  still, with 42601 and a protobuf message. Where PostgreSQL itself
+  stops is after the raw parser, which the oracle does not run
+  (UNVERIFIED).
+- Statements between pg_query's limits and 100 now run, such as
+  `1+(1+(...))` with 47 to 94 levels and 16 to 23 nested subqueries.
+- The limit belongs to turso's recursive translator. If the translator
+  gets an explicit stack, or smaller frames (splitting the large arms of
+  `translate_a_expr` and `translate_binary_expr` into functions, as
+  `translate_expr` was split), the limit can rise. A release build needs
+  less stack per level.
+- Two shapes fail for reasons other than the tree's depth, on both paths
+  alike. `SELECT (true OR true OR ...)` is one `BoolExpr` (depth 7); the
+  translation turns it into a left-deep tree of turso's own AST, as deep
+  as the list is long, and from about 21,700 terms a 2 MiB stack
+  overflows on that tree. Nested `CASE` takes time exponential in its
+  depth after the translation, in turso's engine: 16 levels take 3.3 s,
+  24 more than 300 s; pg_query accepts up to 23 levels.
