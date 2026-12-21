@@ -11,7 +11,9 @@
 //! the `pg_config.h` that `configure` writes, which the vendored headers
 //! lack; `cargo test -p pg-oracle --features oracle` builds it into
 //! `$TURSO_PG_PARSER_CACHE` (by default `~/.cache/turso-pg-parser`).
-//! Without that build, or without `cc`, the test prints a note and passes.
+//! Without that build, or without `cc`, the test prints a note and passes,
+//! unless `TURSO_PG_PARSER_REQUIRE_ORACLE` is set, as in CI's oracle job:
+//! then it fails, so that a comparison that stopped running is noticed.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -40,13 +42,23 @@ fn oracle_include_dir() -> Option<PathBuf> {
     if dir.join("pg_config.h").is_file() {
         Some(dir)
     } else {
-        eprintln!(
-            "note: no {}; not comparing the enums with PostgreSQL's headers \
+        skip(&format!(
+            "no {}; not comparing the enums with PostgreSQL's headers \
              (`cargo test -p pg-oracle --features oracle` builds it)",
             dir.join("pg_config.h").display()
-        );
+        ));
         None
     }
+}
+
+/// Prints why the comparison does not run, and fails instead where it
+/// must run (`TURSO_PG_PARSER_REQUIRE_ORACLE`, set by CI's oracle job).
+fn skip(why: &str) {
+    assert!(
+        std::env::var_os("TURSO_PG_PARSER_REQUIRE_ORACLE").is_none(),
+        "{why}; TURSO_PG_PARSER_REQUIRE_ORACLE is set"
+    );
+    eprintln!("note: {why}");
 }
 
 /// C source without its comments.
@@ -92,7 +104,7 @@ fn enums_have_the_c_enumerators_and_values() {
         return;
     };
     if Command::new("cc").arg("--version").output().is_err() {
-        eprintln!("note: no C compiler (`cc`); not comparing the enums with PostgreSQL's headers");
+        skip("no C compiler (`cc`); not comparing the enums with PostgreSQL's headers");
         return;
     }
 

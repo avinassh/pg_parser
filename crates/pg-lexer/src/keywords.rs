@@ -205,7 +205,8 @@ mod tests {
     /// The generated hash equals the one PostgreSQL's build generated with
     /// gen_keywordlist.pl: `src/common/kwlist_d.h` in the oracle's build
     /// tree (`crates/pg-oracle/scripts/build-pg.sh`). Without that tree the
-    /// test prints a note and passes; `cargo test -p pg-oracle --features
+    /// test prints a note and passes, unless `TURSO_PG_PARSER_REQUIRE_ORACLE`
+    /// is set, as in CI's oracle job; `cargo test -p pg-oracle --features
     /// oracle` builds it.
     #[test]
     fn generated_hash_equals_kwlist_d_h() {
@@ -304,11 +305,16 @@ mod tests {
         match std::fs::read_to_string(&path) {
             Ok(text) => Some(text),
             Err(e) => {
-                eprintln!(
-                    "note: {}: {e}; not comparing the keyword hash with PostgreSQL's \
+                let why = format!(
+                    "{}: {e}; not comparing the keyword hash with PostgreSQL's \
                      (`cargo test -p pg-oracle --features oracle` builds it)",
                     path.display()
                 );
+                assert!(
+                    std::env::var_os("TURSO_PG_PARSER_REQUIRE_ORACLE").is_none(),
+                    "{why}; TURSO_PG_PARSER_REQUIRE_ORACLE is set"
+                );
+                eprintln!("note: {why}");
                 None
             }
         }
