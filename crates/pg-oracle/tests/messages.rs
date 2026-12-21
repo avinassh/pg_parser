@@ -9,6 +9,9 @@ use pg_oracle::{
     Gucs, Message, MessageBytes, ParseVerdict, RawParseMode, parse, parse_error_bytes, recognize,
 };
 
+mod common;
+use common::{gram_y, mbutils_c, scan_l};
+
 fn parse_default(sql: &str) -> ParseVerdict {
     parse(sql, RawParseMode::Default, Gucs::default())
 }
@@ -60,7 +63,7 @@ fn notices_are_kept_in_the_order_they_were_raised() {
     let ParseVerdict::Accept { notices, .. } = parse_default(&sql) else {
         panic!("rejected");
     };
-    assert_eq!(notices, [global_deprecated(3762, 8), truncated()]);
+    assert_eq!(notices, [global_deprecated(gram_y::L3762, 8), truncated()]);
 }
 
 #[test]
@@ -72,7 +75,10 @@ fn the_filter_lexes_ahead_before_the_parser_reduces() {
     let ParseVerdict::Accept { notices, .. } = parse_default(&sql) else {
         panic!("rejected");
     };
-    assert_eq!(notices, [global_deprecated(13175, 15), truncated()]);
+    assert_eq!(
+        notices,
+        [global_deprecated(gram_y::L13175, 15), truncated()]
+    );
 
     // WITH makes base_yylex read one more token before it returns
     // (parser.c L149-L151, L181-L184), so the NOTICE for that token comes
@@ -91,9 +97,9 @@ fn the_filter_lexes_ahead_before_the_parser_reduces() {
                 cursor: 35,
                 // scanner_yyerror's "at or near" ereport.
                 filename: "scan.l".into(),
-                lineno: 1236,
+                lineno: scan_l::L1236,
             },
-            notices: vec![truncated(), global_deprecated(13175, 15)],
+            notices: vec![truncated(), global_deprecated(gram_y::L13175, 15)],
         }
     );
 }
@@ -110,7 +116,10 @@ fn recognize_skips_errors_raised_by_actions() {
     assert_eq!(error.message, "multiple ORDER BY clauses not allowed");
     assert_eq!(error.cursor, 32);
     // elog.c records the `ereport(` line of a call that spans lines.
-    assert_eq!((error.filename.as_str(), error.lineno), ("gram.y", 19041));
+    assert_eq!(
+        (error.filename.as_str(), error.lineno),
+        ("gram.y", gram_y::L19041)
+    );
 
     // A syntax error is an error for both.
     let sql = "CREATE ROLE r SYSID 2147483648";
@@ -148,7 +157,7 @@ fn an_error_position_inside_a_multibyte_character_raises_22021() {
                 cursor: 0,
                 // report_invalid_encoding_int's ereport.
                 filename: "mbutils.c".into(),
-                lineno: 1849,
+                lineno: mbutils_c::L1849,
             },
             notices: vec![],
         }
@@ -187,7 +196,7 @@ fn an_at_or_near_text_can_end_inside_a_character() {
                     hint: None,
                     cursor: 16,
                     filename: "scan.l".into(),
-                    lineno: 1236,
+                    lineno: scan_l::L1236,
                 },
                 notices: vec![],
             },

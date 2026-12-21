@@ -9,6 +9,9 @@
 
 use pg_oracle::{BackslashQuote, Gucs, LexLevel, LexRun, Message, TokenValue, lex};
 
+mod common;
+use common::scan_l;
+
 fn str_value(s: &str) -> TokenValue {
     TokenValue::Str(s.as_bytes().to_vec())
 }
@@ -113,7 +116,7 @@ fn an_error_ends_the_run() {
             hint: None,
             cursor: 8,
             filename: "scan.l".into(),
-            lineno: 1236,
+            lineno: scan_l::L1236,
         })
     );
 }
@@ -322,7 +325,7 @@ mod spec_lexer {
                 ),
                 cursor: 1,
                 filename: "scan.l".into(),
-                lineno: 712,
+                lineno: scan_l::L712,
             })
         );
         let run = lex(r"E'a\'b'", LexLevel::Core, Gucs::default());
