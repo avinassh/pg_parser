@@ -1,5 +1,6 @@
-//! `coverage`: which of gram.y's rules `Parser::parse` reduces, against
-//! the checked-in record of the rules it reduced before.
+//! `coverage`: which of gram.y's rules `Parser::parse` reduces, and which
+//! error sites of the parser's C it hits with PostgreSQL's message, against
+//! the checked-in record of those it did not before.
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features coverage -- coverage \
@@ -12,49 +13,62 @@
 //! the reductions of every rule ([`pg_parser::coverage`]). The dispatcher
 //! runs one action arm per reduction, the default `$$ = $1` included, so
 //! a rule reduced is an action arm run. The command parses input sets
-//! ([`inputs`]; `--depth` needs the oracle, and only `check` runs it)
-//! with `Parser::parse` in this process, on `--jobs` threads, and reads
-//! the counters after each set. It prints, for each set, the rules it
-//! reduces and those only it reduces, then the rules no set reduces. A
-//! panic in our parser fails the run (AGENT.md rule 6).
+//! ([`inputs`]; only `check` runs `--depth`) with `Parser::parse` in this
+//! process, on `--jobs` threads, and reads the counters after each set.
+//! It prints, for each set, the rules it reduces and those only it
+//! reduces, then the rules no set reduces. A panic in our parser fails
+//! the run (AGENT.md rule 6).
+//!
+//! Every error and notice names the call of PostgreSQL's C that raises
+//! it ([`pg_lexer::site`]). When a parse raises anything, the oracle
+//! parses the input too, on the pool, and a site counts as hit when the
+//! message equals PostgreSQL's, site included ([`sites`]). A message
+//! equal to PostgreSQL's that names another site fails the run (the
+//! port names the wrong call); one that differs is `check`'s to fail
+//! on, and hits nothing. The `coverage` feature therefore includes
+//! `oracle`.
 //!
 //! Without flags it parses its default inputs, the golden inputs,
 //! `inputs/recognizer.txt`, the regression corpus and the statements
 //! derived from the automaton for every rule ([`DEFAULT_SETS`]), and
-//! compares the rules reduced with `baselines/coverage.txt`. That file
-//! lists the rules of gram.y that the default inputs do not reduce, one
-//! `not_reduced` line each, in gram.y's order, by signature
-//! (`Grammar::rule_signature`; rule numbers change between PostgreSQL
-//! versions, signatures rarely). The run fails when any other rule of
-//! gram.y is not reduced, so every rule a run once reduced stays reduced,
-//! and a rule that a new pin adds has to be reduced or listed. A listed
-//! rule that is reduced now is reported, and `--write` drops it.
-//! `--write` rewrites the file from the default inputs; the commit has to
-//! say why a rule joins the list. With flags, nothing is compared.
+//! compares the rules reduced and the sites hit with
+//! `baselines/coverage.txt`. That file lists the rules of gram.y that the
+//! default inputs do not reduce, one `not_reduced` line each, in gram.y's
+//! order, by signature (`Grammar::rule_signature`; rule numbers change
+//! between PostgreSQL versions, signatures rarely), and the sites they do
+//! not hit, one `site_not_hit` line each, in the table's order, by file
+//! and line, with the site's context and message. The run fails when any
+//! other rule of gram.y is not reduced or any other site is not hit, so
+//! every rule and site a run once covered stays covered, and those a new
+//! pin adds have to be covered or listed. A listed rule or site that is
+//! covered now is reported, and `--write` drops it. `--write` rewrites the
+//! file from the default inputs; the commit has to say why a rule or a
+//! site joins the list. With flags, nothing is compared.
 //!
-//! TODO(M4): the other two counters of docs/design.md's coverage gate.
-//! Every ported `ereport` site hit with an oracle-matching message needs
-//! the table of sites that `pg_parser::coverage` still lacks. Every keyword
-//! lexed in each category position needs pairs of counts: the rule that
-//! reduced a keyword to its category (`unreserved_keyword: ABORT_P`)
-//! with the rule that then used the category (`ColId:
+//! TODO(M4): the third counter of docs/design.md's coverage gate. Every
+//! keyword lexed in each category position needs pairs of counts: the
+//! rule that reduced a keyword to its category (`unreserved_keyword:
+//! ABORT_P`) with the rule that then used the category (`ColId:
 //! unreserved_keyword`); the counters here only say that each keyword
 //! rule was reduced somewhere.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use pg_grammar_tables::Grammar;
 use pg_grammar_tables::active::Pg18;
+use pg_lexer::Site;
 use pg_parser::Parser;
 
 use crate::check::inputs::{self, Input, Selection};
 use crate::check::ours::catching;
 use crate::paths;
-use crate::pool::Pool;
+use crate::pool::{Oracle, Pool};
 use crate::sentences::Set;
+
+mod sites;
 
 /// The checked-in record, relative to the workspace root.
 const PATH: &str = "crates/pg-difftest/baselines/coverage.txt";
@@ -62,14 +76,15 @@ const PATH: &str = "crates/pg-difftest/baselines/coverage.txt";
 /// The input sets of a run without flags, whose rules [`PATH`] records.
 pub const DEFAULT_SETS: &str = "golden, inputs, corpus, sentences-rules";
 
-/// How many panics and rules not reduced the run prints.
+/// How many panics, rules not reduced, sites not hit and differences the
+/// run prints.
 const SHOWN: usize = 20;
 
 pub fn run(args: &[String]) -> crate::CmdResult {
     if !cfg!(feature = "coverage") {
         return Err(
-            "coverage needs pg-parser's counters: cargo run --release -p pg-difftest \
-             --features coverage -- coverage"
+            "coverage needs pg-parser's counters and the oracle: cargo run --release -p \
+             pg-difftest --features coverage -- coverage"
                 .into(),
         );
     }
@@ -115,17 +130,26 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     let pool = Pool::new(jobs)?;
     let mut sets = Vec::new();
     let mut panics = Vec::new();
+    let mut hit = BTreeSet::new();
+    let mut wrong = Vec::new();
+    let mut differs = Vec::new();
     let mut before = counts();
     for run in read.list.chunk_by(|a, b| a.set == b.set) {
         let set = run[0].set;
         let parse_started = Instant::now();
-        // The pool's threads only: nothing here asks for an oracle, so no
-        // worker process starts.
-        let results = pool.map(run, |_, input| parse(input));
+        // The oracle parses only the inputs whose parse raised something.
+        let results = pool.map(run, parse);
         let after = counts();
         for (input, result) in run.iter().zip(results) {
-            if let Err(message) = result {
-                panics.push(format!("PANIC {} {}: {message}", input.set, input.label));
+            match result {
+                Ok(seen) => {
+                    hit.extend(seen.hit);
+                    wrong.extend(seen.wrong);
+                    differs.extend(seen.differs);
+                }
+                Err(message) => {
+                    panics.push(format!("PANIC {} {}: {message}", input.set, input.label));
+                }
             }
         }
         sets.push(SetRules {
@@ -162,23 +186,56 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             not_reduced.len() - SHOWN
         );
     }
+    let not_hit: Vec<Site> = Site::all().filter(|site| !hit.contains(site)).collect();
+    for &site in not_hit.iter().take(SHOWN) {
+        let _ = writeln!(
+            out,
+            "NOT HIT {} {}",
+            sites::key(site),
+            sites::describe(site)
+        );
+    }
+    if not_hit.len() > SHOWN {
+        let _ = writeln!(
+            out,
+            "... and {} more not hit ({PATH} lists them all)",
+            not_hit.len() - SHOWN
+        );
+    }
+    for line in wrong.iter().chain(&differs).take(SHOWN) {
+        let _ = writeln!(out, "{line}");
+    }
     print!("{out}");
+    let sites_hit: Vec<bool> = Site::all().map(|site| hit.contains(&site)).collect();
     println!(
-        "coverage: {} statements in {:.1?}; {} of {} rules reduced; {} panicked",
+        "coverage: {} statements in {:.1?}; {} of {} rules reduced; {} of {} error sites hit \
+         with PostgreSQL's message and site; {} message(s) from the wrong site, {} different \
+         from PostgreSQL's (`check` reports them); {} panicked",
         read.list.len(),
         started.elapsed(),
         reduced.iter().filter(|&&r| r).count(),
         reduced.len(),
+        sites_hit.iter().filter(|&&h| h).count(),
+        sites_hit.len(),
+        wrong.len(),
+        differs.len(),
         panics.len()
     );
     let mut problems = Vec::new();
     if !panics.is_empty() {
         problems.push(format!("our parser panicked on {}", panics.len()));
     }
+    if !wrong.is_empty() {
+        problems.push(format!(
+            "{} message(s) equal to PostgreSQL's name another site than PostgreSQL's",
+            wrong.len()
+        ));
+    }
     let path = paths::workspace_root()?.join(PATH);
     if write {
         let (_, tag, commit) = paths::pin()?;
-        paths::write_file(&path, record(&tag, &commit, &rules, &reduced).as_bytes())?;
+        let text = record(&tag, &commit, &rules, &reduced, &sites_hit);
+        paths::write_file(&path, text.as_bytes())?;
         println!("wrote {PATH}");
     } else if default {
         let text =
@@ -193,6 +250,15 @@ pub fn run(args: &[String]) -> crate::CmdResult {
                 change.lost
             ));
         }
+        let change = compare_sites(&listed.site_not_hit, &sites_hit);
+        print!("{}", change.text);
+        if change.lost > 0 {
+            problems.push(format!(
+                "{} error site(s) not hit that {PATH} does not list; if that is intended, run \
+                 `coverage --write` and say why in the commit",
+                change.lost
+            ));
+        }
     } else {
         println!("coverage: some input sets only; not compared with {PATH}");
     }
@@ -203,12 +269,15 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     }
 }
 
-/// `Parser::parse` on one input, in a fresh parser, catching a panic.
-fn parse(input: &Input) -> Result<(), String> {
-    catching(|| {
-        // The verdict does not matter: a statement that fails after a
-        // reduction has still reduced the rule.
-        let _ = Parser::new().parse(&input.sql, &input.parse_options());
+/// `Parser::parse` on one input, in a fresh parser, catching a panic,
+/// and what its error and notices hit ([`sites::compare`]). The verdict
+/// does not matter to the rules: a statement that fails after a
+/// reduction has still reduced the rule.
+fn parse(oracle: &mut Oracle, input: &Input) -> Result<sites::Seen, String> {
+    let ours = catching(|| Parser::new().parse(&input.sql, &input.parse_options()))?;
+    Ok(match &ours {
+        Ok(out) => sites::compare(oracle, input, None, &out.notices),
+        Err(failure) => sites::compare(oracle, input, Some(&failure.error), &failure.notices),
     })
 }
 
@@ -302,16 +371,21 @@ fn table(out: &mut String, sets: &[SetRules], reduced: &[bool]) {
     );
 }
 
-/// The text of [`PATH`].
-fn record(tag: &str, commit: &str, rules: &Rules, reduced: &[bool]) -> String {
+/// The text of [`PATH`]. `hit` is by site, in the order of
+/// [`pg_lexer::site::SITES`].
+fn record(tag: &str, commit: &str, rules: &Rules, reduced: &[bool], hit: &[bool]) -> String {
     let mut out = String::new();
     let _ = write!(
         out,
-        "# The rules of gram.y that Parser::parse does not reduce on the default\n\
-         # inputs of `pg-difftest coverage` ({DEFAULT_SETS}).\n\
+        "# The rules of gram.y that Parser::parse does not reduce, and the error\n\
+         # sites of the parser's C (pg_lexer::site::SITES) that it does not hit\n\
+         # with PostgreSQL's message and site, on the default inputs of\n\
+         # `pg-difftest coverage` ({DEFAULT_SETS}).\n\
          # Written by `cargo run --release -p pg-difftest --features coverage --\n\
          # coverage --write`; do not edit. One line per rule, in gram.y's order,\n\
-         # by signature. `coverage` fails when any other rule is not reduced.\n"
+         # by signature, then one per site, in the table's order, by file and\n\
+         # line, with its context and message. `coverage` fails when any other\n\
+         # rule is not reduced or any other site is not hit.\n"
     );
     let _ = writeln!(out, "pin\t{tag}\t{commit}");
     let _ = writeln!(out, "rules\t{}", reduced.len());
@@ -321,12 +395,33 @@ fn record(tag: &str, commit: &str, rules: &Rules, reduced: &[bool]) -> String {
             let _ = writeln!(out, "not_reduced\t{signature}");
         }
     }
+    let _ = writeln!(out, "sites\t{}", hit.len());
+    let _ = writeln!(out, "hit\t{}", hit.iter().filter(|&&h| h).count());
+    for (site, &hit) in Site::all().zip(hit) {
+        if !hit {
+            let _ = writeln!(
+                out,
+                "site_not_hit\t{}\t{}",
+                sites::key(site),
+                sites::describe(site)
+            );
+        }
+    }
     out
 }
 
-/// The signatures of the rules [`PATH`] lists as not reduced.
-fn read_record(text: &str) -> Result<Vec<&str>, String> {
-    let mut listed = Vec::new();
+/// What [`PATH`] lists.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Listed<'a> {
+    /// Rules not reduced, by signature.
+    not_reduced: Vec<&'a str>,
+    /// Sites not hit, by key (`scan.l L742`).
+    site_not_hit: Vec<&'a str>,
+}
+
+/// The rules and sites [`PATH`] lists.
+fn read_record(text: &str) -> Result<Listed<'_>, String> {
+    let mut listed = Listed::default();
     for (n, line) in text.lines().enumerate() {
         if line.starts_with('#') {
             continue;
@@ -335,8 +430,12 @@ fn read_record(text: &str) -> Result<Vec<&str>, String> {
             .split_once('\t')
             .ok_or_else(|| format!("{}: no tab in {line:?}", n + 1))?;
         match key {
-            "pin" | "rules" | "reduced" => {}
-            "not_reduced" => listed.push(value),
+            "pin" | "rules" | "reduced" | "sites" | "hit" => {}
+            "not_reduced" => listed.not_reduced.push(value),
+            // The key, then the description, which is for the reader.
+            "site_not_hit" => listed
+                .site_not_hit
+                .push(value.split_once('\t').map_or(value, |(key, _)| key)),
             _ => return Err(format!("{}: {key:?} is not a line of this file", n + 1)),
         }
     }
@@ -350,12 +449,12 @@ struct Change {
     lost: usize,
 }
 
-fn compare(listed: &[&str], rules: &Rules, reduced: &[bool]) -> Change {
+fn compare(listed: &Listed<'_>, rules: &Rules, reduced: &[bool]) -> Change {
     let mut change = Change {
         text: String::new(),
         lost: 0,
     };
-    let listed: HashSet<&str> = listed.iter().copied().collect();
+    let listed: HashSet<&str> = listed.not_reduced.iter().copied().collect();
     let mut dropped = 0;
     for (i, &signature) in rules.signatures.iter().enumerate() {
         match (reduced[i], listed.contains(signature)) {
@@ -388,6 +487,55 @@ fn compare(listed: &[&str], rules: &Rules, reduced: &[bool]) -> Change {
     change
 }
 
+/// [`compare`] for the sites: `hit` is by site, in the order of
+/// [`pg_lexer::site::SITES`].
+fn compare_sites(listed: &[&str], hit: &[bool]) -> Change {
+    let mut change = Change {
+        text: String::new(),
+        lost: 0,
+    };
+    let listed: HashSet<&str> = listed.iter().copied().collect();
+    let mut dropped = 0;
+    let mut known = HashSet::new();
+    for (site, &hit) in Site::all().zip(hit) {
+        let key = sites::key(site);
+        let describe = || format!("{key} {}", sites::describe(site));
+        match (hit, listed.contains(key.as_str())) {
+            (false, false) => {
+                change.lost += 1;
+                let _ = writeln!(change.text, "LOST {}", describe());
+            }
+            (true, true) => {
+                dropped += 1;
+                let _ = writeln!(change.text, "HIT NOW {}", describe());
+            }
+            _ => {}
+        }
+        known.insert(key);
+    }
+    for &key in listed.iter().filter(|k| !known.contains(**k)) {
+        dropped += 1;
+        let _ = writeln!(change.text, "GONE {key}: no longer a site");
+    }
+    let _ = writeln!(
+        change.text,
+        "coverage: against {PATH}: {} site(s) lost, {dropped} listed site(s) to drop{}",
+        change.lost,
+        if dropped > 0 {
+            " (`coverage --write` drops them)"
+        } else {
+            ""
+        }
+    );
+    change
+}
+
+/// The sites hit, as [`compare_sites`] takes them.
+#[cfg(test)]
+fn hits(hit: &[Site]) -> Vec<bool> {
+    Site::all().map(|site| hit.contains(&site)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -413,21 +561,66 @@ mod tests {
 
     #[test]
     fn the_record_reads_back() {
-        let text = record("REL_18_7", "f5c41f66", &rules(), &[true, false, true]);
+        let mut hit = hits(&[]);
+        hit.iter_mut().skip(1).for_each(|h| *h = true);
+        let text = record("REL_18_7", "f5c41f66", &rules(), &[true, false, true], &hit);
+        let first = Site::all().next().expect("a site");
         assert!(
-            text.ends_with(
-                "\npin\tREL_18_7\tf5c41f66\nrules\t3\nreduced\t2\nnot_reduced\ta: %empty\n"
-            ),
+            text.ends_with(&format!(
+                "\npin\tREL_18_7\tf5c41f66\nrules\t3\nreduced\t2\nnot_reduced\ta: %empty\n\
+                 sites\t{}\nhit\t{}\nsite_not_hit\t{}\t{}\n",
+                hit.len(),
+                hit.len() - 1,
+                sites::key(first),
+                sites::describe(first)
+            )),
             "{text}"
         );
-        assert_eq!(read_record(&text), Ok(vec!["a: %empty"]));
+        let key = sites::key(first);
+        assert_eq!(
+            read_record(&text),
+            Ok(Listed {
+                not_reduced: vec!["a: %empty"],
+                site_not_hit: vec![key.as_str()],
+            })
+        );
         assert!(read_record("not_reduced a: b").is_err_and(|e| e.starts_with("1: no tab")));
         assert!(read_record("# x\nreduced_rules\t2").is_err_and(|e| e.starts_with("2: ")));
     }
 
     #[test]
+    fn only_sites_neither_hit_nor_listed_fail() {
+        use pg_lexer::site::scan_l;
+        let mut hit = hits(&[scan_l::L742]);
+        hit.iter_mut().for_each(|h| *h = !*h);
+        // Everything but L742 and L1236 is hit; L742 is listed, so is a
+        // site that is not one, and a site that is hit.
+        hit[Site::all().position(|site| site == scan_l::L1236).unwrap()] = false;
+        let change = compare_sites(&["scan.l L742", "scan.l L743", "gram.y L19041"], &hit);
+        assert_eq!(change.lost, 1, "{}", change.text);
+        assert_eq!(
+            change.text,
+            format!(
+                "HIT NOW gram.y L19041 insertSelectOptions: multiple ORDER BY clauses not allowed\n\
+                 LOST scan.l L1236 scanner_yyerror: %s at or near \"%s\"\n\
+                 GONE scan.l L743: no longer a site\n\
+                 coverage: against {PATH}: 1 site(s) lost, 2 listed site(s) to drop \
+                 (`coverage --write` drops them)\n"
+            )
+        );
+    }
+
+    #[test]
     fn only_rules_neither_reduced_nor_listed_fail() {
-        let change = compare(&["a: %empty", "c: C"], &rules(), &[false, true, false]);
+        let listed = |not_reduced| Listed {
+            not_reduced,
+            site_not_hit: vec![],
+        };
+        let change = compare(
+            &listed(vec!["a: %empty", "c: C"]),
+            &rules(),
+            &[false, true, false],
+        );
         assert_eq!(change.lost, 2, "{}", change.text);
         assert_eq!(
             change.text,
@@ -440,7 +633,7 @@ mod tests {
                  (`coverage --write` drops them)\n"
             )
         );
-        let same = compare(&["a: %empty"], &rules(), &[true, false, true]);
+        let same = compare(&listed(vec!["a: %empty"]), &rules(), &[true, false, true]);
         assert_eq!(same.lost, 0);
         assert!(
             same.text

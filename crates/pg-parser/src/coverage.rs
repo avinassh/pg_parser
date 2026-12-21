@@ -9,8 +9,10 @@
 //! by `Grammar::rule_signature`, never by rule number: numbers change
 //! between PostgreSQL versions.
 //!
-//! TODO(M4): a parallel table for `ereport` sites, keyed by gram.y line
-//! (the `// gram.y L<line>` comments of [`crate::errors`]).
+//! The error sites need no counter here: every error and notice names the
+//! call of PostgreSQL's C that raises it ([`pg_lexer::site`]), and
+//! `pg-difftest coverage` reads the sites from what each parse returns,
+//! then compares each message, site included, with the oracle's.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
