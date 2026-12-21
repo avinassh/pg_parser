@@ -502,6 +502,46 @@ fn a_tree_too_deep_for_the_oracle_to_print_is_not_comparable() {
     assert_eq!(tally.classes["SELECTSTMT"].equal, 1);
 }
 
+/// AGENT.md open question 2, the parser's side. OptTempTableName's action
+/// warns that GLOBAL is deprecated when it is reduced, with the token after
+/// `t` as lookahead (gram.y L13165-L13180), and the 70-byte identifier
+/// raises its truncation NOTICE when it is lexed. FROM needs no lookahead,
+/// so the identifier after it is lexed after the reduction. WITH makes the
+/// filter read one token further before it returns WITH (parser.c
+/// L149-L151, L181-L184), so the NOTICE for that token comes first, and
+/// then WITH is a syntax error. pg-oracle's
+/// `the_filter_lexes_ahead_before_the_parser_reduces` pins PostgreSQL's
+/// order; here `Parser::parse` gives the oracle's notices and error, and
+/// the order is the one shown there.
+#[test]
+fn a_notice_from_the_filters_lookahead_comes_before_the_reduction() {
+    let ident = "a".repeat(70);
+    let mut tally = Tally::default();
+    let mut parser = Parser::new();
+    for (after, order) in [
+        ("FROM", ["WARNING", "NOTICE"]),
+        ("WITH", ["NOTICE", "WARNING"]),
+    ] {
+        let sql = format!("SELECT 1 INTO GLOBAL TEMP TABLE t {after} {ident}");
+        tally.check(&mut parser, after, &sql, LexConfig::default());
+        let notices = match parser.parse(&sql, &ParseOptions::default()) {
+            Ok(out) => {
+                let notices = out.notices.clone();
+                parser.recycle(out);
+                notices
+            }
+            Err(f) => {
+                assert_eq!(f.error.message, "syntax error at or near \"WITH\"");
+                f.notices
+            }
+        };
+        let severities: Vec<&str> = notices.iter().map(Notice::severity_name).collect();
+        assert_eq!(severities, order, "{sql}");
+    }
+    assert!(tally.failures.is_empty(), "{:?}", tally.failures);
+    assert_eq!((tally.accepted, tally.rejected), (1, 1));
+}
+
 /// Split a psql script into statements, crudely: at a `;` outside quotes,
 /// comments and parentheses. A backslash outside quotes starts a psql
 /// meta-command, which runs to the end of its line and is dropped (`\g`
