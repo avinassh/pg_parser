@@ -19,6 +19,7 @@
 mod bison;
 mod bump;
 mod c_header;
+mod cfg;
 mod fresh;
 mod gen_actions;
 mod gen_ast;

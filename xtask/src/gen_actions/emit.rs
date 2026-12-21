@@ -1869,6 +1869,17 @@ impl<'a, 'm> Fx<'a, 'm> {
                     Ty::Priv(t.base.clone()),
                 ))
             }
+            // PostgreSQL 19 writes `palloc(sizeof(T))` as `palloc_object(T)`
+            // (palloc.h: `((type *) palloc(sizeof(type)))`).
+            "palloc_object" => {
+                let [Expr::Ident(t)] = args else {
+                    return Err("palloc_object of something other than a type".into());
+                };
+                if !self.env.private.contains_key(t) {
+                    return Err(format!("palloc_object({t})"));
+                }
+                Ok(self.hoist(format!("priv_new::<{t}>(cx)"), Ty::Priv(t.clone())))
+            }
             _ => self.helper_call(name, args, top),
         }
     }

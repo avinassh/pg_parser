@@ -170,7 +170,7 @@ impl<'m> Env<'m> {
             union: read_union(&gram)?,
             private: read_private_structs(&gram)?,
             errcode_consts,
-            helpers: read_helpers(root)?,
+            helpers: read_helpers(root, feature)?,
             gram,
         };
         for e in &model.enums {
@@ -318,8 +318,10 @@ fn read_private_structs(gram: &str) -> Result<BTreeMap<String, Vec<PrivField>>, 
 
 /// The runtime helpers: every `pub fn` in `crates/pg-parser/src/runtime/`
 /// whose doc comment starts by naming a C function in backticks
-/// (`` /// `makeColumnRef` (gram.y L18748-L18805). ``).
-fn read_helpers(root: &Path) -> Result<BTreeMap<String, Helper>, String> {
+/// (`` /// `makeColumnRef` (gram.y L18748-L18805). ``), as the build for
+/// `feature` has them: a helper or a parameter behind another major's
+/// `#[cfg]` is left out (decision D?).
+fn read_helpers(root: &Path, feature: &str) -> Result<BTreeMap<String, Helper>, String> {
     let dir = root.join(RUNTIME_DIR);
     let mut files: Vec<_> = std::fs::read_dir(&dir)
         .map_err(|e| format!("reading {}: {e}", dir.display()))?
@@ -340,15 +342,22 @@ fn read_helpers(root: &Path) -> Result<BTreeMap<String, Helper>, String> {
         }
         let text =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        for h in helpers_in(&text, &format!("crate::runtime::{stem}")) {
-            out.insert(h.c_name.clone(), h);
+        for h in helpers_in(&text, &format!("crate::runtime::{stem}"), feature)
+            .map_err(|e| format!("{}: {e}", path.display()))?
+        {
+            if let Some(old) = out.insert(h.c_name.clone(), h) {
+                return Err(format!(
+                    "two runtime helpers port `{}` for {feature}; a cfg is missing",
+                    old.c_name
+                ));
+            }
         }
     }
     Ok(out)
 }
 
-/// The helpers declared in one file.
-pub fn helpers_in(text: &str, module: &str) -> Vec<Helper> {
+/// The helpers declared in one file, as the build for `feature` has them.
+pub fn helpers_in(text: &str, module: &str, feature: &str) -> Result<Vec<Helper>, String> {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {
@@ -358,8 +367,13 @@ pub fn helpers_in(text: &str, module: &str) -> Vec<Helper> {
         }
         // The doc block right above, skipping attributes.
         let mut j = i;
+        let mut kept = true;
         while j > 0 && lines[j - 1].trim_start().starts_with("#[") {
+            kept &= crate::cfg::allows(lines[j - 1], feature)?;
             j -= 1;
+        }
+        if !kept {
+            continue;
         }
         let mut k = j;
         while k > 0 && lines[k - 1].trim_start().starts_with("///") {
@@ -389,12 +403,57 @@ pub fn helpers_in(text: &str, module: &str) -> Vec<Helper> {
                 break;
             }
         }
+        let sig = cfg_params(&sig, feature)?;
         let Some(h) = parse_signature(&sig, c_name, module) else {
             continue;
         };
         out.push(h);
     }
-    out
+    Ok(out)
+}
+
+/// `sig` without the parameters whose `#[cfg(...)]` leaves them out of
+/// the build for `feature`, and without the `cfg`s of those it keeps:
+/// `(cx: &mut Cx, #[cfg(not(feature = "pg18"))] base: u32, loc: Loc)` is
+/// `(cx: &mut Cx, base: u32, loc: Loc)` for pg19 and `(cx: &mut Cx, loc:
+/// Loc)` for pg18.
+fn cfg_params(sig: &str, feature: &str) -> Result<String, String> {
+    let mut out = String::new();
+    let mut rest = sig;
+    while let Some(at) = rest.find("#[") {
+        out.push_str(&rest[..at]);
+        let end = rest[at..]
+            .find(")]")
+            .map(|e| at + e + 2)
+            .ok_or_else(|| format!("unterminated attribute in {sig:?}"))?;
+        let keep = crate::cfg::allows(&rest[at..end], feature)?;
+        rest = rest[end..].trim_start();
+        if !keep {
+            // Drop the parameter, through its comma at depth 0.
+            let mut depth = 0i32;
+            let mut cut = rest.len();
+            for (i, c) in rest.char_indices() {
+                match c {
+                    '(' | '<' | '[' => depth += 1,
+                    ']' => depth -= 1,
+                    '>' if !rest[..i].ends_with('-') => depth -= 1,
+                    ')' if depth == 0 => {
+                        cut = i;
+                        break;
+                    }
+                    ')' => depth -= 1,
+                    ',' if depth == 0 => {
+                        cut = i + 1;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            rest = rest[cut..].trim_start();
+        }
+    }
+    out.push_str(rest);
+    Ok(out)
 }
 
 /// `pub fn name(cx: &mut Cx, a: T, ...) -> R {`.
@@ -515,7 +574,7 @@ mod tests {
     #[test]
     fn reads_helper_signatures() {
         let text = "/// `makeColumnRef` (gram.y L18748-L18805).\n/// More.\npub fn make_column_ref(\n    cx: &mut Cx,\n    colname: StrId,\n    indirection: ListId,\n    location: Loc,\n) -> PgResult<NodeId> {\n    todo()\n}\n\n/// Not a helper.\npub fn other() {}\n";
-        let hs = helpers_in(text, "crate::runtime::epilogue");
+        let hs = helpers_in(text, "crate::runtime::epilogue", "pg18").unwrap();
         assert_eq!(hs.len(), 1);
         let h = &hs[0];
         assert_eq!(h.c_name, "makeColumnRef");
@@ -530,6 +589,31 @@ mod tests {
                 ("indirection".to_string(), "ListId".to_string()),
                 ("location".to_string(), "Loc".to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn helpers_follow_the_majors_cfgs() {
+        let text = "/// `makeA` (makefuncs.c L1).\n#[cfg(feature = \"pg18\")]\npub fn make_a(cx: &mut Cx) -> NodeId {\n}\n\n/// `makeA` (makefuncs.c L2).\n#[cfg(not(feature = \"pg18\"))]\npub fn make_a(\n    cx: &mut Cx,\n    #[cfg(not(feature = \"pg18\"))] base: u32,\n    #[cfg(feature = \"pg18\")]\n    old: Option<Id<X>>,\n    location: Loc,\n) -> NodeId {\n}\n";
+        let pg18 = helpers_in(text, "m", "pg18").unwrap();
+        assert_eq!(pg18.len(), 1);
+        assert!(pg18[0].params.is_empty());
+        let pg19 = helpers_in(text, "m", "pg19").unwrap();
+        assert_eq!(pg19.len(), 1);
+        assert_eq!(
+            pg19[0].params,
+            vec![
+                ("base".to_string(), "u32".to_string()),
+                ("location".to_string(), "Loc".to_string()),
+            ]
+        );
+        assert_eq!(
+            cfg_params(
+                "pub fn f(a: u8, #[cfg(feature = \"pg18\")] b: u8) {",
+                "pg19"
+            )
+            .unwrap(),
+            "pub fn f(a: u8, ) {"
         );
     }
 
