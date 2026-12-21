@@ -360,8 +360,14 @@ fn words(stmt: &[u8]) -> Vec<(Vec<u8>, bool)> {
     out
 }
 
-/// The server settings the parser reads, as statements change them.
-fn apply_setting_change(settings: &mut Settings, stmt: &[u8], initial: &Settings) {
+/// The server settings the parser reads, as statements change them on a
+/// server of version `server_version_num`.
+fn apply_setting_change(
+    settings: &mut Settings,
+    stmt: &[u8],
+    initial: &Settings,
+    server_version_num: u32,
+) {
     let w = words(stmt);
     let word = |i: usize| {
         w.get(i)
@@ -385,9 +391,15 @@ fn apply_setting_change(settings: &mut Settings, stmt: &[u8], initial: &Settings
                 return;
             };
             if name == b"names" {
-                set_setting(settings, b"client_encoding", w.get(i + 1), initial);
+                set_setting(
+                    settings,
+                    b"client_encoding",
+                    w.get(i + 1),
+                    initial,
+                    server_version_num,
+                );
             } else if matches!(word(i + 1), Some(b"to" | b"=")) {
-                set_setting(settings, name, w.get(i + 2), initial);
+                set_setting(settings, name, w.get(i + 2), initial, server_version_num);
             }
         }
         Some(b"reset") => match word(1) {
@@ -417,6 +429,7 @@ fn set_setting(
     name: &[u8],
     value: Option<&(Vec<u8>, bool)>,
     initial: &Settings,
+    server_version_num: u32,
 ) {
     let Some((value, quoted)) = value else {
         return;
@@ -425,13 +438,18 @@ fn set_setting(
         reset_setting(settings, name, initial);
         return;
     }
+    // PostgreSQL 19 refuses `standard_conforming_strings = off` with 0A000
+    // "non-standard string literals are not supported" (variable.c,
+    // check_standard_conforming_strings at REL_19_0) and has no
+    // `escape_string_warning`: such a SET fails and changes nothing.
+    let pg19 = server_version_num >= 190_000;
     match name {
         b"standard_conforming_strings" => {
-            if let Some(b) = parse_variable_bool(value) {
+            if let Some(b) = parse_variable_bool(value).filter(|&b| b || !pg19) {
                 settings.standard_conforming_strings = b;
             }
         }
-        b"escape_string_warning" => {
+        b"escape_string_warning" if !pg19 => {
             if let Some(b) = parse_variable_bool(value) {
                 settings.escape_string_warning = b;
             }
@@ -1820,7 +1838,12 @@ impl<'a> Psql<'a> {
                 || (matches!(protocol, Some(Protocol::Extended)) && stmts.len() == 1)
             {
                 for stmt in &stmts {
-                    apply_setting_change(&mut self.settings, stmt, &self.opts.settings);
+                    apply_setting_change(
+                        &mut self.settings,
+                        stmt,
+                        &self.opts.settings,
+                        self.opts.server_version_num,
+                    );
                 }
             }
             if reads_results {
@@ -1938,25 +1961,38 @@ mod tests {
     fn settings_changes() {
         let initial = Settings::default();
         let mut s = initial.clone();
-        apply_setting_change(&mut s, b"SET standard_conforming_strings TO off;", &initial);
+        let apply = |s: &mut Settings, stmt: &[u8]| apply_setting_change(s, stmt, &initial, 0);
+        apply(&mut s, b"SET standard_conforming_strings TO off;");
         assert!(!s.standard_conforming_strings);
-        apply_setting_change(&mut s, b"reset standard_conforming_strings", &initial);
+        apply(&mut s, b"reset standard_conforming_strings");
         assert!(s.standard_conforming_strings);
-        apply_setting_change(&mut s, b"set session backslash_quote = 'on'", &initial);
+        apply(&mut s, b"set session backslash_quote = 'on'");
         assert_eq!(s.backslash_quote, BackslashQuote::On);
-        apply_setting_change(&mut s, b"SET client_encoding TO 'LATIN1'", &initial);
+        apply(&mut s, b"SET client_encoding TO 'LATIN1'");
         assert_eq!(s.client_encoding, "LATIN1");
-        apply_setting_change(&mut s, b"SET NAMES utf8", &initial);
+        apply(&mut s, b"SET NAMES utf8");
         assert_eq!(s.client_encoding, "UTF8");
-        apply_setting_change(
-            &mut s,
-            b"SET LOCAL standard_conforming_strings = off",
-            &initial,
-        );
+        apply(&mut s, b"SET LOCAL standard_conforming_strings = off");
         assert!(s.standard_conforming_strings);
-        apply_setting_change(&mut s, b"set escape_string_warning = off", &initial);
-        apply_setting_change(&mut s, b"DISCARD ALL", &initial);
+        apply(&mut s, b"set escape_string_warning = off");
+        assert!(!s.escape_string_warning);
+        apply(&mut s, b"DISCARD ALL");
         assert_eq!(s, initial);
+    }
+
+    #[test]
+    fn postgresql_19_keeps_standard_strings() {
+        let initial = Settings::default();
+        let mut s = initial.clone();
+        let apply =
+            |s: &mut Settings, stmt: &[u8]| apply_setting_change(s, stmt, &initial, 190_000);
+        apply(&mut s, b"SET standard_conforming_strings TO off;");
+        apply(&mut s, b"set escape_string_warning = off");
+        assert_eq!(s, initial);
+        apply(&mut s, b"SET standard_conforming_strings = on");
+        apply(&mut s, b"set session backslash_quote = off");
+        assert_eq!(s.backslash_quote, BackslashQuote::Off);
+        assert!(s.standard_conforming_strings && s.escape_string_warning);
     }
 
     #[test]
