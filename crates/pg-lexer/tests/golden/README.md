@@ -2,18 +2,25 @@
 
 Each file holds inputs and the token stream PostgreSQL produced for them, in
 the canonical dump format documented in `src/dump.rs` (`pg_lexer::dump`).
+Each PostgreSQL major has a folder of its own, `pg18/` and `pg19/`, with
+the same three files, and a build reads its own major's (decisions D4 and
+D?):
 
-| File | Entry point | Rust stage | Cases |
-|---|---|---|---|
-| `core_yylex_cases.txt` | `core_yylex` (scan.l) | `Lexer` (`DumpLevel::Core`) | 5 |
-| `base_yylex_core_cases.txt` | `base_yylex` (parser.c), inputs that exercise scan.l rules | `Filter` (`DumpLevel::Filtered`) | 74 |
-| `base_yylex_filter_cases.txt` | `base_yylex`, inputs that exercise the lookahead filter and UESCAPE | `Filter` | 32 |
+| File | Entry point | Rust stage | Cases in `pg18/` | in `pg19/` |
+|---|---|---|---|---|
+| `core_yylex_cases.txt` | `core_yylex` (scan.l) | `Lexer` (`DumpLevel::Core`) | 5 | 6 |
+| `base_yylex_core_cases.txt` | `base_yylex` (parser.c), inputs that exercise scan.l rules | `Filter` (`DumpLevel::Filtered`) | 74 | 78 |
+| `base_yylex_filter_cases.txt` | `base_yylex`, inputs that exercise the lookahead filter and UESCAPE | `Filter` | 32 | 34 |
 
 `tests/golden.rs` runs them against `Lexer` and `Filter`, as part of
-`cargo test --workspace`:
+`cargo test --workspace`; the second command runs `pg19/`:
 
 ```bash
 cargo test -p pg-lexer --test golden
+```
+
+```bash
+cargo test -p pg-lexer --no-default-features --features pg19 --test golden
 ```
 
 ## File format
@@ -28,9 +35,12 @@ INPUT "<input, quoted like dump values>"[ <setting>=<value>...]
 uses the same layout with a different result syntax.
 
 A case runs with PostgreSQL's default settings unless its `INPUT` line
-names others after the input. The scanner reads three:
+names others after the input. PostgreSQL 18's scanner reads three:
 `standard_conforming_strings` and `escape_string_warning` (`on` or `off`),
-and `backslash_quote` (`on`, `off` or `safe_encoding`). An input may
+and `backslash_quote` (`on`, `off` or `safe_encoding`). PostgreSQL 19's
+reads only `backslash_quote`, so in `pg19/` an `INPUT` line that names
+either of the other two is an error (`pg_lexer::dump::read_input`;
+decision D?). An input may
 contain a NUL, written `\x00`; PostgreSQL and the lexer stop reading there
 (decision D6). The expected line ends with the NOTICEs and WARNINGs the
 run raised, in the order PostgreSQL raised them:
@@ -42,13 +52,20 @@ INPUT "'a\\nb'" standard_conforming_strings=off
 
 ## Provenance
 
-Every expected line is what vanilla PostgreSQL at the pin in `/pins.tsv`
-(REL_18_7) produces, through `pg-oracle`. `pg-difftest golden` checks this,
-and CI's `oracle` job runs it:
+Every expected line is what vanilla PostgreSQL at the major's pin in
+`/pins.tsv` (REL_18_7 for `pg18/`, REL_19_0 for `pg19/`) produces, through
+`pg-oracle` built for that major. `pg-difftest golden` checks this, and
+CI's `oracle` job runs it:
 
 ```bash
 cargo run -p pg-difftest --features oracle -- golden
 ```
+
+```bash
+cargo run -p pg-difftest --no-default-features --features pg19,oracle -- golden
+```
+
+### `pg18/`
 
 History: the files were first generated on 2026-12-19 by
 `spike/probe/lexdump.c` (default mode for `base_yylex`, `-c` for
@@ -83,6 +100,20 @@ that byte alone, which is not UTF-8. `pg-oracle` decodes it as U+FFFD
 holds `�` where PostgreSQL's bytes hold `0xc3`, `0xe2` or `0xf0`;
 `crates/pg-oracle/tests/messages.rs` shows those bytes.
 
+### `pg19/`
+
+Written on 2026-12-21 by the oracle at REL_19_0. The inputs are
+`pg18/`'s, in the same order, each without the two settings PostgreSQL 19
+does not have; an `INPUT` line that then repeated an earlier one was
+left out. Where `pg18/` shows what `standard_conforming_strings=off`
+does, the same input here reads a backslash as a plain character: no
+22P06 warning, `U&'x'` accepted, `'\''` an unterminated string. After
+them come cases for what PostgreSQL 19 changed: `backslash_quote` both
+ways, the five keywords it added (`ignore`, `lsn`, `repack`, `respect`,
+`wait`) with `REPACK` and `WAIT FOR LSN`, a backslash in a plain string
+and `U&''` with no setting at the core level, and `NULLS` after `IGNORE`
+and `RESPECT`, which the filter reads ahead of.
+
 ## Rules for changing these files
 
 * Never write or edit an expected line by hand, and never change one to make
@@ -93,6 +124,11 @@ holds `�` where PostgreSQL's bytes hold `0xc3`, `0xe2` or `0xf0`;
   `base_yylex*`).
 * After a pin bump, run the same command, review each changed line as a
   change in PostgreSQL, and update the pin in the header lines.
+  `cargo xtask bump-pin` lists the files that still name the old pin.
+* A new major starts from the newest major's files, without the
+  settings the new scanner lacks, plus cases for what changed; then the
+  oracle writes every expected line (AGENT.md, "Adding a PostgreSQL
+  major").
 * The format holds tokens, the first error, NOTICEs and WARNINGs, the
   three scanner settings and inputs with a NUL. A behaviour it cannot
   express goes to a spec test (`tests/spec_*.rs`), with a twin in

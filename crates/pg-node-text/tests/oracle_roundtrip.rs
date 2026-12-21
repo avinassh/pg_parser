@@ -20,8 +20,8 @@
 //! ```
 //!
 //! With `TURSO_PG_NODE_TEXT_WRITE=1`, `golden_file_is_what_the_oracle_prints`
-//! rewrites the expected lines of `tests/golden/pg18/node_text.txt` instead of
-//! checking them.
+//! rewrites the expected lines of the build's major's golden file,
+//! `tests/golden/<major>/node_text.txt`, instead of checking them.
 
 #![cfg(feature = "oracle")]
 

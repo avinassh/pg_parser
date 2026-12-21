@@ -1,7 +1,9 @@
 # Node text golden file
 
 `node_text.txt` holds SQL inputs and the text that vanilla PostgreSQL
-prints for the list `raw_parser` returns,
+prints for the list `raw_parser` returns. Each major has its own,
+`pg18/node_text.txt` (69 cases) and `pg19/node_text.txt` (83), and a build
+reads its own major's (decisions D4 and D?). The text is
 `nodeToStringWithLocations(raw_parser(input))`. That text is what level L2
 compares byte for byte:
 
@@ -32,14 +34,25 @@ trees with the oracle's for these inputs and many more.
 
 ## Provenance
 
-Every expected line was written by the oracle (`pg-oracle`: vanilla
-PostgreSQL REL_18_7, the pin in `/pins.tsv`) on 2026-12-20, and none has
-been edited since. The inputs were chosen to reach every hand-written
-writer (each `A_Expr` kind, `BoolExpr`, `A_Const` and the value nodes,
+Every expected line of `pg18/` was written by the oracle (`pg-oracle`:
+vanilla PostgreSQL REL_18_7, the pin in `/pins.tsv`) on 2026-12-20, and
+none has been edited since. The inputs were chosen to reach every
+hand-written writer (each `A_Expr` kind, `BoolExpr`, `A_Const` and the value nodes,
 NULL list elements), outToken's escapes, and statements of every class,
 including the five node types the regression scripts do not reach
 (`CREATE EXTENSION`, `ALTER EXTENSION` twice, `ALTER ... DEPENDS ON
 EXTENSION`, `ALTER DATABASE ... REFRESH COLLATION VERSION`).
+
+Every expected line of `pg19/` was written by the oracle at REL_19_0 on
+2026-12-21. Its inputs are `pg18/`'s, then one or more for each node type
+and field that PostgreSQL 19 added or changed: `RepackStmt` (and
+`CLUSTER`, which now builds it), `WaitStmt`, `PublicationAllObjSpec`,
+`FuncCall.ignore_nulls`, `IndexElem.location`,
+`FetchStmt.direction_keyword` and `location`, `CheckPointStmt.options`,
+`OnConflictClause.lockStrength` (`ON CONFLICT DO SELECT`),
+`PublicationTable.except`, `for_all_sequences`, the subscriptions'
+`servername`, `AlterDomainStmt.subtype`, now an enum, and
+`JsonIsPredicate`.
 
 ## Rules
 
@@ -51,7 +64,10 @@ alone and have the oracle write every expected line:
 TURSO_PG_NODE_TEXT_WRITE=1 cargo test -p pg-node-text --features oracle --test oracle_roundtrip golden_file
 ```
 
+For `pg19/`, add `--no-default-features --features pg19,oracle` instead of
+`--features oracle`.
+
 Then check the change with `git diff`: only the new case should differ.
 An input the oracle rejects, or cannot print (54001 on a deep tree), makes
 the command fail; such inputs belong in the parser's golden file
-(`crates/pg-parser/tests/golden/pg18/parse.txt`) instead.
+(`crates/pg-parser/tests/golden/<major>/parse.txt`) instead.
