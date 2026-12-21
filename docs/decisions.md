@@ -2351,6 +2351,9 @@ It scans in ten places (`scan` 9, `scan_tokens` 1).
 - **What M6 owes.** The view's last `TODO(M6)` goes. M6 still owes the
   license and turso's own port. (The port is D76.)
 
+Since D76 and D86, M6 owes only turso's review of the port: D76 is the
+port, and D86 the license.
+
 ## D62. `check` fails on a difference at L1 by default
 
 **Decision.** `pg-difftest check` fails on a difference at every level
@@ -3038,6 +3041,10 @@ format-patch`). Its parts follow D20's inventory:
 Since D79, the series names this repository at `21d3006`, and its
 suites ran again against it with the same results (D79).
 
+Since D86, the crates are under the MIT License, and what comes from
+PostgreSQL keeps PostgreSQL's notice. A release of turso still needs
+published versions of them.
+
 ## D77. An `Ast` can be cloned
 
 **Decision.** `pg_ast::Ast` derives `Clone`, and so do the string heap
@@ -3681,3 +3688,79 @@ parser's remaining allocations come from, per text:
 | gram.y's private structs | 0.45 | |
 | The string heap's intern table | 0.42 | |
 | Errors and notices | 0.02 | |
+
+## D86. The MIT License; what comes from PostgreSQL keeps PostgreSQL's notice
+
+**Decision.**
+
+- The code in this repository is under the MIT License, with the
+  copyright held by Avinash Sajjanshetty (`LICENSE`). This answers open
+  question 11.
+- Every crate says `license = "MIT"`. The workspace's members inherit
+  it from `[workspace.package]`, and `fuzz/`, a workspace of its own,
+  says it in its own `Cargo.toml`. `spike/` has no manifest, and
+  `LICENSE` covers it as it covers the rest.
+- Much of the code comes from PostgreSQL, under the PostgreSQL License:
+  - `vendor/postgres/` holds PostgreSQL's files, unchanged;
+  - the generators write the grammar tables, gram.y's actions, the node
+    types with their comments, the keywords, the SQLSTATEs and the error
+    sites from those files;
+  - the lexer, the filter, the runtime helpers, the node text writer and
+    reader, the list limits, the psql splitter and the hand ports of
+    actions translate PostgreSQL's C, and each piece cites its file and
+    lines (AGENT.md, rule 9);
+  - the oracle builds and calls PostgreSQL itself, and the tests' inputs
+    and expected results come from PostgreSQL's regression scripts and
+    its output.
+
+  That license lets anyone use, copy, modify and distribute the code
+  "provided that the above copyright notice and this paragraph and the
+  following two paragraphs appear in all copies". `NOTICE.md` names the
+  parts that come from PostgreSQL, crate by crate, with PostgreSQL's
+  copyright lines. It points to the license's text, which is
+  PostgreSQL's own `COPYRIGHT` (`vendor/postgres/pg18/COPYRIGHT`; 19's
+  is the same). A crate that gains its first code from PostgreSQL gets a
+  line in `NOTICE.md`.
+
+**Why.**
+
+- turso, which these crates are for, is MIT.
+- `license = "MIT"` with a notice, rather than the SPDX expression
+  `MIT AND PostgreSQL`, is how turso treats its own code from
+  PostgreSQL. At `1fcf62e9e63c`, turso's `Cargo.toml` says
+  `license = "MIT"`. Its `NOTICE.md` names the Rust it translated from
+  PostgreSQL 18.6 (`postgres/frontend/resolve/`) and the catalog files
+  it generates from PostgreSQL's, under the PostgreSQL License, whose
+  text it ships as `licenses/postgres-license.md`.
+- turso's CI runs `cargo deny check licenses`, whose allow list
+  (`deny.toml`) has `MIT` and not `PostgreSQL`. It does not check these
+  crates today. cargo-deny 0.22.3 was run with turso's `deny.toml` on
+  turso's port, pinned at `21d3006`, whose crates declare no license at
+  all. It skipped each of them as a "private workspace crate", because
+  it is not published (`publish = false` here, `[licenses.private]
+  ignore = true` there), and passed. If the crates were published, `MIT`
+  would pass that list as it is, and `MIT AND PostgreSQL` would need
+  turso to allow `PostgreSQL`.
+- Bison's license does not reach the code:
+  - The grammar tables are what Bison computes for gram.y, written out
+    by this repository's own skeleton (`xtask/skeleton/rust.m4`).
+  - That skeleton includes Bison's `c-like.m4` when Bison runs. It
+    copies none of its text, and it does not call `b4_copyright`. So
+    the generated files hold numbers, symbol names and gram.y's actions,
+    and no text of Bison's.
+  - The oracle and `driver_vs_yacc` build C parsers from Bison's stock
+    `yacc.c`. Those parsers are built where the tests run and are never
+    committed, and nothing that turso depends on contains them.
+
+**Consequences.**
+
+- M6 owes only turso's review of the port.
+- Publishing a crate (`publish = false` today) needs two things:
+  - Its package must carry `LICENSE`, `NOTICE.md` and PostgreSQL's
+    `COPYRIGHT`, because a package holds only its crate's folder.
+  - turso's cargo-deny then checks the crate (above).
+- When turso takes the crates, its `NOTICE.md` names them: under the MIT
+  License, and, for the parts from PostgreSQL, under the
+  `licenses/postgres-license.md` that turso already ships. turso's port
+  at `21d3006` predates this decision. It gets those lines when it moves
+  to a later commit.
