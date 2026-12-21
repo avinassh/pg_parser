@@ -647,12 +647,39 @@ pgo_bench_recognize(const char *sql)
 	return result == 0;
 }
 
+/*
+ * The statements of a batch (pgo_bench's texts, len and n), found before
+ * anything is timed, with their settings checked. The caller frees the
+ * array.
+ */
+static const char **
+pgo_batch(const char *who, const char *texts, size_t len, size_t n,
+		  const PgoGucs *gucs)
+{
+	const char **stmts;
+	const char *p = texts;
+
+	stmts = pgo_malloc(n * sizeof(char *));
+	for (size_t k = 0; k < n; k++)
+	{
+		const char *nul = memchr(p, '\0', texts + len - p);
+
+		if (nul == NULL)
+			pgo_fatal(who, "texts holds fewer than n statements");
+		pgo_check_gucs(who, &gucs[k]);
+		stmts[k] = p;
+		p = nul + 1;
+	}
+	if (p != texts + len)
+		pgo_fatal(who, "texts holds more than n statements");
+	return stmts;
+}
+
 void
 pgo_bench(int target, const char *texts, size_t len, size_t n,
 		  const PgoGucs *gucs, PgoBenchResult *out)
 {
 	const char **stmts;
-	const char *p = texts;
 	MemoryContext cxt;
 	MemoryContext oldcxt;
 	volatile size_t i = 0;
@@ -661,19 +688,7 @@ pgo_bench(int target, const char *texts, size_t len, size_t n,
 	pgo_check_thread("pgo_bench");
 	if (target < PGO_BENCH_RAW_PARSER || target > PGO_BENCH_RECOGNIZE)
 		pgo_fatal("pgo_bench", "unknown target");
-	stmts = pgo_malloc(n * sizeof(char *));
-	for (size_t k = 0; k < n; k++)
-	{
-		const char *nul = memchr(p, '\0', texts + len - p);
-
-		if (nul == NULL)
-			pgo_fatal("pgo_bench", "texts holds fewer than n statements");
-		pgo_check_gucs("pgo_bench", &gucs[k]);
-		stmts[k] = p;
-		p = nul + 1;
-	}
-	if (p != texts + len)
-		pgo_fatal("pgo_bench", "texts holds more than n statements");
+	stmts = pgo_batch("pgo_bench", texts, len, n, gucs);
 
 	/* MessageContext's settings (postgres.c L4359-L4361) */
 	cxt = AllocSetContextCreate(TopMemoryContext, "pgo_bench", ALLOCSET_DEFAULT_SIZES);
@@ -726,6 +741,90 @@ pgo_bench(int target, const char *texts, size_t len, size_t n,
 	}
 	PG_END_TRY();
 	MemoryContextSwitchTo(oldcxt);
+	MemoryContextDelete(cxt);
+	free(stmts);
+}
+
+/*
+ * pgo_bench_memory's count of the calls that reach the statement
+ * context's alloc method. The oracle runs on one thread
+ * (pgo_check_thread), so plain statics do.
+ */
+static void *(*pgo_counted_alloc) (MemoryContext context, Size size, int flags);
+static MemoryContextMethods pgo_counting_methods;
+static uint64_t pgo_alloc_calls;
+static uint64_t pgo_alloc_bytes;
+
+static void *
+pgo_counting_alloc(MemoryContext context, Size size, int flags)
+{
+	pgo_alloc_calls++;
+	pgo_alloc_bytes += size;
+	return pgo_counted_alloc(context, size, flags);
+}
+
+void
+pgo_bench_memory(const char *texts, size_t len, size_t n,
+				 const PgoGucs *gucs, PgoStmtMemory *stmt_out,
+				 PgoBenchResult *out)
+{
+	const char **stmts;
+	MemoryContext cxt;
+	MemoryContext oldcxt;
+	const MemoryContextMethods *methods;
+	MemoryContextCounters empty;
+	volatile size_t i = 0;
+
+	memset(out, 0, sizeof(*out));
+	memset(stmt_out, 0, n * sizeof(*stmt_out));
+	pgo_check_thread("pgo_bench_memory");
+	stmts = pgo_batch("pgo_bench_memory", texts, len, n, gucs);
+
+	/*
+	 * pgo_bench's context, whose alloc method counts before it allocates.
+	 * palloc, palloc0, palloc_extended, MemoryContextAlloc and the like
+	 * call it through the context (mcxt.c, palloc); repalloc and pfree
+	 * find AllocSet through the chunk's header instead (MCXT_METHOD), so
+	 * they are not counted.
+	 */
+	cxt = AllocSetContextCreate(TopMemoryContext, "pgo_bench_memory", ALLOCSET_DEFAULT_SIZES);
+	MemoryContextMemConsumed(cxt, &empty);
+	methods = cxt->methods;
+	pgo_counting_methods = *methods;
+	pgo_counted_alloc = methods->alloc;
+	pgo_counting_methods.alloc = pgo_counting_alloc;
+	cxt->methods = &pgo_counting_methods;
+	oldcxt = MemoryContextSwitchTo(cxt);
+	PG_TRY();
+	{
+		uint64_t	sum = 0;
+
+		for (i = 0; i < n; i++)
+		{
+			MemoryContextCounters used;
+
+			pgo_set_gucs(&gucs[i]);
+			pgo_alloc_calls = 0;
+			pgo_alloc_bytes = 0;
+			sum += list_length(raw_parser(stmts[i], RAW_PARSE_DEFAULT));
+			MemoryContextMemConsumed(cxt, &used);
+			stmt_out[i].palloc_calls = pgo_alloc_calls;
+			stmt_out[i].palloc_bytes = pgo_alloc_bytes;
+			stmt_out[i].blocks = used.nblocks - empty.nblocks;
+			stmt_out[i].block_bytes = used.totalspace - empty.totalspace;
+			MemoryContextReset(cxt);
+		}
+		out->checksum = sum;
+	}
+	PG_CATCH();
+	{
+		out->failed = 1;
+		out->failed_at = i;
+		pgo_catch(cxt, &out->error);
+	}
+	PG_END_TRY();
+	MemoryContextSwitchTo(oldcxt);
+	cxt->methods = methods;
 	MemoryContextDelete(cxt);
 	free(stmts);
 }

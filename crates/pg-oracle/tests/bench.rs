@@ -6,7 +6,7 @@
 #![cfg(feature = "oracle")]
 
 use pg_oracle::{
-    BenchBatch, BenchError, BenchTarget, Gucs, LexLevel, bench, lex, on_oracle_thread,
+    BenchBatch, BenchError, BenchTarget, Gucs, LexLevel, bench, bench_memory, lex, on_oracle_thread,
 };
 
 const STATEMENTS: &[&str] = &[
@@ -149,4 +149,32 @@ fn bench_runs_on_the_oracle_thread_inside_on_oracle_thread() {
     });
     assert_eq!(name.as_deref(), Some("pg-oracle"));
     assert_eq!(inside, outside);
+}
+
+#[test]
+fn bench_memory_counts_what_each_statement_asks_of_its_context() {
+    let long = format!("SELECT 1 IN ({})", vec!["1"; 5000].join(", "));
+    let texts = ["SELECT 1", "", long.as_str()];
+    let m = bench_memory(&batch(&texts, Gucs::default())).expect("all accepted");
+    assert_eq!(m.len(), 3);
+    // scanner_init pallocs the text's length plus two for flex (scan.l
+    // L1272), among other things.
+    for (stmt, sql) in m.iter().zip(texts) {
+        assert!(
+            stmt.palloc_calls > 1 && stmt.palloc_bytes >= sql.len() as u64 + 2,
+            "{sql:?}: {stmt:?}"
+        );
+    }
+    // A short statement fits in the context's first block, which AllocSet
+    // keeps across resets; 5,000 constants do not.
+    assert_eq!((m[0].blocks, m[0].block_bytes), (0, 0));
+    assert!(m[2].blocks > 0 && m[2].block_bytes > 8192, "{:?}", m[2]);
+    assert!(m[2].palloc_calls > 5000, "{:?}", m[2]);
+    // The same statement asks for the same, whatever ran before it.
+    let again = bench_memory(&batch(&["SELECT 1"], Gucs::default())).unwrap();
+    assert_eq!(again[0], m[0]);
+    // An ERROR ends the loop at its statement, as in bench.
+    let err = bench_memory(&batch(&["SELECT 1", "SELECT 1 +"], Gucs::default())).unwrap_err();
+    assert_eq!(err.statement, 1);
+    assert_eq!(err.error.message, "syntax error at end of input");
 }

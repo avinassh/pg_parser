@@ -77,6 +77,15 @@ struct PgoBenchResult {
     error: PgoMessage,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct PgoStmtMemory {
+    palloc_calls: u64,
+    palloc_bytes: u64,
+    blocks: u64,
+    block_bytes: u64,
+}
+
 const PGO_VALUE_NONE: c_int = 0;
 const PGO_VALUE_INT: c_int = 1;
 const PGO_VALUE_STR: c_int = 2;
@@ -102,6 +111,14 @@ unsafe extern "C" {
         len: usize,
         n: usize,
         gucs: *const PgoGucs,
+        out: *mut PgoBenchResult,
+    );
+    fn pgo_bench_memory(
+        texts: *const c_char,
+        len: usize,
+        n: usize,
+        gucs: *const PgoGucs,
+        stmt_out: *mut PgoStmtMemory,
         out: *mut PgoBenchResult,
     );
     fn pgo_pin() -> *const c_char;
@@ -403,6 +420,56 @@ pub(crate) fn bench(
     };
     // SAFETY: frees what pgo_bench allocated for the error (free(NULL) is a
     // no-op when there was none).
+    unsafe { pgo_free_message(&mut res.error) };
+    result
+}
+
+/// `pgo_bench_memory` over a batch, as [`bench`] takes it: per statement,
+/// the calls of the context's alloc method and their bytes, and the
+/// blocks malloc'd for the statement and their bytes; or the index of the
+/// statement that raised an ERROR, with the ERROR.
+pub(crate) fn bench_memory(
+    texts: &[u8],
+    gucs: &[Gucs],
+) -> Result<Vec<crate::StmtMemory>, Box<(usize, Message)>> {
+    assert_eq!(
+        texts.iter().filter(|&&b| b == 0).count(),
+        gucs.len(),
+        "one NUL-terminated text per statement"
+    );
+    let gucs: Vec<PgoGucs> = gucs.iter().map(|&g| c_gucs(g)).collect();
+    let mut stmts = vec![PgoStmtMemory::default(); gucs.len()];
+    let mut res = std::mem::MaybeUninit::<PgoBenchResult>::zeroed();
+    // SAFETY: as for pgo_bench in `bench`, and `stmts` has an element per
+    // statement for pgo_bench_memory to fill.
+    unsafe {
+        pgo_bench_memory(
+            texts.as_ptr().cast(),
+            texts.len(),
+            gucs.len(),
+            gucs.as_ptr(),
+            stmts.as_mut_ptr(),
+            res.as_mut_ptr(),
+        )
+    };
+    // SAFETY: initialized by pgo_bench_memory.
+    let mut res = unsafe { res.assume_init() };
+    let result = if res.failed != 0 {
+        // SAFETY: filled by pgo_bench_memory when it sets `failed`.
+        Err(Box::new((res.failed_at, unsafe { message(&res.error) })))
+    } else {
+        Ok(stmts
+            .iter()
+            .map(|m| crate::StmtMemory {
+                palloc_calls: m.palloc_calls,
+                palloc_bytes: m.palloc_bytes,
+                blocks: m.blocks,
+                block_bytes: m.block_bytes,
+            })
+            .collect())
+    };
+    // SAFETY: frees what pgo_bench_memory allocated for the error
+    // (free(NULL) is a no-op when there was none).
     unsafe { pgo_free_message(&mut res.error) };
     result
 }
