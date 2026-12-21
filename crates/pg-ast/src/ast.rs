@@ -39,6 +39,13 @@ pub trait NodeKind: Sized + 'static {
 /// It has no lifetime (decision D19), so it can be stored, sent to another
 /// thread, or returned together with the `String` it was parsed from, which
 /// turso does when it rewrites SQL and parses it again.
+///
+/// A clone is an independent arena in which every id of the original names
+/// the same node, list or string. turso builds a tree around parts of a
+/// parse that it may only read, such as a select whose set-returning
+/// function moves into FROM, in a clone: it adds and changes nodes there,
+/// and the new nodes point at the old ids.
+#[derive(Clone)]
 pub struct Ast {
     nodes: Vec<Node>,
     big: BigNodes,

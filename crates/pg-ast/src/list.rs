@@ -55,7 +55,7 @@ struct Header {
 }
 
 /// Storage for every list of one [`crate::Ast`].
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct ListPool {
     /// List `ListId(k)` is `headers[k - 1]`; `ListId::NIL` has no header.
     headers: Vec<Header>,
