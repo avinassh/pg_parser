@@ -954,7 +954,7 @@ fn number_arg(args: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<usi
         .ok_or_else(|| format!("{flag} needs a number"))
 }
 
-mod classes;
+pub(crate) mod classes;
 mod command;
 pub(crate) mod compare;
 pub(crate) mod inputs;
