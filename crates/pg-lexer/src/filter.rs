@@ -219,7 +219,7 @@ impl<'src> Filter<'src> {
             };
         }
         if cur.code == tok::UIDENT {
-            let keep = truncate_identifier(value.bytes(source, sink.buf), true, sink.notices);
+            let keep = truncate_identifier(value.bytes(source, sink.buf), true, sink.notices)?;
             value = match value {
                 StrSpan::Source { start, .. } => StrSpan::Source {
                     start,

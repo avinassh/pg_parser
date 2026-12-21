@@ -6,7 +6,7 @@
 use crate::NAMEDATALEN;
 use crate::classes::is_ident_cont;
 use crate::diag::errcodes::ERRCODE_NAME_TOO_LONG;
-use crate::diag::{Notice, PgResult, Severity};
+use crate::diag::{Notice, PgResult, Severity, evaluate_message};
 use crate::encoding::mbcliplen;
 use crate::keywords;
 use crate::lexer::{Lexer, Literal};
@@ -34,25 +34,22 @@ impl Lexer<'_> {
             let code = keywords::keyword(id).token;
             return Ok(self.token(code, start, end, TokenValue::Keyword(id)));
         }
-        let value = self.identifier_value(start, end, sink);
+        let value = self.identifier_value(start, end, sink)?;
         Ok(self.token(tok::IDENT, start, end, TokenValue::Str(value)))
     }
 
     /// `downcase_truncate_identifier(yytext, yyleng, true)` for
     /// `src[start..end]`, borrowing the source when that changes nothing.
-    fn identifier_value(&self, start: usize, end: usize, sink: &mut Sink<'_>) -> StrSpan {
+    #[inline]
+    fn identifier_value(&self, start: usize, end: usize, sink: &mut Sink<'_>) -> PgResult<StrSpan> {
         let text = &self.bytes()[start..end];
         if text.len() < NAMEDATALEN && !text.iter().any(u8::is_ascii_uppercase) {
-            return StrSpan::Source {
+            return Ok(StrSpan::Source {
                 start: start as u32,
                 len: text.len() as u32,
-            };
+            });
         }
-        let range = downcase_truncate_identifier(text, true, sink.buf, sink.notices);
-        StrSpan::Buffer {
-            start: range.start,
-            len: range.end - range.start,
-        }
+        folded_identifier_value(text, sink)
     }
 
     /// `"..."` (`xd`, scan.l L789-L825) and `U&"..."` (`xui`); the body
@@ -114,7 +111,7 @@ impl Lexer<'_> {
             return Ok(self.token(tok::UIDENT, start, pos, TokenValue::Str(lit.span())));
         }
         if lit.len() >= NAMEDATALEN {
-            let keep = truncate_identifier(lit.bytes(s, sink.buf), true, sink.notices);
+            let keep = truncate_identifier(lit.bytes(s, sink.buf), true, sink.notices)?;
             lit.truncate(keep);
         }
         Ok(self.token(tok::IDENT, start, pos, TokenValue::Str(lit.span())))
@@ -122,10 +119,22 @@ impl Lexer<'_> {
 
     /// `{xufailed}` (`[uU]&` not followed by a quote, scan.l L827-L837):
     /// `yyless(1)`, and the `u` or `U` alone is an identifier, downcased.
-    pub(crate) fn lex_xufailed(&mut self, start: usize, sink: &mut Sink<'_>) -> Token {
-        let value = self.identifier_value(start, start + 1, sink);
-        self.token(tok::IDENT, start, start + 1, TokenValue::Str(value))
+    pub(crate) fn lex_xufailed(&mut self, start: usize, sink: &mut Sink<'_>) -> PgResult<Token> {
+        let value = self.identifier_value(start, start + 1, sink)?;
+        Ok(self.token(tok::IDENT, start, start + 1, TokenValue::Str(value)))
     }
+}
+
+/// [`Lexer::identifier_value`] of an identifier that folding or
+/// truncation changes, copied into `sink`'s buffer. It is out of line so
+/// that the common case, an identifier used as written, stays small.
+#[inline(never)]
+fn folded_identifier_value(text: &[u8], sink: &mut Sink<'_>) -> PgResult<StrSpan> {
+    let range = downcase_truncate_identifier(text, true, sink.buf, sink.notices)?;
+    Ok(StrSpan::Buffer {
+        start: range.start,
+        len: range.end - range.start,
+    })
 }
 
 /// `downcase_truncate_identifier(ident, len, warn)` (scansup.c L37-L40),
@@ -138,21 +147,22 @@ impl Lexer<'_> {
 ///   folded (`ÄBC` is IDENT `Äbc`).
 /// * A result of `NAMEDATALEN` bytes or more is clipped by
 ///   [`truncate_identifier`], whose NOTICE quotes the *folded* text, since
-///   that is the string scansup.c passes it.
+///   that is the string scansup.c passes it, and which fails when that
+///   NOTICE is too long to build.
 pub(crate) fn downcase_truncate_identifier(
     text: &[u8],
     warn: bool,
     buf: &mut Vec<u8>,
     notices: &mut Vec<Notice>,
-) -> std::ops::Range<u32> {
+) -> PgResult<std::ops::Range<u32>> {
     let start = buf.len();
     buf.extend(text.iter().map(u8::to_ascii_lowercase));
     let len = match buf.get(start..) {
-        Some(folded) if folded.len() >= NAMEDATALEN => truncate_identifier(folded, warn, notices),
+        Some(folded) if folded.len() >= NAMEDATALEN => truncate_identifier(folded, warn, notices)?,
         _ => text.len(),
     };
     buf.truncate(start + len);
-    start as u32..(start + len) as u32
+    Ok(start as u32..(start + len) as u32)
 }
 
 /// `truncate_identifier(ident, len, warn)` (scansup.c L93-L105), used for
@@ -164,12 +174,23 @@ pub(crate) fn downcase_truncate_identifier(
 /// kept part). The NOTICE has no position: scansup.c calls `ereport`
 /// without `errposition`, and `raw_parser` installs no error-context
 /// callback.
-pub(crate) fn truncate_identifier(text: &[u8], warn: bool, notices: &mut Vec<Notice>) -> usize {
+///
+/// A NOTICE of more than [`crate::MAX_MESSAGE_LEN`] bytes, from an
+/// unquoted identifier of more than 1 GiB - 103 bytes, cannot be built:
+/// the error elog.c raises instead fails the statement
+/// ([`evaluate_message`], decision D?). A delimited identifier is a
+/// literal, too short for that ([`crate::MAX_LITERAL_LEN`]).
+pub(crate) fn truncate_identifier(
+    text: &[u8],
+    warn: bool,
+    notices: &mut Vec<Notice>,
+) -> PgResult<usize> {
     if text.len() < NAMEDATALEN {
-        return text.len();
+        return Ok(text.len());
     }
     let len = mbcliplen(text, NAMEDATALEN - 1);
     if warn {
+        evaluate_message("identifier \"\" will be truncated to \"\"".len() + text.len() + len)?;
         notices.push(Notice {
             severity: Severity::Notice,
             sqlstate: ERRCODE_NAME_TOO_LONG,
@@ -184,7 +205,7 @@ pub(crate) fn truncate_identifier(text: &[u8], warn: bool, notices: &mut Vec<Not
             site: scansup_c::L99,
         });
     }
-    len
+    Ok(len)
 }
 
 #[cfg(test)]
@@ -194,7 +215,8 @@ mod tests {
     fn fold(text: &str) -> (String, Vec<Notice>) {
         let mut buf = b"prefix".to_vec();
         let mut notices = Vec::new();
-        let range = downcase_truncate_identifier(text.as_bytes(), true, &mut buf, &mut notices);
+        let range =
+            downcase_truncate_identifier(text.as_bytes(), true, &mut buf, &mut notices).unwrap();
         assert_eq!(range.end as usize, buf.len(), "the value ends the buffer");
         let value = buf[range.start as usize..range.end as usize].to_vec();
         (String::from_utf8(value).unwrap(), notices)
@@ -243,8 +265,48 @@ mod tests {
     #[test]
     fn truncate_without_warning() {
         let mut notices = Vec::new();
-        assert_eq!(truncate_identifier(&[b'x'; 100], false, &mut notices), 63);
-        assert_eq!(truncate_identifier(b"x", true, &mut notices), 1);
+        assert_eq!(
+            truncate_identifier(&[b'x'; 100], false, &mut notices),
+            Ok(63)
+        );
+        assert_eq!(truncate_identifier(b"x", true, &mut notices), Ok(1));
         assert!(notices.is_empty());
+    }
+
+    /// The NOTICE quotes the identifier and the 63 bytes it keeps: 100
+    /// bytes more than the identifier. elog.c builds it up to 2^30 - 3
+    /// bytes, and raises its own error for a longer one, in place of the
+    /// NOTICE ([`evaluate_message`], decision D?); without `warn` there is
+    /// no text to build. pg-parser's `tests/limits.rs` shows the oracle's
+    /// thresholds.
+    #[test]
+    #[ignore = "by hand: identifiers of 1 GiB, about 2 GiB; \
+                cargo test --release -p pg-lexer --lib -- --ignored notice_too_long"]
+    fn a_notice_too_long_to_build_fails_in_its_place() {
+        let longest = crate::MAX_MESSAGE_LEN - 100;
+        let text = vec![b'a'; longest + 2];
+        let mut notices = Vec::new();
+        assert_eq!(
+            truncate_identifier(&text[..longest], true, &mut notices),
+            Ok(63)
+        );
+        assert_eq!(notices.len(), 1);
+        assert_eq!(notices[0].message.len(), crate::MAX_MESSAGE_LEN);
+        notices.clear();
+        for (len, message) in [
+            (
+                longest + 1,
+                "string buffer exceeds maximum allowed length (1073741823 bytes)",
+            ),
+            (longest + 2, "out of memory"),
+        ] {
+            let e = truncate_identifier(&text[..len], true, &mut notices).unwrap_err();
+            assert_eq!(e.message, message);
+            assert!(notices.is_empty());
+            assert_eq!(
+                truncate_identifier(&text[..len], false, &mut notices),
+                Ok(63)
+            );
+        }
     }
 }
