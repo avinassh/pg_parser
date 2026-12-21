@@ -117,9 +117,9 @@ pub struct ScanFailure {
 /// * **Comments.** libpg_query's patch 04 makes the scanner return
 ///   `SQL_COMMENT` (`-- c`, without its newline) and `C_COMMENT` tokens,
 ///   which PostgreSQL treats as whitespace. Here there are none. Three of
-///   turso's sites filter them out; the others read the next token after
-///   a known one, and with a comment in between libpg_query gives them
-///   the comment: `U&'x' /* c */ UESCAPE '!'` ends at `U&'x'`, and
+///   turso's sites filter them out. Three others read the token after a
+///   known one, and with a comment in between libpg_query gives them the
+///   comment: `U&'x' /* c */ UESCAPE '!'` ends at `U&'x'`, and
 ///   `s /* c */ . t` at `s`.
 /// * **`$1abc`.** libpg_query's patch 09 removes `{param_junk}`, so it
 ///   gives `PARAM` `$1` and `IDENT` `abc`; PostgreSQL, and this scan,
