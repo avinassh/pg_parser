@@ -20,10 +20,11 @@ of [AGENT.md](AGENT.md) hold for every item. Unless a caller turns on
 item 7's limit, no item changes what the parser accepts or the trees
 that it builds.
 
-The items are ranked by value for cost, highest first. Items 1-3 cost
+Items 1-10 are ranked by value for cost, highest first. Items 1-3 cost
 little and help turso directly; items 4 and 5 come next. Items 8 and 9
 wait until turso needs them. Item 10 waits too: on 2026-12-21 we
-decided to write a deparser later.
+decided to write a deparser later. Item 11 was the one task of
+AGENT.md's task table, which this file replaces.
 
 | # | Item | Size | Status |
 |---|---|---|---|
@@ -37,6 +38,7 @@ decided to write a deparser later.
 | 8 | A PL/pgSQL parser | L | open |
 | 9 | A jsonpath parser | M | open |
 | 10 | A deparser | L | open |
+| 11 | A warmed-up parser that allocates nothing | S | open |
 
 ## For turso
 
@@ -198,7 +200,7 @@ Paths in turso are relative to its repository's root.
 - **Done when:** the numbers are in the docs. If the parser makes the
   binary larger than pg_query does, an item here says what to cut.
 
-## Memory
+## Memory and allocations
 
 ### 7. An optional limit on a parse's memory (S/M)
 
@@ -221,6 +223,21 @@ Paths in turso are relative to its repository's root.
 - **Done when:** a test shows that a statement over the cap fails with
   the option's error before it uses much more memory than the cap, and
   `check` passes with the option off.
+
+### 11. A warmed-up parser that allocates nothing (S)
+
+- **What:** keep the work lists of `copy_subtree` and `equal` between
+  calls, as a `Parser` keeps its stacks, so that a warmed-up parser
+  allocates for no statement but one with a notice. This is optional
+  work of M5.
+- **Why:** `copy_subtree` and `equal` allocate their work lists on every
+  call. So 12 of the regression corpus's 51,595 statements allocate in a
+  warmed-up parser (`CREATE FUNCTION ... RETURNS TABLE`, ordered-set
+  aggregates), and a 13th for its notice's text (decision D83).
+- **Where:** `pg-ast/src/walk.rs` and `pg-parser/src/context.rs`.
+- **Done when:** `bench`, built with `count-allocations`, shows one
+  statement that allocates in the reused parser's second pass: the one
+  with a notice.
 
 ## Parsers for PostgreSQL's other grammars
 
