@@ -116,7 +116,7 @@ impl<'src> Lexer<'src> {
             b'u' | b'U' if next == b'&' => match self.byte(start + 2) {
                 b'\'' => self.lex_unicode_string(start, sink),
                 b'"' => self.lex_quoted_identifier(start, start + 3, true, sink),
-                _ => Ok(self.lex_xufailed(start, sink)),
+                _ => self.lex_xufailed(start, sink),
             },
             b'0'..=b'9' => self.lex_number(start),
             b'.' => match next {

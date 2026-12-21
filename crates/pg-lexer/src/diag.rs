@@ -7,7 +7,8 @@
 use std::fmt;
 
 use crate::encoding::{char_count, report_invalid_encoding_int, utf8_mblen};
-use crate::site::{Site, mcxt_c};
+use crate::site::{Site, mcxt_c, psprintf_c, stringinfo_c};
+use crate::{MAX_ALLOC_SIZE, MAX_MESSAGE_LEN};
 
 /// Every error code of errcodes.txt as a constant, named as the C macro
 /// in errcodes.h (`ERRCODE_SYNTAX_ERROR` is `SqlState(*b"42601")`), and
@@ -23,7 +24,7 @@ pub mod errcodes;
 #[path = "generated/pg19/errcodes.rs"]
 pub mod errcodes;
 
-use errcodes::{ERRCODE_INTERNAL_ERROR, ERRCODE_SYNTAX_ERROR};
+use errcodes::{ERRCODE_INTERNAL_ERROR, ERRCODE_PROGRAM_LIMIT_EXCEEDED, ERRCODE_SYNTAX_ERROR};
 
 /// The `Result` of everything on the per-token and per-reduction paths: the
 /// lexer, `TokenSource::next_token`, the driver's reducer and the actions
@@ -209,6 +210,79 @@ pub fn literal_too_long() -> PgError {
     memory_context_size_failure(1 << 30)
 }
 
+/// elog.c's `EVALUATE_MESSAGE` (L997-L1026), which `errmsg`, `errdetail`
+/// and `errhint` (L1078-L1093, L1211-L1225, L1325-L1339) run on their
+/// text, as far as the text's length goes: `Ok` when a text of `len`
+/// bytes (C's bytes, without the NUL) can be built, else the error
+/// PostgreSQL raises while building it, which takes the place of the
+/// report (decision D?).
+///
+/// The text is formatted into a `StringInfo` of 1024 bytes
+/// (`initStringInfo`, stringinfo.c L97-L100) by `appendStringInfoVA`
+/// (L187-L221), which learns the length from `pvsnprintf` (psprintf.c
+/// L103-L148) and leaves the caller to grow the buffer with
+/// `enlargeStringInfo` (stringinfo.c L337-L400) and format again:
+///
+/// * `len >= MaxAllocSize`: `pvsnprintf` raises 54000 "out of memory"
+///   (psprintf.c L135-L140);
+/// * `len == MaxAllocSize - 1`: `pvsnprintf` asks for `len + 1` bytes,
+///   which `enlargeStringInfo` refuses (L357-L364): 54000 "string buffer
+///   exceeds maximum allowed length (1073741823 bytes)", with the detail
+///   "Cannot enlarge string buffer containing 0 bytes by 1073741823 more
+///   bytes.";
+/// * a text of at most [`MAX_MESSAGE_LEN`] bytes is built.
+///
+/// Neither error has a cursor: it is raised inside `errmsg` (or
+/// `errdetail`, `errhint`), and every `ereport` of the parser names its
+/// position after its texts. `errstart` (elog.c L423-L443) drops the
+/// report the error interrupts, so a NOTICE whose text is too long fails
+/// the statement with this error and is never sent.
+///
+/// Only a text that quotes the input can be that long, and a literal
+/// value stops at [`crate::MAX_LITERAL_LEN`]: [`scanner_yyerror`]'s "at or
+/// near" text, the identifier in `truncate_identifier`'s NOTICE, and
+/// gram.y's "improper qualified name (too many dotted names): %s"; each
+/// needs an input within about 100 bytes of [`crate::MAX_INPUT_LEN`].
+/// Those three apply this, and so does every text pg-parser's actions
+/// build (`pg_parser`'s `errors::action_error`); every other message of the
+/// port is a fixed text.
+///
+/// Confirmed against vanilla PostgreSQL 18 and 19 with `pg-oracle`: an
+/// unterminated comment whose "at or near" message has 2^30 - 1,
+/// 2^30 - 2 and 2^30 - 3 bytes, and an identifier whose NOTICE has as
+/// many, give the first error, the second, and the message itself; the
+/// NOTICE's two errors end the parse without notices; and gram.y's
+/// "improper qualified name" message of 2^30 - 1 and 2^30 - 2 bytes gives
+/// the two errors (pg-parser's `tests/limits.rs`, by hand: 4 to 7 GiB a
+/// run).
+pub fn evaluate_message(len: usize) -> Result<(), PgError> {
+    if len > MAX_ALLOC_SIZE - 1 {
+        return Err(error_at(
+            psprintf_c::L138,
+            ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+            "out of memory",
+            None,
+        ));
+    }
+    if len > MAX_MESSAGE_LEN {
+        // appendStringInfoVA returns pvsnprintf's `nprinted + 1`, and the
+        // buffer is still empty.
+        let needed = len + 1;
+        return Err(PgError {
+            detail: Some(format!(
+                "Cannot enlarge string buffer containing 0 bytes by {needed} more bytes."
+            )),
+            ..error_at(
+                stringinfo_c::L360,
+                ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+                format!("string buffer exceeds maximum allowed length ({MAX_ALLOC_SIZE} bytes)"),
+                None,
+            )
+        });
+    }
+    Ok(())
+}
+
 impl fmt::Display for PgError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{} {}", self.sqlstate, self.message)
@@ -281,16 +355,12 @@ impl Notice {
 ///
 /// `site` is the yyerror-style call (`scan_l::L742`); the error reports
 /// through one of the two `ereport`s above, [`Site::via`].
-// TODO(M4): UNVERIFIED: a message too long for elog.c to format. A text
-// longer than `MaxAllocSize - 2` bytes makes `pvsnprintf` (psprintf.c) or
-// `enlargeStringInfo` (stringinfo.c) raise an error of their own while
-// the message is built, and PostgreSQL reports that one instead (or, for
-// a NOTICE, fails the statement). Only quoted input makes a message that
-// long, and a literal stops at `MAX_LITERAL_LEN`: the "at or near" text
-// here (an unterminated comment, a huge identifier) and the identifier in
-// `truncate_identifier`'s NOTICE, so the input has to be within about
-// 100 bytes of `MAX_INPUT_LEN`. Showing it takes the oracle about 5 GiB
-// (decision D67).
+///
+/// `errmsg` builds the text before `lexer_errposition()` runs, so a
+/// message too long for elog.c gives [`evaluate_message`]'s error instead,
+/// without a cursor: one whose "at or near" text is close to 1 GiB, such
+/// as an unterminated comment that runs to the end of a 1 GiB input. The
+/// length is C's, which counts the input's bytes (decision D?).
 pub fn scanner_yyerror(
     site: Site,
     source: &str,
@@ -302,7 +372,16 @@ pub fn scanner_yyerror(
     let start = usize::try_from(location).map_or(bytes.len(), |l| l.min(bytes.len()));
     let end = usize::try_from(match_end).map_or(bytes.len(), |e| e.clamp(start, bytes.len()));
     // scan.l L1226: `*loc == YY_END_OF_BUFFER_CHAR`.
-    let message = if start == end {
+    let at_end = start == end;
+    let len = if at_end {
+        message.len() + " at end of input".len()
+    } else {
+        message.len() + " at or near \"\"".len() + (end - start)
+    };
+    if let Err(too_long) = evaluate_message(len) {
+        return too_long;
+    }
+    let message = if at_end {
         format!("{message} at end of input")
     } else {
         format!(
@@ -435,6 +514,76 @@ mod tests {
         let err = memory_context_size_failure(1 << 30);
         assert_eq!(err, literal_too_long());
         assert_eq!(err.message, "invalid memory alloc request size 1073741824");
+    }
+
+    /// elog.c builds a text of up to 2^30 - 3 bytes; at 2^30 - 2
+    /// `enlargeStringInfo` refuses it, and from 2^30 - 1 on `pvsnprintf`
+    /// does. The oracle gave both errors (pg-parser's `tests/limits.rs`).
+    #[test]
+    fn evaluate_message_fails_where_elog_c_does() {
+        for len in [0, 1023, 1024, crate::MAX_MESSAGE_LEN] {
+            assert_eq!(evaluate_message(len), Ok(()));
+        }
+        let fields = |e: PgError| (e.sqlstate, e.message, e.detail, e.hint, e.position, e.site);
+        assert_eq!(
+            evaluate_message(crate::MAX_MESSAGE_LEN + 1).map_err(fields),
+            Err((
+                ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+                "string buffer exceeds maximum allowed length (1073741823 bytes)".to_owned(),
+                Some(
+                    "Cannot enlarge string buffer containing 0 bytes by 1073741823 more bytes."
+                        .to_owned()
+                ),
+                None,
+                None,
+                stringinfo_c::L360,
+            ))
+        );
+        for len in [
+            crate::MAX_MESSAGE_LEN + 2,
+            crate::MAX_ALLOC_SIZE + 1,
+            usize::MAX,
+        ] {
+            assert_eq!(
+                evaluate_message(len).map_err(fields),
+                Err((
+                    ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+                    "out of memory".to_owned(),
+                    None,
+                    None,
+                    None,
+                    psprintf_c::L138,
+                ))
+            );
+        }
+    }
+
+    /// An "at or near" text makes a message 14 bytes longer than it and
+    /// the yyerror message. elog.c builds 2^30 - 3 bytes, with the cursor;
+    /// a longer message gives [`evaluate_message`]'s errors, which have
+    /// none. pg-parser's `tests/limits.rs` shows the oracle's thresholds.
+    #[test]
+    #[ignore = "by hand: a source of 1 GiB, about 2 GiB; \
+                cargo test --release -p pg-lexer --lib -- --ignored too_long_to_build"]
+    fn an_at_or_near_text_too_long_to_build_fails_in_its_place() {
+        let message = "unterminated /* comment";
+        let longest = crate::MAX_MESSAGE_LEN - message.len() - 14;
+        let source = "a".repeat(longest + 2);
+        let end = |len: usize| u32::try_from(len).unwrap();
+        let err = scanner_yyerror(scan_l::L483, &source, message, 0, end(longest));
+        assert_eq!(err.sqlstate, ERRCODE_SYNTAX_ERROR);
+        assert_eq!(err.message.len(), crate::MAX_MESSAGE_LEN);
+        assert_eq!(err.cursor(&source), 1);
+        drop(err);
+        for (len, too_long) in [
+            (longest + 1, "string buffer"),
+            (longest + 2, "out of memory"),
+        ] {
+            let err = scanner_yyerror(scan_l::L483, &source, message, 0, end(len));
+            assert_eq!(err.sqlstate, ERRCODE_PROGRAM_LIMIT_EXCEEDED);
+            assert!(err.message.starts_with(too_long), "{}", err.message);
+            assert_eq!(err.cursor(&source), 0);
+        }
     }
 
     #[test]
