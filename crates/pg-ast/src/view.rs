@@ -130,10 +130,16 @@
 //! locations. pg-parser's `tests/turso_slices.rs` does each one that way
 //! (decision D54).
 //!
-//! TODO(M6): what turso reads besides the tree: its statements as views
-//! (`ParseOutput` in pg-parser; `ListRef::new(&out.ast, out.stmts)` today)
-//! and a whole input's tokens with their keyword categories (pg-lexer), for
-//! its `scan` sites (decision D20).
+//! ## Statements and tokens
+//!
+//! Besides the tree, turso reads its statements and the tokens of a whole
+//! input (decision D20). pg-parser's `ParseOutput::statements` gives the
+//! statements, each as a `View<RawStmt>`, and [`View::text`] gives a
+//! statement's text, the piece that pg_query.rs's `split_with_parser`
+//! cuts. `pg_lexer::scan` gives the tokens, each with its keyword's
+//! category, as pg_query.rs's `scan` does but without libpg_query's
+//! comment tokens. pg-parser's `tests/turso_scan.rs` ports turso's ten
+//! `scan` sites to it (decision D?).
 
 use std::fmt;
 use std::iter::FusedIterator;
