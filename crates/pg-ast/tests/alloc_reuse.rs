@@ -25,18 +25,27 @@ fn build(ast: &mut Ast) -> ListId {
         // `makeString("pg_catalog")`: stored once, then the same id.
         let catalog = ast.strs_mut().intern("pg_catalog");
         let qual = ast.alloc(PgString { sval: catalog });
-        let fields = ast.lists_mut().lcons(Some(qual.node()), fields);
+        let fields = ast
+            .lists_mut()
+            .lcons(Some(qual.node()), fields)
+            .expect("short");
         let value = ast.alloc(AConst {
             val: Some(Value::Integer(Integer { ival: i })),
             location: Loc(i),
         });
-        let fields = ast.lists_mut().lappend(fields, Some(value.node()));
+        let fields = ast
+            .lists_mut()
+            .lappend(fields, Some(value.node()))
+            .expect("short");
         // A computed string, such as `psprintf("%s.%s", ...)`.
         let dotted = ast.strs_mut().push("a.b").expect("room");
         let dotted = ast.alloc(PgString { sval: dotted });
-        let fields = ast.lists_mut().lappend(fields, Some(dotted.node()));
+        let fields = ast
+            .lists_mut()
+            .lappend(fields, Some(dotted.node()))
+            .expect("short");
         let first = ast.lists().nth(fields, 0);
-        targets = ast.lists_mut().lappend(targets, first);
+        targets = ast.lists_mut().lappend(targets, first).expect("short");
     }
     targets
 }

@@ -1,7 +1,7 @@
 //! The arena.
 
 use crate::ids::{Id, ListId, NodeId};
-use crate::list::ListPool;
+use crate::list::{ListPool, ListTooLong};
 use crate::strs::{StrBuffers, StrHeap};
 use crate::values::List;
 use crate::{BigNodes, Node, NodeTag};
@@ -215,7 +215,12 @@ impl Ast {
     /// `(a, b) = expr` gives both `MultiAssignRef`s the same `expr`). The
     /// copy is [`crate::walk::equal_exact`] to the original. Children are
     /// copied before parents with explicit stacks, so any depth works.
-    pub fn copy_subtree(&mut self, id: NodeId) -> NodeId {
+    ///
+    /// It fails as `copyObject` does where a list is too long to copy:
+    /// `list_copy_deep` makes each copy with `new_list`, which stops at
+    /// 2^26 - 3 cells ([`crate::MAX_NEW_LIST_LEN`], decision D?). The nodes
+    /// copied before then stay in the arena, unreachable.
+    pub fn copy_subtree(&mut self, id: NodeId) -> Result<NodeId, ListTooLong> {
         crate::walk::copy(self, id)
     }
 

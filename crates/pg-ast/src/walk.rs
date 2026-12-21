@@ -20,6 +20,7 @@
 
 use crate::ast::Ast;
 use crate::ids::{ListId, NodeId, StrId};
+use crate::list::{ListTooLong, check_new_list};
 use crate::values::{AConst, Value};
 use crate::{children_of, copy_node, equal_node};
 
@@ -217,8 +218,10 @@ impl ChildMap for Copies<'_> {
 ///
 /// A list is copied as `list_copy_deep` does (list.c L1639-L1656): a new
 /// list of the same length whose elements are `copyObjectImpl` of the old
-/// ones, which keeps NULL as NULL (copyfuncs.c L181-L182).
-pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> NodeId {
+/// ones, which keeps NULL as NULL (copyfuncs.c L181-L182). The new list
+/// comes from `new_list`, before any element is copied, so a list too
+/// long for it fails the copy there ([`crate::ListPool`], decision D?).
+pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> Result<NodeId, ListTooLong> {
     enum Step {
         /// Copy this node's children, then the node.
         Enter(NodeId),
@@ -245,6 +248,7 @@ pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> NodeId {
                     match c {
                         Child::Node(n) => steps.push(Step::Enter(n)),
                         Child::List(l) => {
+                            check_new_list(ast.lists().len(l))?;
                             steps.push(Step::List(l));
                             let items = ast.lists().items(l).iter().rev().flatten();
                             steps.extend(items.map(|&e| Step::Enter(e)));
@@ -260,7 +264,7 @@ pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> NodeId {
                 elems.extend(items.iter().map(|e| e.and_then(|_| copies.next())));
                 debug_assert!(copies.next().is_none());
                 drop(copies);
-                lists.push(ast.lists_mut().list_make(&elems));
+                lists.push(ast.lists_mut().new_list(&elems)?);
             }
             Step::Exit(id, n_nodes, n_lists) => {
                 let node = *ast.node(id);
@@ -278,7 +282,7 @@ pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> NodeId {
         }
     }
     debug_assert_eq!(nodes.len(), 1);
-    nodes.pop().unwrap_or(root)
+    Ok(nodes.pop().unwrap_or(root))
 }
 
 #[cfg(test)]
@@ -402,7 +406,7 @@ mod tests {
         let mut ast = Ast::new("");
         let s = select(&mut ast, 0);
         let before = ast.len();
-        let c = ast.copy_subtree(s);
+        let c = ast.copy_subtree(s).unwrap();
         assert_ne!(c, s);
         assert_eq!(ast.len(), before + count(&ast, s));
         assert!(equal_exact(&ast, s, &ast, c));
@@ -411,7 +415,7 @@ mod tests {
         let ctl = ast.get(ast.cast::<SelectStmt>(c).unwrap()).target_list;
         assert_ne!(tl, ctl);
         let extra = ast.alloc(Integer { ival: 9 }).node();
-        ast.lists_mut().lappend(ctl, Some(extra));
+        ast.lists_mut().lappend(ctl, Some(extra)).unwrap();
         assert_eq!(ast.lists().len(tl), 2);
         assert!(!equal(&ast, s, &ast, c));
     }
@@ -424,7 +428,7 @@ mod tests {
         let shared = ast.alloc(Integer { ival: 1 }).node();
         let list = ast.lists_mut().list_make(&[Some(shared), Some(shared)]);
         let l = ast.alloc(List { items: list }).node();
-        let c = ast.copy_subtree(l);
+        let c = ast.copy_subtree(l).unwrap();
         let items = ast
             .lists()
             .items(ast.get(ast.cast::<List>(c).unwrap()).items);
@@ -444,7 +448,7 @@ mod tests {
         assert_eq!(ast.node_list(Some(one)), None);
         // The wrapper sees appends to the list it holds.
         let two = ast.alloc(Integer { ival: 2 }).node();
-        ast.lists_mut().lappend(list, Some(two));
+        ast.lists_mut().lappend(list, Some(two)).unwrap();
         let held = ast.node_list(node).unwrap();
         assert_eq!(ast.lists().len(held), 2);
         assert_eq!(depth(&ast, node.unwrap()), 3);
@@ -485,7 +489,7 @@ mod tests {
         let d2 = select_distinct(&mut other, true);
         assert!(equal_exact(&ast, d, &other, d2));
         // A copy keeps the NULL, in a new list.
-        let c = ast.copy_subtree(d);
+        let c = ast.copy_subtree(d).unwrap();
         let cdc = ast.get(ast.cast::<SelectStmt>(c).unwrap()).distinct_clause;
         assert_ne!(cdc, dc);
         assert_eq!(ast.lists().items(cdc), [None]);
@@ -501,7 +505,7 @@ mod tests {
             let mut defs = ListId::NIL;
             for &ival in coldefs {
                 let n = ast.alloc(Integer { ival }).node();
-                defs = ast.lists_mut().lappend(defs, Some(n));
+                defs = ast.lists_mut().lappend(defs, Some(n)).unwrap();
             }
             let defs = ast.list_node(defs);
             let pair = if null_first {
@@ -536,7 +540,7 @@ mod tests {
         assert_eq!(depth(&a, empty), 2);
         // The copy has its NULL where the original has it, and copies of
         // the other elements.
-        let c = a.copy_subtree(x);
+        let c = a.copy_subtree(x).unwrap();
         let items = |ast: &Ast, id: NodeId| {
             let l = ast.get(ast.cast::<List>(id).unwrap()).items;
             ast.lists().items(l).to_vec()
@@ -545,7 +549,7 @@ mod tests {
         assert_eq!((old[0], new[0]), (None, None));
         assert!(new[1].is_some() && new[1] != old[1]);
         assert!(equal_exact(&a, x, &a, c));
-        let c = a.copy_subtree(empty);
+        let c = a.copy_subtree(empty).unwrap();
         assert_eq!(items(&a, c), [None, None]);
     }
 
@@ -581,7 +585,7 @@ mod tests {
                 let y = chain(&mut b, LEVELS);
                 assert!(equal(&a, x, &b, y));
                 assert!(equal_exact(&a, x, &b, y));
-                let c = a.copy_subtree(x);
+                let c = a.copy_subtree(x).unwrap();
                 assert!(equal_exact(&a, x, &a, c));
                 assert_eq!(depth(&a, c), LEVELS);
                 drop(a);
