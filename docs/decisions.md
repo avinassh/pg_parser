@@ -2295,7 +2295,7 @@ It scans in ten places (`scan` 9, `scan_tokens` 1).
   and comments before the `;`, as `split_with_parser` gives it. turso
   trims it.
 - **What M6 owes.** The view's last `TODO(M6)` goes. M6 still owes the
-  license and turso's own port.
+  license and turso's own port. (The port is D76.)
 
 ## D62. `check` fails on a difference at L1 by default
 
