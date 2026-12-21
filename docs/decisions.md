@@ -311,6 +311,11 @@ Owning the source removes the `'src` lifetime, which made it impossible to
 return a tree together with the `String` it was parsed from, as turso does
 when it rewrites SQL (independent review A1).
 
+Since D83, `alloc-count` is not for tests only: the `pg-difftest`
+binary built with its `count-allocations` feature uses it too, to count
+allocations in a build that times nothing. It still stays out of the
+parser's crates.
+
 ## D20. Milestone M6 covers turso's whole use of pg_query
 
 **Decision.** M6 is scoped by this inventory of turso's pg_query use
@@ -1992,6 +1997,13 @@ simplest call. On this shared 4-CPU machine, the absolute times of one
 build varied by more than half between runs at different loads, while
 the reused parser's median ratio stayed between 0.85 and 0.93.
 
+Since D82, each round also runs C `raw_parser`, the reused `Parser` and
+`pg_parser::parse` over groups of statements (by statement class, by
+size, and deep expressions), after the engines; the engines' passes and
+ratios are as above. Since D83, a build with the `count-allocations`
+feature counts allocations instead of timing, and since D84 callgrind
+counts instructions on the bench binary, by hand.
+
 ## D58. A `Parser` keeps its context and its stacks, and a new arena gets room up front
 
 **Decision.**
@@ -2047,6 +2059,11 @@ took the reused parser from 1.00 of `raw_parser`'s time to 0.85-0.93,
 and a new parser per statement from 1.63 to 1.07-1.21. No output
 changed.
 
+Since D85, the stacks' first 64 entries are arrays inside `Stacks`, as
+yacc.c's are in `yyparse`'s frame, and the vectors are used only past
+them. A new arena's text gets its room before the source is copied into
+it, and its vectors get theirs from `Vec::with_capacity`.
+
 ## D59. M5 is met, with the workspace's release profile
 
 **Decision.** M5 is done. Over the regression corpus, in the same run, a
@@ -2089,6 +2106,40 @@ raise the parser crates' optimization there
 (`[profile.release.package.pg-parser] codegen-units = 1`, and the same
 for `pg-lexer`, `pg-ast` and `pg-grammar-tables`; LTO is set per
 profile, not per package). That override was not measured.
+
+Since D82-D85, the report is complete:
+
+- ratios by statement class, by size and on deep expressions, from the
+  same rounds (D82);
+- allocation counts, ours and PostgreSQL's, from a build that times
+  nothing (D83);
+- instruction counts, from callgrind by hand (D84).
+
+A new parser now starts with its stacks inside it and with room for its
+text. It makes three fewer allocations per statement and almost no
+reallocations, and `pg_parser::parse` takes 1.01-1.05 of `raw_parser`'s
+time instead of 1.07-1.21 (D85).
+
+Of the list above, these remain, none of them needed for the gate:
+
+- unchecked stack reads;
+- packing `Token`;
+- the 544-byte `Ast` that both parsers move in and out of `ParseOutput`.
+
+Boxing `BigNodes`' side vectors lazily was tried and not kept. It saved
+160-280 instructions per statement but no time; it made deep
+expressions about 3% slower for a reused parser and cost a new one half
+an allocation more per statement.
+
+A new parser's remaining allocations, per statement, are:
+
+- the arena's five vectors;
+- the side vectors of the big nodes it uses (0.8);
+- gram.y's private structs (0.45);
+- the string heap's intern table (0.4).
+
+turso's profile, measured at 0.96-0.97 for a reused parser before this
+work, has not been measured since.
 
 ## D60. The `diff` fuzz target runs PostgreSQL in a pool worker, and its findings become golden cases
 
@@ -3316,3 +3367,317 @@ eleven by-hand tests (nine in `pg-parser/tests/limits.rs`, two in
 pg-lexer's unit tests) and four ignored doc examples. `--include-ignored`
 runs them, which takes minutes and gigabytes, slowly in a debug build. CI
 compiles them and does not run them.
+
+## D82. The bench gives ratios by statement class, by size and on deep expressions, from the same rounds
+
+**Decision.**
+
+- After the ten engines of D57, every round runs three engines over
+  each group of statements: C `raw_parser` (the reset loop), the reused
+  `Parser` and `pg_parser::parse`, in an order that rotates by one per
+  round. A group's ratio is the median, over the rounds, of its Rust
+  time divided by its C time in the same round, with p25-p75, as for
+  the engines.
+- The groups:
+  - **By class:** `check`'s seven statement classes (D47): `select`,
+    `dml`, `merge_with`, `table_ddl`, `other_ddl`, `utility` and
+    `json_xml`. A statement's class comes from the oracle's tree, as in
+    `check`, or from ours when the oracle cannot print it.
+  - **By size:** the same statements split by length: under 64 bytes,
+    64-255, 256-1,023, and 1,024 or more.
+  - **Synthetic:** deep expressions, which the corpus has little of.
+    They are the kinds of nesting of pg-parser's `tests/spec_depth.rs`
+    except `- 1` (which `- x` covers), plus nested `CASE`: nine kinds,
+    each at depths 10, 100 and 500, ten times over. That makes 270
+    statements, 0.41 MB. Before any timing they pass the same check as
+    the corpus: both parsers accept, with the same statement spans (L0
+    and L3).
+- The engines run first in every round, in the same rotated order as
+  before. The overall ratios, including the reused one that
+  `--max-ratio` reads, come from the engines' passes alone, so the gate
+  does not change. Each group pass checks its checksum, as the
+  engines' passes do. `--only lex` runs no group.
+- The report prints the groups under the engines' table. For each group
+  it gives the statements, MB, C's time per statement, and the reused
+  and fresh ratios, each with p25-p75.
+
+**Why.** design.md asks for "per-class ratios (short OLTP, long DDL,
+deep expressions)". The project already reports parity by `check`'s
+classes, so a slow class can be read against its parity table. Classes
+mix short and long statements (a DDL statement can be twenty bytes), so
+the sizes answer "short against long" on their own. The corpus has few
+deep expressions, so they get a set of their own, built from the nesting
+kinds the depth tests already exercise. A group's ratio divides times
+from the same round, so load moves both of its sides, as it does for
+the overall ratio. Running the groups after the engines keeps the
+engines' passes, their order and their neighbours as they were. Each
+group gets three engines, not ten, because the question for a group is
+about the parser, and the lexing engines would triple the time. A run
+takes about 25 s instead of 15 s (29 s for PostgreSQL 19).
+
+What it shows for PostgreSQL 18 (medians of six runs at `e4d575d`):
+
+| Group | Reused `Parser` / `raw_parser` |
+|---|---|
+| every class | 0.86-0.94 (`table_ddl` is the highest) |
+| under 64 bytes | 0.92 |
+| 64-255 bytes | 0.90 |
+| 256-1,023 bytes | 0.78 |
+| 1,024 bytes and more | 0.77 |
+| deep expressions | 0.90 |
+
+We are closest to C on the fixed cost per statement; per token we are
+well ahead. `docs/research/speed_and_allocations.md` gives every group
+for both majors.
+
+## D83. Allocation counts come from a build that times nothing; alloc-count is no longer for tests only
+
+**Decision.**
+
+- `pg-difftest` gets a feature, `count-allocations`, which turns on
+  `oracle` and the optional dependency `alloc-count`. In a binary built
+  with it, the global allocator is `alloc_count::Counting`
+  (`src/main.rs`), and `bench` takes no timings at all. It checks the
+  statements as the timing build does, then makes one untimed pass of
+  each kind over the corpus and over every group of D82, and prints two
+  tables. This build refuses `--max-ratio`. The timing build has no
+  counting allocator, so counting cannot slow a timed pass.
+- **Ours**, per statement, counted at the global allocator:
+  - The counts are: `alloc` and `alloc_zeroed` calls (allocs),
+    `realloc` calls (reallocs), `dealloc` calls (frees), and the bytes
+    asked for (each allocation's size and each reallocation's new
+    size).
+  - They are given for `pg_parser::parse` with its output dropped,
+    with what the output still holds when `parse` returns ("held").
+  - They are given for one reused `Parser` over the set: its first pass
+    (a new parser that grows its buffers) and its second. For the
+    second pass, the report also gives the number of statements that
+    allocate at all.
+- **PostgreSQL's**, per statement, from `pg_oracle::bench_memory`
+  (`pgo_bench_memory` in `csrc/oracle.c`). `raw_parser` runs in an
+  AllocSet context that is reset after each statement, as in
+  `pgo_bench`. The context's method table is a copy of AllocSet's, with
+  `alloc` wrapped to count. The report gives:
+  - **pallocs:** the calls that reach the context's `alloc` method, and
+    the bytes they ask for, before AllocSet rounds them. `palloc`,
+    `palloc0`, `palloc_extended`, `MemoryContextAlloc` and the like call
+    it through the context (mcxt.c). `repalloc` and `pfree` find
+    AllocSet through the chunk's header instead, so they are not seen.
+  - **blocks:** the blocks AllocSet `malloc`'d for the statement and
+    still holds after it. This is `MemoryContextMemConsumed`'s `nblocks`
+    and `totalspace` after the statement, less what it gave for the
+    empty context. The keeper block survives resets, so a short
+    statement shows none. A large chunk's block that is freed during the
+    statement is not seen.
+- The two sides are printed in separate tables, and the report says
+  that they are not the same measure.
+- `alloc-count` counts each kind of call and the bytes (`counting`,
+  `Counts`). `count` and `allocations` keep their meaning, so the
+  allocation tests do not change.
+- **Rule 7 and D19 change:** alloc-count is used by tests and by the
+  `pg-difftest` binary built with `count-allocations`, a build that
+  counts and never times. It stays out of the four parser crates and
+  out of every default build. It depends on nothing, so D10's table
+  does not change.
+
+**Why.** design.md asks for allocation counts, and counting must not
+slow the timed passes. A counting allocator in the timing binary would
+add a thread-local update to every allocation of every timed pass,
+whether or not anything is being counted. A feature keeps it out of that
+binary altogether, and a run of the counting build takes about 2 s.
+
+Each side is counted where its allocation call is. Ours is counted at
+the global allocator, where a new parser's cost shows as `malloc`/`free`
+pairs. PostgreSQL's is counted at the memory context, where every node
+is a `palloc`. The two are not alike: a palloc is usually a pointer bump
+in a block of 8 KB or more, and our arena's pushes into its vectors are
+not counted at all, so the two numbers must not share a column. Blocks
+per statement are PostgreSQL's `malloc`s, and are printed beside its
+pallocs.
+
+What it shows for PostgreSQL 18, at `e4d575d`:
+
+| | Per statement |
+|---|---|
+| New parser (`pg_parser::parse`) | 6.67 allocations, 0.09 reallocations, 6.67 frees; 1,736 bytes asked for, 1,688 held by the output |
+| Reused parser, first pass | 0.003 allocations |
+| Reused parser, second pass | 0.002 allocations: 13 of the 51,595 statements allocate (12 because pg-ast's `copy_subtree` and `equal` allocate their work lists, 1 for a notice's text) |
+| PostgreSQL's parser | 26.61 pallocs (2,209 bytes), from 0.009 new blocks (81 bytes) |
+| PostgreSQL, deep expressions | 849 pallocs and 2.2 blocks |
+
+## D84. Instruction counts: callgrind on the bench binary, by hand; no iai-callgrind
+
+**Decision.** iai-callgrind is not used. `bench`'s module docs give a
+callgrind command for the release bench binary (the timing build):
+
+- it runs one round, with no warm-up;
+- it collects only inside `Engine::run`, which is now `#[inline(never)]`
+  so that the name stays in the binary;
+- it writes a dump after each pass.
+
+```text
+valgrind --tool=callgrind --collect-atstart=no \
+    --toggle-collect='<pg_difftest::bench::Engine>::run' \
+    --dump-after='<pg_difftest::bench::Engine>::run' \
+    --callgrind-out-file=target/bench.cg \
+    target/release/pg-difftest bench --rounds 1 --warmup 0
+for k in $(seq 10); do grep '^summary:' target/bench.cg.$k; done
+```
+
+File `k` holds the round's `k`th pass. The first ten are the ten
+engines in the report's order (round 0 does not rotate them). Then come
+each group's C, reused and fresh passes. Divide each count by the
+statements of its set or group. A run takes about two minutes (1 min
+43 s for PostgreSQL 18). Nothing runs it in CI.
+
+**Why.** iai-callgrind would bring in third-party crates (its library
+and its runner, with their dependencies) and would need valgrind on the
+runner. A CI job that ran it would add minutes, since callgrind runs the
+code tens of times slower. The task allowed it only without a new
+dependency in the parser crates and without a slower CI. The bench
+binary already runs each engine in a pass of its own, so callgrind gets
+the same per-engine numbers from it, on the same statements as the
+timings, with nothing added.
+
+Instruction counts are a tool for studying a change to one engine; they
+are not the gate's measure. For PostgreSQL 18, a reused `Parser` runs
+1.068 times `raw_parser`'s instructions (12,917 against 12,098 per
+statement), and 1.063 times for 19 (13,067 against 12,296), yet it takes
+0.90 of `raw_parser`'s time. M4's limits (D79-D81) even moved the two
+measures in opposite directions: the reused parser got slower in time
+(0.867 to 0.890 of `raw_parser`) while it lost instructions (13,523 to
+13,327 per text; `docs/research/speed_and_allocations.md`).
+
+## D85. A new `Parser` starts with its stacks inside it, room for its text, and its parts built in place
+
+**Decision.**
+
+- **Stacks.**
+  - `driver::Stacks` holds the first 64 entries (`FIRST_DEPTH`) of each
+    of the three stacks in arrays inside it (a private field, `first`).
+    yacc.c does the same: its first `YYINITDEPTH` entries are the arrays
+    `yyssa`, `yyvsa` and `yylsa` in `yyparse`'s frame.
+  - A parse works in the arrays while the stack fits. When a push would
+    fill them, it copies them into the vectors (`Stacks::spill`,
+    `#[cold]`), which get 128 entries, and goes on there, doubling up to
+    `YYMAXDEPTH` as before.
+  - A `Stacks` whose vectors an earlier parse filled starts in the
+    vectors, at the size they reached.
+  - Nothing observable changes: the depths at which the stacks grow,
+    the depth at which "memory exhausted" comes, and everything the
+    reducer sees stay the same.
+  - The vectors stay public. They stay empty until a parse needs more
+    than 64 entries, which one statement of the regression corpus does.
+  - `Stacks` grows by 896 bytes. Because it now has a private field,
+    code outside pg-parser builds it with `Stacks::default()`, not a
+    struct literal. Nothing in the workspace, the fuzz targets or
+    turso's port built one any other way.
+- **Text.** `Cx::reset` reserves `source.len() + n / 4 + 16` bytes for
+  the arena's text before `Ast::reset` copies the source into it, where
+  `n` is the source's length capped at 4,096, as for D58's room. A new
+  arena's buffer is made with that capacity; a reused one is cleared
+  and reserved.
+- **Room.** A new arena's room (D58) comes from `Vec::with_capacity`,
+  not `Vec::reserve`. One helper in pg-ast does this, and `Ast::reserve`,
+  `ListPool::reserve_lists` and `StrHeap::reserve` use it. The
+  capacities are the same except for requests under 4, which `reserve`
+  rounds up to 4. A reused arena's vectors use `reserve`, as before.
+- **`pg_parser::parse`** builds the stacks and the `Cx` as locals. It
+  moves the arena, the statements and the notices out of the `Cx` into
+  the `ParseOutput`. Before, it made a `Parser`, and replaced the
+  parser's arena with an empty one for the output.
+  - `Parser::parse` and `parse` share the body (`run`,
+    `#[inline(always)]`; out of line, it cost the reused parser about
+    100 instructions a statement).
+  - On input too long to parse, `run` clears the context's notices
+    before failing, so a recycled output's notices never come back with
+    the error. The result is the same as before: an empty notice list.
+- **Not done:** boxing `BigNodes`' side vectors lazily, as D59
+  suggested. It was measured and did not pay (below).
+
+**Why.** Measured at `28f5841`, before any change, a new parser made
+9.67 allocations and 0.51 reallocations per statement, asking for 2,677
+bytes. It took 1.143 of `raw_parser`'s time for PostgreSQL 18 and 1.145
+for 19, against 0.905 for a reused one. Under callgrind, on a driver that
+parses each of the 51,688 corpus texts with the default settings, a
+fresh parse ran 16,305 instructions per text and a reused one 13,457.
+The difference went to four things:
+
+- **The three stacks.** They took 64 entries each, 128 + 512 + 256
+  bytes: three `malloc`/`free` pairs and the code that sizes them, for
+  every new parser. yacc.c's first entries live in its frame.
+- **The text.** `Ast::reset` copied the source into a buffer of exactly
+  its length, so the first thing the lexer or an action appended
+  reallocated it. That was 0.44 reallocations per statement, the most
+  common reallocation of a fresh parse. 57% of the corpus's statements
+  append nothing, and `n / 4 + 16` bytes hold what the rest append for
+  98.9% of them.
+- **`Vec::reserve` on an empty vector.** It goes through RawVec's
+  general growth path (the amortized arithmetic, `finish_grow`, the
+  layout checks) to make the allocation that `with_capacity` makes
+  directly, four times per new arena.
+- **A `Parser` that was thrown away.** `parse()` built a `Parser`, and
+  `Parser::parse` then built an empty `Ast` to take the full one's
+  place, which was dropped with the parser.
+
+Each step, measured with callgrind on that driver, in instructions per
+text (the reused parser must not get slower):
+
+| Commit | `pg_parser::parse` | Reused `Parser` |
+|---|---|---|
+| Before (`28f5841`) | 16,305 | 13,457 |
+| Stacks inside `Stacks` (`9cee1bb`) | 15,711 (-594) | 13,410 (-47) |
+| Room for the text (`7122203`) | 15,480 (-230) | 13,417 (+7) |
+| `with_capacity` (`d4cc0dc`) | 15,098 (-383) | 13,428 (+11) |
+| `parse()` in place (`0582fdd`) | 14,774 (-323) | 13,426 (-2) |
+
+On empty input (a space, 20,000 times), a new parser now runs 2,539
+instructions per parse instead of 3,711, and a reused one 1,690 instead
+of 1,630. On `SELECT 1`, a new parser runs 6,188 instead of 7,407, and a
+reused one 4,924 instead of 4,904.
+
+The bench results (PostgreSQL 18: six alternating pairs of runs, load
+1.00-1.06; PostgreSQL 19: five pairs, load 1.00):
+
+| | PostgreSQL 18 | PostgreSQL 19 |
+|---|---|---|
+| `pg_parser::parse` / `raw_parser` | 1.143 → 1.042 | 1.145 → 1.032 |
+| Reused parser / `raw_parser` | 0.905 → 0.907 (noise) | 0.905 → 0.899 |
+| Reused parser, instructions per statement | 12,940 → 12,917 | |
+
+A new parser makes 3 fewer allocations per statement (6.67 instead of
+9.67) and 0.09 reallocations (instead of 0.51). A reused parser still
+allocates nothing per statement (`pg-parser/tests/alloc.rs`).
+
+D59 suggested boxing `BigNodes`' 15 side vectors lazily, so that `Ast`
+would shrink from 544 bytes to about 190 and both parsers would move
+less in and out of `ParseOutput`. It did not pay. It was built and
+measured on top of the steps above:
+
+- **Instructions:** about 280 fewer per statement for a reused parser,
+  and 160 for a new one (callgrind on the bench binary, PostgreSQL 18).
+- **Time over the corpus:** no gain, in four three-way rotations.
+
+  | | Before the box | With the box | Without the box |
+  |---|---|---|---|
+  | Reused | 0.907 | 0.911 | 0.911 |
+  | Fresh | 1.143 | 1.043 | 1.031 |
+
+- **Deep expressions:** about 3% slower for a reused parser (0.919 of
+  `raw_parser` with the box, 0.891 without), because every access to a
+  big node goes through one more pointer.
+- **Allocations:** half an allocation more per statement for a new
+  parser, for the box of every statement that has a big node.
+
+It was not kept.
+
+valgrind's DHAT, on the same driver over 51,688 texts, shows where a new
+parser's remaining allocations come from, per text:
+
+| Source | Allocations | Bytes |
+|---|---|---|
+| The five vectors `Cx::reset` reserves (text, nodes, list headers, list elements, string entries) | 5.08 | 1,442 |
+| The side vectors of the big nodes it builds (`SelectStmt`'s the most) | 0.80 | 225 |
+| gram.y's private structs | 0.45 | |
+| The string heap's intern table | 0.42 | |
+| Errors and notices | 0.02 | |
