@@ -102,7 +102,10 @@ working around it.
    `vendor/postgres/pg18/src/backend/parser/scan.l`. Code that every major
    shares cites PostgreSQL 18's lines; code for one later major alone cites
    that major's pin and says so (`nodeFuncs.c L1740-L1742 at REL_19_0`;
-   decision D68). Rust type and field names follow decision D11.
+   decision D68). Rust type and field names follow decision D11. A port
+   stays under PostgreSQL's license as well as ours: a crate that gains
+   its first code from PostgreSQL gets a line in `NOTICE.md` (decision
+   D86).
 10. **Say what you did not verify.** Mark a claim about PostgreSQL's behaviour
     `UNVERIFIED` unless the oracle or the probe has confirmed it, and say what
     would confirm it. Spec tests (`tests/spec_*.rs`) hold such claims; they are
@@ -827,8 +830,10 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   54001 (decision D78). Every suite of turso's that reaches the parser and
   needs no PostgreSQL server passes on both paths, except two
   conformance gap tests that record pg_query's answer and fail with the
-  feature (`docs/research/turso_port.md`). What M6 still owes is the
-  license, and turso's review of the port.
+  feature (`docs/research/turso_port.md`). The code is under the MIT
+  License, and what comes from PostgreSQL keeps PostgreSQL's notice
+  (`NOTICE.md`; decision D86). What M6 still owes is turso's review of
+  the port.
 - **M7 is done** (decisions D68-D75). `cargo xtask bump-pin` moves a
   major to another release in one command, and `cargo xtask add-major`
   adds one; in a clone, `add-major --pg 19 REL_19_0` rebuilt the
@@ -857,8 +862,8 @@ These need nothing that is unbuilt:
 
 ### All work, by milestone
 
-Counts are a snapshot taken when M5's report was complete (decisions
-D82-D85), on 2026-12-21. To recount, run the `grep` commands under
+Counts are a snapshot taken when the license was chosen (decision D86),
+on 2026-12-21. To recount, run the `grep` commands under
 [Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
@@ -869,7 +874,7 @@ D82-D85), on 2026-12-21. To recount, run the `grep` commands under
 | M3 | 0 | 0 | 0 | done: the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target and its two-hour nightly run, the fuzz `diff` target and its runs, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps (D28, D29, D33-D35, D41, D42, D46-D50, D60) |
 | M4 | 0 | 0 | 0 | done: `pg-difftest server-check` (D22, D56), `check` failing on L1 (D62), `cargo xtask gen-errors` with the SQLSTATE table (D63) and the table of error sites that every error and notice names (D65), error text that is not UTF-8 (D64), the parser's side of the notice order (open question 2), `pg-difftest coverage`'s counters for error sites and for keywords in each category position with the `keywords` input set (D65, D66), the inputs that reach every reachable site, `inputs/modes.txt` among them, the literal limit (D67), PostgreSQL's limit of 2^26 cells per list (`pg-ast/src/list.rs`, D79) and texts too long for elog.c to build (`pg-lexer/src/diag.rs`, D80), with their tests from SQL, run by hand (`pg-parser/tests/limits.rs`, D81) |
 | M5 | 0 | 0 | 0 | done: `pg-difftest bench`, `pg_oracle::bench`, the CI workflow that runs it on demand, and the changes that put a reused `Parser` at 0.85-0.93 of `raw_parser`'s time (D57-D59); the report's ratios by class, by size and on deep expressions (D82), its allocation counts (`count-allocations`, `pg_oracle::bench_memory`; D83) and instruction counts by hand with callgrind (D84); a new `Parser` with its first stack entries inside it, at 1.01-1.05 of `raw_parser`'s time (D85) |
-| M6 | 1 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55), the deparse question (`turso_slices.rs`, D54), what turso reads besides the tree (`ParseOutput::statements`, `View<RawStmt>::text` and `pg_lexer::scan`, with turso's ten `scan` sites ported in `turso_scan.rs`; D61) and turso's port behind its `pg_parser` feature, with `Ast: Clone` and a depth limit of 100 (D76-D78; `docs/research/turso_port.md`); left: the license in `Cargo.toml`, and turso's review of the port |
+| M6 | 0 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55), the deparse question (`turso_slices.rs`, D54), what turso reads besides the tree (`ParseOutput::statements`, `View<RawStmt>::text` and `pg_lexer::scan`, with turso's ten `scan` sites ported in `turso_scan.rs`; D61) and turso's port behind its `pg_parser` feature, with `Ast: Clone` and a depth limit of 100 (D76-D78; `docs/research/turso_port.md`), and the license (MIT, D86); left: turso's review of the port |
 | M7 | 0 | 0 | 0 | done: `cargo xtask bump-pin` and `add-major` (D71), PostgreSQL 19 behind the `pg19` feature (D68-D70, D72-D75), its golden files, corpus, baseline, coverage record and known difference, and an hour of each fuzz target built for it |
 
 What each milestone has to show, from `docs/design.md`:
@@ -983,6 +988,8 @@ These come from decision D14 and the code that already exists.
 Each crate's `lib.rs` (or `main.rs`) docs go into more detail.
 
 ```text
+LICENSE, NOTICE.md          the MIT License; which parts come from PostgreSQL, under its license
+                            (D86)
 pins.tsv                    the pinned release of each PostgreSQL major, pg18 and pg19 (read by
                             scripts and xtask)
 vendor/postgres/FILES       which PostgreSQL files are vendored; pg18/ and pg19/ hold them, each
@@ -1248,7 +1255,9 @@ Settle these with evidence, then update the test or doc that cites them.
    oracle does not run (UNVERIFIED). The view never recurses:
    `NodeRef::descendants` walks with an explicit stack, as
    `walk::preorder` does.
-11. **License** for this code (M6).
+11. **License.** Answered: the MIT License (`LICENSE`). The code that
+    comes from PostgreSQL also keeps PostgreSQL's notice, under the
+    PostgreSQL License (`NOTICE.md`; decision D86).
 12. **Deparse.** Answered: turso needs no deparser (decision D54). Each of
    its three uses takes its text from the source: PREPARE's query is the
    statement after its first `AS` outside brackets, CREATE SCHEMA's
