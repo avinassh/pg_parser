@@ -17,33 +17,34 @@
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- check \
-//!     [--level L0,L2,L3,notices|all] [--class NAME] [--limit N]
+//!     [--level L0,L1,L2,L3,notices|all] [--class NAME] [--limit N]
 //!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--depth]
 //!     [--corpus] [--corpus-file FILE]
 //!     [--sentences rules|actions|depth|mutations|all] [SCRIPT...]
 //! ```
 //!
-//! Milestone M3's gate. Each statement goes to the oracle's `raw_parser`,
-//! through the [`pool`](crate::pool), and to our [`Parser::parse`], in
-//! this process, with the same parse mode and scanner settings. The two
-//! are compared at L0-L3 and in the notices ([`compare`]); a panic in our
-//! parser is a failure of its own, and the run goes on ([`ours`]).
+//! Milestones M3's and M4's gate. Each statement goes to the oracle's
+//! `raw_parser`, through the [`pool`](crate::pool), and to our
+//! [`Parser::parse`], in this process, with the same parse mode and
+//! scanner settings. The two are compared at L0-L3 and in the notices
+//! ([`compare`]); a panic in our parser is a failure of its own, and the
+//! run goes on ([`ours`]).
 //! Without flags it runs every input set ([`inputs`]): the golden inputs,
 //! `inputs/recognizer.txt`, the depth inputs, the regression corpus, the
 //! three sets of statements derived from the automaton and the corpus
 //! statements with a keyword swapped.
 //!
 //! `--level` names the levels at which a difference fails the run. The
-//! default is L0, L2, L3 and the notices, M3's gate; L1, the errors when
-//! both reject, is M4's, and is compared and counted but fails only when
-//! named (`--level L0,L1,L2,L3,notices` or `all`). Every statement has
-//! one of M3's statement classes, taken from the oracle's tree
-//! ([`classes`]), and the report counts each class and each input set:
-//! the statements both sides accept and both reject, the differences at
-//! each level, not comparable, panicked, known and failing, and for each
-//! set how long it took. `--class NAME` keeps one class, in the counts,
-//! the listing and the exit status, so `check --class NAME` succeeding is
-//! what "class NAME is at 100%" means.
+//! default is every level: L0, L2, L3 and the notices, M3's gate, and L1,
+//! the errors when both reject, M4's. `--level L0,L2,L3,notices` leaves
+//! L1 out: its differences are then compared and counted, but do not
+//! fail. Every statement has one of M3's statement classes, taken from
+//! the oracle's tree ([`classes`]), and the report counts each class and
+//! each input set: the statements both sides accept and both reject, the
+//! differences at each level, not comparable, panicked, known and
+//! failing, and for each set how long it took. `--class NAME` keeps one
+//! class, in the counts, the listing and the exit status, so `check
+//! --class NAME` succeeding is what "class NAME is at 100%" means.
 //!
 //! With the regression corpus, the run also checks it against its
 //! baseline (decision D37): the corpus and the oracle's outcomes on it, as

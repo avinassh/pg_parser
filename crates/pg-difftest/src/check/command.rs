@@ -18,9 +18,10 @@ use crate::paths;
 use crate::pool::{Oracle, Pool};
 
 /// The levels at which a difference fails the run unless `--level` says
-/// otherwise: L0, L2, L3 and the notices, M3's gate. L1, the errors, is
-/// M4's.
-const FAILING: [bool; 5] = [true, false, true, true, true];
+/// otherwise: every one. L0, L2, L3 and the notices were M3's gate; L1,
+/// the errors when both reject, joined them in M4, once `check` found no
+/// difference there.
+const FAILING: [bool; 5] = [true; 5];
 
 /// How many differences the report prints unless `--limit` says otherwise.
 const LIMIT: usize = 20;
@@ -247,8 +248,11 @@ mod tests {
 
     #[test]
     fn levels_are_a_list_or_all() {
-        assert_eq!(levels(Some("all")), Ok([true; 5]));
-        assert_eq!(levels(Some("L0,L2,L3,notices")), Ok(FAILING));
+        assert_eq!(levels(Some("all")), Ok(FAILING));
+        assert_eq!(
+            levels(Some("L0,L2,L3,notices")),
+            Ok([true, false, true, true, true])
+        );
         assert_eq!(levels(Some("L1")), Ok([false, true, false, false, false]));
         assert_eq!(
             levels(Some("notices")),
