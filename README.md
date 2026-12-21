@@ -23,8 +23,9 @@ project replaces that path with safe Rust and no FFI.
 > every error site of PostgreSQL's parser that SQL can reach gives
 > PostgreSQL's error (M4), as do its allocation limits. A port of turso's
 > frontend to it, behind a feature of turso's, awaits turso's review
-> (M6). What is left is that review. AGENT.md lists the optional work,
-> and [TODO.md](TODO.md) the verification that is still to build.
+> (M6). What is left is that review. [TODO-TASKS.md](TODO-TASKS.md)
+> lists the other work, such as published crates for turso, and
+> [TODO.md](TODO.md) the verification that is still to build.
 > **Start with [AGENT.md](AGENT.md)** if you are going to work on it,
 > whether you are a person or a coding agent.
 

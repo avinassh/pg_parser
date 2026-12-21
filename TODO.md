@@ -871,8 +871,7 @@ The survey found evidence for these too, but ranks them below items
 
 ## Other open work
 
-- [Tasks that can start now](AGENT.md#tasks-that-can-start-now) in
-  AGENT.md: a warmed-up parser that keeps the work lists of
-  `copy_subtree` and `equal` (M5, optional).
+- [TODO-TASKS.md](TODO-TASKS.md): the work that is not verification,
+  such as published crates and a reused parser in turso. Its item 10 is
+  the deparser, which item 22 here checks.
 - turso's review of the port (M6).
-- A deparser, later. Item 22 is its check.
