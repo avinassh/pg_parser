@@ -394,6 +394,16 @@ lines of `crates/pg-node-text/tests/golden/node_text.txt` instead:
 cargo test -p pg-node-text --features oracle -- --nocapture
 ```
 
+Check every generated enum against a C compiler's reading of
+PostgreSQL's headers: names in declaration order and values, 399
+enumerators of 58 enums (decision D53). It needs the oracle's build in
+the cache (the first `pg-oracle` build above) and `cc`; without them it
+prints a note and passes:
+
+```bash
+cargo test -p pg-ast --test enum_values -- --nocapture
+```
+
 ## Picking a task
 
 ### Milestone dependencies
@@ -460,6 +470,16 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   `parse` target on nightly, under AddressSanitizer with the SQL
   dictionary, found nothing in 12.5 million inputs. What M3 still owes is
   the `diff` fuzz target.
+- **The M6 view is done** (`pg_ast::view`, decisions D51-D53):
+  `NodeRef`, `View` and `ListRef`, with an accessor per field named as
+  pg_query.rs names it, so that turso's translator can be ported to it
+  mostly mechanically. `pg-parser/tests/turso_compat.rs` reads every node
+  type, field and enum variant turso uses through it (97 node variants,
+  380 fields, 161 enum variants; decision D55), and
+  `tests/turso_slices.rs` shows that turso's three uses of deparse can
+  slice the source instead (decision D54). What M6 still owes is what
+  turso reads besides the tree (its statements as views, a whole input's
+  tokens), the license, and turso's own port behind a feature flag.
 
 ### Tasks that can start now
 
@@ -473,8 +493,8 @@ Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when `pg-difftest check` and `coverage` had
-landed (decisions D47-D50), on 2026-12-20. To recount, run the `grep` commands under
+Counts are a snapshot taken when the view had landed (decisions
+D51-D55), on 2026-12-21. To recount, run the `grep` commands under
 [Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
@@ -485,7 +505,7 @@ landed (decisions D47-D50), on 2026-12-20. To recount, run the `grep` commands u
 | M3 | 1 | 0 | 0 | the `diff` fuzz target; the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target and its two-hour nightly run, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps are done (D28, D29, D33-D35, D41, D42, D46-D50) |
 | M4 | 7 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, the table of `ereport` sites for the coverage gate (`pg-parser/src/coverage.rs`) and `pg-difftest coverage`'s counters for those sites and for keywords in each category position, `pg-difftest server-check` (decision D22) |
 | M5 | 5 | 1 | 0 | `pg-difftest bench`, token layout, filter |
-| M6 | 2 | 0 | 0 | `pg-ast/src/view.rs` (`NodeRef`), license in `Cargo.toml`; decision D20 lists the rest of what turso uses |
+| M6 | 2 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55) and the deparse question (`turso_slices.rs`, D54); left: what turso reads besides the tree (`pg-ast/src/view.rs`: statements as views, a whole input's tokens), the license in `Cargo.toml`, and turso's own port behind a feature flag |
 | M7 | 1 | 0 | 0 | `cargo xtask bump-pin` |
 
 What each milestone has to show, from `docs/design.md`:
@@ -597,10 +617,13 @@ crates/
                             oracle; `pg-difftest golden`)
   pg-ast/                   ids.rs, values.rs (value nodes, A_Const, List), list.rs, strs.rs, ast.rs,
                             walk.rs (iterative children, equal, copy, depth), meta.rs (done);
-                            pg18.rs wraps the generated modules; view.rs (NodeRef, M6)
-    generated/pg18/         nodes.rs, enums.rs, node_enum.rs, children.rs, equal.rs, meta.rs from
+                            pg18.rs wraps the generated modules; view.rs (View, ListRef, the
+                            value nodes' accessors; done, D51)
+    generated/pg18/         nodes.rs, enums.rs, node_enum.rs, children.rs, equal.rs, meta.rs
+                            (NODES, ENUMS), view.rs (NodeRef, an accessor per field) from
                             gen-ast; README.md describes them
     tests/alloc_reuse.rs    a recycled arena allocates nothing
+    tests/enum_values.rs    every enum's values against cc on the oracle's headers (D53)
   pg-parser/                lib.rs (API, Parser::parse), driver.rs (yyparse), slot.rs, errors.rs,
                             context.rs, actions/ (dispatch, support.rs, generated/ from gen-actions,
                             hand/ by statement class) (done, D42),
@@ -615,6 +638,9 @@ crates/
     tests/parse_oracle.rs   Parser::parse against the oracle at L0-L3 and in the notices
                             (feature `oracle`)
     tests/action_hashes.rs  hand ports name the current C; every action is translated or ported
+    tests/turso_compat.rs   every node type, field and enum variant turso uses, read through the
+                            view (D55)
+    tests/turso_slices.rs   turso's three deparse uses done by slicing the source (D54)
   pg-node-text/             nodeToStringWithLocations writer (write.rs, special.rs, token.rs),
                             strict reader (read.rs), first_difference (diff.rs) (done, D35)
     generated/pg18/         fields.rs (field access by position) from gen-node-text; README.md
@@ -777,15 +803,19 @@ Settle these with evidence, then update the test or doc that cites them.
    stack, or a depth check with `ParseOutput::max_depth` before deep trees
    reach it (decision D21). Which limit and which error turso reports is
    turso's choice; PostgreSQL itself fails only later, in parse analysis
-   (M6).
+   (M6). The view itself never recurses: `NodeRef::descendants` walks
+   with an explicit stack, as `walk::preorder` does.
 11. **License** for this code (M6).
-12. **Deparse.** turso turns trees back into SQL in three places (decision
-   D20). Can each use slice the source instead, or does turso need a
-   deparser? libpg_query's is 12,681 lines of C. This decides much of M6.
-13. **Node end positions.** PostgreSQL's nodes record where they start, not
-   where they end. Slicing the source for a subexpression would need an
-   extra, optional output of end positions. Is that acceptable as an
-   addition outside the exactness contract (D20)?
+12. **Deparse.** Answered: turso needs no deparser (decision D54). Each of
+   its three uses takes its text from the source: PREPARE's query is the
+   statement after its first `AS` outside brackets, CREATE SCHEMA's
+   elements run from one `CREATE` or `GRANT` to the next, and a policy's
+   condition is the text between its clause's brackets.
+   `crates/pg-parser/tests/turso_slices.rs` does each and checks that the
+   slice parses back to the tree turso deparses today.
+13. **Node end positions.** Answered: not needed (decision D54). The
+   statement's span, pg-lexer's tokens and node locations find every text
+   turso needs, so the parser gets no output beyond PostgreSQL's.
 14. **The pin.** At `REL_18_7`, `exprLocation` recurses without a stack check,
    so PostgreSQL can crash on deep input that reaches it; a later
    REL_18_STABLE commit (`0c7f4f62c144`) adds the check. The oracle shows
@@ -798,7 +828,10 @@ Settle these with evidence, then update the test or doc that cites them.
    tokens that only libpg_query's patched scanner produces. Does it rely on
    other patches (`docs/research/postgres_parser_exactness.md` lists them),
    such as `$n` accepted in more places? Vanilla PostgreSQL behaves
-   differently there (M6).
+   differently there (M6). One enum patch: turso names libpg_query's
+   `LimitOption::Default` (patch 05) once, to build the SELECT that its
+   policy-condition deparse needs (`postgres/parser/policy_condition.rs`
+   L149), which slicing removes (decision D54).
 
 ## When you stop
 
