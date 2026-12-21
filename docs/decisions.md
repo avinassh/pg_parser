@@ -2849,6 +2849,14 @@ panics and differences in code that both majors share, which is all
 but a few gated lines; a second minute per target in CI would add
 little, and a long run of a pg19 build by hand remains possible.
 
+A run of a pg19 build by hand was then done: an hour of each target on
+nightly under AddressSanitizer, from the corpora of PostgreSQL 18's long
+runs, found nothing (21.0 million inputs to `lex`, 4.1 million to
+`parse`, 4.9 million to `diff`). Before that hour, a first `diff` run
+showed a bug in the target itself: it sent 19's oracle settings that 19
+does not have (D70). In a pg19 build the target now leaves them at
+their defaults (`docs/research/pg19_port.md`, section 5).
+
 ## D76. turso parses with turso-pg-parser behind its `pg_parser` feature
 
 **Decision.** turso's PostgreSQL frontend parses with this repository's
