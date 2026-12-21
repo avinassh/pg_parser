@@ -208,7 +208,7 @@ pub struct Ast {
     strs:  StrHeap,      // one text buffer: a copy of the source, then decoded and computed strings
 }
 // $4->relpersistence = $2     =>  ast.get_mut(v4).relpersistence = v2;
-// makeAndExpr appends in place =>  ast.lists_mut().lappend(bool_expr.args, rhs);   // same ListId, now longer
+// makeAndExpr appends in place =>  cx.lappend(bool_expr.args, rhs)?;   // same ListId, now longer
 ```
 
 This is the layout of decision D19, which replaced this section's first version (a `SmallVec` per list and a freeze pass at accept): it is the layout the prototype benchmarked.
