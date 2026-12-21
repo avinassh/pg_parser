@@ -272,6 +272,15 @@ impl Notice {
 ///
 /// `site` is the yyerror-style call (`scan_l::L742`); the error reports
 /// through one of the two `ereport`s above, [`Site::via`].
+// TODO(M4): UNVERIFIED: a message too long for elog.c to format. A text
+// longer than `MaxAllocSize - 2` bytes makes `pvsnprintf` (psprintf.c) or
+// `enlargeStringInfo` (stringinfo.c) raise an error of their own while
+// the message is built, and PostgreSQL reports that one instead (or, for
+// a NOTICE, fails the statement). Only quoted input makes a message that
+// long, and a literal stops at `MAX_LITERAL_LEN`: the "at or near" text
+// here (an unterminated comment, a huge identifier) and the identifier in
+// `truncate_identifier`'s NOTICE, so the input has to be within about
+// 100 bytes of `MAX_INPUT_LEN`. Showing it takes the oracle about 5 GiB.
 pub fn scanner_yyerror(
     site: Site,
     source: &str,
