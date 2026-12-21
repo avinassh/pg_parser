@@ -8,11 +8,15 @@ paths differ and why, and what the port costs in compile time, parse time
 and stack.
 
 turso commits: the port is 13 commits on `1fcf62e9e63c` (turso's head on
-2026-12-20, as in `turso_pg_query_use.md`), branch `pg-parser-port` of a
-local clone, exported as a patch series. This repository's side is one
-commit, "pg-ast: an Ast can be cloned" (`af50007`, on main at
-`48d9f3d`). Paths are relative to turso's repository root. Scripts and
-raw logs are in the task's scratchpad, not in the repository.
+2026-12-20, as in `turso_pg_query_use.md`). They were first the branch
+`pg-parser-port` of a local clone, exported as a patch series. Since
+2026-12-21 they are the branch `pg-parser-experiment` of
+<https://github.com/avinassh/limbo>, a fork of turso. There, the title of
+the last commit follows turso's style ("add a note for reviewers of the
+port"); the code is the same. This repository's side is one commit,
+"pg-ast: an Ast can be cloned" (`af50007`, on main at `48d9f3d`). Paths
+are relative to turso's repository root. Scripts and raw logs are in the
+task's scratchpad, not in the repository.
 
 ## 1. The port, by file
 
