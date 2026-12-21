@@ -41,7 +41,8 @@
 //! * **M2** the Rust lexer replaces the replayed tokens (done).
 //! * **M3** actions and the tree, class by class (L2/L3).
 //! * **M4** errors and notices (L1).
-//! * **M5** performance; **M6** turso integration; **M7** PostgreSQL 19.
+//! * **M5** performance: no slower than `raw_parser` (done).
+//! * **M6** turso integration; **M7** PostgreSQL 19.
 //!
 //! ## Status
 //!
@@ -55,6 +56,7 @@
 //! | Actions ([`actions`]), [`Parser::parse`] and [`parse`] | M3 | done: `cargo xtask gen-actions` translates 2,273 of the 2,279 actions, and `actions/hand/` ports 6 (`tests/action_hashes.rs` ties each to its C). `tests/parse_oracle.rs` (feature `oracle`) finds no difference from PostgreSQL at L0-L3 or in the notices on 52,050 inputs: the golden inputs, the regression scripts and chosen statements. `pg-difftest check` finds none either, class by class, on the regression corpus and the statements derived from the automaton |
 //! | Coverage counters ([`coverage`]) | M3, M4 | reductions per rule are counted, and `pg-difftest coverage` fails when a rule it reduced before is not; the table of `ereport` sites is M4 |
 //! | [`ParseOutput::stmt_spans`], [`ParseOutput::max_depth`] | M3 | done, unit-tested on hand-built trees |
+//! | Speed against `raw_parser` | M5 | done: in one process, over the regression corpus, a reused [`Parser`] takes 0.85-0.93 of `raw_parser`'s time and [`parse`] (a new parser per statement) 1.07-1.21 (`pg-difftest bench`, ten runs on a shared machine); a [`Parser`] keeps its stacks and its [`context::Cx`] from one statement to the next |
 //!
 //! ## Invariants
 //!

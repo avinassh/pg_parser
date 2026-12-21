@@ -36,10 +36,11 @@
 //!
 //! [`parse`] and [`lex`] copy every tree, token and message into Rust
 //! values, which would swamp the parser's own time.
-//! [`bench`](fn@bench) instead runs `raw_parser` or a scanner over a whole
-//! [`BenchBatch`] inside C, between two readings of `CLOCK_MONOTONIC`,
-//! and keeps nothing: each statement runs in a memory context that is
-//! reset after it, as a backend resets `MessageContext` once per query.
+//! [`bench`](fn@bench) instead runs `raw_parser`, a scanner or the
+//! action-free automaton ([`BenchTarget`]) over a whole [`BenchBatch`]
+//! inside C, between two readings of `CLOCK_MONOTONIC`, and keeps
+//! nothing: each statement runs in a memory context that is reset after
+//! it, as a backend resets `MessageContext` once per query.
 //! [`on_oracle_thread`] lets a benchmark time Rust code on the same thread
 //! (`pg-difftest bench`).
 //!
@@ -70,7 +71,7 @@
 //! | `scripts/build-pg.sh`, `build.rs`, `csrc/` | M1 | done |
 //! | `scripts/install-pg.sh`: the same build, installed for `pg-difftest server-check` | M4 | done |
 //! | [`parse`], [`lex`], [`recognize`], [`pin`], [`max_stack_depth_kb`] | M1 | done |
-//! | [`bench`](fn@bench) (`raw_parser`, `core_yylex` and `base_yylex` timed inside C), [`on_oracle_thread`] | M5 | done; `pg-difftest bench` uses them (`tests/bench.rs`) |
+//! | [`bench`](fn@bench) (`raw_parser`, `core_yylex`, `base_yylex` and the action-free automaton timed inside C), [`on_oracle_thread`] | M5 | done; `pg-difftest bench` uses them (`tests/bench.rs`) |
 //! | `tests/` | M1 | done: soft errors; the thread and stack contract (`contract.rs`); depth limits (`depth.rs`); messages and their order (`messages.rs`); both scanner entry points and the scanner behaviours that `pg-lexer`'s golden files now hold, notices and settings included (`lex.rs`) |
 //!
 //! `pg-difftest golden` checks the golden files of `pg-lexer` and
@@ -256,7 +257,7 @@ pub fn recognize(sql: &str, gucs: Gucs) -> Result<(), Message> {
 /// What [`bench`](fn@bench) times, per statement of a [`BenchBatch`].
 /// Each statement runs in a memory context that lives for the whole loop
 /// and is reset after it, as a backend resets `MessageContext` once per query
-/// (postgres.c L4356-L4362 and L4544-L4547 at the pin, not vendored); the
+/// (postgres.c L4356-L4362 and L4542-L4547 at the pin, not vendored); the
 /// resets are part of the time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BenchTarget {
