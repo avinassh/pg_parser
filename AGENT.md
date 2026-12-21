@@ -739,9 +739,12 @@ sources were copied to `spike/bisonrust2/`.
   runs PostgreSQL's own `configure` and `make`, once per pin: about two
   minutes and 260 MB. `crates/pg-oracle/scripts/build-pg.sh` documents the
   steps; `TURSO_PG_PARSER_PG_URL` points the fetch at a mirror.
-  `pg-difftest corpus` reads the regression scripts from the source tree
-  that this build leaves in the cache (`postgres/<tag>-<commit>/`), or
-  from `--tree DIR`. `pg-difftest server-check` installs the build next
+  Two tests read the build tree without the `oracle` feature, pg-lexer's
+  keyword hash and pg-ast's `enum_values`; without the tree they print a
+  note and pass, unless `TURSO_PG_PARSER_REQUIRE_ORACLE` is set, as in
+  CI's oracle job. `pg-difftest corpus` reads the regression scripts from
+  the source tree that this build leaves in the cache
+  (`postgres/<tag>-<commit>/`), or from `--tree DIR`. `pg-difftest server-check` installs the build next
   to it (`postgres/<tag>-<commit>/install/`, about 5 seconds and 36 MB,
   once per pin; `crates/pg-oracle/scripts/install-pg.sh`).
 - **Running as root:** `initdb` and `postgres` refuse to run as root, so

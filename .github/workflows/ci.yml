@@ -84,8 +84,11 @@ jobs:
     # same tree (`server-check`), and the tests of the crates that compare
     # with it. The PostgreSQL build
     # is cached per pin and build script; a cold build takes about two
-    # minutes.
+    # minutes. Tests that compare with the build tree (pg-lexer's keyword
+    # hash, pg-ast's enums) skip without it elsewhere; here they fail.
     runs-on: ubuntu-24.04
+    env:
+      TURSO_PG_PARSER_REQUIRE_ORACLE: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
