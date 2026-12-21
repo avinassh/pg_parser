@@ -6,7 +6,7 @@
 //! ```
 //!
 //! Without files it takes all of them: the three token-stream files in
-//! `crates/pg-lexer/tests/golden/` and `crates/pg-parser/tests/golden/parse.txt`.
+//! `crates/pg-lexer/tests/golden/` and `crates/pg-parser/tests/golden/pg18/parse.txt`.
 //! The file name says what runs: `core_yylex*` runs `pg_oracle::lex` at
 //! [`LexLevel::Core`], `base_yylex*` at [`LexLevel::Filtered`], and `parse*`
 //! runs `pg_oracle::parse`. A case runs with PostgreSQL's default settings
@@ -76,10 +76,10 @@ pub fn run(args: &[String]) -> super::CmdResult {
 }
 
 const DEFAULT_FILES: [&str; 4] = [
-    "crates/pg-lexer/tests/golden/core_yylex_cases.txt",
-    "crates/pg-lexer/tests/golden/base_yylex_core_cases.txt",
-    "crates/pg-lexer/tests/golden/base_yylex_filter_cases.txt",
-    "crates/pg-parser/tests/golden/parse.txt",
+    "crates/pg-lexer/tests/golden/pg18/core_yylex_cases.txt",
+    "crates/pg-lexer/tests/golden/pg18/base_yylex_core_cases.txt",
+    "crates/pg-lexer/tests/golden/pg18/base_yylex_filter_cases.txt",
+    "crates/pg-parser/tests/golden/pg18/parse.txt",
 ];
 
 #[derive(Clone, Copy)]

@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use pg_grammar_tables::active::Pg18;
+use pg_grammar_tables::Active;
 use pg_grammar_tables::{Grammar, TokenCode};
 use pg_lexer::dump::token_name;
 use pg_lexer::{
@@ -88,7 +88,7 @@ pub fn token(code: TokenCode, start: u32, end: u32) -> Token {
 pub fn code(name: &str) -> TokenCode {
     static CODES: OnceLock<HashMap<String, TokenCode>> = OnceLock::new();
     let codes = CODES.get_or_init(|| {
-        (0..=Pg18::YYMAXUTOK)
+        (0..=Active::YYMAXUTOK)
             .map(|c| (token_name(c).into_owned(), c))
             .collect()
     });

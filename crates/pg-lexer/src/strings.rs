@@ -20,7 +20,7 @@ use crate::encoding::{
 use crate::lexer::{Lexer, Literal};
 use crate::site::{Site, scan_l};
 use crate::token::{Sink, Token, TokenValue};
-use pg_grammar_tables::pg18::tok;
+use pg_grammar_tables::active::tok;
 
 /// Which start condition a literal is lexed in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,13 +51,14 @@ struct Escapes {
 
 impl Lexer<'_> {
     /// `{xusstart}` (scan.l L562-L572): `U&'`, an error unless
-    /// `standard_conforming_strings` is on.
+    /// `standard_conforming_strings` is on; never an error in PostgreSQL 19
+    /// (scan.l L553-L557 at REL_19_0).
     pub(crate) fn lex_unicode_string(
         &mut self,
         start: usize,
         sink: &mut Sink<'_>,
     ) -> PgResult<Token> {
-        if !self.cfg.standard_conforming_strings {
+        if !self.cfg.standard_strings() {
             let mut err = error_at(
                 scan_l::L565,
                 ERRCODE_FEATURE_NOT_SUPPORTED,

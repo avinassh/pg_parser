@@ -61,7 +61,7 @@ pub use pg_lexer::diag::errcodes::*;
 /// merged `U&` + `UESCAPE`); see pg-lexer's crate docs, "Spans". Verified:
 /// `SELECT 1 U&'x' UESCAPE '!'` gives
 /// `syntax error at or near "U&'x' UESCAPE '!'"`, cursor 10
-/// (`tests/golden/parse.txt`).
+/// (`tests/golden/pg18/parse.txt`).
 pub fn syntax_error(source: &str, la: &Token) -> PgError {
     scanner_yyerror(gram_y::L18694, source, "syntax error", la.start, la.end)
 }

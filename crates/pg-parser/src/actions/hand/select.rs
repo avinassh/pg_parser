@@ -4,7 +4,7 @@
 //!
 //! Helpers live in `runtime::epilogue`: `insert_select_options`,
 //! `make_set_op`, `make_recursive_view_select`. Verified errors
-//! (`tests/golden/parse.txt`):
+//! (`tests/golden/pg18/parse.txt`):
 //!
 //! * `(SELECT 1 ORDER BY 1) ORDER BY 2`: 42601 "multiple ORDER BY clauses
 //!   not allowed", cursor 32 (the `2`: `exprLocation` of the second sort

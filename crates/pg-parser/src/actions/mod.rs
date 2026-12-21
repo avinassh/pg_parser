@@ -12,7 +12,7 @@
 //!
 //! Every action carries its rule signature (`"CallStmt: CALL
 //! func_application"`, spelled like Bison's `--report` output) and the hash
-//! of its C text from `pg-grammar-tables/generated/pg18/actions.manifest`.
+//! of its C text from `pg-grammar-tables/generated/<major>/actions.manifest`.
 //! A hand port names both in its doc comment:
 //!
 //! ```text
@@ -29,10 +29,15 @@
 //! out-of-line function per action, grouped by nonterminal, with a
 //! fallthrough that returns Bison's default (decision D24). An action that
 //! is neither translated nor ported fails with an error that names its
-//! rule ([`unported`]); `generated/pg18/UNPORTED.txt` lists them.
+//! rule ([`unported`]); `generated/<major>/UNPORTED.txt` lists them.
 
+#[cfg(feature = "pg18")]
 #[rustfmt::skip]
 #[path = "generated/pg18/mod.rs"]
+pub mod generated;
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+#[rustfmt::skip]
+#[path = "generated/pg19/mod.rs"]
 pub mod generated;
 pub mod hand;
 pub mod support;
@@ -83,8 +88,8 @@ pub fn dispatch(rule: u16, cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 /// an internal error (XX000) naming the rule.
 #[cold]
 pub fn unported(rule: u16) -> Box<PgError> {
-    let signature = pg_grammar_tables::active::Pg18::rule_signature(rule);
-    let line = pg_grammar_tables::active::Pg18::rule_line(rule);
+    let signature = pg_grammar_tables::Active::rule_signature(rule);
+    let line = pg_grammar_tables::Active::rule_line(rule);
     Box::new(pg_lexer::diag::error_at(
         pg_lexer::Site::PORT,
         crate::errors::ERRCODE_INTERNAL_ERROR,
@@ -136,8 +141,7 @@ impl Reducer for ActionReducer<'_> {
 
 /// Where each rule's action comes from.
 pub mod registry {
-    use pg_grammar_tables::Grammar;
-    use pg_grammar_tables::active::Pg18;
+    use pg_grammar_tables::{Active, Grammar};
 
     /// How a rule's action is implemented.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,9 +183,9 @@ pub mod registry {
             Ok(i) => actions[i],
             Err(_) => ActionInfo {
                 rule,
-                signature: Pg18::rule_signature(rule),
+                signature: Active::rule_signature(rule),
                 c_hash: "",
-                gram_line: Pg18::rule_line(rule),
+                gram_line: Active::rule_line(rule),
                 source: ActionSource::Default,
             },
         }

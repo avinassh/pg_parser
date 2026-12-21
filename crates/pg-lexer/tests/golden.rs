@@ -1,5 +1,7 @@
-//! Golden token streams verified against PostgreSQL 18 (see
-//! `tests/golden/README.md` for provenance and how to add cases).
+//! Golden token streams verified against PostgreSQL, one directory per
+//! major (`tests/golden/pg18/`, `tests/golden/pg19/`); the build's major
+//! picks its own. `tests/golden/README.md` says where they come from and
+//! how to add cases.
 //!
 //! Besides checking that the files are well formed and name real tokens,
 //! each case is lexed with [`dump`] at the file's level, with the settings
@@ -7,24 +9,30 @@
 //! [`scan`] is checked against the core dump of every input.
 
 use std::collections::HashSet;
+use std::path::Path;
 
-use pg_grammar_tables::Grammar;
-use pg_grammar_tables::active::Pg18;
+use pg_grammar_tables::active::FEATURE;
+use pg_grammar_tables::{Active, Grammar};
 use pg_lexer::dump::{
     DumpLevel, GoldenCase, dump, read_golden, read_quoted, token_name, write_error, write_notice,
     write_token,
 };
 use pg_lexer::scan;
 
-const CORE: &str = include_str!("golden/core_yylex_cases.txt");
-const BASE_CORE: &str = include_str!("golden/base_yylex_core_cases.txt");
-const BASE_FILTER: &str = include_str!("golden/base_yylex_filter_cases.txt");
-
-const FILES: [(&str, &str); 3] = [
-    ("core_yylex_cases.txt", CORE),
-    ("base_yylex_core_cases.txt", BASE_CORE),
-    ("base_yylex_filter_cases.txt", BASE_FILTER),
+const FILES: [&str; 3] = [
+    "core_yylex_cases.txt",
+    "base_yylex_core_cases.txt",
+    "base_yylex_filter_cases.txt",
 ];
+
+/// The golden file `name` of the build's major, `tests/golden/<feature>/`.
+fn golden(name: &str) -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/golden")
+        .join(FEATURE)
+        .join(name);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
 
 fn cases(text: &str) -> Vec<GoldenCase> {
     read_golden(text).unwrap_or_else(|e| panic!("malformed golden file: {e}"))
@@ -126,8 +134,8 @@ fn split_line(line: &str) -> Result<Line, String> {
 /// any NUL) or one ERROR, then any NOTICEs and WARNINGs.
 #[test]
 fn golden_files_are_well_formed() {
-    for (name, text) in FILES {
-        let cases = cases(text);
+    for name in FILES {
+        let cases = cases(&golden(name));
         assert!(!cases.is_empty(), "{name} has no cases");
         for case in &cases {
             let line = split_line(&case.expected)
@@ -154,12 +162,12 @@ fn golden_files_are_well_formed() {
 /// the oracle's token numbers; this catches a line edited by hand.
 #[test]
 fn golden_token_names_are_grammar_token_names() {
-    let known: HashSet<String> = (0..=Pg18::YYMAXUTOK)
+    let known: HashSet<String> = (0..=Active::YYMAXUTOK)
         .map(|code| token_name(code).into_owned())
         .collect();
     let mut seen = 0;
-    for (name, text) in FILES {
-        for case in cases(text) {
+    for name in FILES {
+        for case in cases(&golden(name)) {
             let line = split_line(&case.expected)
                 .unwrap_or_else(|e| panic!("{name}:{}: {e}", case.line + 1));
             for (token, _) in line.tokens {
@@ -177,21 +185,20 @@ fn golden_token_names_are_grammar_token_names() {
 
 #[test]
 fn core_yylex_cases() {
-    check("core_yylex_cases.txt", CORE, DumpLevel::Core);
+    let name = "core_yylex_cases.txt";
+    check(name, &golden(name), DumpLevel::Core);
 }
 
 #[test]
 fn base_yylex_core_cases() {
-    check("base_yylex_core_cases.txt", BASE_CORE, DumpLevel::Filtered);
+    let name = "base_yylex_core_cases.txt";
+    check(name, &golden(name), DumpLevel::Filtered);
 }
 
 #[test]
 fn base_yylex_filter_cases() {
-    check(
-        "base_yylex_filter_cases.txt",
-        BASE_FILTER,
-        DumpLevel::Filtered,
-    );
+    let name = "base_yylex_filter_cases.txt";
+    check(name, &golden(name), DumpLevel::Filtered);
 }
 
 /// [`scan`] is [`pg_lexer::Lexer`] run to the end of the input, as
@@ -204,8 +211,8 @@ fn base_yylex_filter_cases() {
 fn scan_gives_the_core_tokens_without_eof() {
     let mut failures = Vec::new();
     let mut scanned = 0;
-    for (file, text) in FILES {
-        for case in cases(text) {
+    for file in FILES {
+        for case in cases(&golden(file)) {
             let core = dump(&case.input, DumpLevel::Core, case.config);
             let source = case.input.split('\0').next().unwrap_or_default();
             let mut got = String::new();

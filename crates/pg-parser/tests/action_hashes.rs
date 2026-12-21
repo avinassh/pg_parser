@@ -13,10 +13,15 @@
 //! hash into the manifest, and these tests fail until someone reads the new
 //! C and updates the port (and its hash). `cargo xtask gen-actions` refuses
 //! the same stale port; this test catches it without regenerating.
+//!
+//! One port can serve several majors: it is found by signature and hash,
+//! and serves every major whose manifest has both. Its name and its
+//! `// gram.y L<line>` tags are those of the oldest of them (decision D?).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use pg_grammar_tables::active::FEATURE;
 use pg_parser::actions::registry::{self, ActionSource};
 
 /// One record of `actions.manifest`: rule number, signature and hash.
@@ -30,8 +35,59 @@ fn crate_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// The supported majors' features, oldest first, from `pins.tsv`.
+fn features() -> Vec<String> {
+    let path = crate_dir().join("../../pins.tsv");
+    let text = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+    let mut out: Vec<String> = text
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .filter_map(|l| l.split('\t').next().map(str::to_owned))
+        .collect();
+    out.sort_by_key(|f| {
+        f.trim_start_matches("pg")
+            .parse::<u32>()
+            .unwrap_or(u32::MAX)
+    });
+    assert!(
+        out.iter().any(|f| f == FEATURE),
+        "{FEATURE} is not in pins.tsv"
+    );
+    out
+}
+
+/// This build's major's manifest.
 fn manifest() -> Vec<Record> {
-    let path = crate_dir().join("../pg-grammar-tables/generated/pg18/actions.manifest");
+    manifest_of(FEATURE)
+}
+
+/// The oldest major whose manifest has the marker's action, and the
+/// action's rule number there.
+fn first_major(m: &Marker, manifests: &[(String, Vec<Record>)]) -> Option<(String, u16)> {
+    manifests.iter().find_map(|(feature, records)| {
+        records
+            .iter()
+            .find(|r| r.signature == m.signature && r.sha256 == m.sha256)
+            .map(|r| (feature.clone(), r.rule))
+    })
+}
+
+/// Every major's manifest, oldest first.
+fn manifests() -> Vec<(String, Vec<Record>)> {
+    features()
+        .into_iter()
+        .map(|f| {
+            let records = manifest_of(&f);
+            (f, records)
+        })
+        .collect()
+}
+
+fn manifest_of(feature: &str) -> Vec<Record> {
+    let path = crate_dir().join(format!(
+        "../pg-grammar-tables/generated/{feature}/actions.manifest"
+    ));
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
     let mut records = Vec::new();
@@ -88,53 +144,74 @@ fn markers_in(file: &Path) -> Vec<Marker> {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
     for (i, line) in lines.iter().enumerate() {
-        let Some(rest) = line.trim_start().strip_prefix("/// Rule `") else {
-            continue;
-        };
-        let (signature, rest) = rest.split_once("`, sha256 `").expect("marker: `, sha256 `");
-        let sha256 = rest.strip_suffix("`.").expect("marker ends with `.");
         // The function the doc comment belongs to.
-        let function = lines[i + 1..]
-            .iter()
-            .map(|l| l.trim_start())
-            .find(|l| !l.starts_with("///") && !l.starts_with("#["))
-            .and_then(|l| l.strip_prefix("pub fn "))
-            .and_then(|l| l.split_once('('))
-            .map(|(f, _)| f.to_owned())
-            .unwrap_or_else(|| panic!("{name}:{}: marker not on a `pub fn`", i + 1));
-        out.push(Marker {
-            at: format!("{name}:{}", i + 1),
-            function,
-            signature: signature.to_owned(),
-            sha256: sha256.to_owned(),
-        });
+        let function = || {
+            lines[i + 1..]
+                .iter()
+                .map(|l| l.trim_start())
+                .find(|l| !l.starts_with("///") && !l.starts_with("#["))
+                .and_then(|l| l.strip_prefix("pub fn "))
+                .and_then(|l| l.split_once('('))
+                .map(|(f, _)| f.to_owned())
+                .unwrap_or_else(|| panic!("{name}:{}: marker not on a `pub fn`", i + 1))
+        };
+        if line.trim_start().starts_with("/// Rule `") {
+            out.extend(marker(line, format!("{name}:{}", i + 1), function()));
+        }
     }
     out
 }
 
+/// The marker on `line`, if it is one.
+fn marker(line: &str, at: String, function: String) -> Option<Marker> {
+    let rest = line.trim_start().strip_prefix("/// Rule `")?;
+    let (signature, rest) = rest.split_once("`, sha256 `").expect("marker: `, sha256 `");
+    let sha256 = rest.strip_suffix("`.").expect("marker ends with `.");
+    Some(Marker {
+        at,
+        function,
+        signature: signature.to_owned(),
+        sha256: sha256.to_owned(),
+    })
+}
+
 #[test]
 fn every_hand_port_names_the_current_c() {
-    let records = manifest();
-    let by_signature: BTreeMap<&str, &Record> =
-        records.iter().map(|r| (r.signature.as_str(), r)).collect();
+    let manifests = manifests();
     let mut wrong = Vec::new();
     for m in markers() {
-        let Some(r) = by_signature.get(m.signature.as_str()) else {
-            wrong.push(format!("{}: no action `{}` in gram.y", m.at, m.signature));
+        let Some((_, rule)) = first_major(&m, &manifests) else {
+            let now: Vec<String> = manifests
+                .iter()
+                .filter_map(|(f, records)| {
+                    records
+                        .iter()
+                        .find(|r| r.signature == m.signature)
+                        .map(|r| format!("{f}: sha256 {}", r.sha256))
+                })
+                .collect();
+            wrong.push(if now.is_empty() {
+                format!(
+                    "{}: no action `{}` in any major's gram.y",
+                    m.at, m.signature
+                )
+            } else {
+                format!(
+                    "{}: gram.y changed the action of `{}` ({}); port the new C, \
+                     then update the hash",
+                    m.at,
+                    m.signature,
+                    now.join(", ")
+                )
+            });
             continue;
         };
-        if r.sha256 != m.sha256 {
+        // `<lhs in snake case>_<rule>`, as the generated functions are,
+        // with the rule number of the oldest major the port serves.
+        if !m.function.ends_with(&format!("_{rule}")) {
             wrong.push(format!(
-                "{}: gram.y changed the action of `{}` (sha256 {} now); port the new C, \
-                 then update the hash",
-                m.at, m.signature, r.sha256
-            ));
-        }
-        // `<lhs in snake case>_<rule>`, as the generated functions are.
-        if !m.function.ends_with(&format!("_{}", r.rule)) {
-            wrong.push(format!(
-                "{}: `{}` should end in `_{}`, the rule number",
-                m.at, m.function, r.rule
+                "{}: `{}` should end in `_{rule}`, the rule number",
+                m.at, m.function
             ));
         }
     }
@@ -144,9 +221,9 @@ fn every_hand_port_names_the_current_c() {
 #[test]
 fn the_registry_dispatches_exactly_the_hand_ports() {
     let records = manifest();
-    let ported: BTreeMap<String, Marker> = markers()
+    let ported: BTreeMap<(String, String), Marker> = markers()
         .into_iter()
-        .map(|m| (m.signature.clone(), m))
+        .map(|m| ((m.signature.clone(), m.sha256.clone()), m))
         .collect();
     let mut wrong = Vec::new();
     for r in &records {
@@ -159,7 +236,7 @@ fn the_registry_dispatches_exactly_the_hand_ports() {
             continue;
         }
         let hand = info.source == ActionSource::Hand;
-        if hand != ported.contains_key(&r.signature) {
+        if hand != ported.contains_key(&(r.signature.clone(), r.sha256.clone())) {
             wrong.push(format!(
                 "rule {} `{}`: registry says {:?}, hand ports {}",
                 r.rule,
@@ -190,7 +267,9 @@ fn every_action_is_translated_or_ported() {
 /// that none is missing, for the coverage gate (decision D65).
 #[test]
 fn every_gram_y_error_site_is_named_where_it_is_ported() {
-    let gram_path = crate_dir().join("../../vendor/postgres/pg18/src/backend/parser/gram.y");
+    let gram_path = crate_dir().join(format!(
+        "../../vendor/postgres/{FEATURE}/src/backend/parser/gram.y"
+    ));
     let gram = std::fs::read_to_string(&gram_path)
         .unwrap_or_else(|e| panic!("reading {}: {e}", gram_path.display()));
     // The rules end at the second `%%`; the epilogue follows.
@@ -233,12 +312,21 @@ fn every_gram_y_error_site_is_named_where_it_is_ported() {
             .filter(|&line| (line < rules_end as u32) == actions)
             .collect()
     };
-    let in_actions = named_in(&["src/actions/hand", "src/actions/generated/pg18"]);
+    let generated = format!("src/actions/generated/{FEATURE}");
+    let in_actions = named_in(&["src/actions/hand", &generated]);
     assert_eq!(in_actions, sites(true));
-    // 65 `ereport(` and one `parser_yyerror(` in gram.y's actions.
-    assert_eq!(in_actions.len(), 66);
+    assert_eq!(in_actions.len(), ERROR_SITES.0);
     let in_runtime = named_in(&["src/runtime"]);
     assert_eq!(in_runtime, sites(false));
-    // 23 `ereport(`, one `elog(` and five `parser_yyerror(` in the epilogue.
-    assert_eq!(in_runtime.len(), 29);
+    assert_eq!(in_runtime.len(), ERROR_SITES.1);
 }
+
+/// The error sites of gram.y's actions and of its epilogue. In PostgreSQL
+/// 18, 65 `ereport(` and one `parser_yyerror(` in the actions, and 23
+/// `ereport(`, one `elog(` and five `parser_yyerror(` in the epilogue.
+#[cfg(feature = "pg18")]
+const ERROR_SITES: (usize, usize) = (66, 29);
+/// In PostgreSQL 19, 68 and one in the actions, and 25, one and five in
+/// the epilogue.
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+const ERROR_SITES: (usize, usize) = (69, 31);

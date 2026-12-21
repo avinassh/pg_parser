@@ -296,7 +296,7 @@ impl Parser {
             Some(code) => pg_lexer::Filter::with_mode_token(lexer, code),
             None => pg_lexer::Filter::new(lexer),
         };
-        let result = driver::parse::<pg_grammar_tables::active::Pg18, _, _>(
+        let result = driver::parse::<pg_grammar_tables::Active, _, _>(
             &mut self.stacks,
             &mut tokens,
             &mut actions::ActionReducer { cx: &mut self.cx },
@@ -348,7 +348,7 @@ impl Parser {
     /// verdicts with the oracle's yacc-noact build (`pg-oracle`, recognizer
     /// mode), not with real PostgreSQL.
     pub fn recognize(&mut self, tokens: &mut dyn TokenSource) -> Result<(), PgError> {
-        driver::parse::<pg_grammar_tables::active::Pg18, _, _>(
+        driver::parse::<pg_grammar_tables::Active, _, _>(
             &mut self.stacks,
             tokens,
             &mut driver::Recognizer::default(),

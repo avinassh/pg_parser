@@ -8,7 +8,8 @@ publish.workspace = true
 
 [features]
 default = ["pg18"]
-pg18 = ["pg-ast/pg18", "pg-lexer/pg18", "pg-oracle/pg18"]
+pg18 = ["pg-ast/pg18", "pg-lexer/pg18", "pg-oracle/pg18", "pg-grammar-tables/pg18"]
+pg19 = ["pg-ast/pg19", "pg-lexer/pg19", "pg-oracle/pg19", "pg-grammar-tables/pg19"]
 # Link the C oracle (see pg-oracle) for tests/oracle_roundtrip.rs, which
 # checks the writer against every tree the oracle prints for the golden
 # inputs and PostgreSQL's regression scripts.
@@ -21,6 +22,8 @@ pg-ast = { workspace = true }
 [dev-dependencies]
 pg-lexer = { workspace = true }
 pg-oracle = { workspace = true }
+# The build's major (`active::FEATURE`), which names its golden files.
+pg-grammar-tables = { workspace = true }
 
 [lints]
 workspace = true

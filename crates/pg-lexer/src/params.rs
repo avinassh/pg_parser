@@ -6,7 +6,7 @@ use crate::lexer::Lexer;
 use crate::numbers::integer_value;
 use crate::site::scan_l;
 use crate::token::{Token, TokenValue};
-use pg_grammar_tables::pg18::tok;
+use pg_grammar_tables::active::tok;
 
 impl Lexer<'_> {
     /// Lex `$` followed by a digit.
@@ -21,7 +21,7 @@ impl Lexer<'_> {
     ///   so `$1abc`, `$1_000` and `$1_` are all errors in vanilla PostgreSQL.
     ///   **libpg_query deletes this rule** (its patch 09) and lexes `$1abc` as
     ///   PARAM 1, IDENT "abc" and `$1_000` as PARAM 1, IDENT "_000". The
-    ///   vanilla results are in `tests/golden/base_yylex_core_cases.txt`,
+    ///   vanilla results are in `tests/golden/pg18/base_yylex_core_cases.txt`,
     ///   from `pg-oracle`. Never "fix" this toward libpg_query.
     pub(crate) fn lex_param(&mut self, start: usize) -> PgResult<Token> {
         let mut digits_end = start + 1;

@@ -24,7 +24,7 @@ INPUT "<input, quoted like dump values>"[ <setting>=<value>...]
   <expected dump line, indented by two spaces>
 ```
 
-`pg_lexer::dump::read_golden` parses this; `pg-parser/tests/golden/parse.txt`
+`pg_lexer::dump::read_golden` parses this; `pg-parser/tests/golden/pg18/parse.txt`
 uses the same layout with a different result syntax.
 
 A case runs with PostgreSQL's default settings unless its `INPUT` line

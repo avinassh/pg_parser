@@ -2,10 +2,12 @@
 //! keyword list in `src/include/parser/kwlist.h`.
 //!
 //! PG 18 has 494 keywords: 330 unreserved, 63 col-name, 23 type-func-name,
-//! 78 reserved; 455 may be bare column labels.
+//! 78 reserved; 455 may be bare column labels. PG 19 adds five unreserved
+//! ones (499; 458 bare labels).
 //!
 //! The table and the hash function are generated
-//! (`cargo xtask gen-keywords --pg 18` writes `generated/pg18/keywords.rs`):
+//! (`cargo xtask gen-keywords --pg 18` writes `generated/pg18/keywords.rs`,
+//! and `--pg 19` `generated/pg19/keywords.rs`, one per major):
 //! the hash is PostgreSQL's own, computed with the algorithm of
 //! `src/tools/PerfectHash.pm`, so a lookup costs what C's does. A test below
 //! checks it against the `kwlist_d.h` of the oracle's build tree.
@@ -34,6 +36,11 @@ use pg_grammar_tables::TokenCode;
 #[cfg(feature = "pg18")]
 #[rustfmt::skip]
 #[path = "generated/pg18/keywords.rs"]
+mod generated;
+
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+#[rustfmt::skip]
+#[path = "generated/pg19/keywords.rs"]
 mod generated;
 
 use generated::{KEYWORDS, scan_keywords_hash_func};
@@ -105,17 +112,28 @@ pub fn all() -> &'static [Keyword] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pg_grammar_tables::pg18::tok;
+    use pg_grammar_tables::active::tok;
+
+    /// Keywords, unreserved, col-name, type-func-name, reserved and bare
+    /// labels in kwlist.h, one row per major. PG 19 adds five unreserved
+    /// keywords (`ignore` and `respect` AS_LABEL, `lsn`, `repack`, `wait`).
+    #[cfg(feature = "pg18")]
+    const COUNTS: [usize; 6] = [494, 330, 63, 23, 78, 455];
+    #[cfg(feature = "pg19")]
+    const COUNTS: [usize; 6] = [499, 335, 63, 23, 78, 458];
 
     #[test]
     fn counts_by_category_and_label() {
         let count = |c: KeywordCategory| all().iter().filter(|k| k.category == c).count();
-        assert_eq!(all().len(), 494);
-        assert_eq!(count(KeywordCategory::Unreserved), 330);
-        assert_eq!(count(KeywordCategory::ColName), 63);
-        assert_eq!(count(KeywordCategory::TypeFuncName), 23);
-        assert_eq!(count(KeywordCategory::Reserved), 78);
-        assert_eq!(all().iter().filter(|k| k.bare_label).count(), 455);
+        let counts = [
+            all().len(),
+            count(KeywordCategory::Unreserved),
+            count(KeywordCategory::ColName),
+            count(KeywordCategory::TypeFuncName),
+            count(KeywordCategory::Reserved),
+            all().iter().filter(|k| k.bare_label).count(),
+        ];
+        assert_eq!(counts, COUNTS);
         assert_eq!(
             all().iter().map(|k| k.name.len()).max(),
             Some(MAX_KEYWORD_LEN)
@@ -283,12 +301,13 @@ mod tests {
     /// `src/common/kwlist_d.h` of the oracle's build of the pinned commit,
     /// if it has been built.
     fn read_kwlist_d_h() -> Option<String> {
+        use pg_grammar_tables::active::FEATURE;
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pins = std::fs::read_to_string(root.join("pins.tsv")).unwrap();
         let pin: Vec<&str> = pins
             .lines()
-            .find(|l| l.starts_with("pg18\t"))
-            .expect("pins.tsv has pg18")
+            .find(|l| l.starts_with(&format!("{FEATURE}\t")))
+            .expect("pins.tsv has the build's major")
             .split('\t')
             .collect();
         // build-pg.sh L33: ${TURSO_PG_PARSER_CACHE:-$HOME/.cache/turso-pg-parser}

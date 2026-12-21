@@ -39,7 +39,7 @@
 //!
 //! ## What an accessor returns
 //!
-//! The accessors are generated (`generated/pg18/view.rs`), one per field
+//! The accessors are generated (`generated/<major>/view.rs`), one per field
 //! of every node type, except for the value nodes, `A_Const` and `List`,
 //! whose accessors are written below. Each returns:
 //!

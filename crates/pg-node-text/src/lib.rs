@@ -41,7 +41,7 @@
 //! parse the golden inputs, inputs for `raw_parser`'s other modes and
 //! PostgreSQL's regression scripts, reads each tree it prints and writes
 //! it again, which must give the same bytes. It needs no grammar action.
-//! `tests/golden/node_text.txt` keeps 69 of those texts for runs without
+//! `tests/golden/pg18/node_text.txt` keeps 69 of those texts for runs without
 //! the oracle, and `tests/depth.rs` runs the writer, the reader and
 //! [`first_difference`] on trees a million levels deep.
 //!
@@ -74,8 +74,18 @@ mod write;
 #[path = "../generated/pg18/fields.rs"]
 mod generated;
 
-#[cfg(not(any(feature = "pg18")))]
-compile_error!("enable exactly one PostgreSQL version feature of pg-node-text (e.g. `pg18`)");
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+#[rustfmt::skip]
+#[path = "../generated/pg19/fields.rs"]
+mod generated;
+
+#[cfg(not(any(feature = "pg18", feature = "pg19")))]
+compile_error!("enable exactly one PostgreSQL version feature of pg-node-text (`pg18` or `pg19`)");
+#[cfg(all(feature = "pg18", feature = "pg19"))]
+compile_error!(
+    "the features `pg18` and `pg19` of pg-node-text are both on; a build targets one major \
+     (turn off default features to choose `pg19`)"
+);
 
 pub use diff::first_difference;
 pub use read::{ReadError, read_list, read_node};

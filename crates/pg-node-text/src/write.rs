@@ -187,7 +187,7 @@ pub(crate) fn into_string(out: Vec<u8>) -> String {
 #[cfg(test)]
 mod tests {
     //! Expected texts are as the oracle prints them for the golden inputs
-    //! named (`tests/golden/node_text.txt`), except where no SQL builds
+    //! named (`tests/golden/pg18/node_text.txt`), except where no SQL builds
     //! the tree; those cite outfuncs.c.
 
     use pg_ast::{AConst, AStar, Ast, BitString, Boolean, DefElem, Float, Integer, ListId};

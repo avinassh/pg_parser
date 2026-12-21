@@ -3,7 +3,7 @@
 //! equalfuncs.c compares it; and about each enum: its enumerators and their
 //! values.
 //!
-//! The tables are generated with the types (`generated/pg18/meta.rs`,
+//! The tables are generated with the types (`generated/<major>/meta.rs`,
 //! [`NODES`](crate::NODES) and [`ENUMS`](crate::ENUMS)), from the same
 //! rules of gen_node_support.pl that generate PostgreSQL's own outfuncs and
 //! equalfuncs. They serve code that works from metadata instead of from the

@@ -91,7 +91,7 @@ impl PgError {
     /// The 1-based *character* cursor PostgreSQL reports, or 0 for none:
     /// `pg_mbstrlen_with_len(scanbuf, position) + 1` (scan.l L1140-L1152).
     /// It counts characters, not bytes: `é 'x` reports cursor 3
-    /// (`tests/golden/base_yylex_core_cases.txt`).
+    /// (`tests/golden/pg18/base_yylex_core_cases.txt`).
     ///
     /// Assumes `position` is on a character boundary, which [`errposition`]
     /// guarantees for every position attached to an error.
@@ -127,7 +127,7 @@ fn cursor(position: Option<u32>, source: &str) -> i32 {
 ///   ERROR 22021 "invalid byte sequence for encoding \"UTF8\": 0xc3" cursor=0
 /// ```
 ///
-/// (`tests/golden/base_yylex_filter_cases.txt`; without the doubled quote the
+/// (`tests/golden/pg18/base_yylex_filter_cases.txt`; without the doubled quote the
 /// same input reports "invalid Unicode escape".) Token starts are always on a
 /// boundary, so in practice only positions computed by arithmetic trigger
 /// this, such as `str_udeescape`'s (parser.c L409-L410, L524), which counts
@@ -344,7 +344,7 @@ mod tests {
     use super::*;
     use crate::site::{gram_y, scan_l};
 
-    /// Expected lines from `tests/golden/base_yylex_core_cases.txt`.
+    /// Expected lines from `tests/golden/pg18/base_yylex_core_cases.txt`.
     #[test]
     fn cursor_counts_characters() {
         let at = |position| PgError {
@@ -366,7 +366,7 @@ mod tests {
         assert_eq!(errposition("abc", -1), Ok(None));
         assert_eq!(errposition("é", 0), Ok(Some(0)));
         assert_eq!(errposition("é", 2), Ok(Some(2)));
-        // The message of `U&'''é\z'` in tests/golden/base_yylex_filter_cases.txt.
+        // The message of `U&'''é\z'` in tests/golden/pg18/base_yylex_filter_cases.txt.
         let err = errposition("é", 1).unwrap_err();
         assert_eq!(err.sqlstate, ERRCODE_CHARACTER_NOT_IN_REPERTOIRE);
         assert_eq!(err.site, crate::site::mbutils_c::L1849);
@@ -392,7 +392,7 @@ mod tests {
         assert_eq!(err.message, "unterminated /* comment at or near \"/* x\"");
         assert_eq!(err.cursor("😀 /* x"), 3);
 
-        // crates/pg-parser/tests/golden/parse.txt
+        // crates/pg-parser/tests/golden/pg18/parse.txt
         let err = scanner_yyerror(gram_y::L18694, "SELECT 1 FROM", "syntax error", 13, 13);
         assert_eq!(err.message, "syntax error at end of input");
         assert_eq!(err.cursor("SELECT 1 FROM"), 14);

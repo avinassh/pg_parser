@@ -8,7 +8,7 @@
 //! million terms is a million-deep `A_Expr` chain, and so are long `::` cast
 //! chains, `||` chains and `UNION ALL` chains (decision D21). Every traversal
 //! here uses explicit `Vec` stacks over the generated per-node steps
-//! (`generated/pg18/{children,equal}.rs`). The unit tests run each of them
+//! (`generated/<major>/{children,equal}.rs`). The unit tests run each of them
 //! on a 1,000,000-level chain on a 256 KiB thread, and
 //! `deep_trees_do_not_use_the_native_stack` in
 //! `pg-parser/tests/spec_depth.rs` will do the same on parsed trees.

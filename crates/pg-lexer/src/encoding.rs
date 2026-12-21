@@ -270,7 +270,7 @@ mod tests {
         assert_eq!(char_count(b"ab\0cd"), 2);
     }
 
-    /// Expected text from `tests/golden/base_yylex_core_cases.txt` (`E'\xff'`).
+    /// Expected text from `tests/golden/pg18/base_yylex_core_cases.txt` (`E'\xff'`).
     #[test]
     fn invalid_byte_sequence_lists_one_byte_for_a_bad_lead() {
         let err = invalid_byte_sequence(b"\xff");
@@ -369,7 +369,7 @@ mod tests {
     #[test]
     fn mbcliplen_never_splits_a_character() {
         // truncate_identifier's case: 62 ASCII bytes then a 2-byte char
-        // clips to 62 at limit 63 (tests/golden/base_yylex_core_cases.txt).
+        // clips to 62 at limit 63 (tests/golden/pg18/base_yylex_core_cases.txt).
         let mut s = vec![b'a'; 62];
         s.extend_from_slice("\u{e9}".as_bytes());
         assert_eq!(mbcliplen(&s, 63), 62);

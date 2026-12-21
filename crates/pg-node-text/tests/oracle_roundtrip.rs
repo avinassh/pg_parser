@@ -20,7 +20,7 @@
 //! ```
 //!
 //! With `TURSO_PG_NODE_TEXT_WRITE=1`, `golden_file_is_what_the_oracle_prints`
-//! rewrites the expected lines of `tests/golden/node_text.txt` instead of
+//! rewrites the expected lines of `tests/golden/pg18/node_text.txt` instead of
 //! checking them.
 
 #![cfg(feature = "oracle")]
@@ -127,15 +127,15 @@ fn count_labels(text: &str, labels: &mut BTreeMap<String, usize>) {
 fn golden_inputs() -> Vec<(String, String, Gucs)> {
     let root = common::repo_root();
     let files = [
-        "crates/pg-lexer/tests/golden/core_yylex_cases.txt",
-        "crates/pg-lexer/tests/golden/base_yylex_core_cases.txt",
-        "crates/pg-lexer/tests/golden/base_yylex_filter_cases.txt",
-        "crates/pg-parser/tests/golden/parse.txt",
-        "crates/pg-node-text/tests/golden/node_text.txt",
+        common::golden_file("crates/pg-lexer", "core_yylex_cases.txt"),
+        common::golden_file("crates/pg-lexer", "base_yylex_core_cases.txt"),
+        common::golden_file("crates/pg-lexer", "base_yylex_filter_cases.txt"),
+        common::golden_file("crates/pg-parser", "parse.txt"),
+        common::golden(),
     ];
     let mut inputs = Vec::new();
     for file in files {
-        let text = std::fs::read_to_string(root.join(file))
+        let text = std::fs::read_to_string(root.join(&file))
             .unwrap_or_else(|e| panic!("reading {file}: {e}"));
         let cases = read_golden(&text).unwrap_or_else(|e| panic!("{file}: {e}"));
         for case in cases {
@@ -297,7 +297,7 @@ fn golden_file_is_what_the_oracle_prints() {
             let printed = oracle_text(*line, input, *config);
             let _ = write!(out, "\n  {}\n", common::encode(&printed));
         }
-        std::fs::write(common::repo_root().join(common::GOLDEN), out)
+        std::fs::write(common::repo_root().join(common::golden()), out)
             .expect("writing node_text.txt");
         return;
     }

@@ -43,7 +43,7 @@
 use pg_ast::view::{NodeRef, View};
 use pg_ast::{ConstrType, RawStmt};
 use pg_grammar_tables::TokenCode;
-use pg_grammar_tables::pg18::tok;
+use pg_grammar_tables::active::tok;
 use pg_lexer::keywords::{self, KeywordCategory};
 use pg_lexer::{LexConfig, Scan, ScanFailure, TokenValue};
 use pg_parser::{ParseOptions, ParseOutput};
