@@ -621,7 +621,7 @@ fn unsupported_alter_enum(sql: &str, has_position: bool) -> Option<&'static str>
 /// for: `old_val()` is `None` for `ADD VALUE` and `Some("")` for `RENAME
 /// VALUE ''`, and `new_val_neighbor()` is `Some("")` for `BEFORE ''`.
 /// turso asks the tokens only about a statement its tree reads as `ADD
-/// VALUE` (`frontend/session.rs` L749-L757), with `has_position` true
+/// VALUE` (`frontend/session.rs` L749-L756), with `has_position` true
 /// when the tree's neighbour is not empty; there the tokens and the view
 /// give the same reason.
 #[test]
