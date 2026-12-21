@@ -13,17 +13,17 @@ has caused stack and memory problems on deeply nested queries
 ([turso PR 13493](https://github.com/tursodatabase/turso/pull/13493)). This
 project replaces that path with safe Rust and no FFI.
 
-> **Status: parses.** `pg_parser::parse` turns SQL into PostgreSQL 18's raw
-> parse tree, equal to PostgreSQL's byte for byte, statement spans and
-> errors included, on every input checked so far: about half a million
-> statements, the regression corpus and statements derived from the
-> grammar's automaton, and turso can read its trees through a view named
-> as pg_query.rs names them. A reused parser is faster than PostgreSQL's
-> own in the same process (M5), and every error site of PostgreSQL's
-> parser that SQL can reach gives PostgreSQL's error (M4). What is left
-> is two allocation limits that only inputs of more than 100 MB reach
-> (M4), turso's port to it (M6) and PostgreSQL 19 (M7); the remaining
-> work is marked `TODO(Mx)`.
+> **Status: parses.** `pg_parser::parse` turns SQL into PostgreSQL 18's or
+> 19's raw parse tree (one major per build), equal to PostgreSQL's byte for
+> byte, statement spans and errors included, on every input checked so
+> far: about half a million statements per major, the regression corpus
+> and statements derived from the grammar's automaton, and turso can read
+> its trees through a view named as pg_query.rs names them. A reused
+> parser is faster than PostgreSQL's own in the same process (M5), and
+> every error site of PostgreSQL's parser that SQL can reach gives
+> PostgreSQL's error (M4). What is left is two allocation limits that only
+> inputs of more than 100 MB reach (M4) and turso's port to it (M6); the
+> remaining work is marked `TODO(Mx)`.
 > **Start with [AGENT.md](AGENT.md)** if you are going to work on it,
 > whether you are a person or a coding agent.
 
@@ -152,10 +152,10 @@ Some later steps need more tools:
 | `crates/pg-oracle` | Vanilla PostgreSQL's parser and lexer behind a C FFI (dev-only; the `oracle` feature) |
 | `crates/pg-psql-split` | Splits psql scripts into statements the way psql does, for the test corpus |
 | `crates/pg-difftest` | The differential test runner: corpus, baselines, L0-L3 checks, coverage, benchmark |
-| `xtask` | `cargo xtask ...`: code generators, freshness check, vendoring |
+| `xtask` | `cargo xtask ...`: code generators, freshness check, vendoring, `bump-pin` and `add-major` |
 | `fuzz` | cargo-fuzz targets (nightly; outside the workspace) |
 | `vendor/postgres` | The subset of PostgreSQL sources the generators and ports read, at the pinned commit |
-| `pins.tsv` | The pinned PostgreSQL version: `pg18` is `REL_18_7` (`f5c41f6681c9`) |
+| `pins.tsv` | The pinned release of each PostgreSQL major: `pg18` is `REL_18_7` (`f5c41f6681c9`), `pg19` is `REL_19_0` (`5c839a2a08b9`) |
 | `spike` | Frozen prototype code from the design research (reference only, not built) |
 | `docs` | Design, decision log, research notes |
 
@@ -170,7 +170,7 @@ Some later steps need more tools:
 | M4 | Errors from every `ereport` site in gram.y, scan.l and parser.c | L1 equality including detail and hint | gate met (decisions D62-D67): `pg-difftest check` fails on an L1 difference and finds none on 529,763 statements, 23,524 of them rejected by both sides; the SQLSTATEs are generated from errcodes.txt; every error and notice names the call of PostgreSQL's C that raises it, and `pg-difftest coverage` hits, with PostgreSQL's message and site, every error site of gram.y, scan.l and parser.c that SQL can reach (128 of 134; D67 says why the other 6 cannot be reached) and sees every keyword in every position of its category (2,290 pairs); `pg-difftest server-check` finds the oracle's errors, cursors, details, hints and notices equal to those of a server built from the same commit on all 525,823 inputs it compares (D22, D56). Left: PostgreSQL's limit of 2^26 cells per list and messages too long to format, which only inputs of more than 100 MB reach (D67) |
 | M5 | Performance | No slower than PostgreSQL's `raw_parser` in the same run | done (decisions D57-D59): `pg-difftest bench` runs our parser and `raw_parser` in one process, PostgreSQL's side timed inside C, over the regression corpus; a reused `Parser` takes 0.85-0.93 of `raw_parser`'s time, a new `Parser` per statement 1.07-1.21, and the lexer and filter 0.62-0.71 of flex's |
 | M6 | turso integration through a borrowed `NodeRef` view | turso's test suites pass | the view is done (`pg_ast::view`, D51-D53): every node type, field and enum variant turso uses (97 node variants, 380 fields, 161 enum variants) is read through it in `tests/turso_compat.rs` (D55), its enums are checked against a C compiler, and turso's three uses of deparse slice the source instead (D54); what turso reads besides the tree is done too (D61): its statements as views with their text (`ParseOutput::statements`), and a whole input's tokens with their keyword categories (`pg_lexer::scan`), to which `tests/turso_scan.rs` ports turso's ten `scan` sites. Left: turso's port, behind a feature flag |
-| M7 | PostgreSQL 19 | Adding a major version works end to end | not started |
+| M7 | PostgreSQL 19 | Adding a major version works end to end | done (decisions D68-D75): `cargo xtask add-major --pg 19 REL_19_0` pins, vendors and regenerates a major in one command, and `bump-pin` moves a major to another release; PostgreSQL 19 builds behind the `pg19` feature, and every check finds no difference from a PostgreSQL 19 oracle: `check` on 541,911 statements, `server-check` on 537,927 inputs, `lexcheck` on 4.1 million, the automaton's sentences, and `coverage` (3,475 of 3,476 rules, 131 of 142 sites); PostgreSQL 18's build and outputs are unchanged |
 
 The skeleton itself (layout, interfaces, stubs, acceptance tests, vendored
 sources, golden files) is done.
@@ -192,4 +192,5 @@ sources, golden files) is done.
 
 Not chosen yet (TODO(M6), with the turso maintainers; turso itself is MIT).
 The files under `vendor/postgres` are PostgreSQL source code under the
-PostgreSQL License (`vendor/postgres/pg18/COPYRIGHT`).
+PostgreSQL License (`vendor/postgres/pg18/COPYRIGHT`,
+`vendor/postgres/pg19/COPYRIGHT`).
