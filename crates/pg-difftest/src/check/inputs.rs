@@ -402,10 +402,11 @@ mod tests {
         assert_eq!(mode, Mode::PlpgsqlExpr);
         assert_eq!(sql, "a FROM t FETCH FIRST 1 ROW WITH TIES");
         assert_eq!(gucs, Gucs::default());
+        // A setting every major has (decision D?).
         let (mode, sql, gucs) =
-            mode_line("type_name \"x\\\"y\" standard_conforming_strings=off").expect("settings");
+            mode_line("type_name \"x\\\"y\" backslash_quote=off").expect("settings");
         assert_eq!((mode, sql.as_str()), (Mode::TypeName, "x\"y"));
-        assert!(!gucs.standard_conforming_strings);
+        assert_eq!(gucs.backslash_quote, pg_oracle::BackslashQuote::Off);
         assert!(mode_line("default \"SELECT 1\"").is_err());
         assert!(mode_line("plpgsql \"a\"").is_err());
         assert!(mode_line("type_name int").is_err());

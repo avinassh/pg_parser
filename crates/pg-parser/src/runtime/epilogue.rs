@@ -1215,9 +1215,9 @@ pub fn preprocess_pub_all_objtype_list(
         match obj.pubobjtype {
             PublicationAllObjType::PublicationAllTables => {
                 if *all_tables {
-                    // gram.y L19897
                     return Err(cx
                         .error(
+                            gram_y::L19897_PG19,
                             ERRCODE_SYNTAX_ERROR,
                             "invalid publication object list",
                             Some("ALL TABLES can be specified only once."),
@@ -1234,9 +1234,9 @@ pub fn preprocess_pub_all_objtype_list(
             }
             PublicationAllObjType::PublicationAllSequences => {
                 if *all_sequences {
-                    // gram.y L19909
                     return Err(cx
                         .error(
+                            gram_y::L19909_PG19,
                             ERRCODE_SYNTAX_ERROR,
                             "invalid publication object list",
                             Some("ALL SEQUENCES can be specified only once."),

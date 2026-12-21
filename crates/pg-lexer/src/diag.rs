@@ -18,6 +18,10 @@ use crate::site::{Site, mcxt_c};
 #[rustfmt::skip]
 #[path = "generated/pg18/errcodes.rs"]
 pub mod errcodes;
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+#[rustfmt::skip]
+#[path = "generated/pg19/errcodes.rs"]
+pub mod errcodes;
 
 use errcodes::{ERRCODE_INTERNAL_ERROR, ERRCODE_SYNTAX_ERROR};
 
