@@ -748,9 +748,8 @@ pub(crate) fn xmltable_column_el_1936(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
         let tmp3 = nn(defel)?;
         if strcmp(cx, CStr::Heap(cx.ast.get(tmp3).defname), CStr::Lit("default"))? == 0 {
             if cx.ast.get(fc).coldefexpr.is_some() {
-                // gram.y L14471
                 let tmp4 = nn(defel)?;
-                return Err(cx.error(ERRCODE_SYNTAX_ERROR, "only one DEFAULT value is allowed", None, None, cx.ast.get(tmp4).location).into());
+                return Err(cx.error(gram_y::L14201, ERRCODE_SYNTAX_ERROR, "only one DEFAULT value is allowed", None, None, cx.ast.get(tmp4).location).into());
             }
             let tmp5 = nn(defel)?;
             cx.ast.get_mut(fc).coldefexpr = cx.ast.get(tmp5).arg;
@@ -758,9 +757,8 @@ pub(crate) fn xmltable_column_el_1936(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
             let tmp6 = nn(defel)?;
             if strcmp(cx, CStr::Heap(cx.ast.get(tmp6).defname), CStr::Lit("path"))? == 0 {
                 if cx.ast.get(fc).colexpr.is_some() {
-                    // gram.y L14480
                     let tmp7 = nn(defel)?;
-                    return Err(cx.error(ERRCODE_SYNTAX_ERROR, "only one PATH value per column is allowed", None, None, cx.ast.get(tmp7).location).into());
+                    return Err(cx.error(gram_y::L14210, ERRCODE_SYNTAX_ERROR, "only one PATH value per column is allowed", None, None, cx.ast.get(tmp7).location).into());
                 }
                 let tmp8 = nn(defel)?;
                 cx.ast.get_mut(fc).colexpr = cx.ast.get(tmp8).arg;
@@ -768,20 +766,18 @@ pub(crate) fn xmltable_column_el_1936(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
                 let tmp9 = nn(defel)?;
                 if strcmp(cx, CStr::Heap(cx.ast.get(tmp9).defname), CStr::Lit("__pg__is_not_null"))? == 0 {
                     if nullability_seen {
-                        // gram.y L14489
                         let tmp10 = format!("conflicting or redundant NULL / NOT NULL declarations for column \"{}\"", cx.percent_s(cx.ast.get(fc).colname));
                         let tmp11 = nn(defel)?;
-                        return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp10, None, None, cx.ast.get(tmp11).location).into());
+                        return Err(cx.error(gram_y::L14219, ERRCODE_SYNTAX_ERROR, tmp10, None, None, cx.ast.get(tmp11).location).into());
                     }
                     let tmp12 = nn(defel)?;
                     cx.ast.get_mut(fc).is_not_null = bool_val(cx, cx.ast.get(tmp12).arg);
                     nullability_seen = true;
                 } else {
-                    // gram.y L14498
                     let tmp13 = nn(defel)?;
                     let tmp14 = format!("unrecognized column option \"{}\"", cx.percent_s(cx.ast.get(tmp13).defname));
                     let tmp15 = nn(defel)?;
-                    return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp14, None, None, cx.ast.get(tmp15).location).into());
+                    return Err(cx.error(gram_y::L14228, ERRCODE_SYNTAX_ERROR, tmp14, None, None, cx.ast.get(tmp15).location).into());
                 }
             }
         }
@@ -849,9 +845,8 @@ pub(crate) fn xmltable_column_option_list_1939(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 #[inline(never)]
 pub(crate) fn xmltable_column_option_el_1940(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     if strcmp(cx, CStr::Heap(rhs.str(1)), CStr::Lit("__pg__is_not_null"))? == 0 {
-        // gram.y L14531
         let tmp1 = format!("option name \"{}\" cannot be used in XMLTABLE", cx.percent_s(rhs.str(1)));
-        return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp1, None, None, rhs.loc(1)).into());
+        return Err(cx.error(gram_y::L14261, ERRCODE_SYNTAX_ERROR, tmp1, None, None, rhs.loc(1)).into());
     }
     let yyval = Slot::defelt(Some(make_def_elem(cx, rhs.str(1), rhs.node(2), rhs.loc(1)).node()));
     Ok(yyval)

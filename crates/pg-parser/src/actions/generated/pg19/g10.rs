@@ -1135,8 +1135,7 @@ pub(crate) fn func_arg_with_default_1183(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 pub(crate) fn aggr_arg_1184(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cast::<FunctionParameter>(cx, rhs.fun_param(1))?;
     if !(((cx.ast.get(tmp1).mode == FunctionParameterMode::FuncParamDefault) || { let tmp2 = cast::<FunctionParameter>(cx, rhs.fun_param(1))?; (cx.ast.get(tmp2).mode == FunctionParameterMode::FuncParamIn) }) || { let tmp3 = cast::<FunctionParameter>(cx, rhs.fun_param(1))?; (cx.ast.get(tmp3).mode == FunctionParameterMode::FuncParamVariadic) }) {
-        // gram.y L8773
-        return Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "aggregates cannot have output arguments", None, None, rhs.loc(1)).into());
+        return Err(cx.error(gram_y::L8634, ERRCODE_FEATURE_NOT_SUPPORTED, "aggregates cannot have output arguments", None, None, rhs.loc(1)).into());
     }
     let yyval = Slot::fun_param(rhs.fun_param(1));
     Ok(yyval)

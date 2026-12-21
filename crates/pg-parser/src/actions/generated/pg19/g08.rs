@@ -226,8 +226,7 @@ pub(crate) fn alter_enum_stmt_906(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     }
 #[inline(never)]
 pub(crate) fn alter_enum_stmt_907(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    // gram.y L6756
-    Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "dropping an enum value is not implemented", None, None, rhs.loc(4)).into())
+    Err(cx.error(gram_y::L6654, ERRCODE_FEATURE_NOT_SUPPORTED, "dropping an enum value is not implemented", None, None, rhs.loc(4)).into())
 }
 
 // ----------------------------------------------------------------------

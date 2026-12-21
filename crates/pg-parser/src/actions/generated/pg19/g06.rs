@@ -261,8 +261,7 @@ pub(crate) fn create_extension_opt_item_708(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //     }
 #[inline(never)]
 pub(crate) fn create_extension_opt_item_709(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    // gram.y L5343
-    Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "CREATE EXTENSION ... FROM is no longer supported", None, None, rhs.loc(1)).into())
+    Err(cx.error(gram_y::L5263, ERRCODE_FEATURE_NOT_SUPPORTED, "CREATE EXTENSION ... FROM is no longer supported", None, None, rhs.loc(1)).into())
 }
 
 // gram.y L5348: create_extension_opt_item: CASCADE
