@@ -35,12 +35,13 @@
 //! ## Timing (milestone M5)
 //!
 //! [`parse`] and [`lex`] copy every tree, token and message into Rust
-//! values, which would swamp the parser's own time. [`bench`] instead runs
-//! `raw_parser` or a scanner over a whole [`BenchBatch`] inside C, between
-//! two readings of `CLOCK_MONOTONIC`, and keeps nothing: each statement
-//! runs in a memory context that is reset after it, as a backend resets
-//! `MessageContext` once per query. [`on_oracle_thread`] lets a benchmark
-//! time Rust code on the same thread (`pg-difftest bench`).
+//! values, which would swamp the parser's own time.
+//! [`bench`](fn@bench) instead runs `raw_parser` or a scanner over a whole
+//! [`BenchBatch`] inside C, between two readings of `CLOCK_MONOTONIC`,
+//! and keeps nothing: each statement runs in a memory context that is
+//! reset after it, as a backend resets `MessageContext` once per query.
+//! [`on_oracle_thread`] lets a benchmark time Rust code on the same thread
+//! (`pg-difftest bench`).
 //!
 //! ## One thread, a known stack, and subprocesses (decision D22)
 //!
@@ -69,7 +70,7 @@
 //! | `scripts/build-pg.sh`, `build.rs`, `csrc/` | M1 | done |
 //! | `scripts/install-pg.sh`: the same build, installed for `pg-difftest server-check` | M4 | done |
 //! | [`parse`], [`lex`], [`recognize`], [`pin`], [`max_stack_depth_kb`] | M1 | done |
-//! | [`bench`] (`raw_parser`, `core_yylex` and `base_yylex` timed inside C), [`on_oracle_thread`] | M5 | done; `pg-difftest bench` uses them (`tests/bench.rs`) |
+//! | [`bench`](fn@bench) (`raw_parser`, `core_yylex` and `base_yylex` timed inside C), [`on_oracle_thread`] | M5 | done; `pg-difftest bench` uses them (`tests/bench.rs`) |
 //! | `tests/` | M1 | done: soft errors; the thread and stack contract (`contract.rs`); depth limits (`depth.rs`); messages and their order (`messages.rs`); both scanner entry points and the scanner behaviours that `pg-lexer`'s golden files now hold, notices and settings included (`lex.rs`) |
 //!
 //! `pg-difftest golden` checks the golden files of `pg-lexer` and
@@ -252,9 +253,9 @@ pub fn recognize(sql: &str, gucs: Gucs) -> Result<(), Message> {
     no_oracle(sql, (), gucs)
 }
 
-/// What [`bench`] times, per statement of a [`BenchBatch`]. Each statement
-/// runs in a memory context that lives for the whole loop and is reset
-/// after it, as a backend resets `MessageContext` once per query
+/// What [`bench`](fn@bench) times, per statement of a [`BenchBatch`].
+/// Each statement runs in a memory context that lives for the whole loop
+/// and is reset after it, as a backend resets `MessageContext` once per query
 /// (postgres.c L4356-L4362 and L4544-L4547 at the pin, not vendored); the
 /// resets are part of the time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,9 +279,9 @@ pub enum BenchTarget {
     Recognize,
 }
 
-/// Statements prepared for [`bench`]: copied once, before any timing, into
-/// one buffer of NUL-terminated texts, each with its scanner settings.
-/// Cloning shares the buffer.
+/// Statements prepared for [`bench`](fn@bench): copied once, before any
+/// timing, into one buffer of NUL-terminated texts, each with its scanner
+/// settings. Cloning shares the buffer.
 #[derive(Clone, Debug, Default)]
 pub struct BenchBatch {
     data: std::sync::Arc<BatchData>,
@@ -320,7 +321,7 @@ impl BenchBatch {
     }
 }
 
-/// One loop of [`bench`] over a whole batch.
+/// One loop of [`bench`](fn@bench) over a whole batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BenchRun {
     /// `CLOCK_MONOTONIC`, the clock of [`std::time::Instant`], read in C
@@ -335,7 +336,7 @@ pub struct BenchRun {
     pub checksum: u64,
 }
 
-/// The ERROR that ended a [`bench`] loop.
+/// The ERROR that ended a [`bench`](fn@bench) loop.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BenchError {
     /// The statement's index in the batch.
@@ -379,10 +380,10 @@ pub fn bench(batch: &BenchBatch, target: BenchTarget) -> Result<BenchRun, Box<Be
 }
 
 /// Runs `f` on the oracle thread and returns what it returns; a panic in
-/// `f` is raised again here. [`bench`] called inside `f` runs at once,
-/// without changing threads, so a benchmark that times Rust code inside `f`
-/// times both parsers on one thread, with the same caches and the same CPU
-/// whenever the scheduler leaves the thread where it is.
+/// `f` is raised again here. [`bench`](fn@bench) called inside `f` runs at
+/// once, without changing threads, so a benchmark that times Rust code
+/// inside `f` times both parsers on one thread, with the same caches and
+/// the same CPU whenever the scheduler leaves the thread where it is.
 pub fn on_oracle_thread<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) -> R {
     #[cfg(feature = "oracle")]
     {
