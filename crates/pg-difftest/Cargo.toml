@@ -17,6 +17,9 @@ oracle = ["pg-oracle/oracle"]
 # pg-parser's counters, for `coverage`, which also asks the oracle for the
 # message of each error site it hits.
 coverage = ["pg-parser/coverage", "oracle"]
+# `bench` counts allocations instead of timing: alloc-count's counting
+# allocator becomes the binary's global allocator (decision D?).
+count-allocations = ["dep:alloc-count", "oracle"]
 
 [dependencies]
 pg-grammar-tables = { workspace = true }
@@ -26,6 +29,7 @@ pg-parser = { workspace = true }
 pg-node-text = { workspace = true }
 pg-oracle = { workspace = true }
 pg-psql-split = { workspace = true }
+alloc-count = { workspace = true, optional = true }
 # No serde: src/json.rs reads and writes the JSON-lines files, and
 # src/hash.rs computes SHA-1 and SHA-256 (decisions D10, D17).
 

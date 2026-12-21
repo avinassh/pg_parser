@@ -17,6 +17,7 @@ dependencies = [
 name = "pg-difftest"
 version = "0.0.0"
 dependencies = [
+ "alloc-count",
  "pg-ast",
  "pg-grammar-tables",
  "pg-lexer",
