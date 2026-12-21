@@ -525,8 +525,9 @@ fn a_notice_stops_at_2_30_minus_3_bytes_and_its_error_ends_the_parse() {
 /// 63 bytes, the longest an identifier keeps, the message is 1 GiB: at
 /// 2^30 - 2 bytes it is too long for `enlargeStringInfo`, at 2^30 - 1 for
 /// `pvsnprintf` (1 GiB, 7 GiB for the oracle). The statement whose
-/// message is 2^30 - 3 bytes would take the oracle about 10 GiB, and is
-/// left out; scan.l's and scansup.c's texts show that length built.
+/// message is 2^30 - 3 bytes is left out, UNVERIFIED: the oracle would
+/// need about 10 GiB for it (an estimate). scan.l's and scansup.c's texts
+/// show that length built, by the same code of elog.c.
 #[test]
 #[ignore = "by hand: 1 GiB statements, about 8 GiB each; see the module docs"]
 fn a_qualified_name_too_long_to_name_fails_in_its_place() {
