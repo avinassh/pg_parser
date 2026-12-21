@@ -135,6 +135,30 @@ PostgreSQL 18 only: the lexer, filter, driver and actions are code both
 majors share but for a few gated lines, which `lexcheck` and `check`
 cover in both.
 
+Then each target ran for an hour, built for PostgreSQL 19 (2026-12-21):
+nightly Rust, AddressSanitizer, the SQL dictionary, one CPU of a 4-CPU
+machine that other work shared. Each started from the corpora of
+PostgreSQL 18's long runs, so the inputs that reached deep into 18's
+code were tried on 19's first:
+
+| Target | Inputs it started from | Runs | Found |
+|---|---|---|---|
+| `lex` | 14,961 (`lex`'s corpus) | 20,978,415 | nothing |
+| `parse` | 33,502 (`parse`'s corpus) | 4,062,787 | nothing |
+| `diff` | 44,494 (`diff`'s and `parse`'s corpora, and what the 19 `parse` run added) | 4,936,723 | no difference; no input not comparable |
+
+The first `diff` run found a bug in the target. It took the scanner
+settings from the input's first byte, as in an 18 build, and 19's
+oracle aborts when it is given `standard_conforming_strings = off` or
+`escape_string_warning = off`, settings 19 does not have (D70). About
+three inputs in four were then not comparable, and each started a new
+worker. In a 19 build the target now leaves both settings at their
+defaults, which is also how the lexer of a 19 build reads them
+(`settings` in `fuzz/fuzz_targets/diff.rs`); the hour above ran after
+that change. The `lex` and `parse` targets send the same settings to
+the port alone, which ignores the two in a 19 build, so they needed no
+change.
+
 ## 6. Odd things met on the way
 
 - The exprLocation crash above.
