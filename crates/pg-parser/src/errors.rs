@@ -52,7 +52,7 @@
 //! return a plain [`PgError`], and `.into()` or `?` boxes it.
 
 use pg_ast::{ListTooLong, Loc};
-use pg_lexer::diag::{errposition, scanner_yyerror};
+use pg_lexer::diag::{errposition, evaluate_message, scanner_yyerror};
 use pg_lexer::site::{gram_y, mcxt_c};
 use pg_lexer::{Notice, PgError, Severity, Site, SqlState, Token};
 
@@ -143,6 +143,15 @@ pub fn list_too_long(e: ListTooLong) -> Box<PgError> {
 /// this one, as elog.c reports it ([`pg_lexer::diag::errposition`]).
 /// Locations from `@n` and from nodes are token starts, so that cannot
 /// happen from SQL.
+///
+/// Before that, `errmsg`, `errdetail` and `errhint` build their texts, and
+/// one too long for elog.c gives its error in place of this one, without
+/// a cursor ([`evaluate_message`], decision D?). Of gram.y's texts, only
+/// "improper qualified name (too many dotted names): %s" can be that long:
+/// `NameListToString` of a name of 2^24 parts, from an input of about
+/// 1 GiB. The oracle gives both errors for it (`tests/limits.rs`); that it
+/// builds the text at 2^30 - 3 bytes would take the oracle about 10 GiB
+/// to show, and is shown for scan.l's and scansup.c's texts instead.
 pub fn action_error(
     site: Site,
     source: &str,
@@ -153,8 +162,11 @@ pub fn action_error(
     location: Loc,
 ) -> PgError {
     // C evaluates errmsg before parser_errposition, and an error raised by
-    // the latter replaces the one being built.
+    // either replaces the one being built.
     let message = message.into();
+    if let Err(too_long) = evaluate_texts(&message, detail, hint) {
+        return too_long;
+    }
     match errposition(source, location.0) {
         Ok(position) => PgError {
             sqlstate,
@@ -170,8 +182,9 @@ pub fn action_error(
 
 /// `ereport(WARNING or NOTICE, (errcode(sqlstate), errmsg(message),
 /// errdetail(detail), errhint(hint), parser_errposition(location)))`: the
-/// message a client would receive, or the error that replaces it when
-/// `parser_errposition` itself fails (see [`action_error`]).
+/// message a client would receive, or the error that replaces it when a
+/// text is too long to build or `parser_errposition` itself fails (see
+/// [`action_error`]). That error ends the parse.
 #[allow(clippy::too_many_arguments)]
 pub fn action_notice(
     site: Site,
@@ -184,6 +197,7 @@ pub fn action_notice(
     location: Loc,
 ) -> Result<Notice, PgError> {
     let message = message.into();
+    evaluate_texts(&message, detail, hint)?;
     let position = errposition(source, location.0)?;
     Ok(Notice {
         severity,
@@ -194,6 +208,15 @@ pub fn action_notice(
         position,
         site,
     })
+}
+
+/// `errmsg`, `errdetail` and `errhint`, in the order gram.y's calls name
+/// them: the error of the first text too long for elog.c to build
+/// ([`evaluate_message`]).
+fn evaluate_texts(message: &str, detail: Option<&str>, hint: Option<&str>) -> Result<(), PgError> {
+    evaluate_message(message.len())?;
+    detail.map_or(Ok(()), |d| evaluate_message(d.len()))?;
+    hint.map_or(Ok(()), |h| evaluate_message(h.len()))
 }
 
 /// `parser_yyerror(msg)` from an action or a helper (gram.y L150:

@@ -45,11 +45,11 @@
 //! * **M3** actions and the tree, class by class (L2/L3) (done).
 //! * **M4** errors and notices (L1): `pg-difftest check` fails on an L1
 //!   difference and finds none, and `pg-difftest coverage` hits every
-//!   error site of gram.y, scan.l and parser.c that SQL can reach. Lists
-//!   stop at 2^26 cells as PostgreSQL's do (decision D?;
-//!   `tests/limits.rs` checks it against the oracle, by hand). Left:
-//!   messages too long for elog.c to format (a TODO in pg-lexer's
-//!   `diag.rs`, UNVERIFIED), which need inputs of more than 100 MB.
+//!   error site of gram.y, scan.l and parser.c that SQL can reach. Two
+//!   allocation limits that only inputs of more than 100 MB reach fail as
+//!   PostgreSQL's do: 2^26 cells per list, and texts too long for elog.c
+//!   to build (decisions D?); `tests/limits.rs` checks both against the
+//!   oracle, by hand (done).
 //! * **M5** performance: no slower than `raw_parser` (done).
 //! * **M6** turso integration: the view and what turso reads besides the
 //!   tree are done, and turso's port is written behind its `pg_parser`
@@ -69,7 +69,7 @@
 //! | Runtime helpers ([`runtime`]: makefuncs, gram.y's epilogue, `exprLocation`, backend helpers) and the services of [`context::Cx`] | M3 | done; unit tests on hand-built trees, and `tests/runtime_oracle.rs` (feature `oracle`) checks every error reachable from SQL against PostgreSQL. `runtime::gram_private`'s slot packing is the actions' |
 //! | Actions ([`actions`]), [`Parser::parse`] and [`parse`] | M3 | done: `cargo xtask gen-actions` translates 2,273 of the 2,279 actions, and `actions/hand/` ports 6 (`tests/action_hashes.rs` ties each to its C). `tests/parse_oracle.rs` (feature `oracle`) finds no difference from PostgreSQL at L0-L3 or in the notices on 52,050 inputs: the golden inputs, the regression scripts and chosen statements. `pg-difftest check` finds none either, class by class, on the regression corpus and the statements derived from the automaton |
 //! | Coverage counters ([`coverage`]) | M3, M4 | done: reductions per rule, and each keyword reduced to its category with the rule that then uses the category ([`coverage::keyword_pairs`]); `pg-difftest coverage` fails when a rule, an error site or a keyword pair it covered before is not (the sites need no counter: each error and notice names its own) |
-//! | The list limit: the list functions fail past 2^26 cells ([`errors::list_too_long`]; actions call them through [`context::Cx`], `cx.lappend(..)?`) (decision D?) | M4 | done, unit-tested; `tests/limits.rs` holds each limit's statements on both sides with the oracle's outcomes, run by hand (134 to 671 MB each) |
+//! | Allocation limits: the list functions fail past 2^26 cells ([`errors::list_too_long`]; actions call them through [`context::Cx`], `cx.lappend(..)?`), and a text of an action too long for elog.c to build gives elog.c's error ([`errors::action_error`]) (decisions D?) | M4 | done, unit-tested; `tests/limits.rs` holds each limit's statements on both sides with the oracle's outcomes, run by hand (134 MB to 1 GiB each) |
 //! | [`ParseOutput::stmt_spans`], [`ParseOutput::max_depth`] | M3 | done, unit-tested on hand-built trees |
 //! | [`ParseOutput::statements`] ([`Statements`]) and each statement's text (`View<RawStmt>::text` in [`pg_ast::view`]): the statements as views, for turso | M6 | done; unit-tested, and `tests/turso_scan.rs` and `tests/turso_compat.rs` read turso's statement lists through it |
 //! | Speed against `raw_parser` | M5 | done: in one process, over the regression corpus, a reused [`Parser`] takes 0.85-0.93 of `raw_parser`'s time and [`parse`] (a new parser per statement) 1.07-1.21 (`pg-difftest bench`, ten runs on a shared machine); a [`Parser`] keeps its stacks and its [`context::Cx`] from one statement to the next |
