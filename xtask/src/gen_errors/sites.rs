@@ -40,7 +40,7 @@ pub struct Source {
 /// failures, for input over 1 GB (decision D25), a full string heap
 /// (D33) and a list of 2^26 cells; `pvsnprintf` and `enlargeStringInfo`,
 /// whose errors replace a message, detail or hint too long for elog.c to
-/// build (decision D?); and `defGetInt32` and `NameListToString`, which
+/// build (decision D80); and `defGetInt32` and `NameListToString`, which
 /// actions call and whose errors SQL cannot reach.
 pub const SOURCES: &[Source] = &[
     Source {

@@ -1776,7 +1776,7 @@ impl<'a, 'm> Fx<'a, 'm> {
                 let x = self.expr(x)?;
                 let x = self.elem(x)?;
                 let x = self.guard_all(x);
-                // list.c fails past 2^26 cells (decision D?).
+                // list.c fails past 2^26 cells (decision D79).
                 let code = format!("cx.lappend({l}, {x})?");
                 Ok(self.result(code, Ty::List, top))
             }

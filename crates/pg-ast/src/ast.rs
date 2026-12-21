@@ -218,7 +218,7 @@ impl Ast {
     ///
     /// It fails as `copyObject` does where a list is too long to copy:
     /// `list_copy_deep` makes each copy with `new_list`, which stops at
-    /// 2^26 - 3 cells ([`crate::MAX_NEW_LIST_LEN`], decision D?). The nodes
+    /// 2^26 - 3 cells ([`crate::MAX_NEW_LIST_LEN`], decision D79). The nodes
     /// copied before then stay in the arena, unreachable.
     pub fn copy_subtree(&mut self, id: NodeId) -> Result<NodeId, ListTooLong> {
         crate::walk::copy(self, id)

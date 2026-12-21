@@ -45,7 +45,7 @@
 //! * [`ListPool::items`] is a plain slice, with no compaction pass;
 //! * `lappend` is amortised O(1); `lcons` is O(n), like C's `memmove`.
 //!
-//! ## 2^26 cells (decision D?)
+//! ## 2^26 cells (decision D79)
 //!
 //! The functions that grow or copy a list fail where list.c's
 //! allocations do, near 2^26 cells, with [`ListTooLong`]: [`ListPool`]
@@ -141,7 +141,7 @@ struct Header {
 
 /// Storage for every list of one [`crate::Ast`].
 ///
-/// # 2^26 cells (decision D?)
+/// # 2^26 cells (decision D79)
 ///
 /// list.c keeps a list's cells in one array and asks mcxt.c for the whole
 /// array at once, and mcxt.c refuses a request over `MaxAllocSize`

@@ -11,7 +11,7 @@
 //! literals or computes ([`Cx::const_str`], [`Cx::push_str`],
 //! [`Cx::push_fmt`]; decision D33), and the list functions that can fail
 //! ([`Cx::lappend`], [`Cx::lcons`], [`Cx::list_concat`],
-//! [`Cx::list_copy_tail`], [`Cx::copy_object`]; decision D?).
+//! [`Cx::list_copy_tail`], [`Cx::copy_object`]; decision D79).
 
 use pg_ast::{ArenaRoom, Ast, ListId, Loc, NodeId, StrId};
 use pg_lexer::{Notice, PgError, PgResult, Severity, Sink, Site, SqlState, Token};
@@ -238,7 +238,7 @@ impl Cx {
 
     /// `lappend(list, x)` (list.c L339-L351): [`pg_ast::ListPool::lappend`],
     /// with list.c's error where the list already has 2^26 cells
-    /// ([`crate::errors::list_too_long`], decision D?).
+    /// ([`crate::errors::list_too_long`], decision D79).
     pub fn lappend(&mut self, list: ListId, item: Option<NodeId>) -> PgResult<ListId> {
         self.ast
             .lists_mut()

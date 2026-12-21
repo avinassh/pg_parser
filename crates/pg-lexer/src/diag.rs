@@ -215,7 +215,7 @@ pub fn literal_too_long() -> PgError {
 /// text, as far as the text's length goes: `Ok` when a text of `len`
 /// bytes (C's bytes, without the NUL) can be built, else the error
 /// PostgreSQL raises while building it, which takes the place of the
-/// report (decision D?).
+/// report (decision D80).
 ///
 /// The text is formatted into a `StringInfo` of 1024 bytes
 /// (`initStringInfo`, stringinfo.c L97-L100) by `appendStringInfoVA`
@@ -360,7 +360,7 @@ impl Notice {
 /// message too long for elog.c gives [`evaluate_message`]'s error instead,
 /// without a cursor: one whose "at or near" text is close to 1 GiB, such
 /// as an unterminated comment that runs to the end of a 1 GiB input. The
-/// length is C's, which counts the input's bytes (decision D?).
+/// length is C's, which counts the input's bytes (decision D80).
 pub fn scanner_yyerror(
     site: Site,
     source: &str,
