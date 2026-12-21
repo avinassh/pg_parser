@@ -132,6 +132,12 @@ list_concat onto NIL 3.50, copyObject 7.25 (its `copy_subtree` keeps a
 step per list element on its work list, beside the statement's and the
 copy's 2^27 nodes), at or near 3.00, NOTICE 4.00, qualified name 4.75.
 
+turso's port (D76) moved to `21d3006`, the last commit of this change on
+main. Four calls of its translator needed the new list API: a
+`list_copy`, an `lappend` and two `new_list`s. Each maps `ListTooLong`
+to mcxt.c's error, and turso's suites pass as before (`turso_port.md`,
+section 2).
+
 ## 4. What is left
 
 - Nothing of M4. The qualified-name text's passing side (2^30 - 3 bytes)
@@ -139,8 +145,6 @@ copy's 2^27 nodes), at or near 3.00, NOTICE 4.00, qualified name 4.75.
   10 GiB.
 - `server-check` was not run on the 134 MB to 1 GiB statements; the
   oracle is the evidence for them, as for D25's and D67's limits.
-- turso's port, when it moves past `af50007`, adapts to pg-ast's list API
-  (D79, UNVERIFIED which calls).
 - The change costs a reused parser 1-3% (section 2); if that matters,
   the filter's share (from the message limit in `truncate_identifier`'s
   and `identifier_value`'s paths) is the first place to look.

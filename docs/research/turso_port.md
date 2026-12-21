@@ -99,6 +99,18 @@ tests and clippy ran again, on and off, the last time on the final
 commits of both repositories, with the same results, and clippy checked
 the dependent crates.
 
+The series then moved to this repository's `21d3006`, where M4's
+allocation limits landed (decisions D79-D81). pg-ast's list operations
+there return `Result`, and four calls of the translator, in the two
+functions that build lists of their own, needed it: a `list_copy`, an
+`lappend` and two `new_list`s, which replace `list_make` of a slice.
+Each maps `pg_ast::ListTooLong` to mcxt.c's error, XX000 "invalid
+memory alloc request size 1073741824", as the parse gives it; the
+change is folded into the commit that builds trees in a copy of the
+arena. With the feature on, every suite in the table ran again on the
+moved series, with the counts of the "On" column, and the parser
+crate's clippy passed off, on and with `--all-features`.
+
 Not run: the jobs that need a PostgreSQL server or Docker
 (`run-postgres`, the pg_dump fuzzer, the SQLSTATE and identifier
 differential fuzzers, the differential fuzzer in PostgreSQL mode), and
@@ -357,9 +369,8 @@ about the same on both paths.
   with this parser by default. Until it removes pg_query, a change to
   code that reads trees is made in both copies.
 - **The dependency.** turso names the four crates as git dependencies
-  on this repository at `af50007`, the commit its suites ran against
-  (`cargo test -p turso_pg_parser` passes the same 359 tests built from
-  it); a release needs published versions.
+  on this repository at `21d3006`, the commit its suites last ran
+  against (section 2); a release needs published versions.
 - **CI.** `--all-features` builds and tests the new path in turso's
   nextest and clippy jobs, while the conformance jobs, without
   `FEATURES`, test pg_query's. To test both in each, turso would add
