@@ -30,9 +30,9 @@
 //! `oracle`.
 //!
 //! Without flags it parses its default inputs, the golden inputs,
-//! `inputs/recognizer.txt`, every keyword in every position of its
-//! category, the regression corpus and the statements derived from the
-//! automaton for every rule ([`DEFAULT_SETS`]), and
+//! `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
+//! position of its category, the regression corpus and the statements
+//! derived from the automaton for every rule ([`DEFAULT_SETS`]), and
 //! compares the rules reduced, the sites hit and the keyword pairs seen
 //! with `baselines/coverage.txt`. That file lists the rules of gram.y that the
 //! default inputs do not reduce, one `not_reduced` line each, in gram.y's

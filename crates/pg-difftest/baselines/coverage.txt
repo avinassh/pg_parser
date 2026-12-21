@@ -15,8 +15,7 @@ rules	3434
 reduced	3433
 not_reduced	stmt: CreateAssertionStmt
 sites	141
-hit	129
-site_not_hit	gram.y L17582	PLpgSQL_Expr: WITH TIES cannot be specified without ORDER BY clause
+hit	130
 site_not_hit	gram.y L19434	SplitColQualList: unexpected node type %d
 site_not_hit	gram.y L19479	processCASbits: %s constraints cannot be marked DEFERRABLE
 site_not_hit	scan.l L59	fprintf_to_ereport: %s

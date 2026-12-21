@@ -30,10 +30,10 @@
 //! ([`compare`]); a panic in our parser is a failure of its own, and the
 //! run goes on ([`ours`]).
 //! Without flags it runs every input set ([`inputs`]): the golden inputs,
-//! `inputs/recognizer.txt`, every keyword in every position of its
-//! category, the depth inputs, the regression corpus, the three sets of
-//! statements derived from the automaton and the corpus statements with a
-//! keyword swapped.
+//! `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
+//! position of its category, the depth inputs, the regression corpus, the
+//! three sets of statements derived from the automaton and the corpus
+//! statements with a keyword swapped.
 //!
 //! `--level` names the levels at which a difference fails the run. The
 //! default is every level: L0, L2, L3 and the notices, M3's gate, and L1,
@@ -127,7 +127,8 @@
 //!   chosen for the grammar's corners: the filter's lookahead tokens,
 //!   precedence and associativity, keywords as names, errors at many
 //!   positions, lexer errors, and the error sites and rules that no
-//!   other input of `coverage` reaches;
+//!   other input of `coverage` reaches; then `inputs/modes.txt`,
+//!   statements in `raw_parser`'s other parse modes;
 //! * `--depth`: for each of eleven kinds of nesting, the depth at which
 //!   Bison's stack is exhausted, found with the oracle, and the depths
 //!   just below and above it and at 10,000; then a 1,000,000-term `+`
