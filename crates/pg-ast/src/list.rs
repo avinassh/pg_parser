@@ -166,7 +166,8 @@ impl ListPool {
     // parses, and this pool accepts both. `new_list` (L91-L145, for
     // `list_copy` and `list_concat` onto NIL) fails from 2^26 - 2 cells
     // (UNVERIFIED). Porting it means these functions return `PgResult`
-    // and the action translator and the hand ports pass the error on.
+    // and the action translator and the hand ports pass the error on
+    // (decision D67).
     /// `lappend(list, x)`: `NIL` makes a new list; otherwise append in place
     /// and return the same id. `x` may be NULL (`None`).
     pub fn lappend(&mut self, list: ListId, item: Option<NodeId>) -> ListId {

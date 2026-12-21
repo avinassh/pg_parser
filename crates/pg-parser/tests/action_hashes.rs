@@ -187,7 +187,7 @@ fn every_action_is_translated_or_ported() {
 /// (`gram_y::L<line>`, generated or hand-written), and each of the
 /// epilogue's by `runtime/`. The constants exist only for lines with such
 /// a call, so the compiler has already checked each name; this checks
-/// that none is missing, for the coverage gate.
+/// that none is missing, for the coverage gate (decision D65).
 #[test]
 fn every_gram_y_error_site_is_named_where_it_is_ported() {
     let gram_path = crate_dir().join("../../vendor/postgres/pg18/src/backend/parser/gram.y");

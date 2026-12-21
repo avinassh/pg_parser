@@ -20,7 +20,7 @@ use crate::pool::{Oracle, Pool};
 /// The levels at which a difference fails the run unless `--level` says
 /// otherwise: every one. L0, L2, L3 and the notices were M3's gate; L1,
 /// the errors when both reject, joined them in M4, once `check` found no
-/// difference there.
+/// difference there (decision D62).
 const FAILING: [bool; 5] = [true; 5];
 
 /// How many differences the report prints unless `--limit` says otherwise.

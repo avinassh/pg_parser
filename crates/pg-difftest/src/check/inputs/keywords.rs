@@ -5,7 +5,7 @@
 //! that uses the category (`ColId: unreserved_keyword`). Each rule that
 //! uses a category has a statement that puts a word where that rule
 //! reduces it, and the set has that statement once for each keyword of
-//! the category:
+//! the category (decision D66):
 //!
 //! ```text
 //! ColId: unreserved_keyword, ABORT_P   ->  SELECT 1 FROM t AS abort
