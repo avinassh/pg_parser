@@ -89,7 +89,8 @@
 //!
 //! * `--golden`: every input of the golden files of pg-lexer, pg-parser
 //!   and pg-node-text, with the settings their `INPUT` lines name;
-//! * `--inputs`: `crates/pg-difftest/inputs/recognizer.txt`;
+//! * `--inputs`: `crates/pg-difftest/inputs/recognizer.txt` (not
+//!   `inputs/modes.txt`, whose parse modes a Parse message cannot ask for);
 //! * `--keywords`: every keyword in every position of its category;
 //! * `--depth`: for eleven kinds of nesting, the depths around the one
 //!   where Bison's stack runs out ("memory exhausted"), found with the

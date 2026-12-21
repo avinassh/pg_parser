@@ -9,7 +9,8 @@
 # gives it at run time, and Parser::recognize, fed the oracle's own
 # tokens, must give the same; `check` compares Parser::parse with
 # raw_parser on them. The format is that of the golden files' INPUT lines
-# (crates/pg-lexer/tests/golden/README.md), settings included.
+# (crates/pg-lexer/tests/golden/README.md), settings included. Inputs in
+# raw_parser's other parse modes are in modes.txt.
 
 # The filter's lookahead (parser.c base_yylex): NOT, NULLS, WITH, WITHOUT,
 # FORMAT, and UESCAPE after U& literals

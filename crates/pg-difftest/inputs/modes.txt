@@ -1,0 +1,39 @@
+# Inputs in raw_parser's other parse modes, for `pg-difftest check` and
+# `coverage`, which read them as part of set `inputs`, after
+# recognizer.txt (crates/pg-difftest/src/check/inputs.rs). raw_parser
+# hands gram.y the mode's token before the first token of the input
+# (parser.c L53-L70), and parse_toplevel reads the rest as a type name, a
+# PL/pgSQL expression or a PL/pgSQL assignment (gram.y L914-L952).
+# `recognizer-check` and `server-check` do not read this file: the
+# oracle's recognizer and a server's Parse message take the default mode
+# only.
+#
+# Each line is a mode, named as the sentences name it (`type_name`,
+# `plpgsql_expr`, `plpgsql_assign1`, `plpgsql_assign2`,
+# `plpgsql_assign3`), a space, and then what follows `INPUT ` on a line
+# of recognizer.txt: the quoted input and its settings. They carry no
+# expected result: the oracle gives it at run time.
+
+# MODE_TYPE_NAME Typename
+type_name "int"
+type_name "double precision[]"
+type_name "setof pg_catalog.varchar(10)[3]"
+type_name "timestamp(3) with time zone"
+type_name "interval day to second(2)"
+type_name "int 1"
+
+# MODE_PLPGSQL_EXPR PLpgSQL_Expr: what may follow SELECT, from
+# nothing at all to every clause; WITH TIES without ORDER BY fails in
+# PLpgSQL_Expr's own action (gram.y L17582)
+plpgsql_expr ""
+plpgsql_expr "a + 1"
+plpgsql_expr "DISTINCT a, b FROM t WHERE a > 0 GROUP BY a, b HAVING count(*) > 1 ORDER BY b LIMIT 1 OFFSET 2 FOR UPDATE"
+plpgsql_expr "a FROM t ORDER BY a FETCH FIRST 1 ROW WITH TIES"
+plpgsql_expr "a FROM t FETCH FIRST 1 ROW WITH TIES"
+
+# MODE_PLPGSQL_ASSIGNn PLAssignStmt, with n names in the target
+plpgsql_assign1 "a := 1"
+plpgsql_assign1 "a[1] = b FROM t WHERE c"
+plpgsql_assign2 "r.f := 2"
+plpgsql_assign3 "r.f.g := 3"
+plpgsql_assign1 "a.*.b := 1"

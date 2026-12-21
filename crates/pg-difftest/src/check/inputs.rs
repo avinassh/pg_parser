@@ -3,7 +3,7 @@
 //! | Set | Flag | Statements |
 //! |---|---|---|
 //! | `golden` | `--golden` | the inputs of the golden files of `pg-lexer`, `pg-parser` and `pg-node-text`, with the settings their `INPUT` lines name |
-//! | `inputs` | `--inputs` | `crates/pg-difftest/inputs/recognizer.txt` |
+//! | `inputs` | `--inputs` | `crates/pg-difftest/inputs/recognizer.txt`, then `inputs/modes.txt`, statements in `raw_parser`'s other parse modes ([`mode_inputs`]) |
 //! | `keywords` | `--keywords` | every keyword in every position of its category: a statement per keyword pair that `coverage` counts ([`keywords`]) |
 //! | `depth` | `--depth` | `recognizer-check`'s depth inputs (the stack limit of eleven kinds of nesting, found with the oracle, and a 1,000,000-term `+` chain), then the statement on which the oracle crashes in `exprLocation` (`known-differences.tsv`) |
 //! | `corpus` | `--corpus`, `--corpus-file FILE` | the regression corpus, each statement under the settings psql sent it with |
@@ -12,7 +12,7 @@
 //! | `sentences-mutations` | `--sentences mutations` | statements of the regression corpus with one keyword swapped for another (`sentences --set mutations`, with its default seed and count), under the default settings |
 //!
 //! `--sentences all` names the four sets of sentences. Every statement but
-//! the sentences is parsed in the default mode.
+//! the sentences and `inputs/modes.txt`'s is parsed in the default mode.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -164,10 +164,15 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
         node_text_items(&mut items)?;
         lap("golden", &mut times);
     }
+    let mut moded = Vec::new();
     if selection.inputs {
         input_items(&mut items)?;
+        moded = mode_inputs()?;
         lap("inputs", &mut times);
     }
+    // modes.txt's inputs go right after recognizer.txt's, so that set
+    // `inputs` stays one run of the list.
+    let after_inputs = items.len();
     if selection.keywords {
         keywords::items(&mut items)?;
         lap("keywords", &mut times);
@@ -204,16 +209,21 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
         }
         lap("scripts", &mut times);
     }
+    let in_default_mode = |item: Item| Input {
+        set: item.set,
+        label: item.label,
+        sql: item.sql,
+        gucs: item.gucs,
+        mode: Mode::Default,
+    };
+    let mut items = items.into_iter();
     let mut list: Vec<Input> = items
-        .into_iter()
-        .map(|item| Input {
-            set: item.set,
-            label: item.label,
-            sql: item.sql,
-            gucs: item.gucs,
-            mode: Mode::Default,
-        })
+        .by_ref()
+        .take(after_inputs)
+        .map(in_default_mode)
         .collect();
+    list.extend(moded);
+    list.extend(items.map(in_default_mode));
     for set in SENTENCES {
         if !selection.sentences.contains(&set) {
             continue;
@@ -266,6 +276,56 @@ fn node_text_items(items: &mut Vec<Item>) -> Result<(), String> {
     Ok(())
 }
 
+/// The statements of set `inputs` in `raw_parser`'s other parse modes,
+/// relative to the workspace root.
+const MODES: &str = "crates/pg-difftest/inputs/modes.txt";
+
+/// [`MODES`]: statements in the parse modes other than the default, which
+/// the INPUT lines of `recognizer.txt` cannot name. Each line names the
+/// mode as the sentences do ([`Mode::name`]), then holds what follows
+/// `INPUT ` in `recognizer.txt`: the quoted input and its settings.
+///
+/// ```text
+/// plpgsql_expr "a FROM t FETCH FIRST 1 ROW WITH TIES"
+/// type_name "varchar(10)[]" standard_conforming_strings=off
+/// ```
+fn mode_inputs() -> Result<Vec<Input>, String> {
+    let path = paths::workspace_root()?.join(MODES);
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut inputs = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        let (mode, sql, gucs) =
+            mode_line(line).map_err(|e| format!("{}:{}: {e}", path.display(), n + 1))?;
+        inputs.push(Input {
+            set: "inputs",
+            label: format!("modes.txt:{}", n + 1),
+            sql,
+            gucs,
+            mode,
+        });
+    }
+    Ok(inputs)
+}
+
+/// One line of [`MODES`].
+fn mode_line(line: &str) -> Result<(Mode, String, Gucs), String> {
+    let (name, quoted) = line
+        .split_once(' ')
+        .ok_or("expected a parse mode, a space and the quoted input")?;
+    let mode = Mode::ALL
+        .into_iter()
+        .find(|mode| mode.name() == name)
+        .ok_or_else(|| format!("unknown parse mode {name:?}"))?;
+    if mode == Mode::Default {
+        return Err("an input in the default mode belongs in recognizer.txt".into());
+    }
+    let (sql, config) = pg_lexer::dump::read_input(quoted)?;
+    Ok((mode, sql, crate::golden::gucs(config)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -311,7 +371,18 @@ mod tests {
         let list = &inputs.list;
         assert!(list.iter().any(|i| i.label.starts_with("node_text.txt:")));
         assert!(list.iter().any(|i| i.set == "inputs"));
-        assert!(list.iter().all(|i| i.mode == Mode::Default));
+        // modes.txt's inputs come last, each in a mode other than the
+        // default.
+        let moded = list
+            .iter()
+            .position(|i| i.mode != Mode::Default)
+            .expect("modes.txt");
+        assert!(list[..moded].iter().all(|i| i.mode == Mode::Default));
+        assert!(
+            list[moded..]
+                .iter()
+                .all(|i| i.set == "inputs" && i.label.starts_with("modes.txt:"))
+        );
         // Read in SETS order, and timed per set.
         let first_inputs = list.iter().position(|i| i.set == "inputs");
         let last_golden = list.iter().rposition(|i| i.set == "golden");
@@ -319,6 +390,23 @@ mod tests {
         let sets: Vec<&str> = inputs.read.iter().map(|(set, _)| *set).collect();
         assert_eq!(sets, ["golden", "inputs"]);
         assert!(inputs.regress.is_none());
+    }
+
+    #[test]
+    fn a_mode_line_names_a_mode_then_the_input() {
+        let (mode, sql, gucs) =
+            mode_line("plpgsql_expr \"a FROM t FETCH FIRST 1 ROW WITH TIES\"").expect("a line");
+        assert_eq!(mode, Mode::PlpgsqlExpr);
+        assert_eq!(sql, "a FROM t FETCH FIRST 1 ROW WITH TIES");
+        assert_eq!(gucs, Gucs::default());
+        let (mode, sql, gucs) =
+            mode_line("type_name \"x\\\"y\" standard_conforming_strings=off").expect("settings");
+        assert_eq!((mode, sql.as_str()), (Mode::TypeName, "x\"y"));
+        assert!(!gucs.standard_conforming_strings);
+        assert!(mode_line("default \"SELECT 1\"").is_err());
+        assert!(mode_line("plpgsql \"a\"").is_err());
+        assert!(mode_line("type_name int").is_err());
+        assert!(mode_line("type_name").is_err());
     }
 
     #[test]
