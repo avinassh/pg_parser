@@ -84,9 +84,11 @@ working around it.
    per reduction returns `PgResult<T>`, which boxes the error so that the
    `Ok` path stays small (decision D26).
 7. **No `unsafe`.** The workspace sets `unsafe_code = "forbid"`. There are
-   two exceptions, both dev-only: the C FFI in `crates/pg-oracle/src/ffi.rs`,
-   and the counting allocator in `crates/alloc-count`, which only tests use
-   (decision D19).
+   two exceptions, neither in the parser's crates: the C FFI in
+   `crates/pg-oracle/src/ffi.rs`, and the counting allocator in
+   `crates/alloc-count` (decision D19). Only tests use the allocator, and
+   the `pg-difftest` binary built with its `count-allocations` feature, a
+   build that counts allocations and times nothing (decision D83).
 8. **Dependencies.** The skeleton has none, so it builds offline. To add one,
    declare it in `[workspace.dependencies]` in the root `Cargo.toml`, use it
    with `{ workspace = true }`, and add it to the table in decision D10. The
@@ -537,10 +539,16 @@ corpus that PostgreSQL accepts (54,775 for PostgreSQL 19), once both sides
 have agreed on every one (L0, L3). Each of 21 rounds runs every engine once,
 in an order rotated by one per round, and the report gives the median and
 p25-p75 of the time per statement and of the Rust/C ratio, with the load
-average. `--rounds N`, `--warmup N`, `--only parse|lex`, `--corpus FILE` and
-`--limit N` change what runs, and `--max-ratio R` fails the run when the
-reused parser's median ratio is above R. Timings are noisy: build first, pin
-the run to one CPU, and read the ratios. It takes under a minute:
+average. After the engines, each round runs `raw_parser`, the reused
+`Parser` and the new one over groups of statements, and the report gives
+each group's two ratios from the same rounds (decision D82): `check`'s
+seven statement classes, four sizes (under 64 bytes, 64-255, 256-1,023,
+1,024 and more) and a synthetic set of deep expressions. `--rounds N`,
+`--warmup N`, `--only parse|lex`, `--corpus FILE` and `--limit N` change
+what runs, and `--max-ratio R` fails the run when the reused parser's
+median ratio over the whole set is above R; the groups' ratios do not
+count. Timings are noisy: build first, pin the run to one CPU, and read
+the ratios. It takes under a minute:
 
 ```bash
 cargo build --release -p pg-difftest --features oracle
@@ -548,6 +556,42 @@ cargo build --release -p pg-difftest --features oracle
 
 ```bash
 taskset -c 1 target/release/pg-difftest bench
+```
+
+Instruction counts, which do not move with the load, come from valgrind's
+callgrind on the same binary, by hand (decision D84): one round,
+collecting only inside each pass and writing a file after each, in about
+two minutes. File `k` holds the round's `k`th pass: the ten engines in
+the report's order, then each group's `raw_parser`, reused and new
+passes; divide by the statements. They are not the gate's measure: a
+reused `Parser` runs about 1.07 times `raw_parser`'s instructions in 0.9
+of its time:
+
+```bash
+valgrind --tool=callgrind --collect-atstart=no --toggle-collect='<pg_difftest::bench::Engine>::run' --dump-after='<pg_difftest::bench::Engine>::run' --callgrind-out-file=target/bench.cg target/release/pg-difftest bench --rounds 1 --warmup 0
+```
+
+```bash
+for k in $(seq 10); do grep '^summary:' target/bench.cg.$k; done
+```
+
+Built with `count-allocations` (which includes `oracle`), the same
+command counts allocations and times nothing, in a few seconds (decision
+D83). For the whole set and each group it gives, per statement, our
+allocation, reallocation and free calls and the bytes asked for, at the
+global allocator, for `pg_parser::parse` and for a reused `Parser`'s
+first and second pass; and, in a table of its own, the calls that reach
+the statement's memory context's alloc method in PostgreSQL (`palloc`
+and the like) and the blocks AllocSet `malloc`'d for it. The two are not
+the same measure: AllocSet serves pallocs from blocks of 8 KB and more.
+The build replaces the timing build's binary:
+
+```bash
+cargo build --release -p pg-difftest --features count-allocations
+```
+
+```bash
+target/release/pg-difftest bench
 ```
 
 ## PostgreSQL majors and releases
@@ -744,18 +788,27 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   (`pg_lexer::diag::evaluate_message`, D80). Only statements of 134 MB
   to 1 GiB reach the last two, and `pg-parser/tests/limits.rs` checks
   each from SQL, on both sides, against the oracle, by hand (D81).
-- **M5 is done** (`pg-difftest bench`, decisions D57-D59). In one
-  process, over the regression corpus, with PostgreSQL's side timed
+- **M5 is done** (`pg-difftest bench`, decisions D57-D59, D82-D85). In
+  one process, over the regression corpus, with PostgreSQL's side timed
   inside C, a reused `Parser` takes 0.85-0.93 of `raw_parser`'s time,
-  and `pg_parser::parse`, a new parser per statement, 1.07-1.21. A
+  and `pg_parser::parse`, a new parser per statement, 1.01-1.05. A
   `Parser` keeps one `Cx` and its stacks from one statement to the
-  next, the driver keeps the stack depth in a local as yacc.c does,
-  and the filter's fast path is inlined; none of this changed any
-  output. The bench runs in CI on demand, for either major
-  (`.github/workflows/bench.yml`).
-  Not done, and not needed for the gate: ratios per statement class and
-  allocation counts in the report (design.md), and fewer allocations
-  for a new parser (D59).
+  next, the driver keeps the stack depth in a local as yacc.c does, and
+  the filter's fast path is inlined; a new parser starts with the first
+  64 entries of its stacks inside it, as yacc.c's are in its frame, and
+  with room for the text it appends (D85). None of this changed any
+  output. The report gives the ratios by statement class, by size and
+  on deep expressions, from the same rounds as the overall ratio (D82):
+  a reused parser takes 0.86-0.94 of `raw_parser`'s time in every
+  class, 0.92 on statements under 64 bytes and 0.77 on those of 1 KB
+  and more. Built with `count-allocations`, the bench counts
+  allocations instead (D83): a new parser makes 6.7 per statement in
+  PostgreSQL 18 (9.7 before D85), a reused one none for 51,582 of the
+  corpus's 51,595 statements, and PostgreSQL's parser 26.6 pallocs, from
+  0.009 new blocks. valgrind's callgrind counts instructions by hand
+  (D84). The bench runs in CI on demand, for either major
+  (`.github/workflows/bench.yml`), and
+  `docs/research/speed_and_allocations.md` has the numbers.
 - **M6's port is written, behind a feature of turso's** (decisions D51-D55,
   D61, D76-D78). The view (`pg_ast::view`): `NodeRef`, `View` and
   `ListRef`, with an accessor per field named as pg_query.rs names it.
@@ -800,13 +853,13 @@ These need nothing that is unbuilt:
 
 | Task | Milestone | Files | Proved by |
 |---|---|---|---|
-| Ratios per statement class and allocation counts in `bench`'s report (design.md), and fewer allocations for a new `Parser` (D59) | M5 (optional) | `pg-difftest/src/bench.rs`, `pg-parser/src/lib.rs` | `pg-difftest bench`'s report, run as under [Commands](#commands) |
+| A warmed-up `Parser` that allocates for no statement but one with a notice: `copy_subtree` and `equal` allocate their work lists on every call, so 12 of the regression corpus's 51,595 statements allocate in a warmed-up parser (`CREATE FUNCTION ... RETURNS TABLE`, ordered-set aggregates), and a 13th for its notice's text; keep the lists between calls, as the stacks are kept (D83) | M5 (optional) | `pg-ast/src/walk.rs`, `pg-parser/src/context.rs` | `bench` built with `count-allocations`: one statement allocates in the reused parser's second pass, the one with a notice |
 
 ### All work, by milestone
 
-Counts are a snapshot taken when M4's allocation limits had landed
-(decisions D79-D81), on 2026-12-21. To recount, run the `grep` commands
-under [Commands](#commands).
+Counts are a snapshot taken when M5's report was complete (decisions
+D82-D85), on 2026-12-21. To recount, run the `grep` commands under
+[Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
 |---|---|---|---|---|
@@ -815,7 +868,7 @@ under [Commands](#commands).
 | M2 | 0 | 0 | 0 | done: the lexer, the filter, `gen-keywords`, `lexcheck`, `recognizer-check` on `pg_lexer::Filter`'s tokens, the `lex` target and its two-hour nightly run, CI's minute of fuzzing, the check of `pg-parser`'s hand-tokenized test streams, and the speed comparison with flex (M5's `bench`, D59) |
 | M3 | 0 | 0 | 0 | done: the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target and its two-hour nightly run, the fuzz `diff` target and its runs, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps (D28, D29, D33-D35, D41, D42, D46-D50, D60) |
 | M4 | 0 | 0 | 0 | done: `pg-difftest server-check` (D22, D56), `check` failing on L1 (D62), `cargo xtask gen-errors` with the SQLSTATE table (D63) and the table of error sites that every error and notice names (D65), error text that is not UTF-8 (D64), the parser's side of the notice order (open question 2), `pg-difftest coverage`'s counters for error sites and for keywords in each category position with the `keywords` input set (D65, D66), the inputs that reach every reachable site, `inputs/modes.txt` among them, the literal limit (D67), PostgreSQL's limit of 2^26 cells per list (`pg-ast/src/list.rs`, D79) and texts too long for elog.c to build (`pg-lexer/src/diag.rs`, D80), with their tests from SQL, run by hand (`pg-parser/tests/limits.rs`, D81) |
-| M5 | 0 | 0 | 0 | done: `pg-difftest bench`, `pg_oracle::bench`, the CI workflow that runs it on demand, and the changes that put a reused `Parser` at 0.85-0.93 of `raw_parser`'s time (D57-D59) |
+| M5 | 0 | 0 | 0 | done: `pg-difftest bench`, `pg_oracle::bench`, the CI workflow that runs it on demand, and the changes that put a reused `Parser` at 0.85-0.93 of `raw_parser`'s time (D57-D59); the report's ratios by class, by size and on deep expressions (D82), its allocation counts (`count-allocations`, `pg_oracle::bench_memory`; D83) and instruction counts by hand with callgrind (D84); a new `Parser` with its first stack entries inside it, at 1.01-1.05 of `raw_parser`'s time (D85) |
 | M6 | 1 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55), the deparse question (`turso_slices.rs`, D54), what turso reads besides the tree (`ParseOutput::statements`, `View<RawStmt>::text` and `pg_lexer::scan`, with turso's ten `scan` sites ported in `turso_scan.rs`; D61) and turso's port behind its `pg_parser` feature, with `Ast: Clone` and a depth limit of 100 (D76-D78; `docs/research/turso_port.md`); left: the license in `Cargo.toml`, and turso's review of the port |
 | M7 | 0 | 0 | 0 | done: `cargo xtask bump-pin` and `add-major` (D71), PostgreSQL 19 behind the `pg19` feature (D68-D70, D72-D75), its golden files, corpus, baseline, coverage record and known difference, and an hour of each fuzz target built for it |
 
@@ -1007,15 +1060,17 @@ crates/
                             keyword positions), server-check
                             (server_check/: protocol.rs, a protocol 3.0 client; server.rs, the
                             throwaway server), bench (same-run ratios against the C parser and
-                            scanners), the oracle pool, and fuzz.rs, the `diff` fuzz target's
-                            comparison (done); corpus/ and baselines/ hold
+                            scanners, by class, by size and on deep expressions; allocation
+                            counts with `count-allocations`), the oracle pool, and fuzz.rs, the
+                            `diff` fuzz target's comparison (done); corpus/ and baselines/ hold
                             each major's checked-in summaries and coverage record
                             (pg18-regress.tsv, pg18-coverage.txt, ...), known-differences/ each
                             major's known differences (pg18.tsv, pg19.tsv), and inputs/ the
                             statements every major shares: the chosen ones (recognizer.txt) and
                             those in the other parse modes (modes.txt); paths.rs names each
                             major's files (D69)
-  alloc-count/              dev-only counting global allocator for allocation tests
+  alloc-count/              counting global allocator: allocation tests, and pg-difftest's
+                            `count-allocations` build of `bench` (D83)
 xtask/                      generators (gen_*.rs, all done; gen_actions/ holds the action
                             translator: cparse.rs, env.rs, emit.rs, output.rs; gen_errors/sites.rs
                             finds the error sites in the vendored C), c_header.rs (reads
@@ -1108,6 +1163,8 @@ sources were copied to `spike/bisonrust2/`.
   and `--bin diff`. The `diff` target also needs `pg-difftest` built
   with the oracle, its path in `PG_DIFFTEST_WORKER`
   ([Commands](#commands)).
+- **Instruction counts** (by hand, [Commands](#commands)) need valgrind
+  (`sudo apt-get install -y valgrind` on Ubuntu). Nothing else does.
 - **Generated files:** to see whether they are stale, run
   `cargo xtask check-fresh`. It regenerates into a temporary directory and
   compares byte for byte, so it needs Bison but no git history.
