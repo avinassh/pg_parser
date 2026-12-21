@@ -1,8 +1,8 @@
 # Research notes behind docs/design.md
 
 These are the working notes from the December 2026 design research, copied
-unchanged, and two later notes: `turso_pg_query_use.md`, written for M6, and
-`pg19_port.md`, written for M7.
+unchanged, and three later notes: `turso_pg_query_use.md` and
+`turso_port.md`, written for M6, and `pg19_port.md`, written for M7.
 `docs/design.md` is the synthesis; read the notes when a TODO points at one,
 or when you need the evidence behind a number.
 
@@ -15,6 +15,7 @@ or when you need the evidence behind a number.
 | `postgres_parser_exactness.md` | gram.y facts (conflicts, precedence, IELR difference), libpg_query patches, version churn | anything that claims "PostgreSQL does X" |
 | `prototype_select_benchmark.md` | The SELECT prototype: what was built, parity results, benchmark numbers and caveats | performance work (M5) and anyone porting from `spike/` |
 | `turso_pg_query_use.md` | turso's use of pg_query counted by the compiler, why its three uses of deparse can slice the source, what changes in turso's code with the view, the view's compile time (decisions D51-D55) | turso's port (M6) |
+| `turso_port.md` | turso's port behind its `pg_parser` feature: the port by file, turso's suites with the feature on and off, the differences from the pg_query path with the oracle's evidence, the depth limit's measurements, compile and parse times (decisions D76-D78) | turso's frontend, its depth limit, and the day turso drops pg_query |
 | `pg19_port.md` | What PostgreSQL 19 changed in each layer the port reproduces, measured against 18, where each change went, how `bump-pin` and `add-major` were tested, and what was odd on the way (decisions D68-D75) | the next minor release or major (M7's procedures in AGENT.md) |
 
 Notes on reading them:
