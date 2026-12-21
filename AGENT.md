@@ -862,9 +862,10 @@ These need nothing that is unbuilt:
 | A warmed-up `Parser` that allocates for no statement but one with a notice: `copy_subtree` and `equal` allocate their work lists on every call, so 12 of the regression corpus's 51,595 statements allocate in a warmed-up parser (`CREATE FUNCTION ... RETURNS TABLE`, ordered-set aggregates), and a 13th for its notice's text; keep the lists between calls, as the stacks are kept (D83) | M5 (optional) | `pg-ast/src/walk.rs`, `pg-parser/src/context.rs` | `bench` built with `count-allocations`: one statement allocates in the reused parser's second pass, the one with a notice |
 
 [TODO.md](TODO.md) lists the verification work that is still to build:
-22 numbered items, each with its size, where it goes and what shows that
-it is done. Items 1-21 need nothing that is unbuilt; item 22 waits for a
-deparser.
+34 numbered items, each with its size, where it goes and what shows that
+it is done. Items 23-34 come from a survey of how other parsers are
+tested, ranked by value for cost, highest first. Item 22 waits for a
+deparser; the others need nothing that is unbuilt.
 
 ### All work, by milestone
 
