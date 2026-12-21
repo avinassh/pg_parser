@@ -245,8 +245,7 @@ pub(crate) fn limit_clause_1804(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     }
 #[inline(never)]
 pub(crate) fn limit_clause_1805(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    // gram.y L13578
-    Err(cx.error(ERRCODE_SYNTAX_ERROR, "LIMIT #,# syntax is not supported", None, Some("Use separate LIMIT and OFFSET clauses."), rhs.loc(1)).into())
+    Err(cx.error(gram_y::L13313, ERRCODE_SYNTAX_ERROR, "LIMIT #,# syntax is not supported", None, Some("Use separate LIMIT and OFFSET clauses."), rhs.loc(1)).into())
 }
 
 // gram.y L13591: limit_clause: FETCH first_or_next select_fetch_first_value row_or_rows ONLY

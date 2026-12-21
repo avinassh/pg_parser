@@ -1107,8 +1107,7 @@ pub(crate) fn view_stmt_1521(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     cx.ast.get_mut(n).options = rhs.list(9);
     cx.ast.get_mut(n).with_check_option = enum_value(ViewCheckOption::from_c(rhs.ival(12)))?;
     if cx.ast.get(n).with_check_option != ViewCheckOption::NoCheckOption {
-        // gram.y L11567
-        return Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "WITH CHECK OPTION not supported on recursive views", None, None, rhs.loc(12)).into());
+        return Err(cx.error(gram_y::L11327, ERRCODE_FEATURE_NOT_SUPPORTED, "WITH CHECK OPTION not supported on recursive views", None, None, rhs.loc(12)).into());
     }
     let yyval = Slot::node(Some(n.node()));
     Ok(yyval)
@@ -1146,8 +1145,7 @@ pub(crate) fn view_stmt_1522(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     cx.ast.get_mut(n).options = rhs.list(11);
     cx.ast.get_mut(n).with_check_option = enum_value(ViewCheckOption::from_c(rhs.ival(14)))?;
     if cx.ast.get(n).with_check_option != ViewCheckOption::NoCheckOption {
-        // gram.y L11586
-        return Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "WITH CHECK OPTION not supported on recursive views", None, None, rhs.loc(14)).into());
+        return Err(cx.error(gram_y::L11346, ERRCODE_FEATURE_NOT_SUPPORTED, "WITH CHECK OPTION not supported on recursive views", None, None, rhs.loc(14)).into());
     }
     let yyval = Slot::node(Some(n.node()));
     Ok(yyval)

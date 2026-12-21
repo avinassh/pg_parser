@@ -39,8 +39,7 @@ use crate::actions::support::*;
 pub(crate) fn opt_float_2001(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     if rhs.ival(2) < 1 {
-        // gram.y L14909
-        return Err(cx.error(ERRCODE_INVALID_PARAMETER_VALUE, "precision for type float must be at least 1 bit", None, None, rhs.loc(2)).into());
+        return Err(cx.error(gram_y::L14639, ERRCODE_INVALID_PARAMETER_VALUE, "precision for type float must be at least 1 bit", None, None, rhs.loc(2)).into());
     } else {
         if rhs.ival(2) <= 24 {
             let tmp1 = cx.const_str("float4");
@@ -50,8 +49,7 @@ pub(crate) fn opt_float_2001(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
                 let tmp2 = cx.const_str("float8");
                 yyval = Slot::typnam(Some(system_type_name(cx, Some(tmp2)).node()));
             } else {
-                // gram.y L14918
-                return Err(cx.error(ERRCODE_INVALID_PARAMETER_VALUE, "precision for type float must be less than 54 bits", None, None, rhs.loc(2)).into());
+                return Err(cx.error(gram_y::L14648, ERRCODE_INVALID_PARAMETER_VALUE, "precision for type float must be less than 54 bits", None, None, rhs.loc(2)).into());
             }
         }
     }
@@ -1289,12 +1287,10 @@ pub(crate) fn a_expr_2088(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 #[inline(never)]
 pub(crate) fn a_expr_2089(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     if list_length(cx, rhs.list(1)) != 2 {
-        // gram.y L15435
-        return Err(cx.error(ERRCODE_SYNTAX_ERROR, "wrong number of parameters on left side of OVERLAPS expression", None, None, rhs.loc(1)).into());
+        return Err(cx.error(gram_y::L15165, ERRCODE_SYNTAX_ERROR, "wrong number of parameters on left side of OVERLAPS expression", None, None, rhs.loc(1)).into());
     }
     if list_length(cx, rhs.list(3)) != 2 {
-        // gram.y L15440
-        return Err(cx.error(ERRCODE_SYNTAX_ERROR, "wrong number of parameters on right side of OVERLAPS expression", None, None, rhs.loc(3)).into());
+        return Err(cx.error(gram_y::L15170, ERRCODE_SYNTAX_ERROR, "wrong number of parameters on right side of OVERLAPS expression", None, None, rhs.loc(3)).into());
     }
     let tmp1 = cx.const_str("overlaps");
     let tmp2 = system_func_name(cx, Some(tmp1));
@@ -1680,8 +1676,7 @@ pub(crate) fn a_expr_2107(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     }
 #[inline(never)]
 pub(crate) fn a_expr_2108(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    // gram.y L15618
-    Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "UNIQUE predicate is not yet implemented", None, None, rhs.loc(1)).into())
+    Err(cx.error(gram_y::L15348, ERRCODE_FEATURE_NOT_SUPPORTED, "UNIQUE predicate is not yet implemented", None, None, rhs.loc(1)).into())
 }
 
 // gram.y L15623: a_expr: a_expr IS DOCUMENT_P

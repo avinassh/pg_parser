@@ -325,10 +325,9 @@ pub(crate) fn alter_identity_column_option_402(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 pub(crate) fn alter_identity_column_option_403(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cast::<DefElem>(cx, rhs.defelt(2))?;
     if ((strcmp(cx, CStr::Heap(cx.ast.get(tmp1).defname), CStr::Lit("as"))? == 0) || { let tmp2 = cast::<DefElem>(cx, rhs.defelt(2))?; (strcmp(cx, CStr::Heap(cx.ast.get(tmp2).defname), CStr::Lit("restart"))? == 0) }) || { let tmp3 = cast::<DefElem>(cx, rhs.defelt(2))?; (strcmp(cx, CStr::Heap(cx.ast.get(tmp3).defname), CStr::Lit("owned_by"))? == 0) } {
-        // gram.y L3194
         let tmp4 = cast::<DefElem>(cx, rhs.defelt(2))?;
         let tmp5 = format!("sequence option \"{}\" not supported here", cx.percent_s(cx.ast.get(tmp4).defname));
-        return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp5, None, None, rhs.loc(2)).into());
+        return Err(cx.error(gram_y::L3123, ERRCODE_SYNTAX_ERROR, tmp5, None, None, rhs.loc(2)).into());
     }
     let yyval = Slot::defelt(rhs.defelt(2));
     Ok(yyval)
@@ -463,36 +462,31 @@ pub(crate) fn partition_bound_spec_409(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
         let tmp4 = nn(opt)?;
         if strcmp(cx, CStr::Heap(cx.ast.get(tmp4).defname), CStr::Lit("modulus"))? == 0 {
             if cx.ast.get(n).modulus != -1 {
-                // gram.y L3233
                 let tmp5 = nn(opt)?;
-                return Err(cx.error(ERRCODE_DUPLICATE_OBJECT, "modulus for hash partition provided more than once", None, None, cx.ast.get(tmp5).location).into());
+                return Err(cx.error(gram_y::L3162, ERRCODE_DUPLICATE_OBJECT, "modulus for hash partition provided more than once", None, None, cx.ast.get(tmp5).location).into());
             }
             cx.ast.get_mut(n).modulus = def_get_int32(cx, opt)?;
         } else {
             let tmp6 = nn(opt)?;
             if strcmp(cx, CStr::Heap(cx.ast.get(tmp6).defname), CStr::Lit("remainder"))? == 0 {
                 if cx.ast.get(n).remainder != -1 {
-                    // gram.y L3242
                     let tmp7 = nn(opt)?;
-                    return Err(cx.error(ERRCODE_DUPLICATE_OBJECT, "remainder for hash partition provided more than once", None, None, cx.ast.get(tmp7).location).into());
+                    return Err(cx.error(gram_y::L3171, ERRCODE_DUPLICATE_OBJECT, "remainder for hash partition provided more than once", None, None, cx.ast.get(tmp7).location).into());
                 }
                 cx.ast.get_mut(n).remainder = def_get_int32(cx, opt)?;
             } else {
-                // gram.y L3249
                 let tmp8 = nn(opt)?;
                 let tmp9 = format!("unrecognized hash partition bound specification \"{}\"", cx.percent_s(cx.ast.get(tmp8).defname));
                 let tmp10 = nn(opt)?;
-                return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp9, None, None, cx.ast.get(tmp10).location).into());
+                return Err(cx.error(gram_y::L3178, ERRCODE_SYNTAX_ERROR, tmp9, None, None, cx.ast.get(tmp10).location).into());
             }
         }
     }
     if cx.ast.get(n).modulus == -1 {
-        // gram.y L3257
-        return Err(cx.error(ERRCODE_SYNTAX_ERROR, "modulus for hash partition must be specified", None, None, rhs.loc(3)).into());
+        return Err(cx.error(gram_y::L3186, ERRCODE_SYNTAX_ERROR, "modulus for hash partition must be specified", None, None, rhs.loc(3)).into());
     }
     if cx.ast.get(n).remainder == -1 {
-        // gram.y L3262
-        return Err(cx.error(ERRCODE_SYNTAX_ERROR, "remainder for hash partition must be specified", None, None, rhs.loc(3)).into());
+        return Err(cx.error(gram_y::L3191, ERRCODE_SYNTAX_ERROR, "remainder for hash partition must be specified", None, None, rhs.loc(3)).into());
     }
     cx.ast.get_mut(n).location = rhs.loc(3);
     let yyval = Slot::partboundspec(Some(n.node()));
@@ -836,12 +830,10 @@ pub(crate) fn copy_stmt_425(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     cx.ast.get_mut(n).filename = rhs.str(7);
     cx.ast.get_mut(n).where_clause = rhs.node(11);
     if cx.ast.get(n).is_program && cx.ast.get(n).filename.is_none() {
-        // gram.y L3471
-        return Err(cx.error(ERRCODE_SYNTAX_ERROR, "STDIN/STDOUT not allowed with PROGRAM", None, None, rhs.loc(8)).into());
+        return Err(cx.error(gram_y::L3400, ERRCODE_SYNTAX_ERROR, "STDIN/STDOUT not allowed with PROGRAM", None, None, rhs.loc(8)).into());
     }
     if !cx.ast.get(n).is_from && cx.ast.get(n).where_clause.is_some() {
-        // gram.y L3477
-        return Err(cx.error(ERRCODE_SYNTAX_ERROR, "WHERE clause not allowed with COPY TO", None, Some("Try the COPY (SELECT ... WHERE ...) TO variant."), rhs.loc(11)).into());
+        return Err(cx.error(gram_y::L3406, ERRCODE_SYNTAX_ERROR, "WHERE clause not allowed with COPY TO", None, Some("Try the COPY (SELECT ... WHERE ...) TO variant."), rhs.loc(11)).into());
     }
     cx.ast.get_mut(n).options = ListId::NIL;
     if rhs.defelt(2).is_some() {
@@ -892,8 +884,7 @@ pub(crate) fn copy_stmt_426(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     cx.ast.get_mut(n).filename = rhs.str(7);
     cx.ast.get_mut(n).options = rhs.list(9);
     if cx.ast.get(n).is_program && cx.ast.get(n).filename.is_none() {
-        // gram.y L3506
-        return Err(cx.error(ERRCODE_SYNTAX_ERROR, "STDIN/STDOUT not allowed with PROGRAM", None, None, rhs.loc(5)).into());
+        return Err(cx.error(gram_y::L3434, ERRCODE_SYNTAX_ERROR, "STDIN/STDOUT not allowed with PROGRAM", None, None, rhs.loc(5)).into());
     }
     let yyval = Slot::node(Some(n.node()));
     Ok(yyval)
@@ -1721,8 +1712,7 @@ pub(crate) fn opt_temp_482(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //     }
 #[inline(never)]
 pub(crate) fn opt_temp_483(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    // gram.y L3835
-    cx.notice(Severity::Warning, ERRCODE_WARNING, "GLOBAL is deprecated in temporary table creation", None, None, rhs.loc(1))?;
+    cx.notice(gram_y::L3755, Severity::Warning, ERRCODE_WARNING, "GLOBAL is deprecated in temporary table creation", None, None, rhs.loc(1))?;
     let yyval = Slot::ival(RELPERSISTENCE_TEMP as i32);
     Ok(yyval)
 }
@@ -1737,8 +1727,7 @@ pub(crate) fn opt_temp_483(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     }
 #[inline(never)]
 pub(crate) fn opt_temp_484(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    // gram.y L3842
-    cx.notice(Severity::Warning, ERRCODE_WARNING, "GLOBAL is deprecated in temporary table creation", None, None, rhs.loc(1))?;
+    cx.notice(gram_y::L3762, Severity::Warning, ERRCODE_WARNING, "GLOBAL is deprecated in temporary table creation", None, None, rhs.loc(1))?;
     let yyval = Slot::ival(RELPERSISTENCE_TEMP as i32);
     Ok(yyval)
 }

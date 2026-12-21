@@ -37,9 +37,8 @@ pub(crate) fn row_security_default_permissive_792(cx: &mut Cx, rhs: Rhs<'_>) -> 
         if strcmp(cx, CStr::Heap(rhs.str(2)), CStr::Lit("restrictive"))? == 0 {
             yyval = Slot::boolean(false);
         } else {
-            // gram.y L6043
             let tmp1 = format!("unrecognized row security option \"{}\"", cx.percent_s(rhs.str(2)));
-            return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp1, None, Some("Only PERMISSIVE or RESTRICTIVE policies are supported currently."), rhs.loc(2)).into());
+            return Err(cx.error(gram_y::L5961, ERRCODE_SYNTAX_ERROR, tmp1, None, Some("Only PERMISSIVE or RESTRICTIVE policies are supported currently."), rhs.loc(2)).into());
         }
     }
     Ok(yyval)
@@ -273,24 +272,20 @@ pub(crate) fn create_trig_stmt_805(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
     let n: Id<CreateTrigStmt> = cx.ast.alloc(CreateTrigStmt::default());
     let mut dummy: bool = false;
     if (rhs.ival(11) & CAS_NOT_VALID) != 0 {
-        // gram.y L6129
         let tmp1 = format!("constraint triggers cannot be marked {}", "NOT VALID");
-        return Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, tmp1, None, None, rhs.loc(11)).into());
+        return Err(cx.error(gram_y::L6129_PG19, ERRCODE_FEATURE_NOT_SUPPORTED, tmp1, None, None, rhs.loc(11)).into());
     }
     if (rhs.ival(11) & CAS_NO_INHERIT) != 0 {
-        // gram.y L6135
         let tmp2 = format!("constraint triggers cannot be marked {}", "NO INHERIT");
-        return Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, tmp2, None, None, rhs.loc(11)).into());
+        return Err(cx.error(gram_y::L6135_PG19, ERRCODE_FEATURE_NOT_SUPPORTED, tmp2, None, None, rhs.loc(11)).into());
     }
     if (rhs.ival(11) & CAS_NOT_ENFORCED) != 0 {
-        // gram.y L6141
         let tmp3 = format!("constraint triggers cannot be marked {}", "NOT ENFORCED");
-        return Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, tmp3, None, None, rhs.loc(11)).into());
+        return Err(cx.error(gram_y::L6141_PG19, ERRCODE_FEATURE_NOT_SUPPORTED, tmp3, None, None, rhs.loc(11)).into());
     }
     cx.ast.get_mut(n).replace = rhs.boolean(2);
     if cx.ast.get(n).replace {
-        // gram.y L6149
-        return Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "CREATE OR REPLACE CONSTRAINT TRIGGER is not supported", None, None, rhs.loc(1)).into());
+        return Err(cx.error(gram_y::L6047, ERRCODE_FEATURE_NOT_SUPPORTED, "CREATE OR REPLACE CONSTRAINT TRIGGER is not supported", None, None, rhs.loc(1)).into());
     }
     cx.ast.get_mut(n).isconstraint = true;
     cx.ast.get_mut(n).trigname = rhs.str(5);
@@ -384,8 +379,7 @@ pub(crate) fn trigger_events_810(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let columns1: ListId = as_list(cx, lsecond(cx, rhs.list(1))?)?;
     let columns2: ListId = as_list(cx, lsecond(cx, rhs.list(3))?)?;
     if (events1 & events2) != 0 {
-        // gram.y L6189
-        return Err(cx.parser_yyerror("duplicate trigger events specified").into());
+        return Err(cx.parser_yyerror(gram_y::L6087, "duplicate trigger events specified").into());
     }
     let tmp1 = make_integer(cx, events1 | events2);
     let tmp2 = cx.ast.lists_mut().list_concat(columns1, columns2);
@@ -773,12 +767,10 @@ pub(crate) fn constraint_attribute_spec_845(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgRe
 pub(crate) fn constraint_attribute_spec_846(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let newspec: i32 = rhs.ival(1) | rhs.ival(2);
     if (newspec & (CAS_NOT_DEFERRABLE | CAS_INITIALLY_DEFERRED)) == (CAS_NOT_DEFERRABLE | CAS_INITIALLY_DEFERRED) {
-        // gram.y L6329
-        return Err(cx.error(ERRCODE_SYNTAX_ERROR, "constraint declared INITIALLY DEFERRED must be DEFERRABLE", None, None, rhs.loc(2)).into());
+        return Err(cx.error(gram_y::L6227, ERRCODE_SYNTAX_ERROR, "constraint declared INITIALLY DEFERRED must be DEFERRABLE", None, None, rhs.loc(2)).into());
     }
     if (((newspec & (CAS_NOT_DEFERRABLE | CAS_DEFERRABLE)) == (CAS_NOT_DEFERRABLE | CAS_DEFERRABLE)) || ((newspec & (CAS_INITIALLY_IMMEDIATE | CAS_INITIALLY_DEFERRED)) == (CAS_INITIALLY_IMMEDIATE | CAS_INITIALLY_DEFERRED))) || ((newspec & (CAS_NOT_ENFORCED | CAS_ENFORCED)) == (CAS_NOT_ENFORCED | CAS_ENFORCED)) {
-        // gram.y L6337
-        return Err(cx.error(ERRCODE_SYNTAX_ERROR, "conflicting constraint properties", None, None, rhs.loc(2)).into());
+        return Err(cx.error(gram_y::L6235, ERRCODE_SYNTAX_ERROR, "conflicting constraint properties", None, None, rhs.loc(2)).into());
     }
     let yyval = Slot::ival(newspec);
     Ok(yyval)
@@ -1038,8 +1030,7 @@ pub(crate) fn enable_trigger_866(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> 
 //     }
 #[inline(never)]
 pub(crate) fn create_assertion_stmt_867(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    // gram.y L6438
-    Err(cx.error(ERRCODE_FEATURE_NOT_SUPPORTED, "CREATE ASSERTION is not yet implemented", None, None, rhs.loc(1)).into())
+    Err(cx.error(gram_y::L6336, ERRCODE_FEATURE_NOT_SUPPORTED, "CREATE ASSERTION is not yet implemented", None, None, rhs.loc(1)).into())
 }
 
 // ----------------------------------------------------------------------
