@@ -112,6 +112,8 @@ fn an_error_ends_the_run() {
             detail: None,
             hint: None,
             cursor: 8,
+            filename: "scan.l".into(),
+            lineno: 1236,
         })
     );
 }
@@ -145,6 +147,8 @@ fn scanner_settings_reach_postgresql() {
             detail: None,
             hint: Some("Use the escape string syntax for escapes, e.g., E'\\r\\n'.".into()),
             cursor: 8,
+            filename: "scan.l".into(),
+            lineno: 1454,
         }]
     );
 
@@ -303,6 +307,8 @@ mod spec_lexer {
                         .into()
                 ),
                 cursor: 1,
+                filename: "scan.l".into(),
+                lineno: 712,
             })
         );
         let run = lex(r"E'a\'b'", LexLevel::Core, Gucs::default());
@@ -329,6 +335,8 @@ mod spec_lexer {
                 ),
                 hint: None,
                 cursor: 1,
+                filename: "scan.l".into(),
+                lineno: 565,
             })
         );
     }

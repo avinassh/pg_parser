@@ -1170,6 +1170,8 @@ mod tests {
             detail: None,
             hint: Some("h".into()),
             cursor,
+            filename: "scan.l".into(),
+            lineno: 1228,
         }
     }
 

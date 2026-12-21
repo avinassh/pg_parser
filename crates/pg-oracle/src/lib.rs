@@ -141,6 +141,13 @@ pub struct Message {
     pub hint: Option<String>,
     /// 1-based character position, 0 if none.
     pub cursor: i32,
+    /// Where PostgreSQL raised it, as elog.c records it in `ErrorData`
+    /// and a server sends it (fields `F` and `L`): the base name of the C
+    /// file of the `ereport` or `elog` call, `"scan.l"`, and the line of
+    /// the call. Empty and 0 when elog.c has none. `pg_lexer::Site` names
+    /// the same pair for each error and notice of the port.
+    pub filename: String,
+    pub lineno: i32,
 }
 
 /// A [`Message`]'s texts as PostgreSQL's bytes. [`Message`] holds them as
@@ -266,8 +273,9 @@ pub fn lex(sql: &str, level: LexLevel, gucs: Gucs) -> LexRun {
 /// The recognizer's verdict: `base_yylex`'s tokens through gram.y's
 /// automaton with every action removed, for comparing
 /// `pg_parser::Parser::recognize`. `Ok(())` is accept. It differs from
-/// [`parse`] where an action raises an error.
-pub fn recognize(sql: &str, gucs: Gucs) -> Result<(), Message> {
+/// [`parse`] where an action raises an error. The error is boxed, as
+/// [`bench`](fn@bench)'s is, to keep the `Result` small.
+pub fn recognize(sql: &str, gucs: Gucs) -> Result<(), Box<Message>> {
     #[cfg(feature = "oracle")]
     {
         let sql = sql.to_owned();

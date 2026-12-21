@@ -42,6 +42,10 @@ typedef struct PgoMessage
 	char	   *detail;			/* NULL if none */
 	char	   *hint;			/* NULL if none */
 	int			cursor;			/* 1-based character position, 0 if none */
+	char	   *filename;		/* ErrorData.filename: the base name of the
+								 * file of the ereport or elog call; NULL if
+								 * none */
+	int			lineno;			/* ErrorData.lineno: its line */
 } PgoMessage;
 
 typedef struct PgoParseResult

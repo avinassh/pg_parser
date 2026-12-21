@@ -143,6 +143,10 @@ pgo_copy_message(PgoMessage *dst, const ErrorData *edata)
 	dst->detail = pgo_strdup(edata->detail);
 	dst->hint = pgo_strdup(edata->hint);
 	dst->cursor = edata->cursorpos;
+	/* __FILE__ cut to its base name by errfinish. CopyErrorData pallocs a
+	 * copy (elog.c), which dies with its memory context, so copy it too. */
+	dst->filename = pgo_strdup(edata->filename);
+	dst->lineno = edata->lineno;
 }
 
 /*
@@ -299,7 +303,8 @@ pgo_free_message_fields(PgoMessage *msg)
 	free(msg->message);
 	free(msg->detail);
 	free(msg->hint);
-	msg->message = msg->detail = msg->hint = NULL;
+	free(msg->filename);
+	msg->message = msg->detail = msg->hint = msg->filename = NULL;
 }
 
 void
