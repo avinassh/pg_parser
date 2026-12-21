@@ -79,7 +79,7 @@ const FIRST_DEPTH: usize = 64;
 /// The first 64 entries of each stack are arrays inside `Stacks`, as
 /// yacc.c's first `YYINITDEPTH` are arrays in `yyparse`'s frame (`yyssa`,
 /// `yyvsa`, `yylsa`), so a new [`crate::Parser`] allocates nothing for its
-/// stacks (decision D?). A parse that needs more room moves to the three
+/// stacks (decision D85). A parse that needs more room moves to the three
 /// vectors, 128 entries each, and doubles them from there as yacc.c does
 /// (`YYSTACK_RELOCATE`, at most `YYMAXDEPTH`); later parses start in the
 /// vectors, at the size they reached. The vectors are empty until then.
