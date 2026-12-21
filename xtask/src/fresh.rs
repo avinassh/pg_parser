@@ -28,14 +28,27 @@ pub fn run(root: &Path) -> super::CmdResult {
             &format!("cargo xtask gen-grammar --pg {major}"),
         ));
 
+        // gen-keywords and gen-errors write into the same directory.
         let tmp = TempDir::new("check-fresh")?;
         crate::gen_keywords::generate(root, pin, tmp.path())?;
-        problems.extend(compare(
+        problems.extend(compare_shared(
             root,
             tmp.path(),
             &crate::gen_keywords::output_dir(root, &pin.feature),
             crate::gen_keywords::OUTPUTS,
+            crate::gen_errors::OUTPUTS,
             &format!("cargo xtask gen-keywords --pg {major}"),
+        ));
+
+        let tmp = TempDir::new("check-fresh-errors")?;
+        crate::gen_errors::generate(root, pin, tmp.path())?;
+        problems.extend(compare_shared(
+            root,
+            tmp.path(),
+            &crate::gen_errors::output_dir(root, &pin.feature),
+            crate::gen_errors::OUTPUTS,
+            crate::gen_keywords::OUTPUTS,
+            &format!("cargo xtask gen-errors --pg {major}"),
         ));
 
         let tmp = TempDir::new("check-fresh-ast")?;
@@ -85,6 +98,19 @@ pub fn run(root: &Path) -> super::CmdResult {
 /// Compare each of `files` in `fresh` with its checked-in copy in `dir`, and
 /// make sure `dir` holds nothing else except a hand-written `README.md`.
 fn compare(root: &Path, fresh: &Path, dir: &Path, files: &[&str], command: &str) -> Vec<String> {
+    compare_shared(root, fresh, dir, files, &[], command)
+}
+
+/// [`compare`] for a directory that another generator writes `others`
+/// into as well.
+fn compare_shared(
+    root: &Path,
+    fresh: &Path,
+    dir: &Path,
+    files: &[&str],
+    others: &[&str],
+    command: &str,
+) -> Vec<String> {
     let shown = dir.strip_prefix(root).unwrap_or(dir).display().to_string();
     let mut problems = Vec::new();
     for file in files {
@@ -100,7 +126,10 @@ fn compare(root: &Path, fresh: &Path, dir: &Path, files: &[&str], command: &str)
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name != "README.md" && !files.contains(&name.as_str()) {
+            if name != "README.md"
+                && !files.contains(&name.as_str())
+                && !others.contains(&name.as_str())
+            {
                 problems.push(format!(
                     "{shown}/{name} is not written by `{command}`; remove it"
                 ));

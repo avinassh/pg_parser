@@ -11,7 +11,8 @@
 //! Verification still matters for literal bodies built from escapes
 //! (`E'\xff'`, `E'\303'`, `E'\x00'`), which can produce any byte.
 
-use crate::diag::{PgError, PgResult, SqlState};
+use crate::diag::errcodes::ERRCODE_CHARACTER_NOT_IN_REPERTOIRE;
+use crate::diag::{PgError, PgResult};
 
 /// `pg_verifymbstr(literalbuf, literallen, false)` (mbutils.c L1682-L1706)
 /// for a UTF-8 server: check `bytes`, the decoded body of an escape-string
@@ -112,7 +113,7 @@ pub(crate) fn report_invalid_encoding_int(mbstr: &[u8], mblen: usize) -> PgError
         .collect::<Vec<_>>()
         .join(" ");
     PgError {
-        sqlstate: SqlState::CHARACTER_NOT_IN_REPERTOIRE,
+        sqlstate: ERRCODE_CHARACTER_NOT_IN_REPERTOIRE,
         message: format!("invalid byte sequence for encoding \"UTF8\": {listed}"),
         detail: None,
         hint: None,
@@ -272,7 +273,7 @@ mod tests {
     #[test]
     fn invalid_byte_sequence_lists_one_byte_for_a_bad_lead() {
         let err = invalid_byte_sequence(b"\xff");
-        assert_eq!(err.sqlstate, SqlState::CHARACTER_NOT_IN_REPERTOIRE);
+        assert_eq!(err.sqlstate, ERRCODE_CHARACTER_NOT_IN_REPERTOIRE);
         assert_eq!(
             err.message,
             "invalid byte sequence for encoding \"UTF8\": 0xff"
@@ -331,7 +332,7 @@ mod tests {
             (b"\xc3", "0xc3"),
         ] {
             let err = verify_literal(bytes).unwrap_err();
-            assert_eq!(err.sqlstate, SqlState::CHARACTER_NOT_IN_REPERTOIRE);
+            assert_eq!(err.sqlstate, ERRCODE_CHARACTER_NOT_IN_REPERTOIRE);
             assert_eq!(
                 err.message,
                 format!("invalid byte sequence for encoding \"UTF8\": {listed}"),

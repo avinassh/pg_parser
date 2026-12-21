@@ -1,7 +1,8 @@
 //! What the translator knows besides the action text: node types, enums
 //! and constants (`gen_ast::Model`), gram.y's `%union` members and private
-//! structs, the `ERRCODE_*` constants of `crates/pg-parser/src/errors.rs`,
-//! and the signatures of the runtime helpers in
+//! structs, the `ERRCODE_*` names of errcodes.txt (which
+//! `crates/pg-parser/src/errors.rs` re-exports from `gen-errors`'s
+//! table), and the signatures of the runtime helpers in
 //! `crates/pg-parser/src/runtime/`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -12,8 +13,9 @@ use crate::gen_ast::{EnumModel, Model, NodeModel};
 
 /// gram.y, relative to the vendored tree.
 pub const GRAM_Y: &str = "src/backend/parser/gram.y";
-/// Where the `ERRCODE_*` constants that actions name are defined.
-pub const ERRORS_RS: &str = "crates/pg-parser/src/errors.rs";
+/// The error codes, relative to the vendored tree: every `ERRCODE_*`
+/// macro it names is a constant of `crate::errors`.
+pub const ERRCODES_TXT: &str = "src/backend/utils/errcodes.txt";
 /// Where the runtime helpers live, relative to the repository root.
 pub const RUNTIME_DIR: &str = "crates/pg-parser/src/runtime";
 
@@ -137,8 +139,15 @@ pub struct Env<'m> {
 impl<'m> Env<'m> {
     pub fn load(root: &Path, feature: &str, model: &'m Model) -> Result<Env<'m>, String> {
         let gram = super::read_vendored(root, feature, GRAM_Y)?;
-        let errors_rs = std::fs::read_to_string(root.join(ERRORS_RS))
-            .map_err(|e| format!("reading {ERRORS_RS}: {e}"))?;
+        let errcodes = super::read_vendored(root, feature, ERRCODES_TXT)?;
+        let errcode_consts = crate::gen_errors::parse_errcodes(&errcodes)
+            .map_err(|e| format!("{ERRCODES_TXT}: {e}"))?
+            .into_iter()
+            .filter_map(|line| match line {
+                crate::gen_errors::Line::Code(code) => Some(code.macro_name),
+                crate::gen_errors::Line::Section(_) => None,
+            })
+            .collect();
         let mut env = Env {
             nodes: model.nodes.iter().map(|n| (n.c_name.as_str(), n)).collect(),
             nodes_by_rust: model
@@ -160,7 +169,7 @@ impl<'m> Env<'m> {
                 .collect(),
             union: read_union(&gram)?,
             private: read_private_structs(&gram)?,
-            errcode_consts: read_errcode_consts(&errors_rs),
+            errcode_consts,
             helpers: read_helpers(root)?,
             gram,
         };
@@ -305,15 +314,6 @@ fn read_private_structs(gram: &str) -> Result<BTreeMap<String, Vec<PrivField>>, 
         rest = &rest[close..];
     }
     Ok(out)
-}
-
-/// The names of the `pub const ERRCODE_...` items of `errors.rs`.
-fn read_errcode_consts(text: &str) -> BTreeSet<String> {
-    text.lines()
-        .filter_map(|l| l.trim_start().strip_prefix("pub const ERRCODE_"))
-        .filter_map(|rest| rest.split(':').next())
-        .map(|name| format!("ERRCODE_{}", name.trim()))
-        .collect()
 }
 
 /// The runtime helpers: every `pub fn` in `crates/pg-parser/src/runtime/`

@@ -13,7 +13,8 @@ use common::{Event, Recorder, Replay, Rng, code, token, tokenize};
 use pg_grammar_tables::active::{Pg18, tok};
 use pg_grammar_tables::{Grammar, TokenCode};
 use pg_parser::driver::{self, Recognizer, Stacks, YYMAXDEPTH};
-use pg_parser::{Parser, PgError, RawParseMode, SqlState};
+use pg_parser::errors::ERRCODE_SYNTAX_ERROR;
+use pg_parser::{Parser, PgError, RawParseMode};
 
 fn recognize(replay: &mut Replay) -> Result<(), PgError> {
     Parser::new().recognize(replay)
@@ -76,7 +77,7 @@ fn golden_syntax_errors() {
     ];
     for &(sql, items, message, cursor) in cases {
         let err = recognize(&mut tokenize(sql, items)).expect_err(sql);
-        assert_eq!(err.sqlstate, SqlState::SYNTAX_ERROR, "{sql}");
+        assert_eq!(err.sqlstate, ERRCODE_SYNTAX_ERROR, "{sql}");
         assert_eq!(err.message, message, "{sql}");
         assert_eq!(err.cursor(sql), cursor, "{sql}");
     }
@@ -232,7 +233,7 @@ fn minuses(n: usize) -> Replay {
 
 fn assert_exhausted(mut replay: Replay, near: &str, cursor: i32) {
     let err = recognize(&mut replay).expect_err("memory exhausted");
-    assert_eq!(err.sqlstate, SqlState::SYNTAX_ERROR);
+    assert_eq!(err.sqlstate, ERRCODE_SYNTAX_ERROR);
     assert_eq!(
         err.message,
         format!("memory exhausted at or near \"{near}\"")
@@ -303,7 +304,7 @@ fn tokens_are_fetched_only_when_needed() {
 #[test]
 fn lexer_errors_pass_through_when_fetched() {
     let lex_error = PgError {
-        sqlstate: SqlState::SYNTAX_ERROR,
+        sqlstate: ERRCODE_SYNTAX_ERROR,
         message: "unterminated quoted string at or near \"'abc\"".into(),
         detail: None,
         hint: None,

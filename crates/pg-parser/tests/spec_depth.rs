@@ -27,7 +27,8 @@
 //! agrees with it (`tests/driver_vs_yacc.rs`).
 
 use pg_ast::walk;
-use pg_parser::{ParseOptions, SqlState, parse};
+use pg_parser::errors::ERRCODE_SYNTAX_ERROR;
+use pg_parser::{ParseOptions, parse};
 
 fn parens(n: usize) -> String {
     format!("SELECT {}1{}", "(".repeat(n), ")".repeat(n))
@@ -85,7 +86,7 @@ fn assert_exhausted(sql: &str, near: &str, cursor: i32) {
             sql.len()
         ),
         Err(f) => {
-            assert_eq!(f.error.sqlstate, SqlState::SYNTAX_ERROR);
+            assert_eq!(f.error.sqlstate, ERRCODE_SYNTAX_ERROR);
             assert_eq!(
                 f.error.message,
                 format!("memory exhausted at or near \"{near}\"")

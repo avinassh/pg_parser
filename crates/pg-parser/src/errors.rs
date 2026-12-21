@@ -26,8 +26,10 @@
 //! ```
 //!
 //! An `ereport` without `errcode` gets elog.c's default for its level
-//! (`errstart`): [`ERRCODE_INTERNAL_ERROR`] for ERROR, [`ERRCODE_WARNING`]
-//! for WARNING, [`ERRCODE_SUCCESSFUL_COMPLETION`] below that. An `ereport`
+//! (`errstart`): [`ERRCODE_INTERNAL_ERROR`] for ERROR, and so for every
+//! `elog(ERROR, ...)`; [`ERRCODE_WARNING`] for WARNING, such as gram.y's
+//! "GLOBAL is deprecated in temporary table creation"; and
+//! [`ERRCODE_SUCCESSFUL_COMPLETION`] below that. An `ereport`
 //! without `parser_errposition` passes [`Loc::UNKNOWN`], which reports no
 //! cursor, as `parser_errposition` itself does for a negative location.
 //!
@@ -41,30 +43,9 @@ use pg_ast::Loc;
 use pg_lexer::diag::{errposition, scanner_yyerror};
 use pg_lexer::{Notice, PgError, Severity, SqlState, Token};
 
-/// `ERRCODE_SUCCESSFUL_COMPLETION` (errcodes.txt L79): elog.c's default
-/// SQLSTATE for a message below WARNING.
-pub const ERRCODE_SUCCESSFUL_COMPLETION: SqlState = SqlState(*b"00000");
-/// `ERRCODE_WARNING` (errcodes.txt L84): elog.c's default SQLSTATE for a
-/// WARNING, such as gram.y's "GLOBAL is deprecated in temporary table
-/// creation".
-pub const ERRCODE_WARNING: SqlState = SqlState(*b"01000");
-/// `ERRCODE_FEATURE_NOT_SUPPORTED` (errcodes.txt L119).
-pub const ERRCODE_FEATURE_NOT_SUPPORTED: SqlState = SqlState::FEATURE_NOT_SUPPORTED;
-/// `ERRCODE_INVALID_PARAMETER_VALUE` (errcodes.txt L185).
-pub const ERRCODE_INVALID_PARAMETER_VALUE: SqlState = SqlState::INVALID_PARAMETER_VALUE;
-/// `ERRCODE_SYNTAX_ERROR` (errcodes.txt L341).
-pub const ERRCODE_SYNTAX_ERROR: SqlState = SqlState::SYNTAX_ERROR;
-/// `ERRCODE_WINDOWING_ERROR` (errcodes.txt L345).
-pub const ERRCODE_WINDOWING_ERROR: SqlState = SqlState(*b"42P20");
-/// `ERRCODE_RESERVED_NAME` (errcodes.txt L350).
-pub const ERRCODE_RESERVED_NAME: SqlState = SqlState(*b"42939");
-/// `ERRCODE_DUPLICATE_OBJECT` (errcodes.txt L386).
-pub const ERRCODE_DUPLICATE_OBJECT: SqlState = SqlState(*b"42710");
-/// `ERRCODE_OUT_OF_MEMORY` (errcodes.txt L410).
-pub const ERRCODE_OUT_OF_MEMORY: SqlState = SqlState(*b"53200");
-/// `ERRCODE_INTERNAL_ERROR` (errcodes.txt L500): elog.c's default SQLSTATE
-/// for an ERROR, and so the code of every `elog(ERROR, ...)`.
-pub const ERRCODE_INTERNAL_ERROR: SqlState = SqlState::INTERNAL_ERROR;
+/// Every `ERRCODE_*` of errcodes.txt (`cargo xtask gen-errors` writes
+/// them into pg-lexer), so that actions name codes as the C does.
+pub use pg_lexer::diag::errcodes::*;
 
 /// `base_yyerror(yylloc, yyscanner, "syntax error")`, i.e.
 /// `scanner_yyerror("syntax error")` at the lookahead token (gram.y
@@ -260,7 +241,7 @@ mod tests {
     fn a_position_inside_a_character_replaces_the_error() {
         let source = "SELECT 'é'";
         let e = action_error(source, ERRCODE_SYNTAX_ERROR, "m", None, None, Loc(9));
-        assert_eq!(e.sqlstate, SqlState(*b"22021"));
+        assert_eq!(e.sqlstate, ERRCODE_CHARACTER_NOT_IN_REPERTOIRE);
         assert_eq!(
             e.message,
             "invalid byte sequence for encoding \"UTF8\": 0xc3"
@@ -275,7 +256,10 @@ mod tests {
             None,
             Loc(9),
         );
-        assert_eq!(n.map_err(|e| e.sqlstate), Err(SqlState(*b"22021")));
+        assert_eq!(
+            n.map_err(|e| e.sqlstate),
+            Err(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE)
+        );
     }
 
     #[test]
