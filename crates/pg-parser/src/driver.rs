@@ -57,9 +57,18 @@ use crate::slot::Slot;
 /// parser never calls `check_stack_depth()`.
 pub const YYMAXDEPTH: usize = 10_000;
 
-/// Bison's `YYINITDEPTH`. Not observable (Bison doubles the stacks
-/// 200, 400, ..., 6,400, then 10,000); the stacks' first size here too.
+/// Bison's `YYINITDEPTH`. Not observable: Bison doubles the stacks 200,
+/// 400, ..., 6,400, then 10,000, and stops at `YYMAXDEPTH`.
 pub const YYINITDEPTH: usize = 200;
+
+/// The stacks' first size here: smaller than [`YYINITDEPTH`], and just as
+/// unobservable, since the stacks double from it (64, 128, ..., 8,192) and
+/// stop at [`YYMAXDEPTH`] as well, so "memory exhausted" comes at the same
+/// depth. A new [`crate::Parser`] allocates them for its first statement:
+/// with 64 entries it fills 896 bytes instead of 2,800, and glibc's
+/// per-thread cache, which holds blocks of up to 1,032 bytes, serves all
+/// three. One statement of the regression corpus needs more.
+const FIRST_DEPTH: usize = 64;
 
 /// The storage of the three parallel stacks (design: "Stacks stay small,
 /// parallel and reused"), kept between parses.
@@ -69,10 +78,11 @@ pub const YYINITDEPTH: usize = 200;
 /// a local and writes in place, so the hot loop neither reads nor writes
 /// the vectors' lengths (pushes and pops through `Vec` cost about 1,000
 /// instructions per statement over the regression corpus). A parse that
-/// needs more room resizes all three as yacc.c does (`YYINITDEPTH`, then
-/// doubling, at most `YYMAXDEPTH`), and the next parse starts with that
-/// size. When a parse ends, the first entries, up to the depth it reached,
-/// hold its stacks; the rest is left from earlier parses.
+/// needs more room resizes all three as yacc.c does (doubling, at most
+/// `YYMAXDEPTH`, but from 64 entries rather than `YYINITDEPTH`), and the
+/// next parse starts with that size. When a parse ends, the first
+/// entries, up to the depth it reached, hold its stacks; the rest is left
+/// from earlier parses.
 #[derive(Default)]
 pub struct Stacks {
     /// State stack (`yyss`); `u16` because PG 18 has 6,502 states.
@@ -179,8 +189,8 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
         return Err(input_too_long(input_len).into());
     }
     let size = stacks.states.len();
-    if size < YYINITDEPTH || stacks.values.len() != size || stacks.locs.len() != size {
-        stacks.resize(size.max(YYINITDEPTH));
+    if size < FIRST_DEPTH || stacks.values.len() != size || stacks.locs.len() != size {
+        stacks.resize(size.max(FIRST_DEPTH));
     }
     // `states[..depth]` is the state stack. The value and location stacks
     // run parallel to it: yacc.c puts a value and a location below state 0
