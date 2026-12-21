@@ -68,6 +68,19 @@ pub struct ArenaRoom {
     pub strings: usize,
 }
 
+/// `v.reserve(additional)`, but a vector that has no allocation yet, as in
+/// a new arena, gets it from `Vec::with_capacity`: less code than
+/// `reserve`'s path for growing, and exactly `additional` elements, where
+/// `reserve` would make it at least 4 (decision D?).
+#[inline]
+pub(crate) fn reserve<T>(v: &mut Vec<T>, additional: usize) {
+    if v.capacity() == 0 {
+        *v = Vec::with_capacity(additional);
+    } else {
+        v.reserve(additional);
+    }
+}
+
 /// The allocations of an [`Ast`] without its contents, for reuse: a parser
 /// that hands them from one parse to the next allocates nothing per
 /// statement once they have grown (decision D19; the prototype measured
@@ -129,7 +142,7 @@ impl Ast {
     /// Make room for `room` more of each, as `Vec::reserve` does: an arena
     /// that already has the room does not change.
     pub fn reserve(&mut self, room: ArenaRoom) {
-        self.nodes.reserve(room.nodes);
+        reserve(&mut self.nodes, room.nodes);
         self.lists.reserve_lists(room.lists, room.list_items);
         self.strs.reserve(room.strings);
     }
