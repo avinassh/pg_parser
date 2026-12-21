@@ -1,6 +1,6 @@
 //! A whole input's tokens, for code that reads tokens rather than a tree:
 //! [`scan`], which does what libpg_query's `pg_query_scan` does (milestone
-//! M6, decision D?).
+//! M6, decision D61).
 
 use crate::config::LexConfig;
 use crate::diag::{Notice, PgError};

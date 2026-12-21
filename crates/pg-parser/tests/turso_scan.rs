@@ -1,5 +1,5 @@
 //! turso's ten uses of pg_query.rs's scanner, ported to `pg_lexer::scan`
-//! (decision D?).
+//! (decision D61).
 //!
 //! turso (tursodatabase/turso at `1fcf62e9`, the head of 2026-12-20)
 //! scans SQL in ten places, all in `postgres/parser/`:

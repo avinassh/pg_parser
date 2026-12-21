@@ -9,7 +9,7 @@
 //!   merges `U&'...' UESCAPE '!'`;
 //! * [`scan()`] runs [`Lexer`] to the end of an input and lists its
 //!   tokens, as libpg_query's `pg_query_scan` does for turso's code that
-//!   reads tokens (decision D?).
+//!   reads tokens (decision D61).
 //!
 //! The grammar consumes the [`Filter`]'s output. Both stages are public
 //! because each has its own oracle entry point (`core_yylex` and `base_yylex`

@@ -1337,7 +1337,7 @@ const TOKENS: [(&str, Option<TokenCode>, &str); 21] = [
     ("ValueP", Some(tok::VALUE_P), "value"),
 ];
 
-/// The scanner's names turso uses (decision D?): `protobuf::Token` as in
+/// The scanner's names turso uses (decision D61): `protobuf::Token` as in
 /// [`TOKENS`], and `KeywordKind`'s `NoKeyword` and `UnreservedKeyword`
 /// (`lib.rs` L1058-L1064), which are `keyword_category()`'s `None` and
 /// `Some(KeywordCategory::Unreserved)`.
