@@ -112,8 +112,9 @@ jobs:
       # regression scripts reads back and prints byte for byte, and
       # node_text.txt is checked against the oracle. About 8 s.
       - run: cargo test -p pg-node-text --features oracle
-      # The workspace clippy job compiles the oracle tests out.
-      - run: cargo clippy -p pg-parser -p pg-node-text -p pg-difftest --all-targets --features oracle -- -D warnings
+      # The workspace clippy job compiles the oracle tests out, and
+      # pg-oracle's FFI and timing loops with them.
+      - run: cargo clippy -p pg-parser -p pg-node-text -p pg-difftest -p pg-oracle --all-targets --features oracle -- -D warnings
       # With the oracle's build in the cache, pg-lexer's keyword-hash test
       # compares the generated table with the build's kwlist_d.h instead of
       # skipping (decision D31).
