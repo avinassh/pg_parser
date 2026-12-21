@@ -139,7 +139,7 @@
 //! cuts. `pg_lexer::scan` gives the tokens, each with its keyword's
 //! category, as pg_query.rs's `scan` does but without libpg_query's
 //! comment tokens. pg-parser's `tests/turso_scan.rs` ports turso's ten
-//! `scan` sites to it (decision D?).
+//! `scan` sites to it (decision D61).
 
 use std::fmt;
 use std::iter::FusedIterator;

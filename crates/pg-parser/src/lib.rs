@@ -163,7 +163,7 @@ pub struct ParseOutput {
 impl ParseOutput {
     /// The statements, in order: the `RawStmt`s of [`ParseOutput::stmts`],
     /// through the view, as pg_query.rs's `ParseResult::protobuf.stmts`
-    /// gives them to turso (decision D?).
+    /// gives them to turso (decision D61).
     ///
     /// In [`RawParseMode::Default`] and the PL/pgSQL modes every element of
     /// `raw_parser`'s list is a `RawStmt`, and none is NULL: `stmtmulti`
