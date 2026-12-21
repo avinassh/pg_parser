@@ -744,13 +744,15 @@ crates/
   pg-psql-split/            psql-faithful statement splitter (done): scan.rs (psqlscan.l),
                             slash.rs (psqlscanslash.l), vars.rs, copy.rs (\copy), mainloop.rs
                             (MainLoop, SendQuery); checked against psql's own log
-  pg-difftest/              golden, lexcheck, corpus, baseline, recognizer-check, sentences,
-                            check (L0-L3 by statement class, known-differences.tsv), coverage,
-                            server-check (server_check/: protocol.rs, a protocol 3.0 client;
-                            server.rs, the throwaway server), bench (same-run ratios against
-                            the C parser and scanners) and the oracle pool (done); corpus/ and
-                            baselines/ hold the checked-in summaries and coverage.txt, inputs/
-                            the recognizer's chosen statements
+  pg-difftest/              a library (lib.rs; main.rs only calls it): golden, lexcheck, corpus,
+                            baseline, recognizer-check, sentences, check (L0-L3 by statement
+                            class, known-differences.tsv), coverage, server-check
+                            (server_check/: protocol.rs, a protocol 3.0 client; server.rs, the
+                            throwaway server), bench (same-run ratios against the C parser and
+                            scanners), the oracle pool, and fuzz.rs, the `diff` fuzz target's
+                            comparison (done); corpus/ and baselines/ hold the checked-in
+                            summaries and coverage.txt, inputs/ the recognizer's chosen
+                            statements
   alloc-count/              dev-only counting global allocator for allocation tests
 xtask/                      generators (gen_*.rs, all done; gen_actions/ holds the action
                             translator: cparse.rs, env.rs, emit.rs, output.rs), c_header.rs (reads
