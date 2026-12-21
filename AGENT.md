@@ -999,6 +999,8 @@ LICENSE, NOTICE.md          the MIT License; which parts come from PostgreSQL, u
                             (D86)
 TODO.md                     the verification work that is still to build, numbered, with what
                             shows that each item is done
+TODO-TASKS.md               the other work, numbered the same way: what turso needs, cheaper
+                            builds, parsers for PostgreSQL's other grammars
 pins.tsv                    the pinned release of each PostgreSQL major, pg18 and pg19 (read by
                             scripts and xtask)
 vendor/postgres/FILES       which PostgreSQL files are vendored; pg18/ and pg19/ hold them, each
@@ -1112,6 +1114,7 @@ docs/                       design.md, decisions.md, research/, reviews/
 | What does PostgreSQL do? | the C source in `vendor/postgres/pg18/` (or `pg19/`), then the oracle built for that major |
 | What is left in a crate? | the crate's `lib.rs` docs, and `grep -rn "TODO(M"` |
 | What verification is still to build? | `TODO.md` |
+| What other work is planned? | `TODO-TASKS.md` |
 | Where did a golden file come from? | the `README.md` next to it |
 | What did reviewers find? | `docs/reviews/`; reviews are inputs, and only decisions bind |
 
