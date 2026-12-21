@@ -1,0 +1,16 @@
+# Golden: core_yylex() token streams: no lookahead filter, so UIDENT/USCONST/UESCAPE and NOT
+# before LIKE come through unchanged. From pg-oracle, PostgreSQL REL_19_0. See crates/pg-lexer/tests/golden/README.md.
+INPUT "U&'d!0061t' UESCAPE '!'"
+  USCONST@0..11 s="d!0061t" UESCAPE@12..19 k="uescape" SCONST@20..23 s="!" EOF@23..23
+INPUT "not like"
+  NOT@0..3 k="not" LIKE@4..8 k="like" EOF@8..8
+INPUT "U&\"x\""
+  UIDENT@0..5 s="x" EOF@5..5
+INPUT "'a\\nb'"
+  SCONST@0..6 s="a\\nb" EOF@6..6
+INPUT "U&\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  UIDENT@0..68 s="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" IDENT@69..133 s="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" EOF@133..133 NOTICE 42622 "identifier \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\" will be truncated to \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"" cursor=0
+# PostgreSQL 19's scanner has no standard_conforming_strings: a backslash
+# in a plain string is a character, and U&'' needs no setting.
+INPUT "'a\\nb' U&'x\\0061'"
+  SCONST@0..6 s="a\\nb" USCONST@7..17 s="x\\0061" EOF@17..17

@@ -1,0 +1,75 @@
+# Golden: raw_parser() verdicts and statement spans.
+# From pg-oracle, PostgreSQL REL_19_0. See crates/pg-parser/tests/golden/README.md.
+INPUT "SELECT 1 U&'x' UESCAPE '!'"
+  ERROR 42601 "syntax error at or near \"U&'x' UESCAPE '!'\"" cursor=10
+INPUT "SELECT 1 'a'\n'b'"
+  ERROR 42601 "syntax error at or near \"'a'\n'b'\"" cursor=10
+INPUT "SELECT a not between"
+  ERROR 42601 "syntax error at end of input" cursor=21
+INPUT "SELECT 2147483648"
+  OK stmts=[0:0]
+INPUT "SELECT -2147483649"
+  OK stmts=[0:0]
+INPUT "SELECT 0x100000000"
+  OK stmts=[0:0]
+INPUT "CREATE ROLE r SYSID 2147483648"
+  ERROR 42601 "syntax error at or near \"2147483648\"" cursor=21
+INPUT "CREATE DATABASE d OID = 3000000000"
+  OK stmts=[0:0]
+INPUT "SELECT 1 FROM"
+  ERROR 42601 "syntax error at end of input" cursor=14
+INPUT "SELEC 1"
+  ERROR 42601 "syntax error at or near \"SELEC\"" cursor=1
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY 2"
+  ERROR 42601 "multiple ORDER BY clauses not allowed" cursor=32
+INPUT "SELECT 1 FROM t FETCH FIRST 1 ROW WITH TIES"
+  ERROR 42601 "WITH TIES cannot be specified without ORDER BY clause" cursor=35
+INPUT "CREATE TEMP TABLE t (a int) PARTITION BY FOO (a)"
+  ERROR 22023 "unrecognized partitioning strategy \"foo\"" cursor=42
+INPUT "CREATE GLOBAL TEMP TABLE t (a int)"
+  OK stmts=[0:0]
+INPUT "SELECT 1;;SELECT 2"
+  OK stmts=[0:8 10:0]
+INPUT ""
+  OK stmts=[]
+INPUT ";"
+  OK stmts=[]
+INPUT " SELECT 1 ; SELECT 2 "
+  OK stmts=[1:9 12:0]
+INPUT "SELECT 1; /* c */ SELECT 2;"
+  OK stmts=[0:8 18:8]
+INPUT "SELECT 'abc"
+  ERROR 42601 "unterminated quoted string at or near \"'abc\"" cursor=8
+INPUT "SELECT 1 +"
+  ERROR 42601 "syntax error at end of input" cursor=11
+INPUT "select x from t where a not like b"
+  OK stmts=[0:0]
+INPUT "SELECT é FROM"
+  ERROR 42601 "syntax error at end of input" cursor=14
+INPUT "SELECT U&'''é\\z'"
+  ERROR 22021 "invalid byte sequence for encoding \"UTF8\": 0xc3" cursor=0
+# PostgreSQL 19's new statements and the errors its grammar added.
+INPUT "REPACK t; REPACK; CLUSTER t USING i; CLUSTER"
+  OK stmts=[0:8 10:6 18:17 37:0]
+INPUT "WAIT FOR LSN '0/16B3748'"
+  OK stmts=[0:0]
+INPUT "SELECT lag(x) IGNORE NULLS OVER (ORDER BY y), first_value(x) RESPECT NULLS OVER () FROM t"
+  OK stmts=[0:0]
+INPUT "CREATE PUBLICATION p FOR ALL TABLES EXCEPT (TABLE t1, t2), ALL SEQUENCES"
+  OK stmts=[0:0]
+INPUT "CREATE PUBLICATION p FOR ALL TABLES, ALL TABLES"
+  ERROR 42601 "invalid publication object list" cursor=38 detail="ALL TABLES can be specified only once."
+INPUT "CREATE PUBLICATION p FOR ALL SEQUENCES, ALL TABLES, ALL SEQUENCES"
+  ERROR 42601 "invalid publication object list" cursor=53 detail="ALL SEQUENCES can be specified only once."
+INPUT "ALTER PUBLICATION p SET ALL TABLES, ALL TABLES"
+  ERROR 42601 "invalid publication object list" cursor=37 detail="ALL TABLES can be specified only once."
+INPUT "CREATE CONSTRAINT TRIGGER tr AFTER INSERT ON t NOT VALID FOR EACH ROW EXECUTE FUNCTION f()"
+  ERROR 0A000 "constraint triggers cannot be marked NOT VALID" cursor=48
+INPUT "CREATE CONSTRAINT TRIGGER tr AFTER INSERT ON t NO INHERIT FOR EACH ROW EXECUTE FUNCTION f()"
+  ERROR 0A000 "constraint triggers cannot be marked NO INHERIT" cursor=48
+INPUT "CREATE CONSTRAINT TRIGGER tr AFTER INSERT ON t NOT ENFORCED FOR EACH ROW EXECUTE FUNCTION f()"
+  ERROR 0A000 "constraint triggers cannot be marked NOT ENFORCED" cursor=48
+INPUT "SELECT 'a\\'"
+  OK stmts=[0:0]
+INPUT "SELECT U&'\\0061'"
+  OK stmts=[0:0]
