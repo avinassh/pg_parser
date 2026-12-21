@@ -21,8 +21,10 @@ edition = "2024"
 rust-version = "1.85"
 publish = false
 repository = "https://github.com/tursodatabase/turso"
-# TODO(M6): choose the license with the turso maintainers (turso itself is MIT).
-# vendor/postgres is PostgreSQL code under the PostgreSQL License (see vendor/postgres/pg18/COPYRIGHT).
+# MIT (LICENSE). What comes from PostgreSQL keeps PostgreSQL's notice, under
+# the PostgreSQL License: NOTICE.md says which parts, and vendor/postgres holds
+# PostgreSQL's own files (decision D86).
+license = "MIT"
 
 [workspace.dependencies]
 # Version-specific crates are listed without default features: every member
