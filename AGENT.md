@@ -192,16 +192,20 @@ cargo build --release -p pg-difftest --features oracle
 PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
 ```
 
-List the acceptance tests still waiting for their milestone, grouped by test
-binary (ignored doc examples also appear at the end):
+List the ignored tests, grouped by test binary: acceptance tests still
+waiting for their milestone (none at the moment), tests run by hand,
+whose reason starts with `by hand:` (decision D81), and, at the end,
+ignored doc examples:
 
 ```bash
 cargo test --workspace -- --list --ignored
 ```
 
-Run one crate's tests, including its ignored acceptance tests. Until their
-milestone is done, those fail because the stubs panic, and cargo stops at the
-first failing test binary unless you add `--no-fail-fast`:
+Run one crate's tests, including its ignored ones. An acceptance test
+fails until its milestone is done, because the stubs panic, and cargo
+stops at the first failing test binary unless you add `--no-fail-fast`.
+The tests run by hand run too, one at a time; pg-parser's take minutes
+and gigabytes each, more in a debug build (see `tests/limits.rs` below):
 
 ```bash
 cargo test -p pg-parser -- --include-ignored
@@ -268,8 +272,8 @@ cargo xtask gen-actions --pg 18
 Regenerate the SQLSTATE table and the table of error sites (about 3
 seconds; decisions D63 and D65). It reads the vendored errcodes.txt and
 the C of every file whose errors the port raises, and prints how many
-codes and sites it wrote (269 and 141 at PostgreSQL 18's pin, 269 and
-142 at 19's):
+codes and sites it wrote (269 and 145 at PostgreSQL 18's pin, 269 and
+146 at 19's):
 
 ```bash
 cargo xtask gen-errors --pg 18
@@ -324,6 +328,29 @@ the node texts first differ:
 
 ```bash
 cargo test -p pg-parser --features oracle --test parse_oracle
+```
+
+Check PostgreSQL's allocation limits that only statements of 134 MB to
+1 GiB reach, from SQL, on both sides of each: 2^26 cells per list, from
+`lappend`, `lcons`, `list_concat`, `list_copy_tail` and `copyObject`
+through the three allocators list.c uses (decision D79), and texts too
+long for elog.c to build, from scan.l's "at or near" text, scansup.c's
+NOTICE and gram.y's "improper qualified name" (decision D80). The nine
+tests are run by hand (decision D81), in a release build, one at a time:
+about two and a half minutes, with up to 7.3 GiB of memory. With
+`--features oracle` (`pg19,oracle` for 19), each also checks that the
+oracle still gives the expected outcome, with the file and line of the
+C call: about six minutes, up to about 8 GiB:
+
+```bash
+cargo test --release -p pg-parser --test limits -- --ignored --test-threads 1
+```
+
+pg-lexer checks the "at or near" text and the NOTICE without the
+parser, by hand too (2 GiB each, seconds):
+
+```bash
+cargo test --release -p pg-lexer --lib -- --ignored
 ```
 
 Compare the lexer and the filter with the oracle's `core_yylex` and
@@ -689,15 +716,15 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   before M5, and 20 minutes none in 1.1 million on M5's parser, after
   comparing every input of the earlier runs' corpora, the golden inputs, the
   rules sentences, the regression corpus and the `parse` run's corpus.
-- **M4's gate is met** (decisions D62-D67). `pg-difftest check` fails on a
-  difference at L1 as at every other level, and finds none: of its
+- **M4 is done** (decisions D62-D67, D79-D81). `pg-difftest check` fails
+  on a difference at L1 as at every other level, and finds none: of its
   529,763 statements, both sides reject 23,524, and every error is
   equal, SQLSTATE, message, cursor, detail and hint. The SQLSTATEs are
   generated from errcodes.txt (`cargo xtask gen-errors`), and the one
   error text that is not UTF-8 at the pin is compared decoded, with
   U+FFFD for its byte. Every error and notice names the call of
   PostgreSQL's C that raises it, a constant of a table generated from
-  the vendored C (141 sites). `pg-difftest coverage` counts a site as
+  the vendored C (145 sites). `pg-difftest coverage` counts a site as
   hit when the message and the site equal the oracle's. It hits every
   site of gram.y, scan.l and parser.c that SQL can reach (128 of their
   134), and sees every keyword in every position of its category (2,290
@@ -708,11 +735,15 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   (`check`'s sets in the default parse mode and 15 multibyte inputs),
   and its settings are the ones the oracle assumes. The one input it
   cannot compare is the 2,500,000-term `exprLocation` statement, on
-  which both crash. A literal of 2^29 bytes fails as PostgreSQL's does.
-  Left: two allocation limits that only inputs of more than 100 MB
-  reach, PostgreSQL's 2^26 cells per list (confirmed with the oracle)
-  and messages too long for elog.c to format (UNVERIFIED), each a
-  `TODO(M4)` (D67).
+  which both crash. PostgreSQL's allocation limits fail as PostgreSQL's
+  do, in 18 and in 19: a literal of 2^29 bytes (D67); a list of more
+  than 2^26 cells, or a copy of more than 2^26 - 3, with mcxt.c's XX000
+  (`pg_ast::ListPool`, D79); and a message, detail or hint of 2^30 - 2
+  bytes or more, with the error that psprintf.c or stringinfo.c raises
+  in its place, which ends the parse even when the text is a NOTICE's
+  (`pg_lexer::diag::evaluate_message`, D80). Only statements of 134 MB
+  to 1 GiB reach the last two, and `pg-parser/tests/limits.rs` checks
+  each from SQL, on both sides, against the oracle, by hand (D81).
 - **M5 is done** (`pg-difftest bench`, decisions D57-D59). In one
   process, over the regression corpus, with PostgreSQL's side timed
   inside C, a reused `Parser` takes 0.85-0.93 of `raw_parser`'s time,
@@ -753,7 +784,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   and every check passes against its oracle with no difference: `check`
   on 541,911 statements, `server-check` on 537,927, `lexcheck` on
   4,107,846 inputs, the sentences of every rule and action, and
-  `coverage` (3,475 of 3,476 rules, 131 of 142 sites, every keyword
+  `coverage` (3,475 of 3,476 rules, 131 of 146 sites, every keyword
   pair). PostgreSQL 19.0 still has 18.7's crash in `exprLocation` (open
   question 14), recorded as its known difference. PostgreSQL 18's build
   and outputs are unchanged. Built for 19, each fuzz target ran for an
@@ -769,16 +800,13 @@ These need nothing that is unbuilt:
 
 | Task | Milestone | Files | Proved by |
 |---|---|---|---|
-| PostgreSQL's limit of 2^26 cells per list (D67) | M4 | `pg-ast/src/list.rs`, the action translator (`xtask/src/gen_actions/emit.rs`), the hand ports in `pg-parser/src/actions/hand/` | the oracle's error for `SELECT 1::int` and 2^26 + 1 `[]`, and its acceptance of 2^26, in a run by hand (about 2 GiB) |
 | Ratios per statement class and allocation counts in `bench`'s report (design.md), and fewer allocations for a new `Parser` (D59) | M5 (optional) | `pg-difftest/src/bench.rs`, `pg-parser/src/lib.rs` | `pg-difftest bench`'s report, run as under [Commands](#commands) |
-
-Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when M7 had landed (decisions D68-D75),
-on 2026-12-21. To recount, run the `grep` commands under
-[Commands](#commands).
+Counts are a snapshot taken when M4's allocation limits had landed
+(decisions D79-D81), on 2026-12-21. To recount, run the `grep` commands
+under [Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
 |---|---|---|---|---|
@@ -786,7 +814,7 @@ on 2026-12-21. To recount, run the `grep` commands under
 | M1 | 0 | 0 | 0 | done: the driver, the oracle, the splitter, `corpus`, `baseline`, `recognizer-check`, the pool (with `lexcheck` on it) and CI's `recognizer-check` step |
 | M2 | 0 | 0 | 0 | done: the lexer, the filter, `gen-keywords`, `lexcheck`, `recognizer-check` on `pg_lexer::Filter`'s tokens, the `lex` target and its two-hour nightly run, CI's minute of fuzzing, the check of `pg-parser`'s hand-tokenized test streams, and the speed comparison with flex (M5's `bench`, D59) |
 | M3 | 0 | 0 | 0 | done: the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target and its two-hour nightly run, the fuzz `diff` target and its runs, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps (D28, D29, D33-D35, D41, D42, D46-D50, D60) |
-| M4 | 2 | 0 | 0 | the gate is met: `pg-difftest server-check` (D22, D56), `check` failing on L1 (D62), `cargo xtask gen-errors` with the SQLSTATE table (D63) and the table of error sites that every error and notice names (D65), error text that is not UTF-8 (D64), the parser's side of the notice order (open question 2), `pg-difftest coverage`'s counters for error sites and for keywords in each category position with the `keywords` input set (D65, D66), the inputs that reach every reachable site, `inputs/modes.txt` among them, and the literal limit (D67); left: PostgreSQL's limit of 2^26 cells per list (`pg-ast/src/list.rs`) and messages too long for elog.c to format (`pg-lexer/src/diag.rs`, UNVERIFIED) (D67) |
+| M4 | 0 | 0 | 0 | done: `pg-difftest server-check` (D22, D56), `check` failing on L1 (D62), `cargo xtask gen-errors` with the SQLSTATE table (D63) and the table of error sites that every error and notice names (D65), error text that is not UTF-8 (D64), the parser's side of the notice order (open question 2), `pg-difftest coverage`'s counters for error sites and for keywords in each category position with the `keywords` input set (D65, D66), the inputs that reach every reachable site, `inputs/modes.txt` among them, the literal limit (D67), PostgreSQL's limit of 2^26 cells per list (`pg-ast/src/list.rs`, D79) and texts too long for elog.c to build (`pg-lexer/src/diag.rs`, D80), with their tests from SQL, run by hand (`pg-parser/tests/limits.rs`, D81) |
 | M5 | 0 | 0 | 0 | done: `pg-difftest bench`, `pg_oracle::bench`, the CI workflow that runs it on demand, and the changes that put a reused `Parser` at 0.85-0.93 of `raw_parser`'s time (D57-D59) |
 | M6 | 1 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55), the deparse question (`turso_slices.rs`, D54), what turso reads besides the tree (`ParseOutput::statements`, `View<RawStmt>::text` and `pg_lexer::scan`, with turso's ten `scan` sites ported in `turso_scan.rs`; D61) and turso's port behind its `pg_parser` feature, with `Ast: Clone` and a depth limit of 100 (D76-D78; `docs/research/turso_port.md`); left: the license in `Cargo.toml`, and turso's review of the port |
 | M7 | 0 | 0 | 0 | done: `cargo xtask bump-pin` and `add-major` (D71), PostgreSQL 19 behind the `pg19` feature (D68-D70, D72-D75), its golden files, corpus, baseline, coverage record and known difference, and an hour of each fuzz target built for it |
@@ -825,7 +853,8 @@ A task is done when all of these hold:
    delete a TODO for work you did not do.
 2. Its acceptance tests are no longer ignored, and they pass. A test that
    still depends on another milestone stays ignored, with a reason string
-   that names that milestone.
+   that names that milestone. A test too big for the suite is ignored as
+   `by hand` ([Conventions](#conventions)), and passes when run so.
 3. New behaviour is tested: unit tests for helpers, and for behaviour visible
    from outside the crate, either golden cases (output from PostgreSQL, never
    hand-written) or spec tests (cited, and marked `UNVERIFIED` until the
@@ -859,6 +888,12 @@ These come from decision D14 and the code that already exists.
   changes the action under the port (decision D42).
 - **Acceptance tests** are written before the code, as
   `#[ignore = "Mx: why"]`.
+- **Tests run by hand** are the ones too big for the suite, minutes or
+  gigabytes, such as the allocation limits' statements of 134 MB to
+  1 GiB: `#[ignore = "by hand: what it takes; how to run it"]`. They wait
+  for no milestone, and the milestone counts leave them out. Their
+  expected results come from the oracle as any other's do, and a file of
+  them runs them one at a time (decision D81).
 - **Spec tests** (`tests/spec_*.rs`) each pin one PostgreSQL behaviour, with a
   citation, and say `UNVERIFIED` until the oracle confirms them.
 - **Golden files** have a fixed format and fixed rules:
@@ -950,6 +985,8 @@ crates/
     tests/turso_scan.rs     turso's ten scan sites ported to pg_lexer::scan, and its
                             split_statements to ParseOutput::statements; with feature `oracle`,
                             each scan against core_yylex (D61)
+    tests/limits.rs         PostgreSQL's allocation limits from SQL, both sides of each: 2^26
+                            cells per list and texts too long for elog.c (by hand; D79-D81)
   pg-node-text/             nodeToStringWithLocations writer (write.rs, special.rs, token.rs),
                             strict reader (read.rs), first_difference (diff.rs) (done, D35)
     generated/pg18/, pg19/  fields.rs (field access by position) from gen-node-text; README.md
