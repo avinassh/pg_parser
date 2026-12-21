@@ -113,7 +113,9 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   mode to a file. Run these against it:
   - PostgreSQL's test suites: `make check`, and the suites of contrib,
     the procedural languages and the isolation tests;
-  - a pg_dump of the regression database, restored into it.
+  - a pg_dump of the regression database, restored into it;
+  - later, the test suites of client drivers and ORMs, as CockroachDB
+    runs such suites against its own server.
 
   Keep each distinct input once.
 - **Why:** it collects inputs that no file holds:
@@ -146,14 +148,21 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 
 ### 4. SQL from outside PostgreSQL (S/M)
 
-- **What:** turso's own PostgreSQL test SQL, and the test SQL of
-  extensions such as PostGIS and pgvector.
+- **What:**
+  - turso's own PostgreSQL test SQL;
+  - the test SQL of extensions such as PostGIS and pgvector;
+  - the test SQL of other engines, such as DuckDB's `test/sql` and
+    SQLite's sqllogictest. PostgreSQL rejects some of it, and the errors
+    get compared too;
+  - logs of the queries that ORMs send;
+  - the queries of TPC-H and TPC-DS.
 - **Why:** other people wrote this SQL for other uses. PostgreSQL still
   gives the expected results. The tests of libpg_query and of other
   parsers can be inputs, but never expected results (rule 3).
 - **Where:** fetch each source at a pinned commit into the cache, as for
-  the oracle's tree, and keep only a manifest in git. Then run `check`
-  and `server-check` on it.
+  the oracle's tree, and keep only a manifest in git, with a reason for
+  each file that it leaves out. Then run `check` and `server-check` on
+  it.
 - **Done when:** each source passes `check` for both majors.
 
 ### 23. Statements that must fail (S/M)
@@ -223,8 +232,10 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   between runs, and uploads what it finds.
 - **Why:** CI fuzzes each target for one minute, in PostgreSQL 18 only
   (decision D75). The long runs were done by hand.
-- **Where:** `.github/workflows/fuzz.yml`, on `schedule`, with
-  `actions/cache` for the corpora.
+- **Where:** `.github/workflows/fuzz.yml`, on `schedule`. Keep the
+  corpora in a branch or an artifact store, not only in `actions/cache`,
+  which can evict them. Item 25 seeds them and replays them in
+  `cargo test`.
 - **Done when:** a scheduled run of all six jobs finishes, and AGENT.md
   says where the findings appear.
 
@@ -240,7 +251,23 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   lookahead) action. This target explores how the rules combine.
 - **Where:** a new target in `fuzz/fuzz_targets/`. It uses the
   derivation and spelling code of `sentences`, and the worker of the
-  `diff` target.
+  `diff` target. Other generators of valid input suggest its design:
+  - every output is a statement; the same bytes always give the same
+    statement, a small change to the bytes gives a small change to the
+    statement, and more bytes give a longer one (wasm-smith's
+    properties);
+  - when the bytes run out, D41's cheapest completion ends the
+    statement;
+  - each run turns off a random subset of the rules or tokens (swarm
+    testing);
+  - it counts the statements that the oracle rejects by state and
+    lookahead, and does not drop them, as Lrama's random sentences
+    report the ones that precedence rejects;
+  - it also runs as a seeded daily job outside libFuzzer, so that each
+    finding comes back from its seed, as ruff's generator does.
+
+  The byte-level targets stay: they make the invalid input that this
+  target does not.
 - **Done when:** the target runs in item 5's workflow, and an hour of it
   finds no difference.
 
@@ -371,16 +398,23 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 ### 9. A limit on native stack use (M)
 
 - **What:** measure the most native stack that `parse` uses, over every
-  input set and the fuzz corpora, and make CI enforce a budget. Better:
-  get an upper bound for every input from the compiled code.
+  input set and the fuzz corpora, and make CI enforce a budget.
 - **Why:** turso's stack overflows with pg_query started this project.
   Today `spec_depth.rs` checks rule 5 by parsing deep inputs on a
   256 KiB thread.
 - **Where:**
-  - For the measurement: a `pg-difftest` command or a test that parses
-    each input on threads with smaller and smaller stacks.
-  - For the bound: a call graph with stack sizes, from nightly's
-    `-Z emit-stack-sizes`, as cargo-call-stack makes it.
+  - the smallest thread stack on which each input still parses, found
+    by bisection in child processes, in a `pg-difftest` command or a
+    test;
+  - each function's frame size from nightly's `-Z emit-stack-sizes`, as
+    turso's `.github/workflows/stack-sizes.yml` reports it for tursodb;
+  - WebAssembly (item 16), which gives a second measurement, on a small
+    stack.
+
+  Pin the toolchain of both measurements. A static bound for every input
+  is out of reach: cargo-call-stack, which would build the call graph,
+  says that it is "of very limited use" on programs that link to the
+  standard library.
 - **Done when:** CI fails above the budget, and the docs give the
   measured number.
 
@@ -389,14 +423,20 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **What:** list each place in a release build where `pg_parser::parse`,
   `pg_lexer::scan` or the view can still reach a panic, such as an index
   check, an `unwrap` or an overflow. Remove each one, or write down why
-  it cannot happen. Then turn on clippy's `unwrap_used`, `expect_used`,
-  `panic` and `indexing_slicing` lints in the four parser crates, with an
-  `#[allow]` and its reason at each site that stays.
+  it cannot happen. Then deny clippy's `unwrap_used`, `expect_used`,
+  `panic` and `indexing_slicing` lints outside tests in the four parser
+  crates, with `#![cfg_attr(not(test), deny(...))]`, as ICU4X's `ixdtf`
+  parser does. Where only bad data could reach a panic, return an error
+  and add a `debug_assert!`, rather than an `#[allow]`.
 - **Why:** rule 6 says that library code does not panic. Today only
-  fuzzing checks this rule.
+  fuzzing checks this rule. The lints do not see every panic, such as
+  one inside the standard library, so the scan of the compiled code
+  stays.
 - **Where:** an xtask command that finds the calls to the panic
-  functions in the compiled code, and the lint settings of the four
-  crates.
+  functions in the compiled code, finds the line of source of each from
+  the debug information, and compares them with a list of the sites that
+  stay, as findpanics does; and the lint settings of the four crates.
+  Item 32 gives the reason for the driver's table lookups.
 - **Done when:** each site that stays has a reason, and the lints are
   on.
 
@@ -441,19 +481,34 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   on why no input can reach it, as decision D67 gives for error sites.
 - **Where:** by hand first:
   - `cargo llvm-cov` around `pg-difftest check` (it needs the
-    `llvm-tools-preview` component);
-  - the oracle built with `--enable-coverage`, a variant of
-    `crates/pg-oracle/scripts/build-pg.sh`.
+    `llvm-tools-preview` component), with branch coverage, which needs
+    the pinned nightly;
+  - the oracle's C built with a clang whose LLVM is rustc's, with
+    clang's source-based coverage, so that gram.y's C actions and their
+    Rust ports can be in one `llvm-cov` report (UNVERIFIED: an inference
+    from how cargo-llvm-cov's `--include-ffi` works); if that fails, the
+    oracle built with `--enable-coverage` (gcov), a variant of
+    `crates/pg-oracle/scripts/build-pg.sh`;
+  - the same reports over the fuzz corpora of item 25.
+
+  Do not plan on MC/DC: rustc's coverage options no longer offer it.
+  Later, CI can require that most of a change's new lines are covered,
+  as sqlparser-rs's CI does for 80% of them.
 - **Done when:** both reports exist for both majors, and each branch
   that no input reaches has an input or a reason.
 
 ### 13. Mutation testing (M)
 
-- **What:** cargo-mutants on `pg-lexer`, the filter and
-  `pg-parser/src/runtime`, with the oracle's tests as the test command.
+- **What:** cargo-mutants on `pg-lexer`, the filter, the driver, the
+  dispatch of actions and `pg-parser/src/runtime`, but not on each
+  generated action. The test command is a subset of the oracle's checks
+  that runs in seconds, because a run takes about the number of mutants
+  times the time to build and test each one.
 - **Why:** when a change to the code passes every test, no test checks
   that behaviour (for example, state that never reaches the output).
-- **Where:** a run by hand first. It costs machine time, not code.
+- **Where:** a run by hand first, in shards (`--shard`); later, on the
+  changes of a pull request (`--in-diff`). It costs machine time, not
+  code.
 - **Done when:** for each mutant that survives, there is an input that
   catches it, or a reason.
 
@@ -551,8 +606,12 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   major.
 - **Why:** M5's gate, `bench.yml`, runs only on request, and timings on
   shared runners are noisy. The load does not change instruction counts.
-- **Where:** `.github/workflows/ci.yml`. Pin the Rust version in that
-  job, because a new rustc changes the counts.
+- **Where:** `.github/workflows/ci.yml`. Count only inside the parse
+  call, as decision D84's `--toggle-collect` does. Pin Rust and Valgrind
+  in that job, because a new version of either changes the counts, and
+  update the baseline in the commit that changes either: turso's
+  `.github/workflows/codspeed-drift.yml` notes that a change of tools
+  "changed every benchmark's value once".
 - **Done when:** the job runs on every push.
 
 ### 15. Scaling (S/M)
@@ -562,10 +621,16 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   - a large VALUES;
   - a long UNION chain;
   - a literal of 100 MB;
-  - a million statements in one string.
+  - a million statements in one string;
+  - a qualified name with many dots, since libpg_query fixed "quadratic
+    memory use for rules that involve dotted names" (#374);
+  - lexer inputs that nearly match a longer token, many times over.
 
-  Our time and memory must grow as PostgreSQL's do.
+  Our time and memory must grow as PostgreSQL's do. Measure them with
+  instruction and allocation counts (decisions D83 and D84), which do
+  not change with the load, as wall time does.
 - **Why:** a server must not let a slow input built on purpose stop it.
+  Item 24 searches for the shapes that this list does not have.
 - **Where:** a `pg-difftest` command beside `bench`, run on request.
 - **Done when:** the command runs, and its numbers are in
   `docs/research/speed_and_allocations.md`.
@@ -608,11 +673,17 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   - 32-bit x86 (`i686-unknown-linux-gnu`);
   - WebAssembly (`wasm32-wasip1` under wasmtime), which has a small
     stack;
-  - a big-endian target (`s390x-unknown-linux-gnu` under Miri, unit
-    tests only);
+  - a big-endian target, `s390x-unknown-linux-gnu`, under a pinned
+    `cross`, which runs the tests under QEMU, or under Miri, unit tests
+    only;
   - macOS;
   - Windows.
 - **Why:** turso builds for more than 64-bit Linux.
+- **Where:** `.github/workflows/ci.yml`. On `wasm32-wasip1`, spawning a
+  thread always fails, so the tests that run on a 256 KiB thread need a
+  `cfg` there, or a stack size set when they link; wasmtime runs the
+  tests as cargo's runner. On the targets where libFuzzer does not run,
+  such as Windows, item 25's replay runs the fuzz findings.
 - **Done when:** the rows pass.
 
 ## On the turso branch
@@ -649,12 +720,20 @@ The port is the branch `pg-parser-experiment` of
 ### 19. turso's suites that need a PostgreSQL server (S/M)
 
 - **What:** run the suites that the port skipped because they need a
-  server, such as those behind the `validate_psql` feature of
-  `postgres/parser/Cargo.toml`.
+  server: those behind the `validate_psql` feature of
+  `postgres/parser/Cargo.toml`, `make -C postgres/conformance
+  run-postgres`, the pg_dump fuzzer, the SQLSTATE and identifier
+  differential fuzzers, and the differential fuzzer in PostgreSQL mode.
 - **Why:** `docs/research/turso_port.md` covers only the suites that need
   no server.
 - **Where:** the installation that `crates/pg-oracle/scripts/install-pg.sh`
-  makes for `server-check`, which has `postgres` and `psql`.
+  makes for `server-check`, which has `postgres` and `psql`. Later, while
+  turso keeps both parsers, its CI can run these jobs, and the others
+  that reach the parser, with both, as Ruby's CI still runs its tests
+  with its old parser, parse.y, and a file of the tests that it leaves
+  out (`.github/workflows/parse_y.yml`). A test in that file that passes
+  should fail the run, as a stale entry of `known-differences` does
+  here.
 - **Done when:** they run with both parsers, and their results are in
   `docs/research/turso_port.md`.
 
@@ -679,7 +758,11 @@ The port is the branch `pg-parser-experiment` of
   - a new `REL_18_*` or `REL_19_*` release is tagged;
   - `REL_18_STABLE`, `REL_19_STABLE` or `master` changes a file that the
     parser ports. Section 6 of `docs/research/verification_and_project.md`
-    lists these files.
+    lists these files;
+  - the whole CI, run each week, fails. CI's clippy and doc jobs use the
+    newest stable Rust, whose new lints can fail code that passed before
+    (AGENT.md, "Environment"). regex and serde_json run their CI each
+    day.
 - **Why:** today the pins are the newest releases (18.7 and 19.0), and a
   minor release can change the parser.
 - **Where:** `.github/workflows/upstream.yml`.
@@ -689,9 +772,22 @@ The port is the branch `pg-parser-experiment` of
 
 - **What:** parse, deparse, parse again, and compare the two trees
   without their locations. Do this on every set and in the `parse` and
-  `diff` targets.
+  `diff` targets. The survey of other parsers adds:
+  - the oracle decides which statements to leave out (the ones that it
+    rejects), not a failure of our parse. libpg_query's deparse test and
+    pglast skip each statement that fails to parse, so a statement that
+    drops out for a wrong reason is not seen;
+  - printing is stable: deparse(parse(deparse(t))) equals deparse(t);
+  - if there are two printers, such as a plain one and a pretty one,
+    test both, as pglast does;
+  - check precedence by printing with all parentheses, as syn's
+    `test_precedence` does against rustc;
+  - test the quoting of keywords and names hardest: deparser bugs in
+    quoting come back again and again in the changelogs of libpg_query
+    and pglast.
 - **Why:** we decided on 2026-12-21 to write a deparser later. turso's
-  three current uses need none (decision D54).
+  three current uses need none (decision D54). To print and parse again
+  is the most common check of other parsers.
 - **Done when:** the deparser exists, and the round trip passes on every
   set.
 
