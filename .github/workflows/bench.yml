@@ -6,7 +6,11 @@
 # every push: timings on shared runners are noisy, and the ratio within
 # one run absorbs that only in part. Give `runner` the label of a
 # dedicated runner for numbers worth comparing. `major` picks the
-# PostgreSQL major both sides are built for (decision D68).
+# PostgreSQL major both sides are built for (decision D68). The report
+# also gives the ratios by statement class, by size and on deep
+# expressions, from the same rounds (decision D82). With `allocations`
+# (the default), a second build counts allocations, ours and
+# PostgreSQL's, and times nothing (decision D83).
 name: bench
 
 on:
@@ -26,6 +30,10 @@ on:
       max_ratio:
         description: Fail when the reused Parser's median Rust/C ratio is above this
         default: "1.0"
+      allocations:
+        description: Also count allocations, in a second build (count-allocations)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -60,10 +68,21 @@ jobs:
           ROUNDS: ${{ inputs.rounds }}
           MAX_RATIO: ${{ inputs.max_ratio }}
         run: taskset -c 1 target/release/pg-difftest bench --rounds "$ROUNDS" --max-ratio "$MAX_RATIO" | tee bench.txt
+      # Allocation counts, ours and PostgreSQL's, from a build that times
+      # nothing (decision D83). It replaces the timing build's binary, so
+      # it comes after the timing.
+      - if: inputs.allocations
+        run: >-
+          cargo build --release -p pg-difftest
+          ${{ inputs.major == 'pg18' && '--features count-allocations' || '--no-default-features --features pg19,count-allocations' }}
+      - if: inputs.allocations
+        shell: bash
+        run: target/release/pg-difftest bench | tee allocations.txt
       - if: always()
         run: |
           {
             echo '```text'
             cat bench.txt
+            if [ -f allocations.txt ]; then echo; cat allocations.txt; fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
