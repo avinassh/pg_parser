@@ -3,7 +3,7 @@
 //! A global allocator that counts allocations per thread, so a test can
 //! bound how many allocations a piece of code makes (decision D19), and
 //! `pg-difftest bench`, built with its `count-allocations` feature, can
-//! report them (decision D?).
+//! report them (decision D83).
 //!
 //! ```ignore
 //! #[global_allocator]
@@ -23,7 +23,7 @@
 //!
 //! Not for the parser's crates, which never depend on it. Tests use it,
 //! and so does the `pg-difftest` binary built with its `count-allocations`
-//! feature, a build that only counts and never times (decision D?). It is
+//! feature, a build that only counts and never times (decision D83). It is
 //! the second exception to the workspace's `unsafe_code = "forbid"`, after
 //! pg-oracle's FFI, because `GlobalAlloc` is an unsafe trait. Using it as
 //! `#[global_allocator]` needs no `unsafe` in the user.

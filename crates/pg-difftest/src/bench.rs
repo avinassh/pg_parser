@@ -64,7 +64,7 @@
 //! ## Groups: the ratio by class, by size and on deep expressions
 //!
 //! design.md asks for ratios per class, "short OLTP, long DDL, deep
-//! expressions", besides the one over the whole corpus (decision D?). After
+//! expressions", besides the one over the whole corpus (decision D82). After
 //! the engines above, every round runs C `raw_parser`, the reused
 //! [`Parser`] and [`pg_parser::parse`] over each group of statements, the
 //! three in an order that rotates by one per round, and a group's ratio
@@ -91,7 +91,7 @@
 //!
 //! A binary built with `--features count-allocations` (which includes
 //! `oracle`) counts allocations instead of timing, so that counting never
-//! slows a timed pass (decision D?): its global allocator is
+//! slows a timed pass (decision D83): its global allocator is
 //! `alloc_count::Counting`, and it takes no timings at all. For the whole
 //! set and each group it reports, per statement:
 //!
@@ -118,7 +118,7 @@
 //! which is time: a reused [`Parser`] runs about 1.07 times as many
 //! instructions as `raw_parser` in 0.9 of its time. valgrind's callgrind
 //! counts them in the release binary, one round, collecting only inside
-//! each pass and writing a file after each (decision D?), in about two
+//! each pass and writing a file after each (decision D84), in about two
 //! minutes:
 //!
 //! ```text

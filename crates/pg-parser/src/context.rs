@@ -88,7 +88,7 @@ impl Cx {
         let n = source.len().min(4096);
         // The text holds the source's copy and then what the lexer and the
         // actions append: 43% of the corpus's statements append something,
-        // and n / 4 + 16 bytes hold it for 99% of them (decision D?). The
+        // and n / 4 + 16 bytes hold it for 99% of them (decision D85). The
         // room comes before `Ast::reset` copies the source, which would
         // otherwise allocate the copy's length exactly.
         let text = self.ast.strs_mut().buf_mut();

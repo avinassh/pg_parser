@@ -71,7 +71,7 @@ pub struct ArenaRoom {
 /// `v.reserve(additional)`, but a vector that has no allocation yet, as in
 /// a new arena, gets it from `Vec::with_capacity`: less code than
 /// `reserve`'s path for growing, and exactly `additional` elements, where
-/// `reserve` would make it at least 4 (decision D?).
+/// `reserve` would make it at least 4 (decision D85).
 #[inline]
 pub(crate) fn reserve<T>(v: &mut Vec<T>, additional: usize) {
     if v.capacity() == 0 {

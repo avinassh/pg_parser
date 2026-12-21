@@ -36,7 +36,7 @@ pg-node-text = { path = "crates/pg-node-text", default-features = false }
 pg-oracle = { path = "crates/pg-oracle", default-features = false }
 pg-psql-split = { path = "crates/pg-psql-split" }
 # A counting global allocator: for allocation-bound tests (D19), and for
-# pg-difftest's `count-allocations` feature (decision D?).
+# pg-difftest's `count-allocations` feature (decision D83).
 alloc-count = { path = "crates/alloc-count" }
 # Third-party crates: add them here first, then reference with `{ workspace = true }`.
 # The skeleton has none, so `cargo check` works offline. Expected additions:

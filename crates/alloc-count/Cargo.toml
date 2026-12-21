@@ -9,7 +9,7 @@ publish.workspace = true
 # Implementing `GlobalAlloc` needs `unsafe`, so this crate does not inherit the
 # workspace lints (AGENT.md rule 7). A dev-dependency, and an optional
 # dependency of pg-difftest behind its `count-allocations` feature (decision
-# D?); never a dependency of the parser's crates. Every method forwards to
+# D83); never a dependency of the parser's crates. Every method forwards to
 # `System`.
 [lints.rust]
 unsafe_code = "deny"
