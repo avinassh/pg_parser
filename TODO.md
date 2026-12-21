@@ -24,6 +24,18 @@ and name the commits or the decision that did it. When an item makes a
 choice that later work must respect, record that choice as a decision in
 [docs/decisions.md](docs/decisions.md), as for any other work.
 
+Items 23-34 come from a survey, also made on 2026-12-21, of how other
+parsers are tested: PostgreSQL itself, other parsers of its dialect,
+other SQL engines, rewrites of language parsers, and the research
+literature. The survey found no parser that checks its output against
+a stronger reference than the oracle. These items add what it found
+missing here: inputs, properties that a comparison with PostgreSQL
+cannot see, and upkeep. Their numbers follow the survey's ranking by
+value for cost, highest first. Items 23, 29 and 32 work on the
+automaton, which, as far as the survey found, nobody has done for a
+Bison grammar of this size: run each once by hand first, and keep it
+in CI only if what it finds is worth the minutes.
+
 | # | Item | Size | Status |
 |---|---|---|---|
 | 1 | PostgreSQL's other test SQL | S | open |
@@ -48,11 +60,23 @@ choice that later work must respect, record that choice as a decision in
 | 20 | The port on this repository's current main | M | open |
 | 21 | Watch PostgreSQL upstream | S | open |
 | 22 | A round trip through the deparser | later | open |
+| 23 | Statements that must fail | S/M | open |
+| 24 | A search for slow inputs | S/M | open |
+| 25 | Fuzzing from a kept corpus | S | open |
+| 26 | Coverage of fields and enum values | S/M | open |
+| 27 | Our tree code on every tree | S | open |
+| 28 | Guards against a run that checks nothing | S | open |
+| 29 | Coverage of rules in context | M | open |
+| 30 | Comments and multibyte text | S | open |
+| 31 | Fragments of statements spliced together | M | open |
+| 32 | A safety check of the tables | S/M | open |
+| 33 | A reducer for findings | S/M | open |
+| 34 | The automaton's changes at a pin bump | S/M | open |
 
 ## More SQL to compare with PostgreSQL
 
-Items 1-4 add inputs to `pg-difftest check` and `server-check`, which
-exist.
+Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
+`server-check`, which exist.
 
 ### 1. PostgreSQL's other test SQL (S)
 
@@ -132,6 +156,64 @@ exist.
   and `server-check` on it.
 - **Done when:** each source passes `check` for both majors.
 
+### 23. Statements that must fail (S/M)
+
+- **What:** two input sets for `check`, which compares them at L1 and
+  in the notices, as every other set:
+  - `sentences --set errors`: for each reachable state of the automaton
+    and each token, the cheapest prefix that reaches the state, then the
+    token. Keep the input when the tables reject the token after the
+    reductions that it causes. Two inputs that reduce the same rules
+    before the same error test the same code: keep one of them.
+    PostgreSQL 18 has 6,502 states and 542 tokens, so there are at most
+    3.5 million pairs before the duplicates go;
+  - from each corpus statement: its prefix at each token boundary, and
+    the statement with one token deleted, one token repeated, or two
+    adjacent tokens swapped, from a seeded generator. The prefixes alone
+    are about 730,000 inputs, because the corpus has 728,731 tokens.
+- **Why:** apart from the golden cases and the `depth` set, the
+  statements that fail come from the deliberate errors of the
+  regression corpus, the error entries that `%nonassoc` puts in the
+  tables (the `actions` set), the 1,976 keyword mutations and fuzzing.
+  No set cuts statements short, and none aims at each way that a
+  statement can fail. 4,134 of PostgreSQL 18's 6,502 states have a
+  default reduction (`docs/research/bison_tables_and_driver.md`), so the
+  parser can reduce between a bad token and the error: gram.y's actions
+  run, and can raise their own errors and notices, and the filter can
+  rewrite the bad token. Where the error is found cannot differ from
+  PostgreSQL, because the tables are Bison's. What runs before it can.
+  The rewrites of other parsers compared mostly valid code: CPython's
+  PEG parser left "rejection of all wrong programs" unexplored
+  ([PEP 617](https://github.com/python/peps/blob/main/peps/pep-0617.rst)).
+- **Where:** a set of `pg-difftest sentences` beside `rules`, `actions`,
+  `depth` and `mutations`, which `check --sentences` reads, and a corpus
+  set built as `mutations` builds its statements.
+- **Done when:** both sets pass `check` for both majors. Measure their
+  size and run time first. If they are too slow for CI, CI runs a seeded
+  sample of them.
+
+### 30. Comments and multibyte text (S)
+
+- **What:** two input sets, made from the corpus by a seeded generator:
+  - comments and newlines between the tokens that the filter reads
+    together: `FORMAT`, `NOT`, `NULLS`, `WITH` and `WITHOUT` and the
+    token after each, and a Unicode identifier or string and its
+    `UESCAPE`;
+  - the statements with their identifiers, literals and comments
+    written in characters of 2, 3 and 4 bytes.
+- **Why:** libpg_query fixed parse errors "when comments are placed
+  between related tokens (e.g. `NOT /* comment */ IN`)" (#378). Our
+  lexer gives the filter no comment tokens, so that bug cannot happen
+  here, but the set costs little. pglast had a bug in the length of
+  statements with Unicode text (#194). Positions, cursors and spans
+  count bytes, and few inputs have characters of more than one byte:
+  the 15 multibyte inputs of `server-check`, and 75 of PostgreSQL 18's
+  51,936 corpus statements.
+- **Where:** `check` sets beside `mutations`, which `server-check` also
+  sends.
+- **Done when:** both sets pass `check` and `server-check` for both
+  majors, in CI.
+
 ## Fuzzing
 
 ### 5. Nightly fuzzing in CI (S)
@@ -188,6 +270,102 @@ exist.
   target calls it.
 - **Done when:** an hour of fuzzing with it finds no panic.
 
+### 25. Fuzzing from a kept corpus (S)
+
+- **What:**
+  - seed each fuzz target with a minimized cut of the input sets:
+    `cargo fuzz cmin` over the golden inputs, the corpus and the
+    sentences;
+  - commit that seed corpus and every finding, minimized;
+  - replay both in `cargo test` on stable, for both majors (the `diff`
+    target's inputs with the `oracle` feature);
+  - pin the nightly toolchain of the fuzz jobs;
+  - in item 5's workflow, minimize the kept corpora each week, and file
+    issues from a job of their own, not from the job that fuzzes.
+- **Why:** CI's `fuzz` job starts each target from an empty corpus, for
+  one minute, on a nightly that is not pinned
+  (`.github/workflows/ci.yml`). Each run starts again from nothing, and
+  a new nightly can break the job. The early research planned "a
+  minimized fuzz corpus (crashes and divergences), checked in as
+  regression cases" (tier T6 in
+  `docs/research/verification_and_project.md`). Other projects do this:
+  s2n-quic's CI unpacks committed corpora before its tests, wasm-tools
+  pins "the rust nightly that oss-fuzz currently uses", and ruff files
+  its fuzz findings from a separate job, because "The fuzz job runs
+  third-party code". The replay also brings the findings to the
+  platforms where libFuzzer does not run (item 16).
+- **Where:** `fuzz/` for the corpus, the `fuzz` job of
+  `.github/workflows/ci.yml`, and item 5's workflow. The checks of the
+  `lex` and `parse` targets move into functions in the workspace, as
+  `crates/pg-difftest/src/fuzz.rs` holds the `diff` target's, so that a
+  test can call them on each committed input.
+- **Done when:** CI's fuzz runs start from the committed corpus on a
+  pinned nightly, and `cargo test --workspace` replays every committed
+  input for both majors.
+
+### 27. Our tree code on every tree (S)
+
+- **What:** on every tree that `check` builds, and in the `parse`
+  target, check that:
+  - `equal(t, copy_subtree(t))` holds;
+  - the copy's node text equals the original's;
+  - the walkers, `walk::preorder` and `NodeRef::descendants`, visit the
+    same nodes, by type and number, as `pg_node_text`'s reader finds in
+    the node text.
+- **Why:** PostgreSQL runs its own tree code on every raw parse tree in
+  CI. One job sets `debug_copy_parse_plan_trees`,
+  `debug_write_read_parse_plan_trees` and
+  `debug_raw_expression_coverage_test`, because "Several buildfarm
+  animals enable these options" (`.cirrus.tasks.yml` L141-L167 at
+  REL_18_7, the FreeBSD job; `.github/workflows/pg-ci.yml` at REL_19_0,
+  the macOS job). Here, `copy_subtree` and `equal` run only inside a few
+  actions, and turso walks trees with `NodeRef::descendants`, but `check`
+  runs none of them on its 530,000 trees. Equal node text matters as
+  well as `equal`: a field that both the copy and `equal` leave out
+  passes `equal`, which is how PostgreSQL missed one in 2021 (item 26).
+  Item 8 calls every accessor of the view; this item checks the walkers
+  and the copy.
+- **Where:** `crates/pg-difftest/src/check/ours.rs` and
+  `fuzz/fuzz_targets/parse.rs`.
+- **Done when:** `check` passes with these checks on every set for both
+  majors, and the `parse` target makes them.
+
+### 31. Fragments of statements spliced together (M)
+
+- **What:** a pool of fragments of corpus statements, keyed by the
+  nonterminal that each one reduces to: the driver knows the rule and
+  the token span of each reduction. Put a fragment of one statement in
+  place of a fragment of another for the same nonterminal, as text, and
+  let the oracle judge the result. Run it as a custom mutator of the
+  `diff` target, and as a seeded `check` set.
+- **Why:** this is the idea with the best evidence in grammar-based
+  fuzzing. LangFuzz splices fragments of test code, and found 105 severe
+  vulnerabilities in Mozilla's JavaScript engine (USENIX Security 2012);
+  Superion mutates trees in the same way. The oracle judges every
+  result, so a splice that the context rejects is not a false alarm.
+  Item 6 writes statements from the automaton; this item recombines
+  real ones.
+- **Where:** a mutator in `fuzz/fuzz_targets/diff.rs` (libfuzzer-sys's
+  `fuzz_mutator!`), and a `check` set. `pg-difftest` builds the pool.
+- **Done when:** an hour of the mutator finds no difference, or each
+  difference that it finds is fixed, and the set passes `check` for both
+  majors.
+
+### 33. A reducer for findings (S/M)
+
+- **What:** a `pg-difftest reduce` command that makes an input smaller
+  while a given difference stays: first by statements and by the token
+  spans of the driver's reductions (hierarchical delta debugging), then
+  by putting the shortest text of a fragment's nonterminal, from D41's
+  yields, in place of the fragment.
+- **Why:** the fuzz targets' findings are long, and `cargo fuzz tmin`
+  removes bytes, not parts of a statement. Reducers that follow the
+  grammar, such as hierarchical delta debugging and Perses, give smaller
+  results. A small finding makes a clear golden case.
+- **Where:** `crates/pg-difftest`, on the oracle pool.
+- **Done when:** it reduces the findings of items 5, 6 and 31 to golden
+  cases, as `INPUT` lines.
+
 ## Project rules checked by tools
 
 ### 9. A limit on native stack use (M)
@@ -231,6 +409,24 @@ exist.
 - **Where:** `cargo xtask check-cites`, run in CI's `check-fresh` job.
 - **Done when:** it passes in CI for both majors.
 
+### 32. A safety check of the tables (S/M)
+
+- **What:** a test that checks, over the unpacked tables of the build's
+  major, the safety conditions of the validator of Jourdan, Pottier and
+  Leroy (ESOP 2012): for every input, the driver never pops more entries
+  than its stack holds, and never needs a goto that the tables do not
+  have. A second check shows that the driver always ends: no sequence of
+  reductions on one lookahead can go on forever without a shift.
+- **Why:** this proves for every input what fuzzing tests on some: the
+  driver's table lookups do not fail. It gives item 10 the reason for
+  the driver's sites. The method checks the automaton that a generator
+  made, not the generator, so it fits tables that are Bison's own output
+  (decision D23). Safety alone does not show that the driver ends, hence
+  the second check.
+- **Where:** `crates/pg-grammar-tables/tests/`.
+- **Done when:** the test runs in `cargo test` for both majors, and item
+  10 cites it for the driver's sites.
+
 ## How good the tests are
 
 ### 12. Code coverage of both parsers (M)
@@ -261,6 +457,90 @@ exist.
 - **Done when:** for each mutant that survives, there is an input that
   catches it, or a reason.
 
+### 26. Coverage of fields and enum values (S/M)
+
+- **What:** for every statement that `coverage` parses, record which
+  fields of each node type ever hold a value other than their default,
+  and which values each enum field takes. Keep the gaps of each major
+  as an exact list, with a reason for each, as `coverage` keeps its
+  record: the run fails when a gap appears and when an input fills one.
+  Each gap gets an input, or a reason why no input can fill it, as
+  decision D67 gives for error sites.
+- **Why:** a comparison checks only what its inputs exercise. If no
+  input sets a field, both sides print its default, and L2 has never
+  compared it. PostgreSQL met this in 2021: a field was missing from
+  both its copy and its equality functions, and the buildfarm animals
+  that copy every tree did not see it. Tom Lane wrote that "there's no
+  test case that makes use of a nonzero value for this field, which
+  seems like a testing gap"
+  ([pgsql-hackers](https://www.postgresql.org/message-id/703786.1623010132@sss.pgh.pa.us)).
+  Supabase's postgres-language-server keeps such a list for its
+  printer, 225 lines, exact in both directions
+  ([field_coverage.rs](https://github.com/supabase-community/postgres-language-server/blob/abe7f40/crates/pgls_pretty_print/tests/field_coverage.rs)).
+  Item 12 counts the lines and branches of the code; this item counts
+  the values in the trees.
+- **Where:** `pg-difftest coverage`. It reads our trees, which equal the
+  oracle's at L2 because `check` passes, with the field tables that the
+  generators write (`pg-ast`'s `meta.rs`, `pg-node-text`'s `fields.rs`).
+  The list goes beside
+  `crates/pg-difftest/baselines/<major>-coverage.txt`.
+- **Done when:** the list exists for both majors, and `coverage` fails
+  on any change to it.
+
+### 28. Guards against a run that checks nothing (S)
+
+- **What:**
+  - before its first input, each fuzz target checks that a fixed
+    statement goes all the way through it: for `diff`, that the worker
+    answers and agrees;
+  - each command that runs on the oracle pool fails when more of its
+    inputs are not comparable than the set expects: in `check`, the
+    crashes that a `crash` entry explains and the trees too deep for the
+    oracle to print; elsewhere, none;
+  - item 6's target checks that the oracle accepts at least a fixed
+    share of the statements that it writes.
+- **Why:** a harness can stop testing and still pass. OSS-Fuzz's
+  PostgreSQL harness calls `raw_parser(query_string,
+  RAW_PARSE_TYPE_NAME)`, so it fuzzes the grammar of type names, not of
+  statements
+  ([simple_query_fuzzer.c](https://github.com/google/oss-fuzz/blob/master/projects/postgresql/fuzzer/simple_query_fuzzer.c)).
+  Supabase's postgres-language-server fails its sentence test when
+  fewer than 93% of the sentences parse. Here, an input whose oracle
+  process dies is not comparable, and "a crash is not a failure"
+  (`crates/pg-difftest/src/check/known.rs`): a worker that died on every
+  input would let `check` pass.
+- **Where:** the three fuzz targets, `crates/pg-difftest/src/pool.rs`
+  and the reports of the commands that use it.
+- **Done when:** tests show that each command fails when every call to
+  the oracle dies, and that each fuzz target stops when its fixed
+  statement does not go through.
+
+### 29. Coverage of rules in context (M)
+
+- **What:** from the reductions of the statements that `coverage`
+  parses, count three more things: the LR items reached (a rule and a
+  position in it), the goto edges taken, and the triples of a rule, a
+  position in it and the rule that built the nonterminal at that
+  position. For each one that no input covers, derive a statement from
+  D41's cheapest paths, or give a reason why no input can cover it.
+- **Why:** to cover each rule once is a weak test. Suites cut down to
+  cover each rule lost much of their power to find faults (Hennessy and
+  Power, EMSE 2008). Stronger criteria cover a rule in each context
+  where its nonterminal appears: Lämmel's context-dependent coverage,
+  Havrikov and Zeller's k-paths, and Rossouw and Fischer's coverage of
+  the LR automaton's edges. Supabase's postgres-language-server writes a
+  sentence for each pair of rules, and one pair gave `COMMENT ON
+  CONSTRAINT c ON s.t`, a qualified table in a place "which no
+  regression statement has" (#1582,
+  [grammar_rules.rs](https://github.com/supabase-community/postgres-language-server/blob/abe7f40/crates/pgls_pretty_print/tests/grammar_rules.rs)).
+  An action often branches on the rule that built its argument, so a
+  pair that no input covers is a branch that rule coverage cannot see.
+- **Where:** `crates/pg-parser/src/coverage.rs`, which already counts
+  one kind of pair (a keyword's rule and the rule that reduces it),
+  `pg-difftest coverage` and `sentences`.
+- **Done when:** the coverage record holds the three counts for both
+  majors, and each gap has a statement or a reason.
+
 ## Speed and resources
 
 ### 14. Instruction counts on every push (S/M)
@@ -289,6 +569,36 @@ exist.
 - **Where:** a `pg-difftest` command beside `bench`, run on request.
 - **Done when:** the command runs, and its numbers are in
   `docs/research/speed_and_allocations.md`.
+
+### 24. A search for slow inputs (S/M)
+
+- **What:**
+  - a fuzz target, `cost`, that times our parse and the oracle's
+    `raw_parser` on the same input. It reports an input on which ours
+    takes more than k times as long, above a floor of a few
+    milliseconds, on the fastest of three runs. The worker times
+    `raw_parser` inside C, as `bench` does;
+  - in the `lex` and `parse` targets, a limit on the bytes allocated,
+    a·len + b, with a and b from the largest values on the corpus and a
+    margin;
+  - libFuzzer's `-timeout` and `-max_len` in CI's fuzz commands.
+- **Why:** a parser inside a server must not take time or memory that
+  grows faster than its input on an input built for that purpose, and
+  corpora seldom hold such inputs. libpg_query fixed "quadratic memory
+  use for rules that involve dotted names" (#374). sqlparser-rs's
+  `fuzz_stage_cost` reports a parse that takes more than 50 times as
+  long as tokenizing, above 10 ms
+  ([fuzz_stage_cost.rs](https://github.com/apache/datafusion-sqlparser-rs/blob/main/fuzz/fuzz_targets/fuzz_stage_cost.rs)).
+  We have a better baseline: PostgreSQL's parser on the same input.
+  Where PostgreSQL is slow too, matching it is right: record the shape
+  as a property, not a bug. Item 15 measures known shapes; this item
+  searches for new ones.
+- **Where:** `fuzz/fuzz_targets/cost.rs`, a timing request in the
+  worker (`crates/pg-difftest/src/fuzz.rs`), and CI's `fuzz` job.
+- **Done when:** an hour of `cost` finds no input above the ratio, or
+  each one that it finds is recorded as PostgreSQL's behaviour; the
+  `lex` and `parse` targets have their limit; and CI's commands pass the
+  two limits.
 
 ## Platforms
 
@@ -384,6 +694,26 @@ The port is the branch `pg-parser-experiment` of
   three current uses need none (decision D54).
 - **Done when:** the deparser exists, and the round trip passes on every
   set.
+
+### 34. The automaton's changes at a pin bump (S/M)
+
+- **What:** when `bump-pin` or `add-major` moves a pin, match the states
+  of the old and the new automaton by their items, because their
+  numbers change, and list the transitions, reductions and conflicts
+  that changed. Then write the statements that `sentences` derives for
+  the changed states, as a list to review.
+- **Why:** `bump-pin` lists the changed vendored files, actions and
+  error sites (decision D71), but not the changes to the automaton,
+  which decide what the parser accepts. Lrama's `diff` command does this
+  for Ruby's grammar: it "compares the states, transitions, reductions
+  and conflicts of two grammars", and it "matches states across changes
+  in state and rule numbering"
+  ([README](https://github.com/ruby/lrama/blob/master/README.md)). Item
+  21 says when a pin should move; this item shows what the move changes.
+- **Where:** `xtask/src/bump.rs`, from Bison's report of each state's
+  items (`--report=itemset`) for both pins.
+- **Done when:** `add-major --pg 19 REL_19_0`, run in a clone as for
+  decision D71, lists the changes from 18.7's automaton to 19.0's.
 
 ## Considered and set aside
 
