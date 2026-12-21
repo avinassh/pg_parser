@@ -10,12 +10,14 @@
 //! | `gen-actions --pg 18` | M3 (done) | `crates/pg-parser/src/actions/generated/pg18/*`: gram.y's actions translated to Rust from `actions.manifest` (`gen_actions.rs`), with the dispatcher, the registry, the slot accessors and the list of actions left to port by hand |
 //! | `check-fresh` | M0 (done) | nothing: checks `vendor/` against its SHA256SUMS, regenerates everything into a temp dir and fails on any diff (CI) |
 //! | `vendor --pg 18` | done | runs `scripts/vendor-pg.sh pg18` |
-//! | `bump-pin --pg 18 <tag>` | M7 | updates `pins.tsv` to the tag's commit, re-vendors, regenerates, and prints the actions whose C hash changed |
+//! | `bump-pin --pg 18 <tag>` | M7 (done) | `pins.tsv`, `vendor/postgres/pg18/` and every generator's output for another release of the same major (the tag's commit from `git ls-remote`); prints the vendored files and the actions whose C changed, hand ports marked, and the checks to run next (`bump.rs`) |
+//! | `add-major --pg 19 <tag>` | M7 (done) | the same for a major `pins.tsv` does not have yet, compared with the newest major before it; the hand-written side is a checklist (AGENT.md) |
 //!
 //! Generators must be deterministic (sorted output, no timestamps, no
 //! absolute paths) so `check-fresh` can diff byte for byte.
 
 mod bison;
+mod bump;
 mod c_header;
 mod fresh;
 mod gen_actions;
@@ -50,7 +52,8 @@ fn main() -> ExitCode {
         "gen-actions" => pg_feature(rest).and_then(|pg| gen_actions::run(&root, &pg)),
         "check-fresh" => fresh::run(&root),
         "vendor" => pg_feature(rest).and_then(|pg| vendor(&root, &pg)),
-        "bump-pin" => Err("bump-pin: TODO(M7), see the table in xtask/src/main.rs".into()),
+        "bump-pin" => bump::bump_pin(&root, rest),
+        "add-major" => bump::add_major(&root, rest),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             Ok(())
@@ -66,7 +69,11 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: cargo xtask <gen-grammar|gen-keywords|gen-ast|gen-node-text|gen-errors|gen-actions|check-fresh|vendor|bump-pin> [--pg 18]";
+const USAGE: &str = "usage: cargo xtask <gen-grammar|gen-keywords|gen-ast|gen-node-text|gen-errors|gen-actions|check-fresh|vendor> [--pg 18]
+       cargo xtask <bump-pin|add-major> --pg <major> <tag>";
+
+/// The major that `--pg` defaults to: the crates' default feature.
+const DEFAULT_MAJOR: u32 = 18;
 
 /// The repository root (the parent of `xtask/`).
 fn repo_root() -> PathBuf {
@@ -76,10 +83,11 @@ fn repo_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Parse `--pg <major>` (default 18) into a feature name such as `pg18`.
+/// Parse `--pg <major>` (default [`DEFAULT_MAJOR`]) into a feature name
+/// such as `pg18`.
 fn pg_feature(args: &[String]) -> Result<String, String> {
     match args {
-        [] => Ok("pg18".into()),
+        [] => Ok(format!("pg{DEFAULT_MAJOR}")),
         [flag, major] if flag == "--pg" && major.chars().all(|c| c.is_ascii_digit()) => {
             Ok(format!("pg{major}"))
         }
