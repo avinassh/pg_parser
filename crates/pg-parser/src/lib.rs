@@ -58,7 +58,7 @@
 //! | Actions ([`actions`]), [`Parser::parse`] and [`parse`] | M3 | done: `cargo xtask gen-actions` translates 2,273 of the 2,279 actions, and `actions/hand/` ports 6 (`tests/action_hashes.rs` ties each to its C). `tests/parse_oracle.rs` (feature `oracle`) finds no difference from PostgreSQL at L0-L3 or in the notices on 52,050 inputs: the golden inputs, the regression scripts and chosen statements. `pg-difftest check` finds none either, class by class, on the regression corpus and the statements derived from the automaton |
 //! | Coverage counters ([`coverage`]) | M3, M4 | reductions per rule are counted, and `pg-difftest coverage` fails when a rule it reduced before is not; the table of `ereport` sites is M4 |
 //! | [`ParseOutput::stmt_spans`], [`ParseOutput::max_depth`] | M3 | done, unit-tested on hand-built trees |
-//! | [`ParseOutput::statements`] ([`Statements`]) and each statement's text (`View<RawStmt>::text` in [`pg_ast::view`]): the statements as views, for turso | M6 | done; unit-tested, and `tests/turso_scan.rs` checks the text against the spans on the golden inputs |
+//! | [`ParseOutput::statements`] ([`Statements`]) and each statement's text (`View<RawStmt>::text` in [`pg_ast::view`]): the statements as views, for turso | M6 | done; unit-tested, and `tests/turso_scan.rs` and `tests/turso_compat.rs` read turso's statement lists through it |
 //! | Speed against `raw_parser` | M5 | done: in one process, over the regression corpus, a reused [`Parser`] takes 0.85-0.93 of `raw_parser`'s time and [`parse`] (a new parser per statement) 1.07-1.21 (`pg-difftest bench`, ten runs on a shared machine); a [`Parser`] keeps its stacks and its [`context::Cx`] from one statement to the next |
 //!
 //! ## Invariants

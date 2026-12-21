@@ -14,10 +14,12 @@
 //! dump-fuzzer), 380 fields of 105 node types (counting the enum getters
 //! as the fields they read), 161 variants of 27 enums, and items that are
 //! not the tree: `parse`, `scan`, `split_with_parser`, `deparse`, `nodes`,
-//! tokens. Left out here, because the view has no counterpart: the scanner's
-//! `Token` and `KeywordKind` (pg-lexer's), and eight protobuf-only enum
-//! variants (the `Undefined` of six enums, `CtematerializeUndefined` and
-//! libpg_query's `LimitOption::Default`; `src/view.rs` in pg-ast, "Enums").
+//! tokens. The scanner's 21 `Token` and 2 `KeywordKind` variants are
+//! pg-lexer's ([`TOKENS`], `the_scanner_names_turso_uses`; its `scan` sites
+//! are ported in `tests/turso_scan.rs`). Left out here, because the view
+//! has no counterpart: eight protobuf-only enum variants (the `Undefined`
+//! of six enums, `CtematerializeUndefined` and libpg_query's
+//! `LimitOption::Default`; `src/view.rs` in pg-ast, "Enums").
 //!
 //! What fails when the view changes:
 //!
@@ -31,6 +33,10 @@ use std::collections::BTreeSet;
 
 use pg_ast::view::{ListRef, NodeRef, View, a_const};
 use pg_ast::*;
+use pg_grammar_tables::TokenCode;
+use pg_grammar_tables::pg18::tok;
+use pg_lexer::dump::token_name;
+use pg_lexer::{KeywordCategory, LexConfig};
 use pg_parser::{ParseOptions, ParseOutput};
 
 /// Which node types and fields the statements reached.
@@ -978,15 +984,12 @@ fn parse(sql: &str) -> ParseOutput {
         .unwrap_or_else(|f| panic!("{sql}: {}", f.error.message))
 }
 
-/// The statements of a parse, as the view gives them.
+/// The statements of a parse, as the view gives them; every element of
+/// the list is one.
 fn statements(out: &ParseOutput) -> Vec<View<'_, RawStmt>> {
-    ListRef::new(&out.ast, out.stmts)
-        .iter()
-        .map(|s| match s {
-            Some(NodeRef::RawStmt(s)) => s,
-            other => panic!("not a RawStmt: {other:?}"),
-        })
-        .collect()
+    let statements: Vec<_> = out.statements().collect();
+    assert_eq!(statements.len(), ListRef::new(&out.ast, out.stmts).len());
+    statements
 }
 
 #[test]
@@ -1301,4 +1304,77 @@ fn a_cut_relation_name_put_back_from_the_source() {
     out.ast.get_mut(id).relname = Some(full);
     let rel = View::new(&out.ast, id).unwrap();
     assert_eq!(rel.relname(), Some(long.as_str()));
+}
+
+/// The variants of pg_query.rs's `protobuf::Token` that turso names, each
+/// with pg-lexer's code for it and SQL that is that one token. A variant
+/// is libpg_query's token name in camel case (`DOMAIN_P` is `DomainP`, the
+/// byte `(` is `ASCII_40`, `Ascii40`), so it is the `tok::` code of the
+/// same Bison name, or the byte. The two comment tokens have none: only
+/// libpg_query's patched scanner makes them (its patch 04), and turso
+/// drops them.
+const TOKENS: [(&str, Option<TokenCode>, &str); 21] = [
+    ("After", Some(tok::AFTER), "after"),
+    ("Alter", Some(tok::ALTER), "ALTER"),
+    ("Ascii40", Some(b'(' as TokenCode), "("),
+    ("Ascii41", Some(b')' as TokenCode), ")"),
+    ("Ascii46", Some(b'.' as TokenCode), "."),
+    ("Before", Some(tok::BEFORE), "before"),
+    ("CComment", None, "/* c */"),
+    ("Create", Some(tok::CREATE), "create"),
+    ("DomainP", Some(tok::DOMAIN_P), "domain"),
+    ("IdentityP", Some(tok::IDENTITY_P), "identity"),
+    ("On", Some(tok::ON), "on"),
+    ("Param", Some(tok::PARAM), "$1"),
+    ("Rename", Some(tok::RENAME), "rename"),
+    ("Sconst", Some(tok::SCONST), "'s'"),
+    ("SqlComment", None, "-- c"),
+    ("Stdout", Some(tok::STDOUT), "stdout"),
+    ("To", Some(tok::TO), "to"),
+    ("TypeP", Some(tok::TYPE_P), "type"),
+    ("Uescape", Some(tok::UESCAPE), "uescape"),
+    ("Usconst", Some(tok::USCONST), "U&'s'"),
+    ("ValueP", Some(tok::VALUE_P), "value"),
+];
+
+/// The scanner's names turso uses (decision D?): `protobuf::Token` as in
+/// [`TOKENS`], and `KeywordKind`'s `NoKeyword` and `UnreservedKeyword`
+/// (`lib.rs` L1058-L1064), which are `keyword_category()`'s `None` and
+/// `Some(KeywordCategory::Unreserved)`.
+#[test]
+fn the_scanner_names_turso_uses() {
+    let camel = |name: &str| -> String {
+        if let Some(byte) = name.strip_prefix('\'').and_then(|n| n.strip_suffix('\'')) {
+            return format!("Ascii{}", byte.bytes().next().unwrap());
+        }
+        name.split('_')
+            .map(|part| part[..1].to_owned() + &part[1..].to_lowercase())
+            .collect()
+    };
+    for (name, code, sql) in TOKENS {
+        let scan = pg_lexer::scan(sql, LexConfig::default()).unwrap();
+        let codes: Vec<TokenCode> = scan.tokens().iter().map(|t| t.code).collect();
+        match code {
+            Some(code) => {
+                assert_eq!(codes, [code], "{name}: {sql}");
+                assert_eq!(camel(&token_name(code)), name);
+            }
+            None => assert_eq!(codes, [], "{name}: {sql}"),
+        }
+    }
+    for (kind, sql, category) in [
+        ("NoKeyword", "x", None),
+        ("NoKeyword", "\"select\"", None),
+        (
+            "UnreservedKeyword",
+            "abort",
+            Some(KeywordCategory::Unreserved),
+        ),
+    ] {
+        let scan = pg_lexer::scan(sql, LexConfig::default()).unwrap();
+        let [token] = scan.tokens() else {
+            panic!("{sql}: not one token");
+        };
+        assert_eq!(token.keyword_category(), category, "{kind}: {sql}");
+    }
 }
