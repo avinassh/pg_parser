@@ -26,7 +26,12 @@
 //! one is a corpus of the other: the first byte picks the scanner settings
 //! (bits 0-3, as in the `lex` target) and the parse mode (bits 4-6, the
 //! default mode most often); the rest is the SQL, decoded with
-//! `String::from_utf8_lossy`. To start from the `parse` target's corpus,
+//! `String::from_utf8_lossy`. In a PostgreSQL 19 build, bits 0 and 3 change
+//! nothing: 19 has neither `standard_conforming_strings = off` nor
+//! `escape_string_warning`, so both stay at their defaults, which is also
+//! how the lexer of a pg19 build reads them (decision D70). Its oracle
+//! refuses the values 19 cannot have, so sending them would only make the
+//! input not comparable. To start from the `parse` target's corpus,
 //! name both directories (libFuzzer adds to the first, which must exist):
 //! `mkdir -p fuzz/corpus/diff`, then
 //! `cargo +nightly fuzz run diff fuzz/corpus/diff fuzz/corpus/parse -- ...`.
@@ -141,16 +146,18 @@ fn init() {
     }
 }
 
-/// The first byte of an input, read as the `parse` target reads it.
+/// The first byte of an input, read as the `parse` target reads it. A
+/// PostgreSQL 19 build keeps the two settings 19 lacks at their defaults
+/// (decision D70).
 fn settings(flags: u8) -> (LexConfig, RawParseMode) {
     let lex = LexConfig {
-        standard_conforming_strings: flags & 1 == 0,
+        standard_conforming_strings: flags & 1 == 0 || cfg!(not(feature = "pg18")),
         backslash_quote: match (flags >> 1) & 3 {
             0 => BackslashQuote::SafeEncoding,
             1 => BackslashQuote::Off,
             _ => BackslashQuote::On,
         },
-        escape_string_warning: flags & 8 == 0,
+        escape_string_warning: flags & 8 == 0 || cfg!(not(feature = "pg18")),
     };
     let mode = match (flags >> 4) & 7 {
         3 => RawParseMode::TypeName,
