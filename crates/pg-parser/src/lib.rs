@@ -20,8 +20,9 @@
 //!
 //! ## Exactness contract
 //!
-//! For every input, [`parse`] must agree with vanilla PostgreSQL at the pin in
-//! `/pins.tsv` on the four levels of `docs/design.md` ("The oracle"):
+//! For every input, [`parse`] must agree with vanilla PostgreSQL at the pin of
+//! the build's major in `/pins.tsv` (feature `pg18`, the default, or `pg19`;
+//! decision D68) on the four levels of `docs/design.md` ("The oracle"):
 //!
 //! | Level | On | Compared |
 //! |---|---|---|
@@ -50,7 +51,9 @@
 //!   pg-lexer's `diag.rs`, UNVERIFIED); both need inputs of more than
 //!   100 MB.
 //! * **M5** performance: no slower than `raw_parser` (done).
-//! * **M6** turso integration; **M7** PostgreSQL 19.
+//! * **M6** turso integration.
+//! * **M7** PostgreSQL 19 behind the `pg19` feature, and `cargo xtask
+//!   bump-pin` (done; decisions D68-D75).
 //!
 //! ## Status
 //!

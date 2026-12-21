@@ -501,20 +501,19 @@ prints a note and passes:
 cargo test -p pg-ast --test enum_values -- --nocapture
 ```
 
-Time the parser and the lexer against PostgreSQL's in one process
-(decision D57): `raw_parser`, its action-free automaton, `core_yylex`
-and `base_yylex`, timed inside C, against a reused `Parser`, a new
-`Parser` per statement, the LR driver with the recognizer,
-`pg_lexer::Lexer` and `pg_lexer::Filter`. It runs over the 51,595
-statements of the regression corpus that PostgreSQL accepts, once both
-sides have agreed on every one (L0, L3). Each of 21 rounds runs every
-engine once, in an order rotated by one per round, and the report gives
-the median and p25-p75 of the time per statement and of the Rust/C
-ratio, with the load average. `--rounds N`, `--warmup N`, `--only
-parse|lex`, `--corpus FILE` and `--limit N` change what runs, and
-`--max-ratio R` fails the run when the reused parser's median ratio is
-above R. Timings are noisy: build first, pin the run to one CPU, and
-read the ratios. It takes under a minute:
+Time the parser and the lexer against PostgreSQL's in one process (decision
+D57): `raw_parser`, its action-free automaton, `core_yylex` and
+`base_yylex`, timed inside C, against a reused `Parser`, a new `Parser` per
+statement, the LR driver with the recognizer, `pg_lexer::Lexer` and
+`pg_lexer::Filter`. It runs over the 51,595 statements of the regression
+corpus that PostgreSQL accepts (54,775 for PostgreSQL 19), once both sides
+have agreed on every one (L0, L3). Each of 21 rounds runs every engine once,
+in an order rotated by one per round, and the report gives the median and
+p25-p75 of the time per statement and of the Rust/C ratio, with the load
+average. `--rounds N`, `--warmup N`, `--only parse|lex`, `--corpus FILE` and
+`--limit N` change what runs, and `--max-ratio R` fails the run when the
+reused parser's median ratio is above R. Timings are noisy: build first, pin
+the run to one CPU, and read the ratios. It takes under a minute:
 
 ```bash
 cargo build --release -p pg-difftest --features oracle
@@ -721,7 +720,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   `Parser` keeps one `Cx` and its stacks from one statement to the
   next, the driver keeps the stack depth in a local as yacc.c does,
   and the filter's fast path is inlined; none of this changed any
-  output. The bench runs in CI on demand (`.github/workflows/bench.yml`).
+  output. The bench runs in CI on demand, for either major
+  (`.github/workflows/bench.yml`).
   Not done, and not needed for the gate: ratios per statement class and
   allocation counts in the report (design.md), and fewer allocations
   for a new parser (D59).
