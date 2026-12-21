@@ -27,7 +27,7 @@ pub(crate) fn set_clause_list_1665(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //     { «$$:list» = list_concat(«$1:list»,«$3:list»); }
 #[inline(never)]
 pub(crate) fn set_clause_list_1666(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().list_concat(rhs.list(1), rhs.list(3)));
+    let yyval = Slot::list(cx.list_concat(rhs.list(1), rhs.list(3))?);
     Ok(yyval)
 }
 
@@ -133,7 +133,7 @@ pub(crate) fn set_target_list_1670(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //     { «$$:list» = lappend(«$1:list»,«$3:target»); }
 #[inline(never)]
 pub(crate) fn set_target_list_1671(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.target(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.target(3))?);
     Ok(yyval)
 }
 
@@ -184,7 +184,7 @@ pub(crate) fn merge_when_list_1673(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //     { «$$:list» = lappend(«$1:list»,«$2:node»); }
 #[inline(never)]
 pub(crate) fn merge_when_list_1674(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(2))?);
     Ok(yyval)
 }
 
@@ -1029,7 +1029,7 @@ pub(crate) fn cte_list_1729(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn cte_list_1730(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 
@@ -1536,7 +1536,7 @@ pub(crate) fn sortby_list_1768(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:sortby»); }
 #[inline(never)]
 pub(crate) fn sortby_list_1769(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.sortby(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.sortby(3))?);
     Ok(yyval)
 }
 

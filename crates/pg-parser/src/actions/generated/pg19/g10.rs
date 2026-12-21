@@ -263,7 +263,7 @@ pub(crate) fn index_params_1127(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:ielem»); }
 #[inline(never)]
 pub(crate) fn index_params_1128(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.ielem(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.ielem(3))?);
     Ok(yyval)
 }
 
@@ -420,7 +420,7 @@ pub(crate) fn index_including_params_1136(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult
 //     { «$$:list» = lappend(«$1:list», «$3:ielem»); }
 #[inline(never)]
 pub(crate) fn index_including_params_1137(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.ielem(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.ielem(3))?);
     Ok(yyval)
 }
 
@@ -558,7 +558,7 @@ pub(crate) fn create_function_stmt_1147(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<S
     cx.ast.get_mut(n).replace = rhs.boolean(2);
     cx.ast.get_mut(n).funcname = rhs.list(4);
     cx.ast.get_mut(n).parameters = merge_table_func_parameters(cx, rhs.list(5), rhs.list(9))?;
-    cx.ast.get_mut(n).return_type = Some(table_func_type_name(cx, rhs.list(9)));
+    cx.ast.get_mut(n).return_type = Some(table_func_type_name(cx, rhs.list(9))?);
     let tmp1 = nn(cx.ast.get(n).return_type)?;
     cx.ast.get_mut(tmp1).location = rhs.loc(7);
     cx.ast.get_mut(n).options = rhs.list(11);
@@ -682,7 +682,7 @@ pub(crate) fn func_args_list_1154(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:fun_param»); }
 #[inline(never)]
 pub(crate) fn func_args_list_1155(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.fun_param(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.fun_param(3))?);
     Ok(yyval)
 }
 
@@ -703,7 +703,7 @@ pub(crate) fn function_with_argtypes_list_1156(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 //     { «$$:list» = lappend(«$1:list», «$3:objwithargs»); }
 #[inline(never)]
 pub(crate) fn function_with_argtypes_list_1157(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.objwithargs(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.objwithargs(3))?);
     Ok(yyval)
 }
 
@@ -724,7 +724,7 @@ pub(crate) fn function_with_argtypes_list_1157(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 pub(crate) fn function_with_argtypes_1158(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<ObjectWithArgs> = cx.ast.alloc(ObjectWithArgs::default());
     cx.ast.get_mut(n).objname = rhs.list(1);
-    cx.ast.get_mut(n).objargs = extract_arg_types(cx, rhs.list(2));
+    cx.ast.get_mut(n).objargs = extract_arg_types(cx, rhs.list(2))?;
     cx.ast.get_mut(n).objfuncargs = rhs.list(2);
     let yyval = Slot::objwithargs(Some(n.node()));
     Ok(yyval)
@@ -783,7 +783,7 @@ pub(crate) fn function_with_argtypes_1160(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult
 pub(crate) fn function_with_argtypes_1161(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<ObjectWithArgs> = cx.ast.alloc(ObjectWithArgs::default());
     let tmp1 = make_string(cx, rhs.str(1));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(2));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(2))?;
     cx.ast.get_mut(n).objname = check_func_name(cx, tmp2)?;
     cx.ast.get_mut(n).args_unspecified = true;
     let yyval = Slot::objwithargs(Some(n.node()));
@@ -828,7 +828,7 @@ pub(crate) fn func_args_with_defaults_list_1164(cx: &mut Cx, rhs: Rhs<'_>) -> Pg
 //     { «$$:list» = lappend(«$1:list», «$3:fun_param»); }
 #[inline(never)]
 pub(crate) fn func_args_with_defaults_list_1165(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.fun_param(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.fun_param(3))?);
     Ok(yyval)
 }
 
@@ -1043,7 +1043,7 @@ pub(crate) fn func_type_1178(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 #[inline(never)]
 pub(crate) fn func_type_1179(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(1));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(2));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(2))?;
     let yyval = Slot::typnam(Some(make_type_name_from_name_list(cx, tmp2).node()));
     let tmp3 = cast::<TypeName>(cx, yyval.as_typnam())?;
     cx.ast.get_mut(tmp3).pct_type = true;
@@ -1063,7 +1063,7 @@ pub(crate) fn func_type_1179(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 #[inline(never)]
 pub(crate) fn func_type_1180(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(2));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(3));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(3))?;
     let yyval = Slot::typnam(Some(make_type_name_from_name_list(cx, tmp2).node()));
     let tmp3 = cast::<TypeName>(cx, yyval.as_typnam())?;
     cx.ast.get_mut(tmp3).pct_type = true;
@@ -1211,7 +1211,7 @@ pub(crate) fn aggr_args_list_1189(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:fun_param»); }
 #[inline(never)]
 pub(crate) fn aggr_args_list_1190(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.fun_param(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.fun_param(3))?);
     Ok(yyval)
 }
 
@@ -1232,7 +1232,7 @@ pub(crate) fn aggr_args_list_1190(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 pub(crate) fn aggregate_with_argtypes_1191(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<ObjectWithArgs> = cx.ast.alloc(ObjectWithArgs::default());
     cx.ast.get_mut(n).objname = rhs.list(1);
-    cx.ast.get_mut(n).objargs = extract_aggr_arg_types(cx, rhs.list(2));
+    cx.ast.get_mut(n).objargs = extract_aggr_arg_types(cx, rhs.list(2))?;
     cx.ast.get_mut(n).objfuncargs = as_list(cx, linitial(cx, rhs.list(2))?)?;
     let yyval = Slot::objwithargs(Some(n.node()));
     Ok(yyval)
@@ -1255,7 +1255,7 @@ pub(crate) fn aggregate_with_argtypes_list_1192(cx: &mut Cx, rhs: Rhs<'_>) -> Pg
 //     { «$$:list» = lappend(«$1:list», «$3:objwithargs»); }
 #[inline(never)]
 pub(crate) fn aggregate_with_argtypes_list_1193(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.objwithargs(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.objwithargs(3))?);
     Ok(yyval)
 }
 
@@ -1288,7 +1288,7 @@ pub(crate) fn createfunc_opt_list_1196(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
 #[inline(never)]
 pub(crate) fn createfunc_opt_list_1197(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(2))?);
     Ok(yyval)
 }
 

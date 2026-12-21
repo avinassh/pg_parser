@@ -29,7 +29,7 @@ pub(crate) fn exclusion_constraint_list_569(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 #[inline(never)]
 pub(crate) fn exclusion_constraint_list_570(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.list_node(rhs.list(3));
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), tmp1));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), tmp1)?);
     Ok(yyval)
 }
 
@@ -418,7 +418,7 @@ pub(crate) fn part_params_592(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:partelem»); }
 #[inline(never)]
 pub(crate) fn part_params_593(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.partelem(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.partelem(3))?);
     Ok(yyval)
 }
 
@@ -713,7 +713,7 @@ pub(crate) fn stats_params_613(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:selem»); }
 #[inline(never)]
 pub(crate) fn stats_params_614(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.selem(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.selem(3))?);
     Ok(yyval)
 }
 
@@ -1236,7 +1236,7 @@ pub(crate) fn seq_opt_list_640(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
 #[inline(never)]
 pub(crate) fn seq_opt_list_641(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(2))?);
     Ok(yyval)
 }
 
@@ -1502,7 +1502,7 @@ pub(crate) fn numeric_only_list_664(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn numeric_only_list_665(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 
@@ -1602,6 +1602,6 @@ pub(crate) fn handler_name_670(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 #[inline(never)]
 pub(crate) fn handler_name_671(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(1));
-    let yyval = Slot::list(cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(2)));
+    let yyval = Slot::list(cx.lcons(Some(tmp1.node()), rhs.list(2))?);
     Ok(yyval)
 }

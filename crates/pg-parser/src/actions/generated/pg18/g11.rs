@@ -116,7 +116,7 @@ pub(crate) fn opt_routine_body_1205(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slo
 pub(crate) fn routine_body_stmt_list_1206(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     if rhs.node(2).is_some() {
-        yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(2)));
+        yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(2))?);
     } else {
         yyval = Slot::list(rhs.list(1));
     }
@@ -151,7 +151,7 @@ pub(crate) fn transform_type_list_1210(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 //     { «$$:list» = lappend(«$1:list», «$5:typnam»); }
 #[inline(never)]
 pub(crate) fn transform_type_list_1211(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.typnam(5)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.typnam(5))?);
     Ok(yyval)
 }
 
@@ -224,7 +224,7 @@ pub(crate) fn table_func_column_list_1215(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult
 //     }
 #[inline(never)]
 pub(crate) fn table_func_column_list_1216(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.fun_param(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.fun_param(3))?);
     Ok(yyval)
 }
 
@@ -308,7 +308,7 @@ pub(crate) fn alterfunc_opt_list_1220(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
 #[inline(never)]
 pub(crate) fn alterfunc_opt_list_1221(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(2))?);
     Ok(yyval)
 }
 
@@ -624,7 +624,7 @@ pub(crate) fn any_operator_1238(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 #[inline(never)]
 pub(crate) fn any_operator_1239(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(1));
-    let yyval = Slot::list(cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(3)));
+    let yyval = Slot::list(cx.lcons(Some(tmp1.node()), rhs.list(3))?);
     Ok(yyval)
 }
 
@@ -645,7 +645,7 @@ pub(crate) fn operator_with_argtypes_list_1240(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 //     { «$$:list» = lappend(«$1:list», «$3:objwithargs»); }
 #[inline(never)]
 pub(crate) fn operator_with_argtypes_list_1241(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.objwithargs(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.objwithargs(3))?);
     Ok(yyval)
 }
 
@@ -706,7 +706,7 @@ pub(crate) fn dostmt_opt_list_1244(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
 #[inline(never)]
 pub(crate) fn dostmt_opt_list_1245(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(2))?);
     Ok(yyval)
 }
 
@@ -1024,7 +1024,7 @@ pub(crate) fn reindex_stmt_1263(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         let tmp1 = cx.ast.get(n).params;
         let tmp2 = cx.const_str("concurrently");
         let tmp3 = make_def_elem(cx, Some(tmp2), None, rhs.loc(4));
-        cx.ast.get_mut(n).params = cx.ast.lists_mut().lappend(tmp1, Some(tmp3.node()));
+        cx.ast.get_mut(n).params = cx.lappend(tmp1, Some(tmp3.node()))?;
     }
     let yyval = Slot::node(Some(n.node()));
     Ok(yyval)
@@ -1055,7 +1055,7 @@ pub(crate) fn reindex_stmt_1264(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         let tmp1 = cx.ast.get(n).params;
         let tmp2 = cx.const_str("concurrently");
         let tmp3 = make_def_elem(cx, Some(tmp2), None, rhs.loc(4));
-        cx.ast.get_mut(n).params = cx.ast.lists_mut().lappend(tmp1, Some(tmp3.node()));
+        cx.ast.get_mut(n).params = cx.lappend(tmp1, Some(tmp3.node()))?;
     }
     let yyval = Slot::node(Some(n.node()));
     Ok(yyval)
@@ -1086,7 +1086,7 @@ pub(crate) fn reindex_stmt_1265(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         let tmp1 = cx.ast.get(n).params;
         let tmp2 = cx.const_str("concurrently");
         let tmp3 = make_def_elem(cx, Some(tmp2), None, rhs.loc(4));
-        cx.ast.get_mut(n).params = cx.ast.lists_mut().lappend(tmp1, Some(tmp3.node()));
+        cx.ast.get_mut(n).params = cx.lappend(tmp1, Some(tmp3.node()))?;
     }
     let yyval = Slot::node(Some(n.node()));
     Ok(yyval)
@@ -1443,7 +1443,7 @@ pub(crate) fn rename_stmt_1284(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<RenameStmt> = cx.ast.alloc(RenameStmt::default());
     cx.ast.get_mut(n).rename_type = ObjectType::ObjectOpclass;
     let tmp1 = make_string(cx, rhs.str(6));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(4));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(4))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).object = tmp3;
     cx.ast.get_mut(n).newname = rhs.str(9);
@@ -1468,7 +1468,7 @@ pub(crate) fn rename_stmt_1285(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<RenameStmt> = cx.ast.alloc(RenameStmt::default());
     cx.ast.get_mut(n).rename_type = ObjectType::ObjectOpfamily;
     let tmp1 = make_string(cx, rhs.str(6));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(4));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(4))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).object = tmp3;
     cx.ast.get_mut(n).newname = rhs.str(9);

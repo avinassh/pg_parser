@@ -183,7 +183,7 @@ pub(crate) fn relation_expr_list_1904(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //     { «$$:list» = lappend(«$1:list», «$3:range»); }
 #[inline(never)]
 pub(crate) fn relation_expr_list_1905(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.range(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.range(3))?);
     Ok(yyval)
 }
 
@@ -369,7 +369,7 @@ pub(crate) fn rowsfrom_list_1915(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 #[inline(never)]
 pub(crate) fn rowsfrom_list_1916(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.list_node(rhs.list(3));
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), tmp1));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), tmp1)?);
     Ok(yyval)
 }
 
@@ -518,7 +518,7 @@ pub(crate) fn table_func_element_list_1928(cx: &mut Cx, rhs: Rhs<'_>) -> PgResul
 //     }
 #[inline(never)]
 pub(crate) fn table_func_element_list_1929(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 
@@ -633,7 +633,7 @@ pub(crate) fn xmltable_column_list_1933(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<S
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn xmltable_column_list_1934(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 
@@ -825,7 +825,7 @@ pub(crate) fn xmltable_column_option_list_1938(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
 #[inline(never)]
 pub(crate) fn xmltable_column_option_list_1939(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(2))?);
     Ok(yyval)
 }
 
@@ -911,7 +911,7 @@ pub(crate) fn xml_namespace_list_1945(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //     { «$$:list» = lappend(«$1:list», «$3:target»); }
 #[inline(never)]
 pub(crate) fn xml_namespace_list_1946(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.target(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.target(3))?);
     Ok(yyval)
 }
 
@@ -996,7 +996,7 @@ pub(crate) fn json_table_column_definition_list_1952(cx: &mut Cx, rhs: Rhs<'_>) 
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn json_table_column_definition_list_1953(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 
@@ -1301,7 +1301,7 @@ pub(crate) fn typename_1969(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 #[inline(never)]
 pub(crate) fn opt_array_bounds_1970(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_integer(cx, -1);
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), Some(tmp1.node())));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), Some(tmp1.node()))?);
     Ok(yyval)
 }
 
@@ -1311,7 +1311,7 @@ pub(crate) fn opt_array_bounds_1970(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 #[inline(never)]
 pub(crate) fn opt_array_bounds_1971(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_integer(cx, rhs.ival(3));
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), Some(tmp1.node())));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), Some(tmp1.node()))?);
     Ok(yyval)
 }
 
@@ -1490,7 +1490,7 @@ pub(crate) fn generic_type_1986(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 #[inline(never)]
 pub(crate) fn generic_type_1987(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(1));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(2));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(2))?;
     let yyval = Slot::typnam(Some(make_type_name_from_name_list(cx, tmp2).node()));
     let tmp3 = cast::<TypeName>(cx, yyval.as_typnam())?;
     cx.ast.get_mut(tmp3).typmods = rhs.list(3);

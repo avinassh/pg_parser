@@ -73,7 +73,7 @@ pub(crate) fn table_element_list_491(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //     }
 #[inline(never)]
 pub(crate) fn table_element_list_492(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 
@@ -98,7 +98,7 @@ pub(crate) fn typed_table_element_list_493(cx: &mut Cx, rhs: Rhs<'_>) -> PgResul
 //     }
 #[inline(never)]
 pub(crate) fn typed_table_element_list_494(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 
@@ -388,7 +388,7 @@ pub(crate) fn opt_column_storage_510(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Sl
 //     { «$$:list» = lappend(«$1:list», «$2:node»); }
 #[inline(never)]
 pub(crate) fn col_qual_list_511(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(2))?);
     Ok(yyval)
 }
 
@@ -1390,14 +1390,14 @@ pub(crate) fn constraint_elem_563(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     cx.ast.get_mut(n).fk_attrs = rhs.list(4);
     if rhs.node(5).is_some() {
         let tmp1 = cx.ast.get(n).fk_attrs;
-        cx.ast.get_mut(n).fk_attrs = cx.ast.lists_mut().lappend(tmp1, rhs.node(5));
+        cx.ast.get_mut(n).fk_attrs = cx.lappend(tmp1, rhs.node(5))?;
         cx.ast.get_mut(n).fk_with_period = true;
     }
     cx.ast.get_mut(n).pk_attrs = as_list(cx, linitial(cx, rhs.list(9))?)?;
     if lsecond(cx, rhs.list(9))?.is_some() {
         let tmp2 = cx.ast.get(n).pk_attrs;
         let tmp3 = lsecond(cx, rhs.list(9))?;
-        cx.ast.get_mut(n).pk_attrs = cx.ast.lists_mut().lappend(tmp2, tmp3);
+        cx.ast.get_mut(n).pk_attrs = cx.lappend(tmp2, tmp3)?;
         cx.ast.get_mut(n).pk_with_period = true;
     }
     cx.ast.get_mut(n).fk_matchtype = rhs.ival(10) as u8;
@@ -1596,7 +1596,7 @@ pub(crate) fn column_list_574(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn column_list_575(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 

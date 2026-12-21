@@ -64,7 +64,7 @@ pub(crate) fn enum_val_list_881(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 #[inline(never)]
 pub(crate) fn enum_val_list_882(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(3));
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), Some(tmp1.node())));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), Some(tmp1.node()))?);
     Ok(yyval)
 }
 
@@ -275,7 +275,7 @@ pub(crate) fn opclass_item_list_891(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn opclass_item_list_892(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 
@@ -549,7 +549,7 @@ pub(crate) fn opclass_drop_list_908(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn opclass_drop_list_909(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 
@@ -615,7 +615,7 @@ pub(crate) fn opclass_drop_911(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 pub(crate) fn drop_op_class_stmt_912(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DropStmt> = cx.ast.alloc(DropStmt::default());
     let tmp1 = make_string(cx, rhs.str(6));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(4));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(4))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).objects = cx.ast.lists_mut().list_make(&[tmp3]);
     cx.ast.get_mut(n).remove_type = ObjectType::ObjectOpclass;
@@ -642,7 +642,7 @@ pub(crate) fn drop_op_class_stmt_912(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 pub(crate) fn drop_op_class_stmt_913(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DropStmt> = cx.ast.alloc(DropStmt::default());
     let tmp1 = make_string(cx, rhs.str(8));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(6));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(6))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).objects = cx.ast.lists_mut().list_make(&[tmp3]);
     cx.ast.get_mut(n).remove_type = ObjectType::ObjectOpclass;
@@ -672,7 +672,7 @@ pub(crate) fn drop_op_class_stmt_913(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 pub(crate) fn drop_op_family_stmt_914(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DropStmt> = cx.ast.alloc(DropStmt::default());
     let tmp1 = make_string(cx, rhs.str(6));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(4));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(4))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).objects = cx.ast.lists_mut().list_make(&[tmp3]);
     cx.ast.get_mut(n).remove_type = ObjectType::ObjectOpfamily;
@@ -699,7 +699,7 @@ pub(crate) fn drop_op_family_stmt_914(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 pub(crate) fn drop_op_family_stmt_915(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DropStmt> = cx.ast.alloc(DropStmt::default());
     let tmp1 = make_string(cx, rhs.str(8));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(6));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(6))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).objects = cx.ast.lists_mut().list_make(&[tmp3]);
     cx.ast.get_mut(n).remove_type = ObjectType::ObjectOpfamily;
@@ -868,7 +868,7 @@ pub(crate) fn drop_stmt_922(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DropStmt> = cx.ast.alloc(DropStmt::default());
     cx.ast.get_mut(n).remove_type = rhs.objtype(2);
     let tmp1 = make_string(cx, rhs.str(3));
-    let tmp2 = cx.ast.lists_mut().lappend(rhs.list(5), Some(tmp1.node()));
+    let tmp2 = cx.lappend(rhs.list(5), Some(tmp1.node()))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).objects = cx.ast.lists_mut().list_make(&[tmp3]);
     cx.ast.get_mut(n).behavior = rhs.dbehavior(6);
@@ -895,7 +895,7 @@ pub(crate) fn drop_stmt_923(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<DropStmt> = cx.ast.alloc(DropStmt::default());
     cx.ast.get_mut(n).remove_type = rhs.objtype(2);
     let tmp1 = make_string(cx, rhs.str(5));
-    let tmp2 = cx.ast.lists_mut().lappend(rhs.list(7), Some(tmp1.node()));
+    let tmp2 = cx.lappend(rhs.list(7), Some(tmp1.node()))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).objects = cx.ast.lists_mut().list_make(&[tmp3]);
     cx.ast.get_mut(n).behavior = rhs.dbehavior(8);
@@ -1341,7 +1341,7 @@ pub(crate) fn any_name_list_959(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 #[inline(never)]
 pub(crate) fn any_name_list_960(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = cx.ast.list_node(rhs.list(3));
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), tmp1));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), tmp1)?);
     Ok(yyval)
 }
 
@@ -1364,7 +1364,7 @@ pub(crate) fn any_name_961(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 #[inline(never)]
 pub(crate) fn any_name_962(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(1));
-    let yyval = Slot::list(cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(2)));
+    let yyval = Slot::list(cx.lcons(Some(tmp1.node()), rhs.list(2))?);
     Ok(yyval)
 }
 
@@ -1387,7 +1387,7 @@ pub(crate) fn attrs_963(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 #[inline(never)]
 pub(crate) fn attrs_964(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(3));
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), Some(tmp1.node())));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), Some(tmp1.node()))?);
     Ok(yyval)
 }
 
@@ -1408,7 +1408,7 @@ pub(crate) fn type_name_list_965(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:typnam»); }
 #[inline(never)]
 pub(crate) fn type_name_list_966(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.typnam(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.typnam(3))?);
     Ok(yyval)
 }
 
@@ -1645,7 +1645,7 @@ pub(crate) fn comment_stmt_979(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CommentStmt> = cx.ast.alloc(CommentStmt::default());
     cx.ast.get_mut(n).objtype = ObjectType::ObjectTabconstraint;
     let tmp1 = make_string(cx, rhs.str(4));
-    let tmp2 = cx.ast.lists_mut().lappend(rhs.list(6), Some(tmp1.node()));
+    let tmp2 = cx.lappend(rhs.list(6), Some(tmp1.node()))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).object = tmp3;
     cx.ast.get_mut(n).comment = rhs.str(8);
@@ -1697,7 +1697,7 @@ pub(crate) fn comment_stmt_981(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CommentStmt> = cx.ast.alloc(CommentStmt::default());
     cx.ast.get_mut(n).objtype = rhs.objtype(3);
     let tmp1 = make_string(cx, rhs.str(4));
-    let tmp2 = cx.ast.lists_mut().lappend(rhs.list(6), Some(tmp1.node()));
+    let tmp2 = cx.lappend(rhs.list(6), Some(tmp1.node()))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).object = tmp3;
     cx.ast.get_mut(n).comment = rhs.str(8);
@@ -1783,7 +1783,7 @@ pub(crate) fn comment_stmt_985(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CommentStmt> = cx.ast.alloc(CommentStmt::default());
     cx.ast.get_mut(n).objtype = ObjectType::ObjectOpclass;
     let tmp1 = make_string(cx, rhs.str(7));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(5));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(5))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).object = tmp3;
     cx.ast.get_mut(n).comment = rhs.str(9);
@@ -1806,7 +1806,7 @@ pub(crate) fn comment_stmt_986(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let n: Id<CommentStmt> = cx.ast.alloc(CommentStmt::default());
     cx.ast.get_mut(n).objtype = ObjectType::ObjectOpfamily;
     let tmp1 = make_string(cx, rhs.str(7));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(5));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(5))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).object = tmp3;
     cx.ast.get_mut(n).comment = rhs.str(9);
