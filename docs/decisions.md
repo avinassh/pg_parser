@@ -61,6 +61,10 @@ Adding PG 19 (milestone M7) adds a `pg19` feature next to it.
 compiling exactly one set avoids generic plumbing everywhere. turso needs one
 version at a time.
 
+D68 records how M7 added the `pg19` feature: exactly one version feature
+per build, the names `active` and `Active` for code that is the same in
+every major, and the two forms of a version gate.
+
 ## D5. The lookahead filter lives in pg-lexer
 
 **Decision.** parser.c's `base_yylex` is `pg_lexer::Filter`, next to the core
@@ -1576,6 +1580,9 @@ it would be at L1 from about 300,000 terms. That touches evidence (rule
 2), and was reviewed as such: the measurements and what they say about
 PostgreSQL are the same; only the form a program can match is new.
 
+D69 gives each major its own file: PostgreSQL 18's entries moved,
+unchanged, to `known-differences/pg18.tsv`.
+
 ## D50. The coverage record lists the rules the default inputs do not reduce
 
 **Decision.** `pg-difftest coverage` (feature `coverage`, which turns
@@ -1631,6 +1638,9 @@ The three statements are in `inputs/recognizer.txt` (D67): the
 default inputs reduce 3,433 of the 3,434 rules, and only `stmt:
 CreateAssertionStmt` stays listed. The other two counters are D65's
 sites and D66's keyword pairs, which the same record lists.
+
+D69 gives each major its own record: `baselines/coverage.txt` moved,
+unchanged, to `baselines/pg18-coverage.txt`.
 
 ## D51. turso reads trees through a generated view
 
@@ -2462,6 +2472,10 @@ names the old one.
 - 130 of 141 sites are hit on the default inputs. D67 lists the 11 that
   are not, and why.
 
+With two majors, a constant is named by its line in the oldest major of
+`pins.tsv`, and `Site::line()` gives the line in the build's own major
+(D74).
+
 ## D66. Keywords are counted in each position of their category
 
 **Decision.** The third counter of design.md's gate counts pairs. A pair
@@ -2589,3 +2603,244 @@ and sees all 2,290 keyword pairs. The parser's side of open question 2
 is answered by a test. A new reachable site after a pin bump needs an
 input, in recognizer.txt or modes.txt, and the oracle gives its
 expected result.
+
+## D68. A build targets one major; code that is the same for every major names `active`
+
+**Decision.** This refines D4, which chose one major per build, by
+recording how M7 added PostgreSQL 19.
+
+- **Features.** Every crate whose code depends on the major has the
+  features `pg18` (default) and `pg19`, and exactly one is on.
+  `pg-grammar-tables`, `pg-ast` and `pg-node-text` raise
+  `compile_error!` for none or both (every other such crate depends on
+  one of them), and pg-oracle's build script refuses them. A PostgreSQL
+  19 build is `--no-default-features --features pg19`, with `oracle` or
+  `coverage` added as `--features pg19,oracle`. Workspace commands take
+  the same flags (`cargo test --workspace --no-default-features
+  --features pg19`). Workspace dependencies stay `default-features =
+  false`, and each crate forwards its version feature (D4),
+  dev-dependencies included.
+- **Names.** `pg_grammar_tables::active` (`tok`, `FEATURE`, `MAJOR`)
+  and `pg_grammar_tables::Active` (the grammar type) name the build's
+  major. Code that is the same for every major names them, never
+  `pg18`. Each major's module (`src/pg18.rs`, `src/pg19.rs`) is a list
+  of generated modules and one macro call; the bodies are shared
+  (`grammar_impl!` in pg-grammar-tables, `node_macros.rs` in pg-ast).
+- **Gates.** Where behaviour differs, `#[cfg(feature = "pg18")]` marks
+  PostgreSQL 18's code, and `#[cfg(not(feature = "pg18"))]` (or
+  `cfg!(not(feature = "pg18"))`) the code of 19 and every later major.
+  Where each major needs its own value (module declarations, file
+  names, a line or a count a test expects), the arms are `#[cfg(feature
+  = "pg18")]` and `#[cfg(all(feature = "pg19", not(feature =
+  "pg18")))]`.
+- **Citations.** Comments in code that every major shares cite
+  PostgreSQL 18's lines (rule 9); code for PostgreSQL 19 alone cites
+  REL_19_0's lines and says so.
+
+**Why.** The two gate forms answer two kinds of difference. A behaviour
+a major changes stays changed in later majors, so `not(pg18)` lets a
+PostgreSQL 20 build take 19's code until someone writes 20's. A value
+that belongs to one major (a file, a line) must never be inherited, so
+its arms are exhaustive, and a new major does not compile until each
+has been written. Gating behaviour on `feature = "pg19"` instead would
+make a pg20 build silently take PostgreSQL 18's code.
+
+**Consequences.** `cargo test --workspace` tests PostgreSQL 18, and CI
+runs each check once per major. A test that pins one major's facts (a
+line, a count) has an arm per major.
+
+## D69. Expected results exist once per major; inputs are shared
+
+**Decision.** Every file that records what PostgreSQL did belongs to
+one major and is named for it: the golden files in each crate's
+`tests/golden/<feature>/`, and in pg-difftest
+`corpus/<feature>-regress.tsv`, `baselines/<feature>-regress.tsv`,
+`baselines/<feature>-coverage.txt` and `known-differences/<feature>.tsv`.
+PostgreSQL 18's `baselines/coverage.txt` and `known-differences.tsv`
+were renamed to those names, unchanged. A build reads and writes only
+its own major's (`paths::of_major("...{pg}...")`), and the header of a
+written summary gives the cargo flags that rewrite it
+(`paths::cargo_flags`). The oracle's cache holds one build per pin
+(`postgres/<tag>-<commit>/`). Lists of inputs without expected results
+(`inputs/recognizer.txt`, `inputs/modes.txt`, lexcheck's generated
+sets, the sentences, the keyword positions) are shared by every major.
+
+**Why.** An expected result is evidence about one PostgreSQL (rule 2),
+so a major's files must stay whole, and a bump of one major must
+rewrite only its own. An input is a question every major can answer, so
+it is asked of all of them; a question one major cannot be asked is
+D70's. `golden` and `check` fail on a golden directory without files,
+so a moved directory cannot empty a set unnoticed (it did once, during
+the move).
+
+## D70. A setting a major does not have is refused where results are recorded, and left out where inputs are shared
+
+**Decision.** PostgreSQL 19's scanner reads one setting,
+`backslash_quote`. Its server refuses `SET standard_conforming_strings
+= off` (variable.c `check_standard_conforming_strings`, 0A000
+"non-standard string literals are not supported") and has no
+`escape_string_warning`.
+
+- `LexConfig` keeps its three fields in every major, so that code and
+  wire formats that carry settings (INPUT lines, the oracle pool's
+  protocol) have one shape. A pg19 build's lexer ignores the two: a
+  plain `'...'` is always a standard string.
+- A golden file is one major's evidence: in a pg19 build
+  `dump::read_input` refuses `standard_conforming_strings=off` and any
+  `escape_string_warning=`.
+- A shared list is read with `dump::read_input_in_major`, which gives
+  `Ok(None)` for such a line; the command leaves it out and prints how
+  many (`inputs: 7 lines of recognizer.txt set what PostgreSQL 19's
+  scanner does not have, and are left out`). A malformed line is still
+  an error.
+- The oracle built for 19 aborts on a call that turns either setting
+  off: no PostgreSQL 19 session can be in that state.
+- In a pg19 build, lexcheck tries `backslash_quote`'s three values on
+  an input with a quote (seven combinations of three settings in pg18).
+- `pg-psql-split` has `SplitOptions::server_version_num`, which
+  pg_regress's psql reads from its server. From 190000, a SET of
+  `standard_conforming_strings = off` or of `escape_string_warning`
+  changes nothing, as on the server; 0, the default, keeps PostgreSQL
+  18's behaviour. `corpus` passes the build's major.
+- server-check expects `escape_string_warning` to be absent on a 19
+  server, and its multibyte set checks an `E''` string under
+  `backslash_quote = off` instead of a nonstandard escape.
+
+**Why.** Three other ways were weighed. Settings per major in
+`LexConfig` would make every caller and the pool protocol per major.
+Emulating `standard_conforming_strings = off` in a pg19 build answers a
+question no PostgreSQL 19 can be asked, so nothing could check the
+answer (rule 1). Running such a line with the default settings asks
+another question than the line says. Refusing such lines in golden
+files, and leaving them out of shared lists with a count, keeps every
+expected result one that a PostgreSQL gave.
+
+## D71. `cargo xtask bump-pin` moves a major to a release; `add-major` adds one
+
+**Decision.** `cargo xtask bump-pin --pg <N> <tag>` moves a major that
+`pins.tsv` has to another release of the same major, and `cargo xtask
+add-major --pg <N> <tag>` adds a major it does not have. Both:
+
+1. find the tag's commit with `git ls-remote` (the peeled line of an
+   annotated tag; PostgreSQL's release tags are lightweight), from
+   `TURSO_PG_PARSER_PG_URL` or GitHub, as the oracle fetches;
+2. replace the major's line of `pins.tsv`, or insert it in major order;
+3. vendor with `scripts/vendor-pg.sh`, which replaces the directory only
+   once every file has arrived; on failure `pins.tsv` is restored;
+4. run every generator for the major (gen-grammar, gen-keywords,
+   gen-errors, gen-ast, gen-node-text, gen-actions). A failure is
+   reported and the others still run, except gen-actions after
+   gen-grammar. When the major is the oldest in `pins.tsv`, the other
+   majors' gen-errors and gen-actions run too (D74);
+5. print the review list: vendored files changed, added or removed;
+   actions changed, added or removed, by rule signature, with the hand
+   port that covered a changed one; error sites renamed, added or
+   removed (code names a site by its constant). bump-pin compares with
+   the old pin, add-major with the newest older major;
+6. print the next steps: every check that needs the oracle, with the
+   major's flags, and for bump-pin the tracked files outside `vendor/`,
+   the generated folders and the records of the past that still name
+   the old tag.
+
+The tag must be a release of the major given (`REL_<N>_...`). bump-pin
+refuses a major that `pins.tsv` lacks, and add-major one it has.
+Nothing is committed, and the oracle's checks are printed, not run.
+
+**Why.** design.md says a minor release is "bump the pin, rebuild the
+oracle, re-run the baseline", and a major is mechanical regeneration
+plus the review list that the action hashes give. The mechanical part
+is one command. The review stays with a person, so nothing is
+committed, and the report is the list of what to read. The checks take
+minutes and need a PostgreSQL build per pin, and a difference they find
+is a change in PostgreSQL to understand before any expected result is
+rewritten (rule 2). There are two commands so that a typo in the major
+cannot add one.
+
+## D72. The generators that read hand-written code honour its version gates
+
+**Decision.** gen-actions reads Rust source by its text: the runtime
+helpers' signatures and the hand ports. `xtask/src/cfg.rs` evaluates
+D68's two gate forms for the major being generated: an item or a
+parameter under `#[cfg(feature = "pg18")]` is PostgreSQL 18's, and one
+under `#[cfg(not(feature = "pg18"))]` is every later major's. Any other
+`cfg` is an error, and so are two helpers for one C function in one
+build, so a missing gate cannot pick one silently. For example,
+PostgreSQL 19's `makeJsonIsPredicate` gained `Oid exprBaseType`; the
+Rust helper has the parameter under `#[cfg(not(feature = "pg18"))]`,
+and the translator reads five parameters for pg18 and six for pg19.
+
+**Why.** The alternative, a copy of each helper per major, doubles the
+runtime for three changed signatures and lets the copies drift.
+
+## D73. A hand port serves every major whose manifest has its rule and hash
+
+**Decision.** gen-actions finds a hand port by its rule's signature and
+the SHA-256 of its C (D42), in every major: the port serves each major
+whose `actions.manifest` has both. Its function name and its `// gram.y
+L<line>` tags are those of the oldest such major. A port is stale, and
+gen-actions and `tests/action_hashes.rs` fail, only when no major's
+manifest has its rule and hash. A port of a PostgreSQL 18 action that
+19 changed belongs to pg18, and 19 needs its own.
+
+**Why.** Rule numbers shift between majors; hashes do not when the C
+does not. PostgreSQL 19's six untranslatable actions are the same six
+as 18's, and one port each serves both.
+
+## D74. A site's constant is named by its line in the oldest major
+
+**Decision.** This refines D65 for more than one major. gen-errors
+names each error site by its line in the oldest major of `pins.tsv`. A
+newer major's table gives the same name to the same call: the call
+with the same file, kind, level, context and message, the n-th such
+call matched with the n-th. A call the oldest major does not have is
+named by its own line and its major (`gram_y::L19897_PG19`). A call
+the oldest major has and the newer one lacks has no constant there, so
+code that raises it does not compile for that major. `Site::line()`
+gives the line in the build's major, which is what the oracle and a
+server report, so `coverage`, `check` and the coverage record compare
+and name real lines:
+
+```text
+constant              PostgreSQL 18 (oldest)   PostgreSQL 19
+gram_y::L19041        line 19041               line 19347
+scan_l::L1236         line 1236                line 1211
+scan_l::L1429         line 1429                (none: 19 removed it)
+gram_y::L19897_PG19   (none)                   line 19897
+```
+
+gen-actions names an action's sites through the same table. When the
+oldest major moves to a release whose lines differ, every major's names
+change with it, so `bump-pin` reruns the other majors' gen-errors and
+gen-actions and lists each renamed constant (D71). Tests that pin a
+line the oracle reports keep a constant per major, named the same way
+(`crates/pg-oracle/tests/common/mod.rs`).
+
+**Why.** The lexer, the runtime helpers and the hand ports name about
+130 sites. If each major named them by its own lines, every one would
+need an arm per major, and code shared by both majors could not name a
+site once. Names from the oldest major keep that code identical across
+majors, and a major's own sites let the compiler find code that a major
+cannot run. The cost is that a change of lines in the oldest major
+renames constants in every major's code, which `bump-pin` lists; D65
+already accepted that cost for one major. When the oldest major is
+dropped, the names move to the next oldest's lines in one regeneration
+and one mechanical rename.
+
+## D75. Tests of what turso reads from PostgreSQL 18 stay PostgreSQL 18's
+
+**Decision.** `crates/pg-parser/tests/turso_compat.rs` is compiled for
+pg18 only. It pins every node type, field and enum variant that turso's
+code, written against PostgreSQL 18's tree, reads (D55), and
+PostgreSQL 19's tree differs there (`CLUSTER` gives a `RepackStmt`;
+there is no `ClusterStmt`). `turso_scan.rs` and `turso_slices.rs` run
+in both majors: tokens and source slices are the same questions in
+both, and their expected values hold in both. The fuzz targets have the
+version features too (`cargo +nightly fuzz run parse
+--no-default-features --features pg19`), but CI fuzzes only the
+default major, PostgreSQL 18.
+
+**Why.** turso's port (M6) targets one major. When turso moves to 19,
+its compat test moves with it, written against 19's tree. Fuzzing finds
+panics and differences in code that both majors share, which is all
+but a few gated lines; a second minute per target in CI would add
+little, and a long run of a pg19 build by hand remains possible.
