@@ -17,9 +17,11 @@ project replaces that path with safe Rust and no FFI.
 > parse tree, equal to PostgreSQL's byte for byte, statement spans and
 > errors included, on every input checked so far: about half a million
 > statements, the regression corpus and statements derived from the
-> grammar's automaton. What is left is the `diff` fuzz target (M3), every
-> error site (M4), speed (M5) and turso's use of it (M6); the remaining
-> stubs are `unimplemented!("Mx: ...")` with a `TODO(Mx)` comment.
+> grammar's automaton, and turso can read its trees through a view named
+> as pg_query.rs names them. What is left is the `diff` fuzz target (M3),
+> every error site (M4), speed (M5) and turso's port to it (M6); the
+> remaining stubs are `unimplemented!("Mx: ...")` with a `TODO(Mx)`
+> comment.
 > **Start with [AGENT.md](AGENT.md)** if you are going to work on it,
 > whether you are a person or a coding agent.
 
@@ -162,7 +164,7 @@ Some later steps need more tools:
 | M3 | Actions and trees, one statement class at a time | L2 and L3 byte equality per class | actions done (decision D42): `cargo xtask gen-actions` translates 2,273 of the 2,279 actions of gram.y and 6 are ported by hand; `pg-difftest check` finds `Parser::parse`'s trees (L2), statement spans (L3), errors and notices equal to PostgreSQL's in every statement class on all 527,404 statements it reads (the golden inputs, the regression corpus, the sentences derived from the automaton and 1,976 corpus statements with one keyword swapped; D46-D49), with the node types (D28), walkers (D29), runtime helpers (D34) and node-text writer (D35); `pg-difftest coverage` shows that 3,430 of gram.y's 3,434 rules are reduced (D50); a two-hour cargo-fuzz run of the `parse` target on nightly under AddressSanitizer (12.5 million inputs) found nothing. Left: the `diff` fuzz target |
 | M4 | Errors from every `ereport` site in gram.y, scan.l and parser.c | L1 equality including detail and hint | not started |
 | M5 | Performance | No slower than PostgreSQL's `raw_parser` in the same run | not started |
-| M6 | turso integration through a borrowed `NodeRef` view | turso's test suites pass | not started |
+| M6 | turso integration through a borrowed `NodeRef` view | turso's test suites pass | the view is done (`pg_ast::view`, D51-D53): every node type, field and enum variant turso uses (97 node variants, 380 fields, 161 enum variants) is read through it in `tests/turso_compat.rs` (D55), its enums are checked against a C compiler, and turso's three uses of deparse slice the source instead (D54). Left: what turso reads besides the tree, and turso's port, behind a feature flag |
 | M7 | PostgreSQL 19 | Adding a major version works end to end | not started |
 
 The skeleton itself (layout, interfaces, stubs, acceptance tests, vendored
