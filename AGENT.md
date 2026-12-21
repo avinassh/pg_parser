@@ -424,6 +424,29 @@ prints a note and passes:
 cargo test -p pg-ast --test enum_values -- --nocapture
 ```
 
+Time the parser and the lexer against PostgreSQL's in one process
+(decision D57): `raw_parser`, its action-free automaton, `core_yylex`
+and `base_yylex`, timed inside C, against a reused `Parser`, a new
+`Parser` per statement, the LR driver with the recognizer,
+`pg_lexer::Lexer` and `pg_lexer::Filter`. It runs over the 51,595
+statements of the regression corpus that PostgreSQL accepts, once both
+sides have agreed on every one (L0, L3). Each of 21 rounds runs every
+engine once, in an order rotated by one per round, and the report gives
+the median and p25-p75 of the time per statement and of the Rust/C
+ratio, with the load average. `--rounds N`, `--warmup N`, `--only
+parse|lex`, `--corpus FILE` and `--limit N` change what runs, and
+`--max-ratio R` fails the run when the reused parser's median ratio is
+above R. Timings are noisy: build first, pin the run to one CPU, and
+read the ratios. It takes under a minute:
+
+```bash
+cargo build --release -p pg-difftest --features oracle
+```
+
+```bash
+taskset -c 1 target/release/pg-difftest bench
+```
+
 ## Picking a task
 
 ### Milestone dependencies
@@ -472,8 +495,10 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   oracle's `core_yylex` and `base_yylex` on any input it tries, and the
   golden files hold notices and settings. A two-hour cargo-fuzz run of
   the `lex` target on nightly, under AddressSanitizer with the SQL
-  dictionary, found nothing in 65.9 million inputs. What M2 still owes
-  is the speed comparison with flex, which M5's `bench` makes.
+  dictionary, found nothing in 65.9 million inputs. M5's `bench`
+  compared them with flex: in the same process, over the regression
+  corpus, the lexer takes 0.62-0.68 of `core_yylex`'s time and the
+  filter 0.66-0.71 of `base_yylex`'s (decision D59).
 - **The M3 actions are done** (`cargo xtask gen-actions`,
   `Parser::parse`, decision D42): the translator handles 2,273 of the
   2,279 actions and 6 are ported by hand. `tests/parse_oracle.rs` finds
@@ -498,6 +523,17 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   inputs), and its settings are the ones the oracle assumes. The one
   input it cannot compare is the 2,500,000-term `exprLocation`
   statement, on which both crash.
+- **M5 is done** (`pg-difftest bench`, decisions D57-D59). In one
+  process, over the regression corpus, with PostgreSQL's side timed
+  inside C, a reused `Parser` takes 0.85-0.93 of `raw_parser`'s time,
+  and `pg_parser::parse`, a new parser per statement, 1.07-1.21. A
+  `Parser` keeps one `Cx` and its stacks from one statement to the
+  next, the driver keeps the stack depth in a local as yacc.c does,
+  and the filter's fast path is inlined; none of this changed any
+  output. The bench runs in CI on demand (`.github/workflows/bench.yml`).
+  Not done, and not needed for the gate: ratios per statement class and
+  allocation counts in the report (design.md), and fewer allocations
+  for a new parser (D59).
 - **The M6 view is done** (`pg_ast::view`, decisions D51-D53):
   `NodeRef`, `View` and `ListRef`, with an accessor per field named as
   pg_query.rs names it, so that turso's translator can be ported to it
@@ -521,18 +557,18 @@ Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when `pg-difftest server-check` had landed
-(decision D56), on 2026-12-21. To recount, run the `grep` commands under
+Counts are a snapshot taken when M5 had landed (decisions D57-D59), on
+2026-12-21. To recount, run the `grep` commands under
 [Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
 |---|---|---|---|---|
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
 | M1 | 0 | 0 | 0 | done: the driver, the oracle, the splitter, `corpus`, `baseline`, `recognizer-check`, the pool (with `lexcheck` on it) and CI's `recognizer-check` step |
-| M2 | 0 | 0 | 0 | done but for the speed comparison with flex, which M5's `bench` makes: the lexer, the filter, `gen-keywords`, `lexcheck`, `recognizer-check` on `pg_lexer::Filter`'s tokens, the `lex` target and its two-hour nightly run, CI's minute of fuzzing and the check of `pg-parser`'s hand-tokenized test streams |
+| M2 | 0 | 0 | 0 | done: the lexer, the filter, `gen-keywords`, `lexcheck`, `recognizer-check` on `pg_lexer::Filter`'s tokens, the `lex` target and its two-hour nightly run, CI's minute of fuzzing, the check of `pg-parser`'s hand-tokenized test streams, and the speed comparison with flex (M5's `bench`, D59) |
 | M3 | 1 | 0 | 0 | the `diff` fuzz target; the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target and its two-hour nightly run, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps are done (D28, D29, D33-D35, D41, D42, D46-D50) |
 | M4 | 6 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, the table of `ereport` sites for the coverage gate (`pg-parser/src/coverage.rs`) and `pg-difftest coverage`'s counters for those sites and for keywords in each category position; `pg-difftest server-check` is done (D22, D56) |
-| M5 | 5 | 1 | 0 | `pg-difftest bench`, token layout, filter |
+| M5 | 0 | 0 | 0 | done: `pg-difftest bench`, `pg_oracle::bench`, the CI workflow that runs it on demand, and the changes that put a reused `Parser` at 0.85-0.93 of `raw_parser`'s time (D57-D59) |
 | M6 | 2 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55) and the deparse question (`turso_slices.rs`, D54); left: what turso reads besides the tree (`pg-ast/src/view.rs`: statements as views, a whole input's tokens), the license in `Cargo.toml`, and turso's own port behind a feature flag |
 | M7 | 1 | 0 | 0 | `cargo xtask bump-pin` |
 
@@ -675,7 +711,8 @@ crates/
     tests/                  oracle_roundtrip.rs (L2 without actions, feature `oracle`),
                             golden/node_text.txt (from the oracle), depth.rs (256 KiB thread)
   pg-oracle/                vanilla PostgreSQL at the pin (done, D27): scripts/build-pg.sh, build.rs,
-                            csrc/ (entry points, stubs for unreachable code), lib.rs (safe API);
+                            csrc/ (entry points, the timing loops, stubs for unreachable code),
+                            lib.rs (safe API);
                             feature `oracle`; tests/ hold what the oracle confirmed;
                             scripts/install-pg.sh installs the build for server-check
   pg-psql-split/            psql-faithful statement splitter (done): scan.rs (psqlscan.l),
@@ -684,9 +721,10 @@ crates/
   pg-difftest/              golden, lexcheck, corpus, baseline, recognizer-check, sentences,
                             check (L0-L3 by statement class, known-differences.tsv), coverage,
                             server-check (server_check/: protocol.rs, a protocol 3.0 client;
-                            server.rs, the throwaway server) and the oracle pool (done); bench
-                            (M5); corpus/ and baselines/ hold the checked-in summaries and
-                            coverage.txt, inputs/ the recognizer's chosen statements
+                            server.rs, the throwaway server), bench (same-run ratios against
+                            the C parser and scanners) and the oracle pool (done); corpus/ and
+                            baselines/ hold the checked-in summaries and coverage.txt, inputs/
+                            the recognizer's chosen statements
   alloc-count/              dev-only counting global allocator for allocation tests
 xtask/                      generators (gen_*.rs, all done; gen_actions/ holds the action
                             translator: cparse.rs, env.rs, emit.rs, output.rs), c_header.rs (reads
@@ -779,13 +817,11 @@ sources were copied to `spike/bisonrust2/`.
 
 ## Skeleton lint allowances
 
-Each crate begins with an `#![allow(...)]` so its stubs compile without
-warnings. Remove it once the crate has no stubs. As parts of a crate are
-finished, you can narrow it to the modules that still have stubs.
-
-| Crate | File | Allowance | Remove at |
-|---|---|---|---|
-| pg-difftest | `src/bench.rs` | `unused_variables` | M5 |
+Each crate began with an `#![allow(...)]` so that its stubs compiled
+without warnings, and lost it once it had no stubs. None is left: M5
+removed the last, from `pg-difftest/src/bench.rs`. If new stubs need
+one, put it on the module that holds them, and list it here with the
+milestone that removes it.
 
 ## Open questions and unverified claims
 
@@ -836,12 +872,13 @@ Settle these with evidence, then update the test or doc that cites them.
 8. **How many actions the template translator can port.** Answered: 2,273
    of 2,279 (99.7%); the other 6 are hand ports, and none is unported
    (decision D42).
-9. **Lexer throughput** compared with flex is unmeasured (M5). A first
-   number, not a comparison: `pg_lexer::Filter` lexes PostgreSQL's
-   regression scripts (4.75 MB, 735,000 tokens) at about 38 ns per token
-   on a shared 4-CPU machine, against the design's estimate of about 40 ns
-   per token for PostgreSQL. Timing the C scanner needs a timer on the C
-   side of the oracle, since `pg_oracle::lex` also copies every token.
+9. **Lexer throughput.** Answered: `pg-difftest bench` times both
+   scanners in one process over the regression corpus (3.87 MB, 728,731
+   tokens), with PostgreSQL's side timed inside C. `pg_lexer::Lexer`
+   takes 0.62-0.68 of `core_yylex`'s time and `pg_lexer::Filter`
+   0.66-0.71 of `base_yylex`'s (decision D59). On a shared 4-CPU machine
+   the lexer took between 21 and 51 ns per token, depending on what else
+   ran; the ratios moved far less.
 10. **turso's translator recurses** (`translate_expr` calls
    `translate_a_expr`, which calls `translate_expr`). It needs an explicit
    stack, or a depth check with `ParseOutput::max_depth` before deep trees
