@@ -55,10 +55,12 @@ fn assert_exhausted(sql: &str, near: &str, cursor: i32) {
         detail: None,
         hint: None,
         cursor,
+        filename: "scan.l".into(),
+        lineno: 1236,
     };
     assert_eq!(
         recognize(sql, Gucs::default()),
-        Err(expected.clone()),
+        Err(Box::new(expected.clone())),
         "recognize, {} bytes",
         sql.len()
     );

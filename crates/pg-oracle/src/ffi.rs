@@ -31,6 +31,8 @@ struct PgoMessage {
     detail: *mut c_char,
     hint: *mut c_char,
     cursor: c_int,
+    filename: *mut c_char,
+    lineno: c_int,
 }
 
 #[repr(C)]
@@ -170,6 +172,8 @@ unsafe fn message(m: &PgoMessage) -> Message {
     // SAFETY: a string constant from pgo_severity, or NULL in a message the
     // C side never filled.
     let severity = unsafe { opt_bytes(m.severity) }.unwrap_or_default();
+    // SAFETY: the caller's guarantee; NULL when elog.c had none.
+    let filename = unsafe { opt_bytes(m.filename) }.unwrap_or_default();
     Message {
         severity: severity_name(&severity),
         sqlstate: text(sqlstate),
@@ -177,6 +181,8 @@ unsafe fn message(m: &PgoMessage) -> Message {
         detail: texts.detail.map(text),
         hint: texts.hint.map(text),
         cursor: m.cursor,
+        filename: text(filename),
+        lineno: m.lineno,
     }
 }
 
@@ -331,7 +337,7 @@ pub(crate) fn lex(sql: &str, filtered: bool, gucs: Gucs) -> Lexed {
     }
 }
 
-pub(crate) fn recognize(sql: &str, gucs: Gucs) -> Result<(), Message> {
+pub(crate) fn recognize(sql: &str, gucs: Gucs) -> Result<(), Box<Message>> {
     let sql = c_sql(sql);
     let gucs = c_gucs(gucs);
     let mut error = PgoMessage {
@@ -341,6 +347,8 @@ pub(crate) fn recognize(sql: &str, gucs: Gucs) -> Result<(), Message> {
         detail: ptr::null_mut(),
         hint: ptr::null_mut(),
         cursor: 0,
+        filename: ptr::null_mut(),
+        lineno: 0,
     };
     // SAFETY: `sql` and `gucs` outlive the call; pgo_recognize fills
     // `error` when it returns 0 and leaves its pointers NULL otherwise.
@@ -349,7 +357,7 @@ pub(crate) fn recognize(sql: &str, gucs: Gucs) -> Result<(), Message> {
     let result = if accepted {
         Ok(())
     } else {
-        Err(unsafe { message(&error) })
+        Err(Box::new(unsafe { message(&error) }))
     };
     // SAFETY: frees what pgo_recognize allocated (free(NULL) is a no-op).
     unsafe { pgo_free_message(&mut error) };

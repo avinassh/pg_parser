@@ -31,11 +31,15 @@ fn truncated() -> Message {
         detail: None,
         hint: None,
         cursor: 0,
+        // truncate_identifier's ereport.
+        filename: "scansup.c".into(),
+        lineno: 99,
     }
 }
 
-/// gram.y L3753-L3766 (OptTemp) and L13165-L13180 (OptTempTableName).
-fn global_deprecated(cursor: i32) -> Message {
+/// gram.y L3753-L3766 (OptTemp) and L13165-L13180 (OptTempTableName):
+/// `lineno` is the `ereport` of the rule's GLOBAL TEMP branch.
+fn global_deprecated(lineno: i32, cursor: i32) -> Message {
     Message {
         severity: "WARNING",
         sqlstate: "01000".into(),
@@ -43,6 +47,8 @@ fn global_deprecated(cursor: i32) -> Message {
         detail: None,
         hint: None,
         cursor,
+        filename: "gram.y".into(),
+        lineno,
     }
 }
 
@@ -54,7 +60,7 @@ fn notices_are_kept_in_the_order_they_were_raised() {
     let ParseVerdict::Accept { notices, .. } = parse_default(&sql) else {
         panic!("rejected");
     };
-    assert_eq!(notices, [global_deprecated(8), truncated()]);
+    assert_eq!(notices, [global_deprecated(3762, 8), truncated()]);
 }
 
 #[test]
@@ -66,7 +72,7 @@ fn the_filter_lexes_ahead_before_the_parser_reduces() {
     let ParseVerdict::Accept { notices, .. } = parse_default(&sql) else {
         panic!("rejected");
     };
-    assert_eq!(notices, [global_deprecated(15), truncated()]);
+    assert_eq!(notices, [global_deprecated(13175, 15), truncated()]);
 
     // WITH makes base_yylex read one more token before it returns
     // (parser.c L149-L151, L181-L184), so the NOTICE for that token comes
@@ -83,8 +89,11 @@ fn the_filter_lexes_ahead_before_the_parser_reduces() {
                 detail: None,
                 hint: None,
                 cursor: 35,
+                // scanner_yyerror's "at or near" ereport.
+                filename: "scan.l".into(),
+                lineno: 1236,
             },
-            notices: vec![truncated(), global_deprecated(15)],
+            notices: vec![truncated(), global_deprecated(13175, 15)],
         }
     );
 }
@@ -100,6 +109,8 @@ fn recognize_skips_errors_raised_by_actions() {
     };
     assert_eq!(error.message, "multiple ORDER BY clauses not allowed");
     assert_eq!(error.cursor, 32);
+    // elog.c records the `ereport(` line of a call that spans lines.
+    assert_eq!((error.filename.as_str(), error.lineno), ("gram.y", 19041));
 
     // A syntax error is an error for both.
     let sql = "CREATE ROLE r SYSID 2147483648";
@@ -108,7 +119,7 @@ fn recognize_skips_errors_raised_by_actions() {
     assert_eq!(
         parse_default(sql),
         ParseVerdict::Reject {
-            error,
+            error: *error,
             notices: vec![]
         }
     );
@@ -135,6 +146,9 @@ fn an_error_position_inside_a_multibyte_character_raises_22021() {
                 detail: None,
                 hint: None,
                 cursor: 0,
+                // report_invalid_encoding_int's ereport.
+                filename: "mbutils.c".into(),
+                lineno: 1849,
             },
             notices: vec![],
         }
@@ -172,6 +186,8 @@ fn an_at_or_near_text_can_end_inside_a_character() {
                     detail: None,
                     hint: None,
                     cursor: 16,
+                    filename: "scan.l".into(),
+                    lineno: 1236,
                 },
                 notices: vec![],
             },

@@ -91,8 +91,10 @@ fn accept(sql: &str) -> (String, Vec<(i32, i32)>, Vec<Message>) {
     }
 }
 
-/// What a client receives for the helper's error.
+/// What a client receives for the helper's error, with the site elog.c
+/// records: the `ereport` of `scanner_yyerror` for a `parser_yyerror`.
 fn client_view(cx: &Cx, e: &PgError) -> Message {
+    let at = e.site.via(&e.message);
     Message {
         severity: "ERROR",
         sqlstate: e.sqlstate.as_str().to_owned(),
@@ -100,6 +102,8 @@ fn client_view(cx: &Cx, e: &PgError) -> Message {
         detail: e.detail.clone(),
         hint: e.hint.clone(),
         cursor: e.cursor(cx.ast.source()),
+        filename: at.file().to_owned(),
+        lineno: i32::try_from(at.line()).unwrap_or(i32::MAX),
     }
 }
 
@@ -647,6 +651,8 @@ fn global_temp_warning() {
             detail: n.detail.clone(),
             hint: n.hint.clone(),
             cursor: n.cursor(sql),
+            filename: n.site.file().to_owned(),
+            lineno: i32::try_from(n.site.line()).unwrap_or(i32::MAX),
         })
         .collect();
     assert_eq!(got, notices);

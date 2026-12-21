@@ -364,6 +364,8 @@ pub fn message(
         detail: None,
         hint: None,
         cursor,
+        filename: String::new(),
+        lineno: 0,
     }
 }
 

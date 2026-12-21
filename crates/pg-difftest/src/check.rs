@@ -732,7 +732,10 @@ fn pg_error(m: &Message, source: &str) -> PgError {
         detail: m.detail.clone(),
         hint: m.hint.clone(),
         position,
-        site: Site::PORT,
+        site: u32::try_from(m.lineno)
+            .ok()
+            .and_then(|line| Site::find(&m.filename, line))
+            .unwrap_or(Site::PORT),
     }
 }
 
@@ -955,6 +958,8 @@ mod tests {
                 detail: None,
                 hint: Some("h".into()),
                 cursor,
+                filename: "gram.y".into(),
+                lineno: 19041,
             };
             let e = pg_error(&m, source);
             assert_eq!(e.cursor(source), cursor, "{cursor}");
@@ -977,6 +982,8 @@ mod tests {
             detail: None,
             hint: None,
             cursor: 8,
+            filename: "scan.l".into(),
+            lineno: 1236,
         };
         let run = LexRun {
             tokens: vec![token(300, 0, 6)],

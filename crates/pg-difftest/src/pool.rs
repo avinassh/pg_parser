@@ -612,6 +612,8 @@ impl Encoder {
         self.opt_str(m.detail.as_deref());
         self.opt_str(m.hint.as_deref());
         self.i32(m.cursor);
+        self.str(&m.filename);
+        self.i32(m.lineno);
     }
 
     fn messages(&mut self, ms: &[Message]) {
@@ -818,6 +820,8 @@ impl<'a> Decoder<'a> {
             detail: self.opt_string()?,
             hint: self.opt_string()?,
             cursor: self.i32()?,
+            filename: self.string()?,
+            lineno: self.i32()?,
         })
     }
 
@@ -920,6 +924,8 @@ mod tests {
             detail: Some("détail".into()),
             hint: None,
             cursor,
+            filename: "scan.l".into(),
+            lineno: 1236,
         }
     }
 
