@@ -2984,6 +2984,9 @@ format-patch`). Its parts follow D20's inventory:
   conformance gap tests that record pg_query's answer
   (`docs/research/turso_port.md`, sections 2 and 3).
 
+Since D79, the series names this repository at `21d3006`, and its
+suites ran again against it with the same results (D79).
+
 ## D77. An `Ast` can be cloned
 
 **Decision.** `pg_ast::Ast` derives `Clone`, and so do the string heap
@@ -3196,6 +3199,14 @@ moved the median ratio of a reused parser from 0.867 to 0.875
   in a debug build).
 - docs/design.md's example `ast.lists_mut().lappend(bool_expr.args,
   rhs)` is now `cx.lappend(bool_expr.args, rhs)?`.
+
+Since then, turso's port names this repository at `21d3006`, where this
+decision landed. It calls the changed functions four times, in the two
+functions of its translator that build lists of their own: a
+`list_copy`, an `lappend` and two `new_list`s in place of `list_make` of
+a slice. Each maps `ListTooLong` to mcxt.c's error, as the parse gives
+it, and turso's suites pass as they did (`docs/research/turso_port.md`,
+section 2).
 
 ## D80. A text too long for elog.c to build gives the error PostgreSQL raises in its place
 
