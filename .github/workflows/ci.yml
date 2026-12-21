@@ -80,10 +80,10 @@ jobs:
   oracle:
     # Vanilla PostgreSQL at the pin, built and linked by pg-oracle's build.rs
     # (decision D27): the oracle's own tests, then every golden file, the
-    # corpus, the baseline, the recognizer, the sentences and M3's `check`
-    # against it (`pg-difftest`), the oracle against a server built from the
-    # same tree (`server-check`), and the tests of the crates that compare
-    # with it. The PostgreSQL build
+    # corpus, the baseline, the recognizer, the sentences, `check` (M3's
+    # and M4's gate) and `coverage` against it (`pg-difftest`), the oracle
+    # against a server built from the same tree (`server-check`), and the
+    # tests of the crates that compare with it. The PostgreSQL build
     # is cached per pin and build script; a cold build takes about two
     # minutes. Tests that compare with the build tree (pg-lexer's keyword
     # hash, pg-ast's enums) skip without it elsewhere; here they fail.
@@ -102,7 +102,8 @@ jobs:
       - run: cargo test -p pg-oracle --features oracle
       - run: cargo test -p pg-difftest --features oracle
       # The runtime helpers' errors against PostgreSQL's, at every gram.y
-      # site that SQL can reach (decision D34).
+      # site that SQL can reach, their sites included (decisions D34 and
+      # D65).
       - run: cargo test -p pg-parser --features oracle --test runtime_oracle
       # Parser::parse against raw_parser at L0-L3 and in the notices
       # (decision D44): the golden inputs, the regression scripts, chosen
@@ -116,6 +117,9 @@ jobs:
       # The workspace clippy job compiles the oracle tests out, and
       # pg-oracle's FFI and timing loops with them.
       - run: cargo clippy -p pg-parser -p pg-node-text -p pg-difftest -p pg-oracle --all-targets --features oracle -- -D warnings
+      # Nor does any other job compile pg_parser::coverage, the counters
+      # under the coverage feature (decisions D50, D65 and D66).
+      - run: cargo clippy -p pg-difftest -p pg-parser --all-targets --features coverage -- -D warnings
       # With the oracle's build in the cache, pg-lexer's keyword-hash test
       # compares the generated table with the build's kwlist_d.h instead of
       # skipping (decision D31).
@@ -153,25 +157,30 @@ jobs:
       - run: cargo run --release -p pg-difftest --features oracle -- sentences --set actions --check
       - run: cargo run --release -p pg-difftest --features oracle -- sentences --set depth --check
       - run: cargo run --release -p pg-difftest --features oracle -- sentences --set mutations --check
-      # Milestone M3's gate: Parser::parse against raw_parser at L0-L3 and
-      # in the notices, class by class, on the golden inputs,
-      # inputs/recognizer.txt, the stack limits, the regression corpus
+      # Milestones M3's and M4's gate: Parser::parse against raw_parser at
+      # L0-L3 and in the notices, class by class, on the golden inputs,
+      # inputs/recognizer.txt and inputs/modes.txt, every keyword in every
+      # position of its category, the stack limits, the regression corpus
       # (held to its baseline, decision D37) and the four sets of
-      # sentences: 527,404 statements in about 20 s (decisions D47-D49).
-      # Differences at L1 are printed and fail only with --level (M4);
+      # sentences: 529,763 statements in about 20 s (decisions D47-D49).
+      # A difference at any level fails, L1 included (decision D62);
       # known-differences.tsv explains what it lists, and an entry that
       # explains nothing fails.
       - run: cargo run --release -p pg-difftest --features oracle -- check
-      # The rules of gram.y that Parser::parse reduces, against
-      # crates/pg-difftest/baselines/coverage.txt (decision D50). The
-      # coverage feature rebuilds pg-parser with its counters.
+      # The rules of gram.y that Parser::parse reduces, the error sites of
+      # the parser's C that it hits with PostgreSQL's message and site, and
+      # the keywords it sees in each position of their category, against
+      # crates/pg-difftest/baselines/coverage.txt (decisions D50, D65 and
+      # D66). The coverage feature rebuilds pg-parser with its counters and
+      # links the oracle, which parses each input whose parse raises an
+      # error or a notice.
       - run: cargo run --release -p pg-difftest --features coverage -- coverage
       # Decision D22's server check (decision D56): a server installed from
       # the oracle's build runs on a Unix socket in a temporary directory,
       # and every input of `check`'s sets in the default parse mode, and 15
       # multibyte ones, goes to it as a Parse message, which never
       # executes. The oracle's errors, cursors, details, hints and notices
-      # must be the server's. 523,481 inputs in about 40 s on 4 CPUs. The
+      # must be the server's. 525,824 inputs in about 40 s on 4 CPUs. The
       # `cargo test` step above has already run it on the golden, depth and
       # multibyte inputs (tests/server_check.rs).
       - run: cargo run --release -p pg-difftest --features oracle -- server-check
