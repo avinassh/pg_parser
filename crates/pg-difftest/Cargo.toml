@@ -11,7 +11,9 @@ default = ["pg18"]
 pg18 = ["pg-grammar-tables/pg18", "pg-lexer/pg18", "pg-ast/pg18", "pg-parser/pg18", "pg-node-text/pg18", "pg-oracle/pg18"]
 # Link the C oracle (see pg-oracle). Commands that need it fail without it.
 oracle = ["pg-oracle/oracle"]
-coverage = ["pg-parser/coverage"]
+# pg-parser's counters, for `coverage`, which also asks the oracle for the
+# message of each error site it hits.
+coverage = ["pg-parser/coverage", "oracle"]
 
 [dependencies]
 pg-grammar-tables = { workspace = true }

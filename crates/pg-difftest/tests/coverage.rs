@@ -1,16 +1,17 @@
 //! The coverage gate: on its default inputs, `Parser::parse` reduces
-//! every rule of gram.y that `crates/pg-difftest/baselines/coverage.txt`
-//! does not list (`pg-difftest coverage`).
+//! every rule of gram.y, and hits every error site of the parser's C with
+//! PostgreSQL's message and site, that
+//! `crates/pg-difftest/baselines/coverage.txt` does not list
+//! (`pg-difftest coverage`).
 //!
-//! The default inputs include the regression corpus, which is read from
-//! the PostgreSQL tree that the oracle's build leaves in the cache, so
-//! the test needs the `oracle` feature as well:
-//! `cargo test -p pg-difftest --features oracle,coverage --test coverage`.
+//! The `coverage` feature includes `oracle`, which compares the messages
+//! and builds the PostgreSQL tree from which the regression corpus is
+//! read: `cargo test -p pg-difftest --features coverage --test coverage`.
 
-#![cfg(all(feature = "coverage", feature = "oracle"))]
+#![cfg(feature = "coverage")]
 
 #[test]
-fn every_rule_reduced_before_is_reduced() {
+fn every_rule_and_site_covered_before_is_covered() {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_pg-difftest"))
         .arg("coverage")
         .output()
@@ -22,4 +23,5 @@ fn every_rule_reduced_before_is_reduced() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(stdout.contains(": 0 rule(s) lost, "), "{stdout}");
+    assert!(stdout.contains(": 0 site(s) lost, "), "{stdout}");
 }
