@@ -51,7 +51,7 @@ working around it.
    | Path | Produced by |
    |---|---|
    | `crates/pg-grammar-tables/generated/` | `cargo xtask gen-grammar --pg 18` (M0, done) |
-   | `crates/pg-lexer/src/generated/` | `cargo xtask gen-keywords --pg 18` (M2, done) |
+   | `crates/pg-lexer/src/generated/` | `cargo xtask gen-keywords --pg 18` (M2, done: `keywords.rs`) and `cargo xtask gen-errors --pg 18` (M4, done: `errcodes.rs`, `sites.rs`) |
    | `crates/pg-ast/generated/` | `cargo xtask gen-ast --pg 18` (M3, done) |
    | `crates/pg-node-text/generated/` | `cargo xtask gen-node-text --pg 18` (M3, done) |
    | `crates/pg-parser/src/actions/generated/` | `cargo xtask gen-actions --pg 18` (M3, done) |
@@ -237,6 +237,15 @@ translated:
 cargo xtask gen-actions --pg 18
 ```
 
+Regenerate the SQLSTATE table and the table of error sites (about 3
+seconds; decisions D63 and D65). It reads the vendored errcodes.txt and
+the C of every file whose errors the port raises, and prints how many
+codes and sites it wrote (269 and 141 at the pin):
+
+```bash
+cargo xtask gen-errors --pg 18
+```
+
 The differential test runner (`crates/pg-difftest/src/lib.rs` lists its
 commands and the milestone of each):
 
@@ -261,7 +270,8 @@ cargo run -p pg-difftest --features oracle -- golden
 ```
 
 Check the runtime helpers' errors against the oracle, one statement per
-gram.y site that SQL can reach (decision D34):
+gram.y site that SQL can reach, the site PostgreSQL reports included
+(decisions D34 and D65):
 
 ```bash
 cargo test -p pg-parser --features oracle --test runtime_oracle
@@ -377,15 +387,18 @@ cargo run --release -p pg-difftest --features oracle -- sentences --set mutation
 
 Compare `Parser::parse` with the oracle's `raw_parser` at levels L0-L3
 and in the notices, statement by statement and class by class
-(decisions D47 and D48): the golden inputs, `inputs/recognizer.txt`, the
-stack limits of eleven kinds of nesting, the regression corpus (whose
-outcomes on the oracle must be the baseline's, D37) and the four sets of
-sentences (D41, D46), 527,404 statements in about 20 s (release build, 4
-CPUs). It fails on a difference at L0, L2, L3 or in the notices that
-`crates/pg-difftest/known-differences.tsv` does not explain, on a panic
-in our parser, and on an entry of that file that explains nothing
-(decision D49); differences at L1 are counted, and fail only when
-`--level` names L1 (M4). `--golden`, `--inputs`, `--depth`, `--corpus`,
+(decisions D47 and D48): the golden inputs, `inputs/recognizer.txt` and
+`inputs/modes.txt` (statements in the other parse modes), every keyword
+in every position of its category (decision D66), the stack limits of
+eleven kinds of nesting, the regression corpus (whose outcomes on the
+oracle must be the baseline's, D37) and the four sets of sentences
+(D41, D46), 529,763 statements in about 20 s (release build, 4 CPUs).
+It fails on a difference at any level, L1 included (decision D62), or
+in the notices, that `crates/pg-difftest/known-differences.tsv` does
+not explain, on a panic in our parser, and on an entry of that file
+that explains nothing (decision D49); `--level` names the failing
+levels (`--level L0,L2,L3,notices` only counts differences at L1).
+`--golden`, `--inputs`, `--keywords`, `--depth`, `--corpus`,
 `--corpus-file FILE` and `--sentences rules|actions|depth|mutations|all`
 pick sets, psql scripts given as arguments are split and checked,
 `--class NAME` checks one class (`check --class X` passing is what
@@ -397,13 +410,18 @@ prints the input as an `INPUT` line:
 cargo run --release -p pg-difftest --features oracle -- check
 ```
 
-Count the rules of gram.y that `Parser::parse` reduces on the golden
-inputs, `inputs/recognizer.txt`, the regression corpus and the sentences
-for every rule (55,076 statements, under a second in a release build),
-and fail if one is not reduced that
-`crates/pg-difftest/baselines/coverage.txt` does not list (decision D50);
-`--write` rewrites that list. It needs the `coverage` feature, not the
-oracle:
+Count what `Parser::parse` covers on the golden inputs,
+`inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
+position of its category, the regression corpus and the sentences for
+every rule (57,435 statements, about a second in a release build): the
+rules of gram.y it reduces (decision D50), the error sites of the
+parser's C it hits with PostgreSQL's message and site (decision D65),
+and the keywords it sees in each position of their category (decision
+D66). It fails if a rule, a site or a keyword pair is not covered that
+`crates/pg-difftest/baselines/coverage.txt` does not list, or if a
+message equal to PostgreSQL's names another site; `--write` rewrites
+that list. It needs the `coverage` feature, which links the oracle too:
+the oracle parses every input whose parse raises an error or a notice:
 
 ```bash
 cargo run --release -p pg-difftest --features coverage -- coverage
@@ -419,7 +437,7 @@ Where the oracle rejects, the server's error must be the same (SQLSTATE,
 message, detail, hint, cursor) and so must its notices, in order; where
 the oracle accepts, the server's raw parser must accept with the same
 notices. Without flags it sends `check`'s sets in the default parse mode
-and 15 multibyte inputs, 523,481 in about 40 s (release build, 4 CPUs);
+and 15 multibyte inputs, 525,824 in about 40 s (release build, 4 CPUs);
 it takes `check`'s set flags and scripts, `--multibyte`, `--count N` and
 `--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
 A difference prints the input as an `INPUT` line, then both outcomes. As
@@ -537,8 +555,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   on 527,404 statements (decision D48); the oracle cannot answer for two
   (it crashes in `exprLocation` on one, which `known-differences.tsv`
   records, decision D49, and cannot print the other's tree).
-  `pg-difftest coverage` shows that its default inputs reduce 3,430 of
-  gram.y's 3,434 rules (decision D50). A two-hour cargo-fuzz run of the
+  `pg-difftest coverage` shows that its default inputs reduce 3,433 of
+  gram.y's 3,434 rules (decisions D50 and D67). A two-hour cargo-fuzz run of the
   `parse` target on nightly, under AddressSanitizer with the SQL
   dictionary, found nothing in 12.5 million inputs. The `diff` fuzz
   target compares `Parser::parse` with the oracle on fuzzed input, the
@@ -548,13 +566,30 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   comparing every input of the earlier runs' corpora, the golden
   inputs, the rules sentences, the regression corpus and the `parse`
   run's corpus.
-- **M4's server check is done** (`pg-difftest server-check`, decisions
-  D22 and D56). A server built from the oracle's own tree gives the
-  oracle's error, cursor, detail, hint and notices for each of 523,480
-  inputs (`check`'s sets in the default parse mode and 15 multibyte
-  inputs), and its settings are the ones the oracle assumes. The one
-  input it cannot compare is the 2,500,000-term `exprLocation`
-  statement, on which both crash.
+- **M4's gate is met** (decisions D62-D67). `pg-difftest check` fails on a
+  difference at L1 as at every other level, and finds none: of its
+  529,763 statements, both sides reject 23,524, and every error is
+  equal, SQLSTATE, message, cursor, detail and hint. The SQLSTATEs are
+  generated from errcodes.txt (`cargo xtask gen-errors`), and the one
+  error text that is not UTF-8 at the pin is compared decoded, with
+  U+FFFD for its byte. Every error and notice names the call of
+  PostgreSQL's C that raises it, a constant of a table generated from
+  the vendored C (141 sites). `pg-difftest coverage` counts a site as
+  hit when the message and the site equal the oracle's. It hits every
+  site of gram.y, scan.l and parser.c that SQL can reach (128 of their
+  134), and sees every keyword in every position of its category (2,290
+  pairs). Decision D67 lists the sites it does not hit and why no input
+  can. A server built from the oracle's own tree (`pg-difftest
+  server-check`, decisions D22 and D56) gives the oracle's error,
+  cursor, detail, hint and notices for each of 525,824 inputs
+  (`check`'s sets in the default parse mode and 15 multibyte inputs),
+  and its settings are the ones the oracle assumes. The one input it
+  cannot compare is the 2,500,000-term `exprLocation` statement, on
+  which both crash. A literal of 2^29 bytes fails as PostgreSQL's does.
+  Left: two allocation limits that only inputs of more than 100 MB
+  reach, PostgreSQL's 2^26 cells per list (confirmed with the oracle)
+  and messages too long for elog.c to format (UNVERIFIED), each a
+  `TODO(M4)` (D67).
 - **M5 is done** (`pg-difftest bench`, decisions D57-D59). In one
   process, over the regression corpus, with PostgreSQL's side timed
   inside C, a reused `Parser` takes 0.85-0.93 of `raw_parser`'s time,
@@ -588,17 +623,16 @@ These need nothing that is unbuilt:
 
 | Task | Milestone | Files | Proved by |
 |---|---|---|---|
-| The SQLSTATE table from errcodes.txt, and "at or near" text that is not UTF-8 | M4 | `pg-lexer/src/diag.rs`, a generator in xtask | `check --level L1` and `server-check` without a difference |
-| The table of `ereport` sites, and coverage's counters for them and for keywords in each category position | M4 | `pg-parser/src/coverage.rs`, `pg-difftest/src/coverage.rs` | `pg-difftest coverage` failing on a site or position never reached |
+| PostgreSQL's limit of 2^26 cells per list (D67) | M4 | `pg-ast/src/list.rs`, the action translator (`xtask/src/gen_actions/emit.rs`), the hand ports in `pg-parser/src/actions/hand/` | the oracle's error for `SELECT 1::int` and 2^26 + 1 `[]`, and its acceptance of 2^26, in a run by hand (about 2 GiB) |
 | PostgreSQL 19 behind a `pg19` feature, and `cargo xtask bump-pin` | M7 | `pins.tsv`, `xtask/src/main.rs`, every crate's features | every check passing against a PostgreSQL 19 oracle |
 
 Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when turso's statements and tokens had
-landed (decision D61), on 2026-12-21. To recount, run the `grep`
-commands under [Commands](#commands).
+Counts are a snapshot taken when M4 had landed (decisions D62-D67),
+on 2026-12-21. To recount, run the `grep` commands under
+[Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
 |---|---|---|---|---|
@@ -606,7 +640,7 @@ commands under [Commands](#commands).
 | M1 | 0 | 0 | 0 | done: the driver, the oracle, the splitter, `corpus`, `baseline`, `recognizer-check`, the pool (with `lexcheck` on it) and CI's `recognizer-check` step |
 | M2 | 0 | 0 | 0 | done: the lexer, the filter, `gen-keywords`, `lexcheck`, `recognizer-check` on `pg_lexer::Filter`'s tokens, the `lex` target and its two-hour nightly run, CI's minute of fuzzing, the check of `pg-parser`'s hand-tokenized test streams, and the speed comparison with flex (M5's `bench`, D59) |
 | M3 | 0 | 0 | 0 | done: the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target and its two-hour nightly run, the fuzz `diff` target and its runs, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps (D28, D29, D33-D35, D41, D42, D46-D50, D60) |
-| M4 | 6 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, the table of `ereport` sites for the coverage gate (`pg-parser/src/coverage.rs`) and `pg-difftest coverage`'s counters for those sites and for keywords in each category position; `pg-difftest server-check` is done (D22, D56) |
+| M4 | 2 | 0 | 0 | the gate is met: `pg-difftest server-check` (D22, D56), `check` failing on L1 (D62), `cargo xtask gen-errors` with the SQLSTATE table (D63) and the table of error sites that every error and notice names (D65), error text that is not UTF-8 (D64), the parser's side of the notice order (open question 2), `pg-difftest coverage`'s counters for error sites and for keywords in each category position with the `keywords` input set (D65, D66), the inputs that reach every reachable site, `inputs/modes.txt` among them, and the literal limit (D67); left: PostgreSQL's limit of 2^26 cells per list (`pg-ast/src/list.rs`) and messages too long for elog.c to format (`pg-lexer/src/diag.rs`, UNVERIFIED) (D67) |
 | M5 | 0 | 0 | 0 | done: `pg-difftest bench`, `pg_oracle::bench`, the CI workflow that runs it on demand, and the changes that put a reused `Parser` at 0.85-0.93 of `raw_parser`'s time (D57-D59) |
 | M6 | 1 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55), the deparse question (`turso_slices.rs`, D54) and what turso reads besides the tree (`ParseOutput::statements`, `View<RawStmt>::text` and `pg_lexer::scan`, with turso's ten `scan` sites ported in `turso_scan.rs`; D61); left: the license in `Cargo.toml`, and turso's own port behind a feature flag |
 | M7 | 1 | 0 | 0 | `cargo xtask bump-pin` |
@@ -688,13 +722,17 @@ These come from decision D14 and the code that already exists.
   `Default` gives 0, as C's `makeNode` does (D12). The 1-based character
   cursor that PostgreSQL reports is computed only when reporting
   (`PgError::cursor`, D13).
-- **Errors and notices:** `PgError` holds SQLSTATE, message, detail, hint and
-  position. NOTICEs and WARNINGs go into one `Vec<Notice>` in the order they
-  were emitted (D13). Inside the crates, errors travel as `PgResult<T>`
-  (`Result<T, Box<PgError>>`); the public entry points return a plain
-  `PgError` (D26). Tag each ported `ereport` or `parser_yyerror` site with
-  a line comment `// gram.y L<line>`, the line of the C call, for the
-  coverage gate (M4, decision D34).
+- **Errors and notices:** `PgError` holds SQLSTATE, message, detail, hint,
+  position and site. NOTICEs and WARNINGs go into one `Vec<Notice>` in the
+  order they were emitted (D13). Inside the crates, errors travel as
+  `PgResult<T>` (`Result<T, Box<PgError>>`); the public entry points
+  return a plain `PgError` (D26). A SQLSTATE is named as PostgreSQL's C
+  names it, from `pg_lexer::diag::errcodes` (`ERRCODE_SYNTAX_ERROR`,
+  D63). Code that raises an error or a notice names the C call it ports
+  with a constant of the generated site table, as in
+  `cx.error(gram_y::L19041, ERRCODE_SYNTAX_ERROR, ...)`, and the port's
+  own internal errors use `Site::PORT`. `pg-difftest coverage` compares
+  each site with the one PostgreSQL reports (D65).
 - **Versions:** code that depends on the PostgreSQL major sits behind the
   crate's `pg18` feature (D4).
 - **Comments** say why, and cite the C. Do not narrate what the next line does.
@@ -713,9 +751,12 @@ crates/
                             README.md describes them
     tests/pg18_tables.rs    the tables equal Bison's C output for gram.y (needs Bison 3.8.2)
   pg-lexer/                 lexer.rs (core_yylex), filter.rs (base_yylex), one module per scan.l
-                            rule family, keywords.rs, diag.rs (PgError, Notice), dump.rs (golden
-                            format), scan.rs (a whole input's tokens, for turso; D61) (done)
-    generated/pg18/         keywords.rs from gen-keywords; README.md describes it
+                            rule family, keywords.rs, diag.rs (PgError, Notice, the SQLSTATEs),
+                            site.rs (Site: where PostgreSQL raises each error; D65), dump.rs
+                            (golden format), scan.rs (a whole input's tokens, for turso; D61)
+                            (done)
+    generated/pg18/         keywords.rs from gen-keywords; errcodes.rs and sites.rs from
+                            gen-errors; README.md describes them
     tests/golden/           token-stream golden files, notices and settings included (from the
                             oracle; `pg-difftest golden`)
   pg-ast/                   ids.rs, values.rs (value nodes, A_Const, List), list.rs, strs.rs, ast.rs,
@@ -736,11 +777,13 @@ crates/
     tests/driver_vs_yacc.rs the LR driver against Bison's C parser (yacc/ holds the C harness;
                             needs Bison 3.8.2 and cc); common/ has the test token sources
     tests/spec_depth.rs     stack exhaustion thresholds and the no-native-recursion test
-    tests/runtime_oracle.rs the runtime helpers' errors against the oracle (feature `oracle`)
+    tests/runtime_oracle.rs the runtime helpers' errors and their sites against the oracle
+                            (feature `oracle`)
     tests/alloc.rs          a warmed-up Parser allocates nothing per statement
     tests/parse_oracle.rs   Parser::parse against the oracle at L0-L3 and in the notices
                             (feature `oracle`)
-    tests/action_hashes.rs  hand ports name the current C; every action is translated or ported
+    tests/action_hashes.rs  hand ports name the current C; every action is translated or ported;
+                            every error site of gram.y is named in the port
     tests/turso_compat.rs   every node type, field and enum variant turso uses, read through the
                             view (D55)
     tests/turso_slices.rs   turso's three deparse uses done by slicing the source (D54)
@@ -762,16 +805,18 @@ crates/
                             (MainLoop, SendQuery); checked against psql's own log
   pg-difftest/              a library (lib.rs; main.rs only calls it): golden, lexcheck, corpus,
                             baseline, recognizer-check, sentences, check (L0-L3 by statement
-                            class, known-differences.tsv), coverage, server-check
+                            class, known-differences.tsv), coverage (rules, error sites and
+                            keyword positions), server-check
                             (server_check/: protocol.rs, a protocol 3.0 client; server.rs, the
                             throwaway server), bench (same-run ratios against the C parser and
                             scanners), the oracle pool, and fuzz.rs, the `diff` fuzz target's
                             comparison (done); corpus/ and baselines/ hold the checked-in
-                            summaries and coverage.txt, inputs/ the recognizer's chosen
-                            statements
+                            summaries and coverage.txt, inputs/ the chosen statements
+                            (recognizer.txt) and those in the other parse modes (modes.txt)
   alloc-count/              dev-only counting global allocator for allocation tests
 xtask/                      generators (gen_*.rs, all done; gen_actions/ holds the action
-                            translator: cparse.rs, env.rs, emit.rs, output.rs), c_header.rs (reads
+                            translator: cparse.rs, env.rs, emit.rs, output.rs; gen_errors/sites.rs
+                            finds the error sites in the vendored C), c_header.rs (reads
                             node headers as gen_node_support.pl does), skeleton/rust.m4, fresh.rs
                             (check-fresh, every generator),
                             bison.rs, vendored.rs, sha256.rs, tmp.rs, pin.rs
@@ -882,11 +927,15 @@ Settle these with evidence, then update the test or doc that cites them.
    token ahead, a NOTICE raised while lexing that token comes before a
    WARNING from an action that runs with the current token as lookahead
    (`crates/pg-oracle/tests/messages.rs`,
-   `the_filter_lexes_ahead_before_the_parser_reduces`). The port has to
-   reproduce that order (M2, M4). The filter reproduces the lexing side: a
-   golden case in `base_yylex_filter_cases.txt` shows the NOTICE from the
-   token it peeks before the one for the token it returns. The parser side
-   is M4.
+   `the_filter_lexes_ahead_before_the_parser_reduces`). The port
+   reproduces that order. On the lexing side, a golden case in
+   `base_yylex_filter_cases.txt` shows the NOTICE from the token the
+   filter peeks before the one for the token it returns. On the parser
+   side, `Parser::parse` gives the oracle's notices in the oracle's order
+   for both of the oracle test's statements, the one whose reduction
+   waits for the lookahead and the one that reduces first
+   (`crates/pg-parser/tests/parse_oracle.rs`,
+   `a_notice_from_the_filters_lookahead_comes_before_the_reduction`).
 3. **UTF-8 validation.** Answered: for sequences of the length
    `pg_utf_mblen` gives their lead byte, `pg_utf8_islegal` accepts exactly
    what Rust's `str::from_utf8` accepts, overlong forms and surrogates
