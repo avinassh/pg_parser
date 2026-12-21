@@ -111,6 +111,30 @@
 //! node, which takes them from blocks it `malloc`s 8 KB and more at a time.
 //! The report prints them in separate tables.
 //!
+//! ## Instructions, by hand (callgrind)
+//!
+//! Instruction counts do not move with the machine's load, so they show
+//! what a change does to one engine. They are not the gate's measure,
+//! which is time: a reused [`Parser`] runs about 1.07 times as many
+//! instructions as `raw_parser` in 0.9 of its time. valgrind's callgrind
+//! counts them in the release binary, one round, collecting only inside
+//! each pass and writing a file after each (decision D?), in about two
+//! minutes:
+//!
+//! ```text
+//! valgrind --tool=callgrind --collect-atstart=no \
+//!     --toggle-collect='<pg_difftest::bench::Engine>::run' \
+//!     --dump-after='<pg_difftest::bench::Engine>::run' \
+//!     --callgrind-out-file=target/bench.cg \
+//!     target/release/pg-difftest bench --rounds 1 --warmup 0
+//! for k in $(seq 10); do grep '^summary:' target/bench.cg.$k; done
+//! ```
+//!
+//! File `k` holds the round's `k`th pass: the ten engines in the report's
+//! order, then each group's C `raw_parser`, reused and fresh passes, in
+//! the report's order of the groups. Divide by the set's or the group's
+//! statements.
+//!
 //! [`Lexer`]: pg_lexer::Lexer
 //! [`Filter`]: pg_lexer::Filter
 //! [`Lexer::new`]: pg_lexer::Lexer::new
@@ -680,7 +704,9 @@ impl Engine {
     }
 
     /// One pass over `stmts`, whose batch for the C loops is `batch`: its
-    /// time and checksum.
+    /// time and checksum. Out of line, so that callgrind can name it
+    /// (module docs, "Instructions").
+    #[inline(never)]
     fn run(self, stmts: &[Stmt], batch: &BenchBatch) -> Result<(Duration, u64), String> {
         let c = |target| {
             pg_oracle::bench(batch, target)
