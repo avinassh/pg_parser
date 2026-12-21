@@ -64,43 +64,82 @@ pub const YYINITDEPTH: usize = 200;
 /// The stacks' first size here: smaller than [`YYINITDEPTH`], and just as
 /// unobservable, since the stacks double from it (64, 128, ..., 8,192) and
 /// stop at [`YYMAXDEPTH`] as well, so "memory exhausted" comes at the same
-/// depth. A new [`crate::Parser`] allocates them for its first statement:
-/// with 64 entries it fills 896 bytes instead of 2,800, and glibc's
-/// per-thread cache, which holds blocks of up to 1,032 bytes, serves all
-/// three. One statement of the regression corpus needs more.
+/// depth. One statement of the regression corpus needs more.
 const FIRST_DEPTH: usize = 64;
 
 /// The storage of the three parallel stacks (design: "Stacks stay small,
 /// parallel and reused"), kept between parses.
 ///
-/// Like yacc.c's arrays, and unlike a `Vec` used as a stack, each vector's
-/// length is the stack's size, not its depth: [`parse`] keeps the depth in
-/// a local and writes in place, so the hot loop neither reads nor writes
-/// the vectors' lengths (pushes and pops through `Vec` cost about 1,000
-/// instructions per statement over the regression corpus). A parse that
-/// needs more room resizes all three as yacc.c does (doubling, at most
-/// `YYMAXDEPTH`, but from 64 entries rather than `YYINITDEPTH`), and the
-/// next parse starts with that size. When a parse ends, the first
-/// entries, up to the depth it reached, hold its stacks; the rest is left
-/// from earlier parses.
-#[derive(Default)]
+/// Like yacc.c's arrays, and unlike a `Vec` used as a stack, each stack's
+/// storage has the stack's size, not its depth: [`parse`] keeps the depth
+/// in a local and writes in place, so the hot loop neither reads nor
+/// writes a length (pushes and pops through `Vec` cost about 1,000
+/// instructions per statement over the regression corpus).
+///
+/// The first 64 entries of each stack are arrays inside `Stacks`, as
+/// yacc.c's first `YYINITDEPTH` are arrays in `yyparse`'s frame (`yyssa`,
+/// `yyvsa`, `yylsa`), so a new [`crate::Parser`] allocates nothing for its
+/// stacks (decision D?). A parse that needs more room moves to the three
+/// vectors, 128 entries each, and doubles them from there as yacc.c does
+/// (`YYSTACK_RELOCATE`, at most `YYMAXDEPTH`); later parses start in the
+/// vectors, at the size they reached. The vectors are empty until then.
+/// When a parse ends, the first entries of the storage it used, up to the
+/// depth it reached, hold its stacks; the rest is left from earlier
+/// parses.
 pub struct Stacks {
-    /// State stack (`yyss`); `u16` because PG 18 has 6,502 states.
+    /// State stack (`yyss`) beyond the first 64 entries; `u16` because
+    /// PG 18 has 6,502 states.
     pub states: Vec<u16>,
     /// Value stack (`yyvs`), 8-byte slots.
     pub values: Vec<Slot>,
     /// Location stack (`yyls`): byte offsets, -1 for unknown.
     pub locs: Vec<i32>,
+    first: FirstStacks,
+}
+
+/// The first [`FIRST_DEPTH`] entries of the three stacks.
+struct FirstStacks {
+    states: [u16; FIRST_DEPTH],
+    values: [Slot; FIRST_DEPTH],
+    locs: [i32; FIRST_DEPTH],
+}
+
+impl Default for Stacks {
+    fn default() -> Self {
+        Stacks {
+            states: Vec::new(),
+            values: Vec::new(),
+            locs: Vec::new(),
+            first: FirstStacks {
+                states: [0; FIRST_DEPTH],
+                values: [Slot::UNSET; FIRST_DEPTH],
+                locs: [-1; FIRST_DEPTH],
+            },
+        }
+    }
 }
 
 impl Stacks {
-    /// Give all three stacks `size` entries (`YYSTACK_RELOCATE`, without
+    /// Give all three vectors `size` entries (`YYSTACK_RELOCATE`, without
     /// the copy: `resize` keeps what is there).
     #[cold]
     fn resize(&mut self, size: usize) {
         self.states.resize(size, 0);
         self.values.resize(size, Slot::UNSET);
         self.locs.resize(size, -1);
+    }
+
+    /// Move a parse that has filled the first entries to the vectors, with
+    /// twice the room: `YYSTACK_RELOCATE` from yacc.c's local arrays.
+    #[cold]
+    fn spill(&mut self) {
+        self.states.clear();
+        self.states.extend_from_slice(&self.first.states);
+        self.values.clear();
+        self.values.extend_from_slice(&self.first.values);
+        self.locs.clear();
+        self.locs.extend_from_slice(&self.first.locs);
+        self.resize(2 * FIRST_DEPTH);
     }
 }
 
@@ -191,9 +230,12 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
     if input_len > MAX_INPUT_LEN {
         return Err(input_too_long(input_len).into());
     }
+    // The vectors, once a parse has needed them (the code outside may have
+    // changed them: their fields are public), or else the first entries.
     let size = stacks.states.len();
-    if size < FIRST_DEPTH || stacks.values.len() != size || stacks.locs.len() != size {
-        stacks.resize(size.max(FIRST_DEPTH));
+    let mut spilled = size > FIRST_DEPTH;
+    if spilled && (stacks.values.len() != size || stacks.locs.len() != size) {
+        stacks.resize(size);
     }
     // `states[..depth]` is the state stack. The value and location stacks
     // run parallel to it: yacc.c puts a value and a location below state 0
@@ -201,8 +243,13 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
     // with sits at that state's index. YYLLOC_DEFAULT reads only
     // `Rhs[1..=N]`, so index 0 is never read.
     let mut depth = 0usize;
-    stacks.values[0] = Slot::UNSET;
-    stacks.locs[0] = -1;
+    if spilled {
+        stacks.values[0] = Slot::UNSET;
+        stacks.locs[0] = -1;
+    } else {
+        stacks.first.values[0] = Slot::UNSET;
+        stacks.first.locs[0] = -1;
+    }
 
     // `yychar`: the lookahead's symbol kind, `None` for YYEMPTY.
     let mut lookahead: Option<SymbolKind> = None;
@@ -223,8 +270,17 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
             states,
             values,
             locs,
+            first,
         } = &mut *stacks;
-        let (states, values, locs) = (&mut states[..], &mut values[..], &mut locs[..]);
+        let (states, values, locs) = if spilled {
+            (&mut states[..], &mut values[..], &mut locs[..])
+        } else {
+            (
+                &mut first.states[..],
+                &mut first.values[..],
+                &mut first.locs[..],
+            )
+        };
         'parse: loop {
             // Room for this push and the shift after it, unless the stacks
             // are as large as they get: then a push that fills them is
@@ -307,7 +363,12 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
         }
         // yacc.c's yyexhaustedlab is checked above; below YYMAXDEPTH the
         // stacks double, up to it, and the push happens on the next pass.
-        let size = stacks.states.len();
-        stacks.resize((2 * size).min(YYMAXDEPTH));
+        if spilled {
+            let size = stacks.states.len();
+            stacks.resize((2 * size).min(YYMAXDEPTH));
+        } else {
+            stacks.spill();
+            spilled = true;
+        }
     }
 }
