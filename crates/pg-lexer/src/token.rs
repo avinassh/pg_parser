@@ -1,7 +1,7 @@
 //! Tokens as the grammar sees them.
 
 use crate::diag::Notice;
-use crate::keywords::KeywordId;
+use crate::keywords::{self, Keyword, KeywordCategory, KeywordId};
 use pg_grammar_tables::TokenCode;
 
 /// One token: PostgreSQL's `(token code, core_YYSTYPE, yylloc)` triple plus
@@ -27,6 +27,28 @@ pub struct Token {
     pub end: u32,
     /// Semantic value (`core_YYSTYPE`).
     pub value: TokenValue,
+}
+
+impl Token {
+    /// The keyword the token is, as kwlist.h lists it: `Some` exactly for a
+    /// [`TokenValue::Keyword`] value, which for the filter's `_LA` tokens
+    /// (`NOT_LA`) is the keyword they were rewritten from. A keyword id
+    /// that is not in the table, which only a token built by hand can
+    /// have, gives `None`.
+    pub fn keyword(&self) -> Option<&'static Keyword> {
+        match self.value {
+            TokenValue::Keyword(id) => keywords::all().get(usize::from(id)),
+            _ => None,
+        }
+    }
+
+    /// The keyword's category (kwlist.h's third column), `None` for a token
+    /// that is not a keyword. This is libpg_query's `keyword_kind` for the
+    /// tokens of [`crate::scan()`]: its `NO_KEYWORD` is `None`, and its
+    /// `UNRESERVED_KEYWORD` .. `RESERVED_KEYWORD` are the four categories.
+    pub fn keyword_category(&self) -> Option<KeywordCategory> {
+        self.keyword().map(|k| k.category)
+    }
 }
 
 /// `core_YYSTYPE`: what the scanner attaches to a token.

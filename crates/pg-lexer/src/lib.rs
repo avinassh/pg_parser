@@ -6,7 +6,10 @@
 //!   helpers it calls from `scansup.c`, `kwlookup.c` and `mbutils.c`;
 //! * [`Filter`] is `base_yylex` from `src/backend/parser/parser.c`: the
 //!   one-token lookahead that turns `NOT` into `NOT_LA` and so on, and that
-//!   merges `U&'...' UESCAPE '!'`.
+//!   merges `U&'...' UESCAPE '!'`;
+//! * [`scan()`] runs [`Lexer`] to the end of an input and lists its
+//!   tokens, as libpg_query's `pg_query_scan` does for turso's code that
+//!   reads tokens (decision D?).
 //!
 //! The grammar consumes the [`Filter`]'s output. Both stages are public
 //! because each has its own oracle entry point (`core_yylex` and `base_yylex`
@@ -27,6 +30,7 @@
 //! | Helpers: character classes, identifier folding and truncation, `pg_strtoint32_safe`, `str_udeescape` | M2 | done, unit-tested |
 //! | Golden-file format, with NOTICEs and settings: `dump::{dump, write_token, write_error, write_notice, write_message, token_name, write_quoted, read_quoted, read_golden, read_input, write_input}` | M2 | done, tested against the golden files |
 //! | [`LexConfig`] defaults | M2 | done |
+//! | [`scan()`], [`Scan`], [`ScanFailure`], [`Token::keyword`], [`Token::keyword_category`]: a whole input's tokens with their text and keyword category, for turso's `scan` sites (libpg_query's `pg_query_scan`) | M6 | done, unit-tested; pg-parser's `tests/turso_scan.rs` ports turso's ten sites and, with the `oracle` feature, compares each scan with `core_yylex` |
 //! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25) | M2 | done, unit-tested |
 //! | Encoding ([`encoding`]): `utf8_mblen`, `char_count`, `invalid_byte_sequence`, `verify_literal`, `mbcliplen`, `is_valid_codepoint`, `push_utf8` | M2 | done, unit-tested |
 //! | [`diag::SqlState`]: the full table from errcodes.txt | M4 | partial |
@@ -91,6 +95,7 @@
 //! | [`filter`] + `uescape` | parser.c `base_yylex`, `str_udeescape`, `check_uescapechar` |
 //! | [`diag`] | SQLSTATEs, `scanner_yyerror`, `scanner_errposition`, notices |
 //! | [`dump`] | canonical token dump format shared with the oracle and golden files |
+//! | `scan` | libpg_query's `scan_tokens` (`src/pg_query_scan.c`), not PostgreSQL's: `core_yylex` to the end of the input |
 //!
 //! The port follows scan.l and parser.c rule by rule; each module cites the
 //! lines it ports and says how flex's longest match resolves among the rules
@@ -113,6 +118,7 @@ mod lexer;
 mod numbers;
 mod operators;
 mod params;
+mod scan;
 mod strings;
 mod uescape;
 
@@ -121,6 +127,7 @@ pub use diag::{Notice, PgError, PgResult, Severity, SqlState};
 pub use filter::Filter;
 pub use keywords::{Keyword, KeywordCategory, KeywordId};
 pub use lexer::Lexer;
+pub use scan::{Scan, ScanFailure, scan};
 pub use token::{Sink, StrSpan, Token, TokenValue};
 
 /// PostgreSQL's `NAMEDATALEN` (`pg_config_manual.h`): identifiers are
