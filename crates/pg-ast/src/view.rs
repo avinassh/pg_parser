@@ -138,11 +138,11 @@
 use std::fmt;
 use std::iter::FusedIterator;
 
-use crate::NodeKind;
 use crate::ast::Ast;
 use crate::ids::{Id, ListId, NodeId, StrId};
 use crate::values::{AConst, BitString, Boolean, Float, Integer, List, PgString, Value};
 use crate::walk::{Child, for_each_child};
+use crate::{NodeKind, RawStmt};
 
 pub use crate::NodeRef;
 
@@ -504,6 +504,41 @@ impl<'a> View<'a, AConst> {
     }
 }
 
+/// `RawStmt`: the text of the statement, which the tree does not hold.
+impl<'a> View<'a, RawStmt> {
+    /// The statement's text in the source the tree was parsed from:
+    /// `stmt_len` bytes from `stmt_location`, or the rest of the source
+    /// when `stmt_len` is 0, which means "rest of string" (parsenodes.h
+    /// L2091-L2092).
+    ///
+    /// That is the text from the statement's first token up to its first
+    /// `;`, without the `;` but with any space and comments before it, or
+    /// up to the end of the source for the last statement (gram.y
+    /// L961-L979, `makeRawStmt` and `updateRawStmtEnd` at
+    /// L18697-L18722). libpg_query's `pg_query_split_with_parser` cuts the
+    /// same pieces, so this is what pg_query.rs's `split_with_parser` gives
+    /// each statement; trim it to compare it with text that does not end
+    /// in space.
+    ///
+    /// ```text
+    /// SELECT 1; SELECT 2 ;  -- c
+    /// ^^^^^^^^  ^^^^^^^^^
+    /// (0, 8)    (10, 9)
+    /// ```
+    ///
+    /// `None` when the location is unknown (-1, which `raw_parser` gives
+    /// only an empty PL/pgSQL expression) or the span is not in the source
+    /// (a node built by hand).
+    pub fn text(self) -> Option<&'a str> {
+        let source = self.ast.source();
+        let start = usize::try_from(self.node.stmt_location.0).ok()?;
+        match usize::try_from(self.node.stmt_len.0).ok()? {
+            0 => source.get(start..),
+            len => source.get(start..start.checked_add(len)?),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -723,6 +758,39 @@ mod tests {
             assert_eq!(c.isnull(), expected.is_none());
             assert_eq!(c.location(), 4);
         }
+    }
+
+    #[test]
+    fn a_statement_s_text_is_its_span_of_the_source() {
+        let source = "SELECT 1; SELECT 2 ;  -- c";
+        let mut ast = Ast::new(source);
+        let mut text = |stmt_location: i32, stmt_len: i32| {
+            let id = ast.alloc(RawStmt {
+                stmt: None,
+                stmt_location: Loc(stmt_location),
+                stmt_len: Loc(stmt_len),
+            });
+            View::new(&ast, id).unwrap().text().map(str::to_owned)
+        };
+        assert_eq!(text(0, 8).as_deref(), Some("SELECT 1"));
+        assert_eq!(text(10, 9).as_deref(), Some("SELECT 2 "));
+        // 0 is "rest of string".
+        assert_eq!(text(10, 0).as_deref(), Some("SELECT 2 ;  -- c"));
+        assert_eq!(text(26, 0).as_deref(), Some(""));
+        // Unknown, or not in the source: no text, and no panic.
+        assert_eq!(text(-1, 0), None);
+        assert_eq!(text(10, 100), None);
+        assert_eq!(text(27, 0), None);
+        assert_eq!(text(0, -1), None);
+        assert_eq!(text(i32::MAX, i32::MAX), None);
+        let mut ast = Ast::new("SELECT 'é'");
+        let id = ast.alloc(RawStmt {
+            stmt: None,
+            stmt_location: Loc(0),
+            stmt_len: Loc(9),
+        });
+        // Byte 9 is inside the `é`.
+        assert_eq!(View::new(&ast, id).unwrap().text(), None);
     }
 
     /// `descendants` on a 1,000,000-level `A_Expr` chain, on a thread with
