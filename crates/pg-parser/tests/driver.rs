@@ -309,6 +309,7 @@ fn lexer_errors_pass_through_when_fetched() {
         detail: None,
         hint: None,
         position: Some(9),
+        site: pg_lexer::site::scan_l::L742,
     };
     let mut replay = tokenize("SELEC 1", &["IDENT=SELEC", "ICONST=1"]);
     replay.source.push_str(" 'abc");

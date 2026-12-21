@@ -15,6 +15,7 @@
 use crate::classes::{is_ident_start, is_op_char, is_self};
 use crate::config::LexConfig;
 use crate::diag::{PgError, PgResult, input_too_long, scanner_yyerror};
+use crate::site::Site;
 use crate::strings::Quote;
 use crate::token::{Sink, StrSpan, Token, TokenValue};
 use crate::{MAX_INPUT_LEN, TokenSource};
@@ -178,11 +179,18 @@ impl<'src> Lexer<'src> {
         self.token(code, start, start + len, TokenValue::None)
     }
 
-    /// `yyerror(message)` (`scanner_yyerror`, scan.l L1222-L1243) with
-    /// `yylloc` at `location` and flex's current match ending at
-    /// `match_end`.
-    pub(crate) fn yyerror(&self, message: &str, location: usize, match_end: usize) -> Box<PgError> {
+    /// `yyerror(message)` (`scanner_yyerror`, scan.l L1222-L1243) at
+    /// `site`, with `yylloc` at `location` and flex's current match ending
+    /// at `match_end`.
+    pub(crate) fn yyerror(
+        &self,
+        site: Site,
+        message: &str,
+        location: usize,
+        match_end: usize,
+    ) -> Box<PgError> {
         Box::new(scanner_yyerror(
+            site,
             self.src,
             message,
             location as u32,

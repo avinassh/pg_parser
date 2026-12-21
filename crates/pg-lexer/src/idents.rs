@@ -10,6 +10,7 @@ use crate::diag::{Notice, PgResult, Severity};
 use crate::encoding::mbcliplen;
 use crate::keywords;
 use crate::lexer::{Lexer, Literal};
+use crate::site::{scan_l, scansup_c};
 use crate::token::{Sink, StrSpan, Token, TokenValue};
 use pg_grammar_tables::pg18::tok;
 
@@ -78,7 +79,12 @@ impl Lexer<'_> {
         loop {
             match s.get(pos) {
                 None => {
-                    return Err(self.yyerror("unterminated quoted identifier", start, s.len()));
+                    return Err(self.yyerror(
+                        scan_l::L825,
+                        "unterminated quoted identifier",
+                        start,
+                        s.len(),
+                    ));
                 }
                 // {xddouble} is longer than {xdstop}.
                 Some(b'"') if s.get(pos + 1) == Some(&b'"') => {
@@ -100,7 +106,9 @@ impl Lexer<'_> {
             }
         }
         if lit.len() == 0 {
-            return Err(self.yyerror("zero-length delimited identifier", start, pos));
+            // `<xd>{xdstop}` or, for `U&""`, `<xui>{dquote}`.
+            let site = if unicode { scan_l::L814 } else { scan_l::L804 };
+            return Err(self.yyerror(site, "zero-length delimited identifier", start, pos));
         }
         if unicode {
             return Ok(self.token(tok::UIDENT, start, pos, TokenValue::Str(lit.span())));
@@ -173,6 +181,7 @@ pub(crate) fn truncate_identifier(text: &[u8], warn: bool, notices: &mut Vec<Not
             detail: None,
             hint: None,
             position: None,
+            site: scansup_c::L99,
         });
     }
     len
@@ -219,6 +228,7 @@ mod tests {
                 detail: None,
                 hint: None,
                 position: None,
+                site: scansup_c::L99,
             }]
         );
         // 62 bytes and a two-byte character: clipping keeps 62.

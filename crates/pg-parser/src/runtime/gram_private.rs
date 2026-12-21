@@ -202,6 +202,7 @@ pub fn priv_value<T: Private>(cx: &Cx, h: Option<PrivId<T>>) -> PgResult<Option<
 fn null_private() -> Box<pg_lexer::PgError> {
     debug_assert!(false, "dereference of a NULL gram.y private struct");
     Box::new(pg_lexer::diag::error_at(
+        pg_lexer::Site::PORT,
         ERRCODE_INTERNAL_ERROR,
         "dereference of a NULL gram.y private struct",
         None,

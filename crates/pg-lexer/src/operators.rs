@@ -6,6 +6,7 @@ use crate::NAMEDATALEN;
 use crate::classes::{is_op_char, is_self};
 use crate::diag::PgResult;
 use crate::lexer::Lexer;
+use crate::site::scan_l;
 use crate::token::{StrSpan, Token, TokenValue};
 use pg_grammar_tables::TokenCode;
 use pg_grammar_tables::pg18::tok;
@@ -82,7 +83,7 @@ impl Lexer<'_> {
             }
         }
         if nchars >= NAMEDATALEN {
-            return Err(self.yyerror("operator too long", start, start + nchars));
+            return Err(self.yyerror(scan_l::L988, "operator too long", start, start + nchars));
         }
         let value = StrSpan::Source {
             start: start as u32,

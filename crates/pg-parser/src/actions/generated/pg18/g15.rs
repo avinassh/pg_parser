@@ -1347,8 +1347,7 @@ pub(crate) fn opt_temp_table_name_1748(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 //     }
 #[inline(never)]
 pub(crate) fn opt_temp_table_name_1749(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    // gram.y L13167
-    cx.notice(Severity::Warning, ERRCODE_WARNING, "GLOBAL is deprecated in temporary table creation", None, None, rhs.loc(1))?;
+    cx.notice(gram_y::L13167, Severity::Warning, ERRCODE_WARNING, "GLOBAL is deprecated in temporary table creation", None, None, rhs.loc(1))?;
     let yyval = Slot::range(rhs.range(4));
     let tmp1 = cast::<RangeVar>(cx, yyval.as_range())?;
     cx.ast.get_mut(tmp1).relpersistence = RELPERSISTENCE_TEMP;
@@ -1366,8 +1365,7 @@ pub(crate) fn opt_temp_table_name_1749(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 //     }
 #[inline(never)]
 pub(crate) fn opt_temp_table_name_1750(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    // gram.y L13175
-    cx.notice(Severity::Warning, ERRCODE_WARNING, "GLOBAL is deprecated in temporary table creation", None, None, rhs.loc(1))?;
+    cx.notice(gram_y::L13175, Severity::Warning, ERRCODE_WARNING, "GLOBAL is deprecated in temporary table creation", None, None, rhs.loc(1))?;
     let yyval = Slot::range(rhs.range(4));
     let tmp1 = cast::<RangeVar>(cx, yyval.as_range())?;
     cx.ast.get_mut(tmp1).relpersistence = RELPERSISTENCE_TEMP;

@@ -45,6 +45,7 @@ use pg_ast::{
     LockingClause, NodeId, PublicationObjSpec, PublicationObjSpecType, PublicationTable,
     SelectStmt, SortBy, Value, WithClause,
 };
+use pg_lexer::site::gram_y;
 use pg_lexer::{PgError, PgResult, Severity, Token, TokenValue};
 use pg_oracle::{Gucs, Message, ParseVerdict, RawParseMode, parse};
 use pg_parser::context::Cx;
@@ -627,6 +628,7 @@ fn global_temp_warning() {
     let message = "GLOBAL is deprecated in temporary table creation";
     let global = at(sql, "GLOBAL");
     cx.notice(
+        gram_y::L3762,
         Severity::Warning,
         ERRCODE_WARNING,
         message,

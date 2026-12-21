@@ -977,9 +977,8 @@ pub(crate) fn json_format_clause_2383(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
             if !(pg_strcasecmp(cx, CStr::Heap(rhs.str(4)), CStr::Lit("utf32"))? != 0) {
                 encoding = JsonEncoding::JsEncUtf32 as i32;
             } else {
-                // gram.y L17079
                 let tmp1 = format!("unrecognized JSON encoding: {}", cx.percent_s(rhs.str(4)));
-                return Err(cx.error(ERRCODE_INVALID_PARAMETER_VALUE, tmp1, None, None, rhs.loc(4)).into());
+                return Err(cx.error(gram_y::L17079, ERRCODE_INVALID_PARAMETER_VALUE, tmp1, None, None, rhs.loc(4)).into());
             }
         }
     }

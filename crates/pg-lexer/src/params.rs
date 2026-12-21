@@ -4,6 +4,7 @@ use crate::classes::{is_ident_cont, is_ident_start};
 use crate::diag::PgResult;
 use crate::lexer::Lexer;
 use crate::numbers::integer_value;
+use crate::site::scan_l;
 use crate::token::{Token, TokenValue};
 use pg_grammar_tables::pg18::tok;
 
@@ -32,12 +33,17 @@ impl Lexer<'_> {
             while is_ident_cont(self.byte(end)) {
                 end += 1;
             }
-            return Err(self.yyerror("trailing junk after parameter", start, end));
+            return Err(self.yyerror(scan_l::L1007, "trailing junk after parameter", start, end));
         }
         let digits = self.bytes().get(start + 1..digits_end).unwrap_or_default();
         match integer_value(digits) {
             Some(val) => Ok(self.token(tok::PARAM, start, digits_end, TokenValue::Int(val))),
-            None => Err(self.yyerror("parameter number too large", start, digits_end)),
+            None => Err(self.yyerror(
+                scan_l::L1001,
+                "parameter number too large",
+                start,
+                digits_end,
+            )),
         }
     }
 }

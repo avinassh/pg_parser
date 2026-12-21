@@ -5,6 +5,7 @@
 use crate::classes::{is_dolq_cont, is_dolq_start};
 use crate::diag::PgResult;
 use crate::lexer::Lexer;
+use crate::site::scan_l;
 use crate::token::{StrSpan, Token, TokenValue};
 use pg_grammar_tables::TokenCode;
 use pg_grammar_tables::pg18::tok;
@@ -59,7 +60,12 @@ impl Lexer<'_> {
                 .get(pos..)
                 .and_then(|rest| rest.iter().position(|&b| b == b'$'))
             else {
-                return Err(self.yyerror("unterminated dollar-quoted string", start, s.len()));
+                return Err(self.yyerror(
+                    scan_l::L787,
+                    "unterminated dollar-quoted string",
+                    start,
+                    s.len(),
+                ));
             };
             pos += found;
             if s[pos..].starts_with(delimiter) {

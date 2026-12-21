@@ -4,8 +4,9 @@
 //! backend files also call. The conventions are in the docs of
 //! [`crate::runtime`].
 //!
-//! Each `ereport` and `parser_yyerror` site carries its gram.y line in a
-//! `// gram.y L<line>` comment, for the coverage gate ([`crate::errors`]).
+//! Each `ereport`, `elog` and `parser_yyerror` names its call in gram.y,
+//! `gram_y::L<line>` ([`pg_lexer::site`]), for the coverage gate
+//! ([`crate::errors`]).
 
 use pg_ast::{
     AArrayExpr, AConst, AExprKind, AIndirection, BitString, BoolExpr, BoolExprType, Boolean,
@@ -17,7 +18,8 @@ use pg_ast::{
     SelectStmt, SetOperation, SqlValueFunction, SqlValueFunctionOp, StrId, TypeCast, TypeName,
     Value, WithClause, XmlExpr, XmlExprOp,
 };
-use pg_lexer::{PgError, PgResult};
+use pg_lexer::site::gram_y;
+use pg_lexer::{PgError, PgResult, Site};
 
 use super::backend::{RELPERSISTENCE_PERMANENT, name_list_to_string};
 use super::expr_location::{expr_location, list_location};
@@ -41,8 +43,7 @@ use crate::runtime::gram_private::SelectLimit;
 /// error", "memory exhausted") through [`crate::errors::syntax_error`] and
 /// [`crate::errors::memory_exhausted`], which give the same text.
 pub fn base_yyerror(cx: &Cx, msg: &str) -> PgError {
-    // gram.y L18694
-    cx.parser_yyerror(msg)
+    cx.parser_yyerror(gram_y::L18694, msg)
 }
 
 /// `makeRawStmt` (gram.y L18697-L18706): `stmt_len` 0, which
@@ -115,8 +116,9 @@ pub fn make_column_ref(
                 return Ok(i.node());
             }
             Some(NodeTag::AStar) if nfields + 1 < len => {
-                // gram.y L18767
-                return Err(cx.parser_yyerror("improper use of \"*\"").into());
+                return Err(cx
+                    .parser_yyerror(gram_y::L18767, "improper use of \"*\"")
+                    .into());
             }
             _ => {}
         }
@@ -224,8 +226,7 @@ pub fn make_role_spec(cx: &mut Cx, r#type: RoleSpecType, location: Loc) -> Id<Ro
 pub fn check_qualified_name(cx: &Cx, names: ListId) -> PgResult<()> {
     for i in 0..cx.ast.lists().len(names) {
         if !is_a(cx, nth(&cx.ast, names, i), NodeTag::String) {
-            // gram.y L18905
-            return Err(cx.parser_yyerror("syntax error").into());
+            return Err(cx.parser_yyerror(gram_y::L18905, "syntax error").into());
         }
     }
     Ok(())
@@ -236,8 +237,7 @@ pub fn check_qualified_name(cx: &Cx, names: ListId) -> PgResult<()> {
 pub fn check_func_name(cx: &Cx, names: ListId) -> PgResult<ListId> {
     for i in 0..cx.ast.lists().len(names) {
         if !is_a(cx, nth(&cx.ast, names, i), NodeTag::String) {
-            // gram.y L18922
-            return Err(cx.parser_yyerror("syntax error").into());
+            return Err(cx.parser_yyerror(gram_y::L18922, "syntax error").into());
         }
     }
     Ok(names)
@@ -249,8 +249,9 @@ pub fn check_indirection(cx: &Cx, indirection: ListId) -> PgResult<ListId> {
     let len = cx.ast.lists().len(indirection);
     for l in 0..len {
         if is_a(cx, nth(&cx.ast, indirection, l), NodeTag::AStar) && l + 1 < len {
-            // gram.y L18942
-            return Err(cx.parser_yyerror("improper use of \"*\"").into());
+            return Err(cx
+                .parser_yyerror(gram_y::L18942, "improper use of \"*\"")
+                .into());
         }
     }
     Ok(indirection)
@@ -314,9 +315,9 @@ pub fn make_ordered_set_args(
                 firsto.arg_type.map(Id::node),
             )
         {
-            // gram.y L19004
             return Err(cx
                 .error(
+                    gram_y::L19004,
                     ERRCODE_FEATURE_NOT_SUPPORTED,
                     "an ordered-set aggregate with a VARIADIC direct argument must have one VARIADIC aggregated argument of the same data type",
                     None,
@@ -362,9 +363,9 @@ pub fn insert_select_options(
     // Reject constructs like (SELECT foo ORDER BY bar) ORDER BY baz.
     if !sort_clause.is_nil() {
         if !cx.ast.get(stmt).sort_clause.is_nil() {
-            // gram.y L19041
             return Err(cx
                 .error(
+                    gram_y::L19041,
                     ERRCODE_SYNTAX_ERROR,
                     "multiple ORDER BY clauses not allowed",
                     None,
@@ -384,9 +385,9 @@ pub fn insert_select_options(
     };
     if let Some(offset) = limit.limit_offset {
         if cx.ast.get(stmt).limit_offset.is_some() {
-            // gram.y L19052
             return Err(cx
                 .error(
+                    gram_y::L19052,
                     ERRCODE_SYNTAX_ERROR,
                     "multiple OFFSET clauses not allowed",
                     None,
@@ -399,9 +400,9 @@ pub fn insert_select_options(
     }
     if let Some(count) = limit.limit_count {
         if cx.ast.get(stmt).limit_count.is_some() {
-            // gram.y L19061
             return Err(cx
                 .error(
+                    gram_y::L19061,
                     ERRCODE_SYNTAX_ERROR,
                     "multiple LIMIT clauses not allowed",
                     None,
@@ -416,9 +417,9 @@ pub fn insert_select_options(
     // (the oracle's, and PostgreSQL's default) does not check.
     let with_ties = limit.limit_option == LimitOption::WithTies as i32;
     if with_ties && cx.ast.get(stmt).sort_clause.is_nil() {
-        // gram.y L19072
         return Err(cx
             .error(
+                gram_y::L19072,
                 ERRCODE_SYNTAX_ERROR,
                 "WITH TIES cannot be specified without ORDER BY clause",
                 None,
@@ -433,9 +434,9 @@ pub fn insert_select_options(
             let lock = nth(&cx.ast, locking, i).and_then(|n| cx.ast.try_get::<LockingClause>(n));
             debug_assert!(lock.is_some(), "lfirst_node(LockingClause) of another node");
             if lock.is_some_and(|l| l.wait_policy == LockWaitPolicy::LockWaitSkip) {
-                // gram.y L19085
                 return Err(cx
                     .error(
+                        gram_y::L19085,
                         ERRCODE_SYNTAX_ERROR,
                         format!(
                             "{} and {} options cannot be used together",
@@ -652,9 +653,9 @@ pub fn merge_table_func_parameters(
             && p.mode != FunctionParameterMode::FuncParamIn
             && p.mode != FunctionParameterMode::FuncParamVariadic
         {
-            // gram.y L19293
             return Err(cx
                 .error(
+                    gram_y::L19293,
                     ERRCODE_SYNTAX_ERROR,
                     "OUT and INOUT arguments aren't allowed in TABLE functions",
                     None,
@@ -713,9 +714,9 @@ pub fn make_range_var_from_any_name(
         ),
         _ => {
             let text = name_list_to_string(cx, names)?;
-            // gram.y L19353
             return Err(cx
                 .error(
+                    gram_y::L19353,
                     ERRCODE_SYNTAX_ERROR,
                     format!("improper qualified name (too many dotted names): {text}"),
                     None,
@@ -762,9 +763,9 @@ pub fn make_range_var_from_qualified_name(
             let s = make_string(cx, name).node();
             let names = cx.ast.lists_mut().lcons(Some(s), namelist);
             let text = name_list_to_string(cx, names)?;
-            // gram.y L19393
             return Err(cx
                 .error(
+                    gram_y::L19393,
                     ERRCODE_SYNTAX_ERROR,
                     format!("improper qualified name (too many dotted names): {text}"),
                     None,
@@ -808,9 +809,9 @@ pub fn split_col_qual_list(
         match n.and_then(|n| cx.ast.cast::<CollateClause>(n)) {
             Some(c) => {
                 if coll_clause.is_some() {
-                    // gram.y L19427
                     return Err(cx
                         .error(
+                            gram_y::L19427,
                             ERRCODE_SYNTAX_ERROR,
                             "multiple COLLATE clauses not allowed",
                             None,
@@ -821,7 +822,11 @@ pub fn split_col_qual_list(
                 }
                 *coll_clause = Some(c);
             }
-            None => return Err(unexpected_node_type(cx, "unexpected node type", n).into()),
+            None => {
+                return Err(
+                    unexpected_node_type(cx, gram_y::L19434, "unexpected node type", n).into(),
+                );
+            }
         }
     }
     *constraint_list = if kept == len {
@@ -877,8 +882,9 @@ pub fn process_cas_bits(
     set(&mut not_valid, false);
     set(&mut is_enforced, true);
 
-    let cannot = |what: &str| -> Box<PgError> {
+    let cannot = |site: Site, what: &str| -> Box<PgError> {
         cx.error(
+            site,
             ERRCODE_FEATURE_NOT_SUPPORTED,
             format!("{constr_type} constraints cannot be marked {what}"),
             None,
@@ -888,33 +894,27 @@ pub fn process_cas_bits(
         .into()
     };
     if cas_bits & (CAS_DEFERRABLE | CAS_INITIALLY_DEFERRED) != 0 && !set(&mut deferrable, true) {
-        // gram.y L19466
-        return Err(cannot("DEFERRABLE"));
+        return Err(cannot(gram_y::L19466, "DEFERRABLE"));
     }
     if cas_bits & CAS_INITIALLY_DEFERRED != 0 && !set(&mut initdeferred, true) {
-        // gram.y L19479
-        return Err(cannot("DEFERRABLE"));
+        return Err(cannot(gram_y::L19479, "DEFERRABLE"));
     }
     if cas_bits & CAS_NOT_VALID != 0 && !set(&mut not_valid, true) {
-        // gram.y L19492
-        return Err(cannot("NOT VALID"));
+        return Err(cannot(gram_y::L19492, "NOT VALID"));
     }
     if cas_bits & CAS_NO_INHERIT != 0 && !set(&mut no_inherit, true) {
-        // gram.y L19505
-        return Err(cannot("NO INHERIT"));
+        return Err(cannot(gram_y::L19505, "NO INHERIT"));
     }
     if cas_bits & CAS_NOT_ENFORCED != 0 {
         if !set(&mut is_enforced, false) {
-            // gram.y L19518
-            return Err(cannot("NOT ENFORCED"));
+            return Err(cannot(gram_y::L19518, "NOT ENFORCED"));
         }
         // A NOT ENFORCED constraint is also NOT VALID, so that making it
         // ENFORCED later leaves it unvalidated.
         set(&mut not_valid, true);
     }
     if cas_bits & CAS_ENFORCED != 0 && !set(&mut is_enforced, true) {
-        // gram.y L19540
-        return Err(cannot("ENFORCED"));
+        return Err(cannot(gram_y::L19540, "ENFORCED"));
     }
     Ok(())
 }
@@ -941,9 +941,9 @@ pub fn parse_partition_strategy(
     if is("hash") {
         return Ok(PartitionStrategy::Hash);
     }
-    // gram.y L19563
     Err(cx
         .error(
+            gram_y::L19563,
             ERRCODE_INVALID_PARAMETER_VALUE,
             format!(
                 "unrecognized partitioning strategy \"{}\"",
@@ -976,9 +976,9 @@ pub fn preprocess_pubobj_list(cx: &mut Cx, pubobjspec_list: ListId) -> PgResult<
     }
     let first = pub_obj(cx, nth(&cx.ast, pubobjspec_list, 0));
     if first.map(|o| cx.ast.get(o).pubobjtype) == Some(Continuation) {
-        // gram.y L19587
         return Err(cx
             .error(
+                gram_y::L19587,
                 ERRCODE_SYNTAX_ERROR,
                 "invalid publication object list",
                 Some("One of TABLE or TABLES IN SCHEMA must be specified before a standalone table or schema name."),
@@ -999,9 +999,9 @@ pub fn preprocess_pubobj_list(cx: &mut Cx, pubobjspec_list: ListId) -> PgResult<
         if pubobj.pubobjtype == Table {
             // A relation name or a pubtable must be set for a table.
             if pubobj.name.is_none() && pubobj.pubtable.is_none() {
-                // gram.y L19604
                 return Err(cx
                     .error(
+                        gram_y::L19604,
                         ERRCODE_SYNTAX_ERROR,
                         "invalid table name",
                         None,
@@ -1024,9 +1024,9 @@ pub fn preprocess_pubobj_list(cx: &mut Cx, pubobjspec_list: ListId) -> PgResult<
             let pubtable = pubobj.pubtable.map(|t| *cx.ast.get(t));
             // A schema takes neither a WHERE clause nor a column list.
             if pubtable.is_some_and(|t| t.where_clause.is_some()) {
-                // gram.y L19625
                 return Err(cx
                     .error(
+                        gram_y::L19625,
                         ERRCODE_SYNTAX_ERROR,
                         "WHERE clause not allowed for schema",
                         None,
@@ -1036,9 +1036,9 @@ pub fn preprocess_pubobj_list(cx: &mut Cx, pubobjspec_list: ListId) -> PgResult<
                     .into());
             }
             if pubtable.is_some_and(|t| !t.columns.is_nil()) {
-                // gram.y L19632
                 return Err(cx
                     .error(
+                        gram_y::L19632,
                         ERRCODE_SYNTAX_ERROR,
                         "column specification not allowed for schema",
                         None,
@@ -1054,9 +1054,9 @@ pub fn preprocess_pubobj_list(cx: &mut Cx, pubobjspec_list: ListId) -> PgResult<
             } else if pubobj.pubtable.is_none() {
                 pubobj.pubobjtype = TablesInCurSchema;
             } else {
-                // gram.y L19646
                 return Err(cx
                     .error(
+                        gram_y::L19646,
                         ERRCODE_SYNTAX_ERROR,
                         "invalid schema name",
                         None,
@@ -1202,9 +1202,10 @@ fn equal_nodes(cx: &Cx, a: Option<NodeId>, b: Option<NodeId>) -> bool {
 /// `elog(ERROR, "<message> %d", (int) nodeTag(n))`: XX000 without a
 /// cursor. pg-ast does not number tags as C does, so the C name of the type
 /// stands where C prints the number (`NameListToString` does the same).
-fn unexpected_node_type(cx: &Cx, message: &str, n: Option<NodeId>) -> PgError {
+fn unexpected_node_type(cx: &Cx, site: Site, message: &str, n: Option<NodeId>) -> PgError {
     let tag = n.map_or("NULL", |n| cx.ast.tag(n).meta().c_name);
     cx.error(
+        site,
         ERRCODE_INTERNAL_ERROR,
         format!("{message} {tag}"),
         None,
@@ -1223,9 +1224,9 @@ fn insert_with_clause(
         return Ok(());
     };
     if cx.ast.get(stmt).with_clause.is_some() {
-        // gram.y L19097
         return Err(cx
             .error(
+                gram_y::L19097,
                 ERRCODE_SYNTAX_ERROR,
                 "multiple WITH clauses not allowed",
                 None,

@@ -13,6 +13,7 @@ use crate::encoding::{
     is_utf16_surrogate_first, is_utf16_surrogate_second, is_valid_codepoint, push_utf8,
     surrogate_pair_to_codepoint,
 };
+use crate::site::{Site, parser_c};
 
 /// `check_uescapechar` (parser.c L351-L362): may `c` be used as a
 /// `UESCAPE` character? Not a hex digit (`isxdigit`, ASCII only), `+`,
@@ -90,13 +91,14 @@ pub(crate) fn str_udeescape(
         } else if let (Some(b'+'), Some(c)) = (body.get(i + 1), hex_run(i + 2, 6)) {
             (c, 8)
         } else {
-            let mut err = located(source, "invalid Unicode escape", at)?;
+            let mut err = located(parser_c::L492, source, "invalid Unicode escape", at)?;
             err.hint = Some("Unicode escapes must be \\XXXX or \\+XXXXXX.".into());
             return Err(Box::new(err));
         };
         // check_unicode_value
         if !is_valid_codepoint(unicode) {
             return Err(Box::new(located(
+                parser_c::L345,
                 source,
                 "invalid Unicode escape value",
                 at,
@@ -130,7 +132,12 @@ pub(crate) fn str_udeescape(
 /// `ereport(ERROR, errcode(ERRCODE_SYNTAX_ERROR), errmsg(message))` with
 /// `scanner_errposition(location)` attached, or the encoding error that
 /// computing the cursor raises instead.
-fn located(source: &str, message: &str, location: i32) -> Result<PgError, Box<PgError>> {
+fn located(
+    site: Site,
+    source: &str,
+    message: &str,
+    location: i32,
+) -> Result<PgError, Box<PgError>> {
     match errposition(source, location) {
         Ok(position) => Ok(PgError {
             sqlstate: ERRCODE_SYNTAX_ERROR,
@@ -138,6 +145,7 @@ fn located(source: &str, message: &str, location: i32) -> Result<PgError, Box<Pg
             detail: None,
             hint: None,
             position,
+            site,
         }),
         Err(replacement) => Err(Box::new(replacement)),
     }
@@ -145,7 +153,12 @@ fn located(source: &str, message: &str, location: i32) -> Result<PgError, Box<Pg
 
 /// The `invalid_pair` label (parser.c L520-L525).
 fn invalid_pair(source: &str, location: i32) -> Box<PgError> {
-    match located(source, "invalid Unicode surrogate pair", location) {
+    match located(
+        parser_c::L521,
+        source,
+        "invalid Unicode surrogate pair",
+        location,
+    ) {
         Ok(err) => Box::new(err),
         Err(replacement) => replacement,
     }

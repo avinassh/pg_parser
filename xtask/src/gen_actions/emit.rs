@@ -295,21 +295,20 @@ impl<'a, 'm> Fx<'a, 'm> {
     }
 
     /// The gram.y lines of the action's `ereport(` and `parser_yyerror(`
-    /// calls, in order; each error site is tagged with its line.
+    /// calls, in order; each error names its site by its line.
     pub fn with_error_sites(mut self, lines: Vec<u32>) -> Self {
         self.error_sites = lines.into();
         self
     }
 
-    /// Tag the next error site: `// gram.y L<line>`, which the coverage
-    /// gate of milestone M4 reads, as it reads the runtime's.
-    fn error_site(&mut self) -> R<()> {
+    /// The next error site, `gram_y::L<line>`: the constant of
+    /// `pg_lexer::site` that the error carries, for the coverage gate.
+    fn error_site(&mut self) -> R<String> {
         let line = self
             .error_sites
             .pop_front()
             .ok_or("more error sites than gram.y lines with one")?;
-        self.line(format!("// gram.y L{line}"));
-        Ok(())
+        Ok(format!("gram_y::L{line}"))
     }
 
     /// Translate the action `body` into the statements of a Rust function
@@ -689,8 +688,10 @@ impl<'a, 'm> Fx<'a, 'm> {
                     return Err("parser_yyerror without a literal".into());
                 };
                 let msg = rust_str(msg)?;
-                self.error_site()?;
-                self.line(format!("return Err(cx.parser_yyerror({msg}).into());"));
+                let site = self.error_site()?;
+                self.line(format!(
+                    "return Err(cx.parser_yyerror({site}, {msg}).into());"
+                ));
                 Ok(true)
             }
             Expr::Call(..) => {
@@ -712,7 +713,7 @@ impl<'a, 'm> Fx<'a, 'm> {
     // ereport
 
     fn ereport(&mut self, args: &[Expr]) -> R<bool> {
-        self.error_site()?;
+        let site = self.error_site()?;
         let (level, rest) = args.split_first().ok_or("ereport without arguments")?;
         let Expr::Ident(level) = level else {
             return Err("ereport level".into());
@@ -762,7 +763,7 @@ impl<'a, 'm> Fx<'a, 'm> {
             "ERROR" => {
                 let code = code.unwrap_or_else(|| "ERRCODE_INTERNAL_ERROR".into());
                 self.line(format!(
-                    "return Err(cx.error({code}, {msg}, {detail}, {hint}, {loc}).into());"
+                    "return Err(cx.error({site}, {code}, {msg}, {detail}, {hint}, {loc}).into());"
                 ));
                 Ok(true)
             }
@@ -774,7 +775,7 @@ impl<'a, 'm> Fx<'a, 'm> {
                 };
                 let code = code.unwrap_or_else(|| default.into());
                 self.line(format!(
-                    "cx.notice(Severity::{sev}, {code}, {msg}, {detail}, {hint}, {loc})?;"
+                    "cx.notice({site}, Severity::{sev}, {code}, {msg}, {detail}, {hint}, {loc})?;"
                 ));
                 Ok(false)
             }

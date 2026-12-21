@@ -72,9 +72,9 @@ pub fn aexpr_const_2445(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     for &arg in cx.ast.lists().items(typmods) {
         // IsA reads the tag, so C would crash on a NULL element.
         if let Some(arg) = cx.ast.cast::<NamedArgExpr>(nn(arg)?) {
-            // gram.y L17404
             return Err(cx
                 .error(
+                    gram_y::L17404,
                     ERRCODE_SYNTAX_ERROR,
                     "type modifier cannot have parameter name",
                     None,
@@ -85,9 +85,9 @@ pub fn aexpr_const_2445(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         }
     }
     if !rhs.list(4).is_nil() {
-        // gram.y L17410
         return Err(cx
             .error(
+                gram_y::L17410,
                 ERRCODE_SYNTAX_ERROR,
                 "type modifier cannot have ORDER BY",
                 None,

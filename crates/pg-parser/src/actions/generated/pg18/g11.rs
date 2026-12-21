@@ -575,8 +575,7 @@ pub(crate) fn remove_oper_stmt_1233(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //     }
 #[inline(never)]
 pub(crate) fn oper_argtypes_1234(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    // gram.y L9098
-    Err(cx.error(ERRCODE_SYNTAX_ERROR, "missing argument", None, Some("Use NONE to denote the missing argument of a unary operator."), rhs.loc(3)).into())
+    Err(cx.error(gram_y::L9098, ERRCODE_SYNTAX_ERROR, "missing argument", None, Some("Use NONE to denote the missing argument of a unary operator."), rhs.loc(3)).into())
 }
 
 // gram.y L9104: oper_argtypes: '(' Typename ',' Typename ')'

@@ -2,27 +2,30 @@
 //! PostgreSQL's errors.
 //!
 //! Every message must be byte-identical to PostgreSQL's English text, with
-//! the same SQLSTATE, detail, hint and cursor (level L1). gram.y has 88
-//! `ereport` sites (65 in actions, 23 in the epilogue; 4 are WARNINGs);
-//! `docs/research/actions_and_ast.md` lists them. Tag each ported site with
-//! its gram.y line in a comment (`// gram.y L19041`, the line of the C
-//! `ereport(`) so the coverage gate can count them (TODO(M4)).
+//! the same SQLSTATE, detail, hint and cursor (level L1). Every error and
+//! notice also names the C call that raises it, a constant of
+//! [`pg_lexer::site`]: `gram_y::L19041` for the `ereport` on line 19041 of
+//! gram.y, the line of `ereport(`. gram.y has 95 such calls (`ereport`,
+//! `elog` and `parser_yyerror`, in actions and in the epilogue), and
+//! `pg-difftest coverage` fails when one is not hit, with a message equal
+//! to the oracle's, that its record does not list.
 //!
 //! ## How a C `ereport` maps here
 //!
 //! ```text
-//! ereport(ERROR,                                   return Err(cx.error(
+//! ereport(ERROR,          /* gram.y L19041 */      return Err(cx.error(gram_y::L19041,
 //!         (errcode(ERRCODE_SYNTAX_ERROR),              ERRCODE_SYNTAX_ERROR,
 //!          errmsg("multiple ... not allowed"),         "multiple ... not allowed",
 //!          errdetail(..)        (or absent)            Some(..) / None,
 //!          errhint(..)          (or absent)            Some(..) / None,
 //!          parser_errposition(@3)));                   rhs.loc(3)).into());
 //!
-//! ereport(WARNING,                                 cx.notice(Severity::Warning,
-//!         (errmsg("GLOBAL is deprecated ..."),         ERRCODE_WARNING, "GLOBAL ...",
-//!          parser_errposition(@1)));                   None, None, rhs.loc(1))?;
+//! ereport(WARNING,        /* gram.y L3755 */       cx.notice(gram_y::L3755,
+//!         (errmsg("GLOBAL is deprecated ..."),         Severity::Warning, ERRCODE_WARNING,
+//!          parser_errposition(@1)));                   "GLOBAL ...", None, None, rhs.loc(1))?;
 //!
-//! parser_yyerror("improper use of \"*\"");        return Err(cx.parser_yyerror(..).into());
+//! parser_yyerror("improper use of \"*\"");        return Err(cx.parser_yyerror(gram_y::L18942,
+//!                         /* gram.y L18942 */          "improper use of \"*\"").into());
 //! ```
 //!
 //! An `ereport` without `errcode` gets elog.c's default for its level
@@ -41,7 +44,8 @@
 
 use pg_ast::Loc;
 use pg_lexer::diag::{errposition, scanner_yyerror};
-use pg_lexer::{Notice, PgError, Severity, SqlState, Token};
+use pg_lexer::site::{gram_y, mcxt_c};
+use pg_lexer::{Notice, PgError, Severity, Site, SqlState, Token};
 
 /// Every `ERRCODE_*` of errcodes.txt (`cargo xtask gen-errors` writes
 /// them into pg-lexer), so that actions name codes as the C does.
@@ -59,7 +63,7 @@ pub use pg_lexer::diag::errcodes::*;
 /// `syntax error at or near "U&'x' UESCAPE '!'"`, cursor 10
 /// (`tests/golden/parse.txt`).
 pub fn syntax_error(source: &str, la: &Token) -> PgError {
-    scanner_yyerror(source, "syntax error", la.start, la.end)
+    scanner_yyerror(gram_y::L18694, source, "syntax error", la.start, la.end)
 }
 
 /// Bison's `yyerror("memory exhausted")` when the stack would exceed
@@ -73,6 +77,7 @@ pub fn syntax_error(source: &str, la: &Token) -> PgError {
 /// and the action-free automaton (`crates/pg-oracle/tests/depth.rs`).
 pub fn memory_exhausted(source: &str, last_fetched: &Token) -> PgError {
     scanner_yyerror(
+        gram_y::L18694,
         source,
         "memory exhausted",
         last_fetched.start,
@@ -98,6 +103,7 @@ pub fn out_of_memory() -> PgError {
         detail: None,
         hint: None,
         position: None,
+        site: mcxt_c::L1163,
     }
 }
 
@@ -116,6 +122,7 @@ pub fn out_of_memory() -> PgError {
 /// Locations from `@n` and from nodes are token starts, so that cannot
 /// happen from SQL.
 pub fn action_error(
+    site: Site,
     source: &str,
     sqlstate: SqlState,
     message: impl Into<String>,
@@ -133,6 +140,7 @@ pub fn action_error(
             detail: detail.map(str::to_owned),
             hint: hint.map(str::to_owned),
             position,
+            site,
         },
         Err(replacement) => replacement,
     }
@@ -142,7 +150,9 @@ pub fn action_error(
 /// errdetail(detail), errhint(hint), parser_errposition(location)))`: the
 /// message a client would receive, or the error that replaces it when
 /// `parser_errposition` itself fails (see [`action_error`]).
+#[allow(clippy::too_many_arguments)]
 pub fn action_notice(
+    site: Site,
     source: &str,
     severity: Severity,
     sqlstate: SqlState,
@@ -160,6 +170,7 @@ pub fn action_notice(
         detail: detail.map(str::to_owned),
         hint: hint.map(str::to_owned),
         position,
+        site,
     })
 }
 
@@ -173,12 +184,12 @@ pub fn action_notice(
 ///
 /// `la` is `None` only before the first token is fetched, which no action
 /// can see; it is then reported at the end of the input.
-pub fn parser_yyerror(source: &str, message: &str, la: Option<&Token>) -> PgError {
+pub fn parser_yyerror(site: Site, source: &str, message: &str, la: Option<&Token>) -> PgError {
     match la {
-        Some(la) => scanner_yyerror(source, message, la.start, la.end),
+        Some(la) => scanner_yyerror(site, source, message, la.start, la.end),
         None => {
             let end = u32::try_from(source.len()).unwrap_or(u32::MAX);
-            scanner_yyerror(source, message, end, end)
+            scanner_yyerror(site, source, message, end, end)
         }
     }
 }
@@ -204,6 +215,7 @@ mod tests {
     fn action_error_reports_a_character_cursor() {
         let source = "SELECT 'é' ORDER BY 1";
         let e = action_error(
+            gram_y::L19041,
             source,
             ERRCODE_SYNTAX_ERROR,
             "multiple ORDER BY clauses not allowed",
@@ -216,12 +228,14 @@ mod tests {
         assert_eq!((&e.detail, &e.hint), (&None, &None));
         assert_eq!(e.position, Some(12));
         assert_eq!(e.cursor(source), 12);
+        assert_eq!(e.site, gram_y::L19041);
     }
 
     /// A negative location gives no cursor, as `scanner_errposition` does.
     #[test]
     fn action_error_without_a_location_has_no_cursor() {
         let e = action_error(
+            gram_y::L19563,
             "x",
             ERRCODE_INVALID_PARAMETER_VALUE,
             String::from("m"),
@@ -240,14 +254,25 @@ mod tests {
     #[test]
     fn a_position_inside_a_character_replaces_the_error() {
         let source = "SELECT 'é'";
-        let e = action_error(source, ERRCODE_SYNTAX_ERROR, "m", None, None, Loc(9));
+        let e = action_error(
+            gram_y::L19041,
+            source,
+            ERRCODE_SYNTAX_ERROR,
+            "m",
+            None,
+            None,
+            Loc(9),
+        );
         assert_eq!(e.sqlstate, ERRCODE_CHARACTER_NOT_IN_REPERTOIRE);
+        // The site PostgreSQL reports is the replacement's.
+        assert_eq!(e.site, pg_lexer::site::mbutils_c::L1849);
         assert_eq!(
             e.message,
             "invalid byte sequence for encoding \"UTF8\": 0xc3"
         );
         assert_eq!(e.position, None);
         let n = action_notice(
+            gram_y::L3755,
             source,
             Severity::Warning,
             ERRCODE_WARNING,
@@ -266,6 +291,7 @@ mod tests {
     fn action_notice_keeps_level_code_and_position() {
         let source = "CREATE GLOBAL TEMP TABLE t ()";
         let n = action_notice(
+            gram_y::L3755,
             source,
             Severity::Warning,
             ERRCODE_WARNING,
@@ -279,6 +305,7 @@ mod tests {
         assert_eq!(n.sqlstate, ERRCODE_WARNING);
         assert_eq!(n.cursor(source), 8);
         assert_eq!((n.detail, n.hint), (None, None));
+        assert_eq!(n.site, gram_y::L3755);
     }
 
     /// `scanner_yyerror` at the token: "at or near" its text, cursor at its
@@ -286,15 +313,25 @@ mod tests {
     #[test]
     fn parser_yyerror_reports_at_the_last_token() {
         let source = "SELECT a.*.b FROM t";
-        let e = parser_yyerror(source, "improper use of \"*\"", Some(&token(13, 17)));
+        let e = parser_yyerror(
+            gram_y::L18942,
+            source,
+            "improper use of \"*\"",
+            Some(&token(13, 17)),
+        );
         assert_eq!(e.sqlstate, ERRCODE_SYNTAX_ERROR);
         assert_eq!(e.message, "improper use of \"*\" at or near \"FROM\"");
         assert_eq!(e.cursor(source), 14);
         let end = source.len() as u32;
-        let e = parser_yyerror(source, "syntax error", Some(&token(end, end)));
+        let e = parser_yyerror(
+            gram_y::L18905,
+            source,
+            "syntax error",
+            Some(&token(end, end)),
+        );
         assert_eq!(e.message, "syntax error at end of input");
         assert_eq!(e.cursor(source), 20);
-        let e = parser_yyerror(source, "syntax error", None);
+        let e = parser_yyerror(gram_y::L18905, source, "syntax error", None);
         assert_eq!(e.message, "syntax error at end of input");
         assert_eq!(e.position, Some(end));
     }

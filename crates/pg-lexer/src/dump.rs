@@ -371,6 +371,7 @@ pub fn write_input(out: &mut String, input: &str, config: LexConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::site::scan_l;
 
     #[test]
     fn quoted_round_trip() {
@@ -411,7 +412,7 @@ mod tests {
         };
 
         let src = "😀 /* x";
-        let err = scanner_yyerror(src, "unterminated /* comment", 5, 9);
+        let err = scanner_yyerror(scan_l::L483, src, "unterminated /* comment", 5, 9);
         assert_eq!(written(&err, src), expected(src));
 
         let src = "E'\\xff'";
@@ -419,6 +420,7 @@ mod tests {
 
         let src = "e'\\u12'";
         let mut err = error_at(
+            scan_l::L700,
             ERRCODE_INVALID_ESCAPE_SEQUENCE,
             "invalid Unicode escape",
             Some(2),

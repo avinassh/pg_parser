@@ -12,7 +12,7 @@
 //! [`Cx::push_fmt`]; decision D33).
 
 use pg_ast::{ArenaRoom, Ast, ListId, Loc, StrId};
-use pg_lexer::{Notice, PgError, PgResult, Severity, Sink, SqlState, Token};
+use pg_lexer::{Notice, PgError, PgResult, Severity, Sink, Site, SqlState, Token};
 
 use crate::errors::{self, out_of_memory};
 use crate::runtime::gram_private::{
@@ -123,13 +123,22 @@ impl Cx {
     /// (`return Err(cx.error(..).into())`, decision D26).
     pub fn error(
         &self,
+        site: Site,
         sqlstate: SqlState,
         message: impl Into<String>,
         detail: Option<&str>,
         hint: Option<&str>,
         location: Loc,
     ) -> PgError {
-        errors::action_error(self.ast.source(), sqlstate, message, detail, hint, location)
+        errors::action_error(
+            site,
+            self.ast.source(),
+            sqlstate,
+            message,
+            detail,
+            hint,
+            location,
+        )
     }
 
     /// `ereport(WARNING, ...)` or `ereport(NOTICE, ...)`: append the message
@@ -143,8 +152,10 @@ impl Cx {
     /// only when `parser_errposition` itself raises an error, which then
     /// ends the parse in place of the message
     /// ([`crate::errors::action_notice`]).
+    #[allow(clippy::too_many_arguments)]
     pub fn notice(
         &mut self,
+        site: Site,
         severity: Severity,
         sqlstate: SqlState,
         message: impl Into<String>,
@@ -153,6 +164,7 @@ impl Cx {
         location: Loc,
     ) -> PgResult<()> {
         let notice = errors::action_notice(
+            site,
             self.ast.source(),
             severity,
             sqlstate,
@@ -168,8 +180,8 @@ impl Cx {
     /// `parser_yyerror(message)`: a 42601 error "at or near" the last token
     /// the driver fetched ([`Cx::last_token`]); see
     /// [`crate::errors::parser_yyerror`].
-    pub fn parser_yyerror(&self, message: &str) -> PgError {
-        errors::parser_yyerror(self.ast.source(), message, self.last_token.as_ref())
+    pub fn parser_yyerror(&self, site: Site, message: &str) -> PgError {
+        errors::parser_yyerror(site, self.ast.source(), message, self.last_token.as_ref())
     }
 
     /// What C's `%s` prints for a `char *` in a message: the string, or
@@ -254,13 +266,23 @@ mod tests {
 
     use super::*;
     use crate::errors::{ERRCODE_SYNTAX_ERROR, ERRCODE_WARNING};
+    use pg_lexer::site::gram_y;
 
     #[test]
     fn errors_and_notices_use_the_arena_source() {
         let mut cx = Cx::new(Ast::new("SELECT é, x FROM t"));
-        let e = cx.error(ERRCODE_SYNTAX_ERROR, "m", None, None, Loc(11));
+        let e = cx.error(
+            gram_y::L19041,
+            ERRCODE_SYNTAX_ERROR,
+            "m",
+            None,
+            None,
+            Loc(11),
+        );
         assert_eq!(e.cursor(cx.ast.source()), 11);
+        assert_eq!(e.site, gram_y::L19041);
         cx.notice(
+            gram_y::L3755,
             Severity::Notice,
             ERRCODE_WARNING,
             "first",
@@ -270,6 +292,7 @@ mod tests {
         )
         .unwrap();
         cx.notice(
+            gram_y::L3762,
             Severity::Warning,
             ERRCODE_WARNING,
             "second",
@@ -281,13 +304,27 @@ mod tests {
         let got: Vec<_> = cx
             .notices
             .iter()
-            .map(|n| (n.message.as_str(), n.position, n.detail.as_deref()))
+            .map(|n| (n.message.as_str(), n.position, n.detail.as_deref(), n.site))
             .collect();
-        assert_eq!(got, [("first", Some(0), None), ("second", None, Some("d"))]);
+        assert_eq!(
+            got,
+            [
+                ("first", Some(0), None, gram_y::L3755),
+                ("second", None, Some("d"), gram_y::L3762)
+            ]
+        );
         // A failing position appends nothing.
         assert!(
-            cx.notice(Severity::Warning, ERRCODE_WARNING, "x", None, None, Loc(8))
-                .is_err()
+            cx.notice(
+                gram_y::L3755,
+                Severity::Warning,
+                ERRCODE_WARNING,
+                "x",
+                None,
+                None,
+                Loc(8)
+            )
+            .is_err()
         );
         assert_eq!(cx.notices.len(), 2);
     }
@@ -301,7 +338,7 @@ mod tests {
             end: 17,
             value: TokenValue::None,
         });
-        let e = cx.parser_yyerror("improper use of \"*\"");
+        let e = cx.parser_yyerror(gram_y::L18942, "improper use of \"*\"");
         assert_eq!(e.message, "improper use of \"*\" at or near \"FROM\"");
         assert_eq!(e.cursor(cx.ast.source()), 14);
     }

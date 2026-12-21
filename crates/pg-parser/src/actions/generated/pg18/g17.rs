@@ -592,9 +592,8 @@ pub(crate) fn xmltable_column_el_1908(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
         let tmp3 = nn(defel)?;
         if strcmp(cx, CStr::Heap(cx.ast.get(tmp3).defname), CStr::Lit("default"))? == 0 {
             if cx.ast.get(fc).coldefexpr.is_some() {
-                // gram.y L14201
                 let tmp4 = nn(defel)?;
-                return Err(cx.error(ERRCODE_SYNTAX_ERROR, "only one DEFAULT value is allowed", None, None, cx.ast.get(tmp4).location).into());
+                return Err(cx.error(gram_y::L14201, ERRCODE_SYNTAX_ERROR, "only one DEFAULT value is allowed", None, None, cx.ast.get(tmp4).location).into());
             }
             let tmp5 = nn(defel)?;
             cx.ast.get_mut(fc).coldefexpr = cx.ast.get(tmp5).arg;
@@ -602,9 +601,8 @@ pub(crate) fn xmltable_column_el_1908(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
             let tmp6 = nn(defel)?;
             if strcmp(cx, CStr::Heap(cx.ast.get(tmp6).defname), CStr::Lit("path"))? == 0 {
                 if cx.ast.get(fc).colexpr.is_some() {
-                    // gram.y L14210
                     let tmp7 = nn(defel)?;
-                    return Err(cx.error(ERRCODE_SYNTAX_ERROR, "only one PATH value per column is allowed", None, None, cx.ast.get(tmp7).location).into());
+                    return Err(cx.error(gram_y::L14210, ERRCODE_SYNTAX_ERROR, "only one PATH value per column is allowed", None, None, cx.ast.get(tmp7).location).into());
                 }
                 let tmp8 = nn(defel)?;
                 cx.ast.get_mut(fc).colexpr = cx.ast.get(tmp8).arg;
@@ -612,20 +610,18 @@ pub(crate) fn xmltable_column_el_1908(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
                 let tmp9 = nn(defel)?;
                 if strcmp(cx, CStr::Heap(cx.ast.get(tmp9).defname), CStr::Lit("__pg__is_not_null"))? == 0 {
                     if nullability_seen {
-                        // gram.y L14219
                         let tmp10 = format!("conflicting or redundant NULL / NOT NULL declarations for column \"{}\"", cx.percent_s(cx.ast.get(fc).colname));
                         let tmp11 = nn(defel)?;
-                        return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp10, None, None, cx.ast.get(tmp11).location).into());
+                        return Err(cx.error(gram_y::L14219, ERRCODE_SYNTAX_ERROR, tmp10, None, None, cx.ast.get(tmp11).location).into());
                     }
                     let tmp12 = nn(defel)?;
                     cx.ast.get_mut(fc).is_not_null = bool_val(cx, cx.ast.get(tmp12).arg);
                     nullability_seen = true;
                 } else {
-                    // gram.y L14228
                     let tmp13 = nn(defel)?;
                     let tmp14 = format!("unrecognized column option \"{}\"", cx.percent_s(cx.ast.get(tmp13).defname));
                     let tmp15 = nn(defel)?;
-                    return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp14, None, None, cx.ast.get(tmp15).location).into());
+                    return Err(cx.error(gram_y::L14228, ERRCODE_SYNTAX_ERROR, tmp14, None, None, cx.ast.get(tmp15).location).into());
                 }
             }
         }
@@ -693,9 +689,8 @@ pub(crate) fn xmltable_column_option_list_1911(cx: &mut Cx, rhs: Rhs<'_>) -> PgR
 #[inline(never)]
 pub(crate) fn xmltable_column_option_el_1912(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     if strcmp(cx, CStr::Heap(rhs.str(1)), CStr::Lit("__pg__is_not_null"))? == 0 {
-        // gram.y L14261
         let tmp1 = format!("option name \"{}\" cannot be used in XMLTABLE", cx.percent_s(rhs.str(1)));
-        return Err(cx.error(ERRCODE_SYNTAX_ERROR, tmp1, None, None, rhs.loc(1)).into());
+        return Err(cx.error(gram_y::L14261, ERRCODE_SYNTAX_ERROR, tmp1, None, None, rhs.loc(1)).into());
     }
     let yyval = Slot::defelt(Some(make_def_elem(cx, rhs.str(1), rhs.node(2), rhs.loc(1)).node()));
     Ok(yyval)
@@ -1574,8 +1569,7 @@ pub(crate) fn numeric_1972(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 pub(crate) fn opt_float_1973(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     if rhs.ival(2) < 1 {
-        // gram.y L14639
-        return Err(cx.error(ERRCODE_INVALID_PARAMETER_VALUE, "precision for type float must be at least 1 bit", None, None, rhs.loc(2)).into());
+        return Err(cx.error(gram_y::L14639, ERRCODE_INVALID_PARAMETER_VALUE, "precision for type float must be at least 1 bit", None, None, rhs.loc(2)).into());
     } else {
         if rhs.ival(2) <= 24 {
             let tmp1 = cx.const_str("float4");
@@ -1585,8 +1579,7 @@ pub(crate) fn opt_float_1973(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
                 let tmp2 = cx.const_str("float8");
                 yyval = Slot::typnam(Some(system_type_name(cx, Some(tmp2)).node()));
             } else {
-                // gram.y L14648
-                return Err(cx.error(ERRCODE_INVALID_PARAMETER_VALUE, "precision for type float must be less than 54 bits", None, None, rhs.loc(2)).into());
+                return Err(cx.error(gram_y::L14648, ERRCODE_INVALID_PARAMETER_VALUE, "precision for type float must be less than 54 bits", None, None, rhs.loc(2)).into());
             }
         }
     }
