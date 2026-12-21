@@ -1,6 +1,6 @@
 //! The view turso's translator reads trees through: [`NodeRef`], [`View`]
-//! and [`ListRef`] (milestone M6; `docs/design.md`, last part of "The flat
-//! AST").
+//! and [`ListRef`] (milestone M6, decision D51; `docs/design.md`, last part
+//! of "The flat AST").
 //!
 //! turso's translator (`postgres/parser/translator.rs` in
 //! tursodatabase/turso, about 18k lines) and nine other files of its parser
@@ -63,15 +63,16 @@
 //!
 //! ## NULL list elements
 //!
-//! A C list cell can hold NULL (decision D33): `SELECT DISTINCT` has a
-//! `distinctClause` of one NULL, and pg_query.rs has `Node { node: None }`
-//! there. A [`ListRef`]'s element is therefore an `Option<NodeRef<'a>>`,
-//! `None` exactly where pg_query.rs has `node: None`: [`ListRef::len`] is
-//! `list_length` and counts it, [`ListRef::iter`] yields it, and
-//! [`ListRef::get`], [`ListRef::first`] and [`ListRef::last`] return
-//! `Option<Option<NodeRef>>`, as `Vec<Node>::get` and then `.node` do.
-//! `.iter().flatten()` skips NULLs, which is right for a search and wrong
-//! wherever a position or the length means something:
+//! A C list cell can hold NULL (decisions D33 and D52): `SELECT DISTINCT`
+//! has a `distinctClause` of one NULL, and pg_query.rs has
+//! `Node { node: None }` there. A [`ListRef`]'s element is therefore an
+//! `Option<NodeRef<'a>>`, `None` exactly where pg_query.rs has
+//! `node: None`: [`ListRef::len`] is `list_length` and counts it,
+//! [`ListRef::iter`] yields it, and [`ListRef::get`], [`ListRef::first`]
+//! and [`ListRef::last`] return `Option<Option<NodeRef>>`, as
+//! `Vec<Node>::get` and then `.node` do. `.iter().flatten()` skips NULLs,
+//! which is right for a search and wrong wherever a position or the length
+//! means something:
 //!
 //! ```text
 //! SELECT DISTINCT a   distinct_clause() = [None]            len 1
@@ -82,12 +83,12 @@
 //! ## Enums
 //!
 //! An enum accessor returns the generated enum, whose discriminants are
-//! PostgreSQL's C values (decision D28; `tests/enum_values.rs` compares
-//! every one with what a C compiler makes of the headers). pg_query.rs's
-//! protobuf enums number the enumerators from 1 in declaration order,
-//! after an `UNDEFINED = 0`, so they differ: C's `SETOP_NONE` is 0,
-//! protobuf's `SetopNone` is 1. What that changes for code that reads
-//! them:
+//! PostgreSQL's C values (decisions D28 and D53; `tests/enum_values.rs`
+//! compares every one with what a C compiler makes of the headers).
+//! pg_query.rs's protobuf enums number the enumerators from 1 in
+//! declaration order, after an `UNDEFINED = 0`, so they differ: C's
+//! `SETOP_NONE` is 0, protobuf's `SetopNone` is 1. What that changes for
+//! code that reads them:
 //!
 //! * a comparison through the enum, `x.op == SetOperation::SetopNone as
 //!   i32` or `x.op() == SetOperation::SetopNone`, becomes
@@ -126,7 +127,8 @@
 //! turso turns parts of a tree back into SQL with pg_query.rs's `deparse`
 //! in three places. None of them needs a deparser: the text is in the
 //! source, found with the statement's span, pg-lexer's tokens and node
-//! locations. pg-parser's `tests/turso_slices.rs` does each one that way.
+//! locations. pg-parser's `tests/turso_slices.rs` does each one that way
+//! (decision D54).
 //!
 //! TODO(M6): what turso reads besides the tree: its statements as views
 //! (`ParseOutput` in pg-parser; `ListRef::new(&out.ast, out.stmts)` today)

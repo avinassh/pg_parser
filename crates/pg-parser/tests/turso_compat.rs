@@ -1,5 +1,6 @@
 //! turso's use of pg_query.rs, read through pg-ast's view: every node type
-//! turso matches on, every field it reads and every enum variant it names.
+//! turso matches on, every field it reads and every enum variant it names
+//! (decision D55).
 //!
 //! The list is the inventory of turso at commit `fec4b648` (decision D20's
 //! inventory), and it is the same at `1fcf62e9`, the head of 2026-12-20.
