@@ -10,7 +10,7 @@
 //! | `gen-actions --pg 18` | M3 (done) | `crates/pg-parser/src/actions/generated/pg18/*`: gram.y's actions translated to Rust from `actions.manifest` (`gen_actions.rs`), with the dispatcher, the registry, the slot accessors and the list of actions left to port by hand |
 //! | `check-fresh` | M0 (done) | nothing: checks `vendor/` against its SHA256SUMS, regenerates everything into a temp dir and fails on any diff (CI) |
 //! | `vendor --pg 18` | done | runs `scripts/vendor-pg.sh pg18` |
-//! | `bump-pin --pg 18 <tag>` | M7 (done) | `pins.tsv`, `vendor/postgres/pg18/` and every generator's output for another release of the same major (the tag's commit from `git ls-remote`); prints the vendored files and the actions whose C changed, hand ports marked, and the checks to run next (`bump.rs`) |
+//! | `bump-pin --pg 18 <tag>` | M7 (done) | `pins.tsv`, `vendor/postgres/pg18/` and every generator's output for another release of the same major (the tag's commit from `git ls-remote`), and when that major is the oldest, the other majors' `gen-errors` and `gen-actions` output, whose site names are its lines; prints the vendored files and the actions whose C changed, hand ports marked, the error sites renamed, added or removed, and the checks to run next (`bump.rs`) |
 //! | `add-major --pg 19 <tag>` | M7 (done) | the same for a major `pins.tsv` does not have yet, compared with the newest major before it; the hand-written side is a checklist (AGENT.md) |
 //!
 //! Generators must be deterministic (sorted output, no timestamps, no
