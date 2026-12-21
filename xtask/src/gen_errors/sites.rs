@@ -17,6 +17,7 @@
 //! a module per file, whose value is the site's index in `SITES`: a
 //! `pg_lexer::Site` is two bytes.
 
+use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
 
 use crate::pin::Pin;
@@ -472,9 +473,43 @@ impl Site {
     }
 }
 
+/// The name of each site's constant, in the order of `sites` (decision
+/// D?). Code names a site by its constant, so a name must not change from
+/// one major to the next while the call stays: every major names a site
+/// by its line in the oldest major of `pins.tsv` (`oldest` is that
+/// major's sites, or `None` when `sites` are its own). A site is the same
+/// call in both when its file, kind, level, context and message are, and
+/// it is that call's n-th in both. A call that the oldest major does not
+/// have is named by its own line and its major, `L19897_PG19`.
+pub fn names(sites: &[Site], oldest: Option<&[Site]>, feature: &str) -> Vec<String> {
+    let key = |x: &Site| {
+        format!(
+            "{}\0{:?}\0{}\0{}\0{:?}",
+            x.file, x.kind, x.level, x.context, x.message
+        )
+    };
+    let Some(oldest) = oldest else {
+        return sites.iter().map(|x| format!("L{}", x.line)).collect();
+    };
+    let mut lines: HashMap<String, VecDeque<u32>> = HashMap::new();
+    for x in oldest {
+        lines.entry(key(x)).or_default().push_back(x.line);
+    }
+    let suffix = feature.to_ascii_uppercase();
+    sites
+        .iter()
+        .map(
+            |x| match lines.get_mut(&key(x)).and_then(VecDeque::pop_front) {
+                Some(line) => format!("L{line}"),
+                None => format!("L{}_{suffix}", x.line),
+            },
+        )
+        .collect()
+}
+
 /// The text of `sites.rs`: a module of constants per file of [`SOURCES`],
 /// then `SITES`.
-pub fn render(pin: &Pin, sites: &[Site]) -> Result<String, String> {
+pub fn render(pin: &Pin, sites: &[Site], names: &[String]) -> Result<String, String> {
     let mut s = String::new();
     let _ = writeln!(
         s,
@@ -489,6 +524,21 @@ pub fn render(pin: &Pin, sites: &[Site]) -> Result<String, String> {
         pin.tag,
         pin.commit
     );
+    if names.len() != sites.len() {
+        return Err(format!("{} names for {} sites", names.len(), sites.len()));
+    }
+    if sites
+        .iter()
+        .zip(names)
+        .any(|(x, name)| *name != format!("L{}", x.line))
+    {
+        s.push_str(
+            "//\n\
+             // A constant is named by the line of the same call in the oldest major\n\
+             // of pins.tsv, so that code names a site once for every major; a call\n\
+             // that major does not have is named by its own line and its major.\n",
+        );
+    }
     s.push_str("\nuse super::{Kind, Site, SiteInfo};\n");
     // A site is its index in SITES, which must list the files in the
     // order of SOURCES, each by line, and leave u16::MAX for Site::PORT.
@@ -527,12 +577,17 @@ pub fn render(pin: &Pin, sites: &[Site]) -> Result<String, String> {
             module_of(source.name)
         );
         for (index, site) in mine {
+            let name = &names[index];
+            let line = if *name == format!("L{}", site.line) {
+                String::new()
+            } else {
+                format!(", line {}", site.line)
+            };
             let _ = writeln!(
                 s,
-                "\n    /// `{}` in {}.\n    pub const L{}: Site = Site::at({index});",
+                "\n    /// `{}` in {}{line}.\n    pub const {name}: Site = Site::at({index});",
                 site.call(),
                 code_span(&site.context),
-                site.line,
             );
         }
         s.push_str("}\n");
@@ -601,6 +656,38 @@ f(int a)
             name,
             functions: None,
         }
+    }
+
+    /// A newer major names a call by its line in the oldest, matching
+    /// file, kind, level, context and message, the n-th with the n-th; a
+    /// call the oldest does not have keeps its own line, with its major.
+    #[test]
+    fn newer_majors_name_sites_by_the_oldest_majors_lines() {
+        let site = |line: u32, context: &str, message: &str| Site {
+            file: "gram.y",
+            line,
+            kind: Kind::Ereport,
+            level: "ERROR".to_owned(),
+            context: context.to_owned(),
+            message: Some(message.to_owned()),
+        };
+        let old = [site(10, "a", "x"), site(20, "a", "x"), site(30, "b", "y")];
+        assert_eq!(sites_names(&old, None), ["L10", "L20", "L30"]);
+        let new = [
+            site(12, "a", "x"),
+            site(15, "c", "z"),
+            site(22, "a", "x"),
+            site(25, "a", "x"),
+            site(31, "b", "y2"),
+        ];
+        assert_eq!(
+            sites_names(&new, Some(&old)),
+            ["L10", "L15_PG19", "L20", "L25_PG19", "L31_PG19"]
+        );
+    }
+
+    fn sites_names(sites: &[Site], oldest: Option<&[Site]>) -> Vec<String> {
+        names(sites, oldest, "pg19")
     }
 
     #[test]

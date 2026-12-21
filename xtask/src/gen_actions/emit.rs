@@ -261,7 +261,7 @@ pub struct Fx<'a, 'm> {
     yyval_let: Option<&'static str>,
     interned: Vec<String>,
     /// The gram.y lines of the error sites not yet written.
-    error_sites: VecDeque<u32>,
+    error_sites: VecDeque<String>,
 }
 
 /// Names a C local must not take in Rust: reserved words, and the names
@@ -294,21 +294,21 @@ impl<'a, 'm> Fx<'a, 'm> {
         }
     }
 
-    /// The gram.y lines of the action's `ereport(` and `parser_yyerror(`
-    /// calls, in order; each error names its site by its line.
-    pub fn with_error_sites(mut self, lines: Vec<u32>) -> Self {
-        self.error_sites = lines.into();
+    /// The constants of the action's `ereport(` and `parser_yyerror(`
+    /// calls, in order (`L19041`; decision D?): each error names its site.
+    pub fn with_error_sites(mut self, names: Vec<String>) -> Self {
+        self.error_sites = names.into();
         self
     }
 
     /// The next error site, `gram_y::L<line>`: the constant of
     /// `pg_lexer::site` that the error carries, for the coverage gate.
     fn error_site(&mut self) -> R<String> {
-        let line = self
+        let name = self
             .error_sites
             .pop_front()
             .ok_or("more error sites than gram.y lines with one")?;
-        Ok(format!("gram_y::L{line}"))
+        Ok(format!("gram_y::{name}"))
     }
 
     /// Translate the action `body` into the statements of a Rust function

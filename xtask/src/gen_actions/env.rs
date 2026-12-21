@@ -134,11 +134,14 @@ pub struct Env<'m> {
     pub helpers: BTreeMap<String, Helper>,
     /// The vendored gram.y, for the lines of error sites.
     pub gram: String,
+    /// The constant of each error site of gram.y, by line (decision D?).
+    pub gram_sites: HashMap<u32, String>,
 }
 
 impl<'m> Env<'m> {
     pub fn load(root: &Path, feature: &str, model: &'m Model) -> Result<Env<'m>, String> {
         let gram = super::read_vendored(root, feature, GRAM_Y)?;
+        let gram_sites = crate::gen_errors::gram_y_site_names(root, feature)?;
         let errcodes = super::read_vendored(root, feature, ERRCODES_TXT)?;
         let errcode_consts = crate::gen_errors::parse_errcodes(&errcodes)
             .map_err(|e| format!("{ERRCODES_TXT}: {e}"))?
@@ -172,6 +175,7 @@ impl<'m> Env<'m> {
             errcode_consts,
             helpers: read_helpers(root, feature)?,
             gram,
+            gram_sites,
         };
         for e in &model.enums {
             for v in &e.variants {
