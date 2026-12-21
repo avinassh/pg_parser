@@ -107,7 +107,7 @@ pub(crate) fn set_clause_list_1691(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //     { «$$:list» = list_concat(«$1:list»,«$3:list»); }
 #[inline(never)]
 pub(crate) fn set_clause_list_1692(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().list_concat(rhs.list(1), rhs.list(3)));
+    let yyval = Slot::list(cx.list_concat(rhs.list(1), rhs.list(3))?);
     Ok(yyval)
 }
 
@@ -213,7 +213,7 @@ pub(crate) fn set_target_list_1696(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //     { «$$:list» = lappend(«$1:list»,«$3:target»); }
 #[inline(never)]
 pub(crate) fn set_target_list_1697(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.target(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.target(3))?);
     Ok(yyval)
 }
 
@@ -264,7 +264,7 @@ pub(crate) fn merge_when_list_1699(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //     { «$$:list» = lappend(«$1:list»,«$2:node»); }
 #[inline(never)]
 pub(crate) fn merge_when_list_1700(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(2))?);
     Ok(yyval)
 }
 
@@ -1109,7 +1109,7 @@ pub(crate) fn cte_list_1755(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn cte_list_1756(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 

@@ -48,7 +48,7 @@ pub(crate) fn type_list_2333(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:typnam»); }
 #[inline(never)]
 pub(crate) fn type_list_2334(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.typnam(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.typnam(3))?);
     Ok(yyval)
 }
 
@@ -105,7 +105,7 @@ pub(crate) fn array_expr_list_2338(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn array_expr_list_2339(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 
@@ -378,7 +378,7 @@ pub(crate) fn substr_list_2360(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$3:list», «$1:node»); }
 #[inline(never)]
 pub(crate) fn trim_list_2361(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(3), rhs.node(1)));
+    let yyval = Slot::list(cx.lappend(rhs.list(3), rhs.node(1))?);
     Ok(yyval)
 }
 
@@ -444,7 +444,7 @@ pub(crate) fn when_clause_list_2365(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //     { «$$:list» = lappend(«$1:list», «$2:node»); }
 #[inline(never)]
 pub(crate) fn when_clause_list_2366(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(2))?);
     Ok(yyval)
 }
 
@@ -641,7 +641,7 @@ pub(crate) fn indirection_2380(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$2:node»); }
 #[inline(never)]
 pub(crate) fn indirection_2381(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(2))?);
     Ok(yyval)
 }
 
@@ -662,7 +662,7 @@ pub(crate) fn opt_indirection_2382(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot
 //     { «$$:list» = lappend(«$1:list», «$2:node»); }
 #[inline(never)]
 pub(crate) fn opt_indirection_2383(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(2))?);
     Ok(yyval)
 }
 
@@ -704,7 +704,7 @@ pub(crate) fn json_arguments_2388(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn json_arguments_2389(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 

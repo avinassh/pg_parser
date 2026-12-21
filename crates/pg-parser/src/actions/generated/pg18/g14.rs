@@ -102,7 +102,7 @@ pub(crate) fn cluster_stmt_1551(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         let tmp1 = cx.ast.get(n).params;
         let tmp2 = cx.const_str("verbose");
         let tmp3 = make_def_elem(cx, Some(tmp2), None, rhs.loc(2));
-        cx.ast.get_mut(n).params = cx.ast.lists_mut().lappend(tmp1, Some(tmp3.node()));
+        cx.ast.get_mut(n).params = cx.lappend(tmp1, Some(tmp3.node()))?;
     }
     let yyval = Slot::node(Some(n.node()));
     Ok(yyval)
@@ -130,7 +130,7 @@ pub(crate) fn cluster_stmt_1552(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         let tmp1 = cx.ast.get(n).params;
         let tmp2 = cx.const_str("verbose");
         let tmp3 = make_def_elem(cx, Some(tmp2), None, rhs.loc(2));
-        cx.ast.get_mut(n).params = cx.ast.lists_mut().lappend(tmp1, Some(tmp3.node()));
+        cx.ast.get_mut(n).params = cx.lappend(tmp1, Some(tmp3.node()))?;
     }
     let yyval = Slot::node(Some(n.node()));
     Ok(yyval)
@@ -158,7 +158,7 @@ pub(crate) fn cluster_stmt_1553(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         let tmp1 = cx.ast.get(n).params;
         let tmp2 = cx.const_str("verbose");
         let tmp3 = make_def_elem(cx, Some(tmp2), None, rhs.loc(2));
-        cx.ast.get_mut(n).params = cx.ast.lists_mut().lappend(tmp1, Some(tmp3.node()));
+        cx.ast.get_mut(n).params = cx.lappend(tmp1, Some(tmp3.node()))?;
     }
     let yyval = Slot::node(Some(n.node()));
     Ok(yyval)
@@ -218,25 +218,25 @@ pub(crate) fn vacuum_stmt_1556(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         let tmp1 = cx.ast.get(n).options;
         let tmp2 = cx.const_str("full");
         let tmp3 = make_def_elem(cx, Some(tmp2), None, rhs.loc(2));
-        cx.ast.get_mut(n).options = cx.ast.lists_mut().lappend(tmp1, Some(tmp3.node()));
+        cx.ast.get_mut(n).options = cx.lappend(tmp1, Some(tmp3.node()))?;
     }
     if rhs.boolean(3) {
         let tmp4 = cx.ast.get(n).options;
         let tmp5 = cx.const_str("freeze");
         let tmp6 = make_def_elem(cx, Some(tmp5), None, rhs.loc(3));
-        cx.ast.get_mut(n).options = cx.ast.lists_mut().lappend(tmp4, Some(tmp6.node()));
+        cx.ast.get_mut(n).options = cx.lappend(tmp4, Some(tmp6.node()))?;
     }
     if rhs.boolean(4) {
         let tmp7 = cx.ast.get(n).options;
         let tmp8 = cx.const_str("verbose");
         let tmp9 = make_def_elem(cx, Some(tmp8), None, rhs.loc(4));
-        cx.ast.get_mut(n).options = cx.ast.lists_mut().lappend(tmp7, Some(tmp9.node()));
+        cx.ast.get_mut(n).options = cx.lappend(tmp7, Some(tmp9.node()))?;
     }
     if rhs.boolean(5) {
         let tmp10 = cx.ast.get(n).options;
         let tmp11 = cx.const_str("analyze");
         let tmp12 = make_def_elem(cx, Some(tmp11), None, rhs.loc(5));
-        cx.ast.get_mut(n).options = cx.ast.lists_mut().lappend(tmp10, Some(tmp12.node()));
+        cx.ast.get_mut(n).options = cx.lappend(tmp10, Some(tmp12.node()))?;
     }
     cx.ast.get_mut(n).rels = rhs.list(6);
     cx.ast.get_mut(n).is_vacuumcmd = true;
@@ -288,7 +288,7 @@ pub(crate) fn analyze_stmt_1558(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         let tmp1 = cx.ast.get(n).options;
         let tmp2 = cx.const_str("verbose");
         let tmp3 = make_def_elem(cx, Some(tmp2), None, rhs.loc(2));
-        cx.ast.get_mut(n).options = cx.ast.lists_mut().lappend(tmp1, Some(tmp3.node()));
+        cx.ast.get_mut(n).options = cx.lappend(tmp1, Some(tmp3.node()))?;
     }
     cx.ast.get_mut(n).rels = rhs.list(3);
     cx.ast.get_mut(n).is_vacuumcmd = false;
@@ -337,7 +337,7 @@ pub(crate) fn utility_option_list_1560(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 //     }
 #[inline(never)]
 pub(crate) fn utility_option_list_1561(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(3))?);
     Ok(yyval)
 }
 
@@ -553,7 +553,7 @@ pub(crate) fn vacuum_relation_list_1582(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<S
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn vacuum_relation_list_1583(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 
@@ -622,7 +622,7 @@ pub(crate) fn explain_stmt_1587(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         let tmp3 = cx.ast.get(n).options;
         let tmp4 = cx.const_str("verbose");
         let tmp5 = make_def_elem(cx, Some(tmp4), None, rhs.loc(3));
-        cx.ast.get_mut(n).options = cx.ast.lists_mut().lappend(tmp3, Some(tmp5.node()));
+        cx.ast.get_mut(n).options = cx.lappend(tmp3, Some(tmp5.node()))?;
     }
     let yyval = Slot::node(Some(n.node()));
     Ok(yyval)
@@ -1090,7 +1090,7 @@ pub(crate) fn insert_column_list_1627(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //     { «$$:list» = lappend(«$1:list», «$3:target»); }
 #[inline(never)]
 pub(crate) fn insert_column_list_1628(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.target(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.target(3))?);
     Ok(yyval)
 }
 
@@ -1299,7 +1299,7 @@ pub(crate) fn returning_options_1640(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn returning_options_1641(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 

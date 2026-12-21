@@ -374,7 +374,7 @@ pub(crate) fn rule_action_list_1466(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 pub(crate) fn rule_action_multi_1467(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let mut yyval = rhs.default_yyval();
     if rhs.node(3).is_some() {
-        yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+        yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     } else {
         yyval = Slot::list(rhs.list(1));
     }
@@ -959,7 +959,7 @@ pub(crate) fn transaction_mode_list_1511(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 //     { «$$:list» = lappend(«$1:list», «$3:defelt»); }
 #[inline(never)]
 pub(crate) fn transaction_mode_list_1512(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(3))?);
     Ok(yyval)
 }
 
@@ -968,7 +968,7 @@ pub(crate) fn transaction_mode_list_1512(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
 #[inline(never)]
 pub(crate) fn transaction_mode_list_1513(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(2))?);
     Ok(yyval)
 }
 
@@ -1102,7 +1102,7 @@ pub(crate) fn view_stmt_1521(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     cx.ast.get_mut(tmp1).relpersistence = rhs.ival(2) as u8;
     cx.ast.get_mut(n).aliases = rhs.list(7);
     let tmp2 = nn(cx.ast.get(n).view)?;
-    cx.ast.get_mut(n).query = Some(make_recursive_view_select(cx, cx.ast.get(tmp2).relname, cx.ast.get(n).aliases, rhs.node(11)));
+    cx.ast.get_mut(n).query = Some(make_recursive_view_select(cx, cx.ast.get(tmp2).relname, cx.ast.get(n).aliases, rhs.node(11))?);
     cx.ast.get_mut(n).replace = false;
     cx.ast.get_mut(n).options = rhs.list(9);
     cx.ast.get_mut(n).with_check_option = enum_value(ViewCheckOption::from_c(rhs.ival(12)))?;
@@ -1140,7 +1140,7 @@ pub(crate) fn view_stmt_1522(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     cx.ast.get_mut(tmp1).relpersistence = rhs.ival(4) as u8;
     cx.ast.get_mut(n).aliases = rhs.list(9);
     let tmp2 = nn(cx.ast.get(n).view)?;
-    cx.ast.get_mut(n).query = Some(make_recursive_view_select(cx, cx.ast.get(tmp2).relname, cx.ast.get(n).aliases, rhs.node(13)));
+    cx.ast.get_mut(n).query = Some(make_recursive_view_select(cx, cx.ast.get(tmp2).relname, cx.ast.get(n).aliases, rhs.node(13))?);
     cx.ast.get_mut(n).replace = true;
     cx.ast.get_mut(n).options = rhs.list(11);
     cx.ast.get_mut(n).with_check_option = enum_value(ViewCheckOption::from_c(rhs.ival(14)))?;
@@ -1268,7 +1268,7 @@ pub(crate) fn createdb_opt_items_1531(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
 #[inline(never)]
 pub(crate) fn createdb_opt_items_1532(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(2))?);
     Ok(yyval)
 }
 
@@ -1583,7 +1583,7 @@ pub(crate) fn drop_option_list_1554(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //     }
 #[inline(never)]
 pub(crate) fn drop_option_list_1555(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(3))?);
     Ok(yyval)
 }
 

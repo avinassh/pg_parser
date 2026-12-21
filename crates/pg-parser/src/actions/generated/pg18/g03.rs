@@ -209,7 +209,7 @@ pub(crate) fn reloption_list_377(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:defelt»); }
 #[inline(never)]
 pub(crate) fn reloption_list_378(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(3))?);
     Ok(yyval)
 }
 
@@ -278,7 +278,7 @@ pub(crate) fn alter_identity_column_option_list_383(cx: &mut Cx, rhs: Rhs<'_>) -
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
 #[inline(never)]
 pub(crate) fn alter_identity_column_option_list_384(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(2))?);
     Ok(yyval)
 }
 
@@ -596,7 +596,7 @@ pub(crate) fn hash_partbound_398(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     }
 #[inline(never)]
 pub(crate) fn hash_partbound_399(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(3))?);
     Ok(yyval)
 }
 
@@ -641,7 +641,7 @@ pub(crate) fn alter_type_cmds_401(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn alter_type_cmds_402(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 
@@ -837,15 +837,15 @@ pub(crate) fn copy_stmt_409(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     cx.ast.get_mut(n).options = ListId::NIL;
     if rhs.defelt(2).is_some() {
         let tmp1 = cx.ast.get(n).options;
-        cx.ast.get_mut(n).options = cx.ast.lists_mut().lappend(tmp1, rhs.defelt(2));
+        cx.ast.get_mut(n).options = cx.lappend(tmp1, rhs.defelt(2))?;
     }
     if rhs.defelt(8).is_some() {
         let tmp2 = cx.ast.get(n).options;
-        cx.ast.get_mut(n).options = cx.ast.lists_mut().lappend(tmp2, rhs.defelt(8));
+        cx.ast.get_mut(n).options = cx.lappend(tmp2, rhs.defelt(8))?;
     }
     if !rhs.list(10).is_nil() {
         let tmp3 = cx.ast.get(n).options;
-        cx.ast.get_mut(n).options = cx.ast.lists_mut().list_concat(tmp3, rhs.list(10));
+        cx.ast.get_mut(n).options = cx.list_concat(tmp3, rhs.list(10))?;
     }
     let yyval = Slot::node(Some(n.node()));
     Ok(yyval)
@@ -990,7 +990,7 @@ pub(crate) fn copy_options_419(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
 #[inline(never)]
 pub(crate) fn copy_opt_list_420(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(2))?);
     Ok(yyval)
 }
 
@@ -1275,7 +1275,7 @@ pub(crate) fn copy_generic_opt_list_443(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<S
 //     }
 #[inline(never)]
 pub(crate) fn copy_generic_opt_list_444(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(3))?);
     Ok(yyval)
 }
 
@@ -1373,7 +1373,7 @@ pub(crate) fn copy_generic_opt_arg_list_452(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
 //     }
 #[inline(never)]
 pub(crate) fn copy_generic_opt_arg_list_453(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 

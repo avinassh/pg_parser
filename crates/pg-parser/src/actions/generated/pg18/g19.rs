@@ -614,7 +614,7 @@ pub(crate) fn func_application_2128(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //     }
 #[inline(never)]
 pub(crate) fn func_application_2129(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.ast.lists_mut().lappend(rhs.list(3), rhs.node(6));
+    let tmp1 = cx.lappend(rhs.list(3), rhs.node(6))?;
     let n: Id<FuncCall> = make_func_call(cx, rhs.list(1), tmp1, CoercionForm::CoerceExplicitCall, rhs.loc(1));
     cx.ast.get_mut(n).func_variadic = true;
     cx.ast.get_mut(n).agg_order = rhs.list(7);

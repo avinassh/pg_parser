@@ -368,7 +368,7 @@ pub(crate) fn alter_object_schema_stmt_1348(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
     let n: Id<AlterObjectSchemaStmt> = cx.ast.alloc(AlterObjectSchemaStmt::default());
     cx.ast.get_mut(n).object_type = ObjectType::ObjectOpclass;
     let tmp1 = make_string(cx, rhs.str(6));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(4));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(4))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).object = tmp3;
     cx.ast.get_mut(n).newschema = rhs.str(9);
@@ -393,7 +393,7 @@ pub(crate) fn alter_object_schema_stmt_1349(cx: &mut Cx, rhs: Rhs<'_>) -> PgResu
     let n: Id<AlterObjectSchemaStmt> = cx.ast.alloc(AlterObjectSchemaStmt::default());
     cx.ast.get_mut(n).object_type = ObjectType::ObjectOpfamily;
     let tmp1 = make_string(cx, rhs.str(6));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(4));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(4))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).object = tmp3;
     cx.ast.get_mut(n).newschema = rhs.str(9);
@@ -842,7 +842,7 @@ pub(crate) fn operator_def_list_1369(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //     { «$$:list» = lappend(«$1:list», «$3:defelt»); }
 #[inline(never)]
 pub(crate) fn operator_def_list_1370(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(3))?);
     Ok(yyval)
 }
 
@@ -1148,7 +1148,7 @@ pub(crate) fn alter_owner_stmt_1389(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
     let n: Id<AlterOwnerStmt> = cx.ast.alloc(AlterOwnerStmt::default());
     cx.ast.get_mut(n).object_type = ObjectType::ObjectOpclass;
     let tmp1 = make_string(cx, rhs.str(6));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(4));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(4))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).object = tmp3;
     cx.ast.get_mut(n).newowner = cast_opt::<RoleSpec>(cx, rhs.rolespec(9))?;
@@ -1171,7 +1171,7 @@ pub(crate) fn alter_owner_stmt_1390(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
     let n: Id<AlterOwnerStmt> = cx.ast.alloc(AlterOwnerStmt::default());
     cx.ast.get_mut(n).object_type = ObjectType::ObjectOpfamily;
     let tmp1 = make_string(cx, rhs.str(6));
-    let tmp2 = cx.ast.lists_mut().lcons(Some(tmp1.node()), rhs.list(4));
+    let tmp2 = cx.lcons(Some(tmp1.node()), rhs.list(4))?;
     let tmp3 = cx.ast.list_node(tmp2);
     cx.ast.get_mut(n).object = tmp3;
     cx.ast.get_mut(n).newowner = cast_opt::<RoleSpec>(cx, rhs.rolespec(9))?;
@@ -1701,7 +1701,7 @@ pub(crate) fn pub_obj_list_1414(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:publicationobjectspec»); }
 #[inline(never)]
 pub(crate) fn pub_obj_list_1415(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.publicationobjectspec(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.publicationobjectspec(3))?);
     Ok(yyval)
 }
 

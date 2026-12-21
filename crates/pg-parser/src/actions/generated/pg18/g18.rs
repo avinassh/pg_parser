@@ -824,7 +824,7 @@ pub(crate) fn a_expr_2040(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:node» = makeAndExpr(«$1:node», «$3:node», «@2»); }
 #[inline(never)]
 pub(crate) fn a_expr_2041(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::node(Some(make_and_expr(cx, rhs.node(1), rhs.node(3), rhs.loc(2))));
+    let yyval = Slot::node(Some(make_and_expr(cx, rhs.node(1), rhs.node(3), rhs.loc(2))?));
     Ok(yyval)
 }
 
@@ -833,7 +833,7 @@ pub(crate) fn a_expr_2041(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:node» = makeOrExpr(«$1:node», «$3:node», «@2»); }
 #[inline(never)]
 pub(crate) fn a_expr_2042(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::node(Some(make_or_expr(cx, rhs.node(1), rhs.node(3), rhs.loc(2))));
+    let yyval = Slot::node(Some(make_or_expr(cx, rhs.node(1), rhs.node(3), rhs.loc(2))?));
     Ok(yyval)
 }
 
@@ -1183,7 +1183,7 @@ pub(crate) fn a_expr_2061(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     }
     let tmp1 = cx.const_str("overlaps");
     let tmp2 = system_func_name(cx, Some(tmp1));
-    let tmp3 = cx.ast.lists_mut().list_concat(rhs.list(1), rhs.list(3));
+    let tmp3 = cx.list_concat(rhs.list(1), rhs.list(3))?;
     let yyval = Slot::node(Some(make_func_call(cx, tmp2, tmp3, CoercionForm::CoerceSqlSyntax, rhs.loc(2)).node()));
     Ok(yyval)
 }

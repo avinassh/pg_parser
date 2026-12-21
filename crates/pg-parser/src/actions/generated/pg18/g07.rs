@@ -304,7 +304,7 @@ pub(crate) fn trigger_events_790(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
         return Err(cx.parser_yyerror(gram_y::L6087, "duplicate trigger events specified").into());
     }
     let tmp1 = make_integer(cx, events1 | events2);
-    let tmp2 = cx.ast.lists_mut().list_concat(columns1, columns2);
+    let tmp2 = cx.list_concat(columns1, columns2)?;
     let tmp3 = cx.ast.list_node(tmp2);
     let yyval = Slot::list(cx.ast.lists_mut().list_make(&[Some(tmp1.node()), tmp3]));
     Ok(yyval)
@@ -402,7 +402,7 @@ pub(crate) fn trigger_transitions_798(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slo
 //     { «$$:list» = lappend(«$1:list», «$2:node»); }
 #[inline(never)]
 pub(crate) fn trigger_transitions_799(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(2))?);
     Ok(yyval)
 }
 
@@ -571,7 +571,7 @@ pub(crate) fn trigger_func_args_816(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn trigger_func_args_817(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 
@@ -837,7 +837,7 @@ pub(crate) fn event_trigger_when_list_837(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult
 //     { «$$:list» = lappend(«$1:list», «$3:defelt»); }
 #[inline(never)]
 pub(crate) fn event_trigger_when_list_838(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(3))?);
     Ok(yyval)
 }
 
@@ -873,7 +873,7 @@ pub(crate) fn event_trigger_value_list_840(cx: &mut Cx, rhs: Rhs<'_>) -> PgResul
 #[inline(never)]
 pub(crate) fn event_trigger_value_list_841(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(3));
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), Some(tmp1.node())));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), Some(tmp1.node()))?);
     Ok(yyval)
 }
 
@@ -1354,7 +1354,7 @@ pub(crate) fn def_list_865(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:defelt»); }
 #[inline(never)]
 pub(crate) fn def_list_866(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(3))?);
     Ok(yyval)
 }
 
@@ -1472,6 +1472,6 @@ pub(crate) fn old_aggr_list_876(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:defelt»); }
 #[inline(never)]
 pub(crate) fn old_aggr_list_877(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(3))?);
     Ok(yyval)
 }

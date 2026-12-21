@@ -130,7 +130,7 @@ pub(crate) fn stmtmulti_8(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     }
     if rhs.node(3).is_some() {
         let tmp1 = make_raw_stmt(cx, rhs.node(3), rhs.loc(3));
-        yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), Some(tmp1.node())));
+        yyval = Slot::list(cx.lappend(rhs.list(1), Some(tmp1.node()))?);
     } else {
         yyval = Slot::list(rhs.list(1));
     }
@@ -312,7 +312,7 @@ pub(crate) fn create_role_stmt_147(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
 #[inline(never)]
 pub(crate) fn opt_role_list_151(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(2))?);
     Ok(yyval)
 }
 
@@ -333,7 +333,7 @@ pub(crate) fn opt_role_list_152(_cx: &mut Cx, _rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
 #[inline(never)]
 pub(crate) fn alter_opt_role_list_153(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(2))?);
     Ok(yyval)
 }
 
@@ -1142,7 +1142,7 @@ pub(crate) fn create_schema_stmt_192(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot
 //     }
 #[inline(never)]
 pub(crate) fn opt_schema_elt_list_193(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(2))?);
     Ok(yyval)
 }
 
@@ -1641,7 +1641,7 @@ pub(crate) fn var_list_224(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:node»); }
 #[inline(never)]
 pub(crate) fn var_list_225(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.node(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.node(3))?);
     Ok(yyval)
 }
 

@@ -841,7 +841,7 @@ pub(crate) fn privilege_list_1035(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:accesspriv»); }
 #[inline(never)]
 pub(crate) fn privilege_list_1036(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.accesspriv(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.accesspriv(3))?);
     Ok(yyval)
 }
 
@@ -964,7 +964,7 @@ pub(crate) fn parameter_name_list_1042(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Sl
 #[inline(never)]
 pub(crate) fn parameter_name_list_1043(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
     let tmp1 = make_string(cx, rhs.str(3));
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), Some(tmp1.node())));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), Some(tmp1.node()))?);
     Ok(yyval)
 }
 
@@ -1454,7 +1454,7 @@ pub(crate) fn grantee_list_1067(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
 //     { «$$:list» = lappend(«$1:list», «$3:rolespec»); }
 #[inline(never)]
 pub(crate) fn grantee_list_1068(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.rolespec(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.rolespec(3))?);
     Ok(yyval)
 }
 
@@ -1620,7 +1620,7 @@ pub(crate) fn revoke_role_stmt_1076(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot>
 //     { «$$:list» = lappend(«$1:list», «$3:defelt»); }
 #[inline(never)]
 pub(crate) fn grant_role_opt_list_1077(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(3)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(3))?);
     Ok(yyval)
 }
 
@@ -1727,7 +1727,7 @@ pub(crate) fn alter_default_privileges_stmt_1085(cx: &mut Cx, rhs: Rhs<'_>) -> P
 //     { «$$:list» = lappend(«$1:list», «$2:defelt»); }
 #[inline(never)]
 pub(crate) fn def_acl_option_list_1086(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let yyval = Slot::list(cx.ast.lists_mut().lappend(rhs.list(1), rhs.defelt(2)));
+    let yyval = Slot::list(cx.lappend(rhs.list(1), rhs.defelt(2))?);
     Ok(yyval)
 }
 
