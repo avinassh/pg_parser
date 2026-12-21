@@ -104,10 +104,10 @@ pub fn make_column_ref(
                 } else {
                     // Split the list in two.
                     let n = c_int(nfields);
-                    let tail = cx.ast.lists_mut().list_copy_tail(indirection, n);
+                    let tail = cx.list_copy_tail(indirection, n)?;
                     let checked = check_indirection(cx, tail)?;
                     let head = cx.ast.lists_mut().list_truncate(indirection, n);
-                    finish_column_ref(cx, c, colname, head);
+                    finish_column_ref(cx, c, colname, head)?;
                     checked
                 };
                 let ind = cx.ast.get_mut(i);
@@ -124,7 +124,7 @@ pub fn make_column_ref(
         }
     }
     // No subscripting, so all indirection goes into the field list.
-    Ok(finish_column_ref(cx, c, colname, indirection))
+    finish_column_ref(cx, c, colname, indirection)
 }
 
 /// `makeTypeCast` (gram.y L18776-L18785).
@@ -259,7 +259,7 @@ pub fn check_indirection(cx: &Cx, indirection: ListId) -> PgResult<ListId> {
 
 /// `extractArgTypes` (gram.y L18954-L18968): the `argType` of each
 /// `FunctionParameter` whose mode is neither OUT nor TABLE, in a new list.
-pub fn extract_arg_types(cx: &mut Cx, parameters: ListId) -> ListId {
+pub fn extract_arg_types(cx: &mut Cx, parameters: ListId) -> PgResult<ListId> {
     let mut result = ListId::NIL;
     for i in 0..cx.ast.lists().len(parameters) {
         let p = function_parameter(cx, nth(&cx.ast, parameters, i));
@@ -267,15 +267,15 @@ pub fn extract_arg_types(cx: &mut Cx, parameters: ListId) -> ListId {
             && p.mode != FunctionParameterMode::FuncParamTable
         {
             let arg_type = p.arg_type.map(Id::node);
-            result = cx.ast.lists_mut().lappend(result, arg_type);
+            result = cx.lappend(result, arg_type)?;
         }
     }
-    result
+    Ok(result)
 }
 
 /// `extractAggrArgTypes` (gram.y L18973-L18978): [`extract_arg_types`] of
 /// the first element of an `aggr_args` pair, which is a list or NIL.
-pub fn extract_aggr_arg_types(cx: &mut Cx, aggrargs: ListId) -> ListId {
+pub fn extract_aggr_arg_types(cx: &mut Cx, aggrargs: ListId) -> PgResult<ListId> {
     debug_assert_eq!(cx.ast.lists().len(aggrargs), 2, "aggr_args is a pair");
     let first = nth(&cx.ast, aggrargs, 0);
     let parameters = cx.ast.node_list(first);
@@ -331,7 +331,7 @@ pub fn make_ordered_set_args(
     }
     // Before list_concat, which appends to directargs in place.
     let ndirectargs = make_integer(cx, c_int(cx.ast.lists().len(directargs))).node();
-    let args = cx.ast.lists_mut().list_concat(directargs, orderedargs);
+    let args = cx.list_concat(directargs, orderedargs)?;
     let args = cx.ast.list_node(args);
     Ok(cx.ast.lists_mut().list_make(&[args, Some(ndirectargs)]))
 }
@@ -378,7 +378,7 @@ pub fn insert_select_options(
     }
     // Multiple locking clauses are fine.
     let locking = cx.ast.get(stmt).locking_clause;
-    let locking = cx.ast.lists_mut().list_concat(locking, locking_clause);
+    let locking = cx.list_concat(locking, locking_clause)?;
     cx.ast.get_mut(stmt).locking_clause = locking;
     let Some(limit) = limit_clause else {
         return insert_with_clause(cx, stmt, with_clause);
@@ -556,7 +556,7 @@ pub fn make_and_expr(
     lexpr: Option<NodeId>,
     rexpr: Option<NodeId>,
     location: Loc,
-) -> NodeId {
+) -> PgResult<NodeId> {
     flatten_bool_expr(cx, BoolExprType::AndExpr, lexpr, rexpr, location)
 }
 
@@ -566,7 +566,7 @@ pub fn make_or_expr(
     lexpr: Option<NodeId>,
     rexpr: Option<NodeId>,
     location: Loc,
-) -> NodeId {
+) -> PgResult<NodeId> {
     flatten_bool_expr(cx, BoolExprType::OrExpr, lexpr, rexpr, location)
 }
 
@@ -665,15 +665,18 @@ pub fn merge_table_func_parameters(
                 .into());
         }
     }
-    Ok(cx.ast.lists_mut().list_concat(func_args, columns))
+    cx.list_concat(func_args, columns)
 }
 
 /// `TableFuncTypeName` (gram.y L19306-L19323): `SETOF` a copy of the only
 /// column's type, or `SETOF pg_catalog.record`.
-pub fn table_func_type_name(cx: &mut Cx, columns: ListId) -> Id<TypeName> {
+pub fn table_func_type_name(cx: &mut Cx, columns: ListId) -> PgResult<Id<TypeName>> {
     let result = if cx.ast.lists().len(columns) == 1 {
         let p = function_parameter(cx, nth(&cx.ast, columns, 0));
-        let copy = p.arg_type.map(|t| cx.ast.copy_subtree(t.node()));
+        let copy = match p.arg_type {
+            Some(t) => Some(cx.copy_object(t.node())?),
+            None => None,
+        };
         let copy = copy.and_then(|t| cx.ast.cast::<TypeName>(t));
         // C would dereference a NULL argType here; func_arg always has one.
         debug_assert!(copy.is_some(), "TABLE column without a type");
@@ -686,7 +689,7 @@ pub fn table_func_type_name(cx: &mut Cx, columns: ListId) -> Id<TypeName> {
         system_type_name(cx, Some(record))
     };
     cx.ast.get_mut(result).setof = true;
-    result
+    Ok(result)
 }
 
 /// `makeRangeVarFromAnyName` (gram.y L19330-L19365): one to three names
@@ -761,7 +764,7 @@ pub fn make_range_var_from_qualified_name(
         _ => {
             // As in C, the name goes in front of namelist itself.
             let s = make_string(cx, name).node();
-            let names = cx.ast.lists_mut().lcons(Some(s), namelist);
+            let names = cx.lcons(Some(s), namelist)?;
             let text = name_list_to_string(cx, names)?;
             return Err(cx
                 .error(
@@ -839,7 +842,7 @@ pub fn split_col_qual_list(
         for i in 0..len {
             let n = nth(&cx.ast, qual_list, i);
             if is_a(cx, n, NodeTag::Constraint) {
-                list = cx.ast.lists_mut().lappend(list, n);
+                list = cx.lappend(list, n)?;
             }
         }
         list
@@ -1080,7 +1083,7 @@ pub fn make_recursive_view_select(
     relname: Option<StrId>,
     aliases: ListId,
     query: Option<NodeId>,
-) -> NodeId {
+) -> PgResult<NodeId> {
     let cte = cx.ast.alloc(CommonTableExpr {
         ctename: relname,
         aliascolnames: aliases,
@@ -1104,25 +1107,26 @@ pub fn make_recursive_view_select(
             fields: ListId::NIL,
             location: Loc::UNKNOWN,
         });
-        let val = finish_column_ref(cx, c, colname, ListId::NIL);
+        let val = finish_column_ref(cx, c, colname, ListId::NIL)?;
         let rt = cx.ast.alloc(ResTarget {
             name: None,
             indirection: ListId::NIL,
             val: Some(val),
             location: Loc::UNKNOWN,
         });
-        tl = cx.ast.lists_mut().lappend(tl, Some(rt.node()));
+        tl = cx.lappend(tl, Some(rt.node()))?;
     }
     let from = make_range_var(cx, None, relname, Loc::UNKNOWN).node();
     let from_clause = cx.ast.lists_mut().list_make(&[Some(from)]);
-    cx.ast
+    Ok(cx
+        .ast
         .alloc(SelectStmt {
             with_clause: Some(w),
             target_list: tl,
             from_clause,
             ..SelectStmt::default()
         })
-        .node()
+        .node())
 }
 
 /// `parser_init` (gram.y L19724-L19728): `parsetree = NIL`.
@@ -1141,11 +1145,11 @@ fn finish_column_ref(
     c: Id<ColumnRef>,
     colname: Option<StrId>,
     indirection: ListId,
-) -> NodeId {
+) -> PgResult<NodeId> {
     let s = make_string(cx, colname).node();
-    let fields = cx.ast.lists_mut().lcons(Some(s), indirection);
+    let fields = cx.lcons(Some(s), indirection)?;
     cx.ast.get_mut(c).fields = fields;
-    c.node()
+    Ok(c.node())
 }
 
 /// An `A_Const` with value `val` (`None` is `isnull`).
@@ -1227,10 +1231,7 @@ pub fn preprocess_pub_all_objtype_list(
                         .into());
                 }
                 *all_tables = true;
-                *pubobjects = cx
-                    .ast
-                    .lists_mut()
-                    .list_concat(*pubobjects, obj.except_tables);
+                *pubobjects = cx.list_concat(*pubobjects, obj.except_tables)?;
             }
             PublicationAllObjType::PublicationAllSequences => {
                 if *all_sequences {
@@ -1337,17 +1338,17 @@ fn flatten_bool_expr(
     lexpr: Option<NodeId>,
     rexpr: Option<NodeId>,
     location: Loc,
-) -> NodeId {
+) -> PgResult<NodeId> {
     if let Some(b) = lexpr.and_then(|l| cx.ast.cast::<BoolExpr>(l)) {
         if cx.ast.get(b).boolop == boolop {
             let args = cx.ast.get(b).args;
-            let args = cx.ast.lists_mut().lappend(args, rexpr);
+            let args = cx.lappend(args, rexpr)?;
             cx.ast.get_mut(b).args = args;
-            return b.node();
+            return Ok(b.node());
         }
     }
     let args = cx.ast.lists_mut().list_make(&[lexpr, rexpr]);
-    make_bool_expr(cx, boolop, args, location)
+    Ok(make_bool_expr(cx, boolop, args, location))
 }
 
 /// Write `value` through a `bool *` out-parameter unless it is NULL; false
@@ -1410,7 +1411,7 @@ mod tests {
                 "[]" => cx.ast.alloc(AIndices::default()).node(),
                 t => string(cx, t),
             };
-            list = cx.ast.lists_mut().lappend(list, Some(n));
+            list = cx.lappend(list, Some(n)).unwrap();
         }
         list
     }
@@ -1466,7 +1467,7 @@ mod tests {
 
     fn list(cx: &mut Cx, items: &[NodeId]) -> ListId {
         let items: Vec<_> = items.iter().copied().map(Some).collect();
-        cx.ast.lists_mut().list_make(&items)
+        cx.ast.lists_mut().new_list(&items).unwrap()
     }
 
     fn get<T: pg_ast::NodeKind + Copy>(cx: &Cx, n: Option<NodeId>) -> T {
@@ -1695,15 +1696,18 @@ mod tests {
         let mut want = Vec::new();
         for mode in modes {
             let p = param(&mut cx, mode, "int4", Loc::UNKNOWN);
-            parameters = cx.ast.lists_mut().lappend(parameters, Some(p));
+            parameters = cx.lappend(parameters, Some(p)).unwrap();
             if mode != FuncParamOut && mode != FuncParamTable {
                 want.push(arg_type(&cx, p));
             }
         }
-        let got = extract_arg_types(&mut cx, parameters);
+        let got = extract_arg_types(&mut cx, parameters).unwrap();
         assert_ne!(got, parameters);
         assert_eq!(cx.ast.lists().items(got), want);
-        assert_eq!(extract_arg_types(&mut cx, ListId::NIL), ListId::NIL);
+        assert_eq!(
+            extract_arg_types(&mut cx, ListId::NIL).unwrap(),
+            ListId::NIL
+        );
     }
 
     /// gram.y L18973-L18978: the first element of an `aggr_args` pair,
@@ -1714,12 +1718,12 @@ mod tests {
         let mut cx = cx_for("DROP AGGREGATE a(*)");
         let minus_one = make_integer(&mut cx, -1).node();
         let star = cx.ast.lists_mut().list_make(&[None, Some(minus_one)]);
-        assert_eq!(extract_aggr_arg_types(&mut cx, star), ListId::NIL);
+        assert_eq!(extract_aggr_arg_types(&mut cx, star).unwrap(), ListId::NIL);
         let p = param(&mut cx, FunctionParameterMode::FuncParamIn, "int4", Loc(17));
         let args = list(&mut cx, &[p]);
         let args = cx.ast.list_node(args);
         let pair = cx.ast.lists_mut().list_make(&[args, Some(minus_one)]);
-        let got = extract_aggr_arg_types(&mut cx, pair);
+        let got = extract_aggr_arg_types(&mut cx, pair).unwrap();
         assert_eq!(cx.ast.lists().items(got), [arg_type(&cx, p)]);
     }
 
@@ -2127,9 +2131,12 @@ mod tests {
     fn and_or_flatten_on_sight() {
         let mut cx = cx_for("SELECT a AND b AND c OR d");
         let [a, b, c, d] = ["a", "b", "c", "d"].map(|t| string(&mut cx, t));
-        let and = make_and_expr(&mut cx, Some(a), Some(b), Loc(9));
+        let and = make_and_expr(&mut cx, Some(a), Some(b), Loc(9)).unwrap();
         let args = get::<BoolExpr>(&cx, Some(and)).args;
-        assert_eq!(make_and_expr(&mut cx, Some(and), Some(c), Loc(15)), and);
+        assert_eq!(
+            make_and_expr(&mut cx, Some(and), Some(c), Loc(15)).unwrap(),
+            and
+        );
         let e: BoolExpr = get(&cx, Some(and));
         assert_eq!(
             (e.boolop, e.args, e.location),
@@ -2137,20 +2144,23 @@ mod tests {
         );
         assert_eq!(cx.ast.lists().items(args), [Some(a), Some(b), Some(c)]);
 
-        let or = make_or_expr(&mut cx, Some(and), Some(d), Loc(21));
+        let or = make_or_expr(&mut cx, Some(and), Some(d), Loc(21)).unwrap();
         let e: BoolExpr = get(&cx, Some(or));
         assert_eq!((e.boolop, e.location), (BoolExprType::OrExpr, Loc(21)));
         assert_eq!(cx.ast.lists().items(e.args), [Some(and), Some(d)]);
-        assert_eq!(make_or_expr(&mut cx, Some(or), Some(a), Loc(0)), or);
+        assert_eq!(
+            make_or_expr(&mut cx, Some(or), Some(a), Loc(0)).unwrap(),
+            or
+        );
         assert_eq!(cx.ast.lists().items(e.args), [Some(and), Some(d), Some(a)]);
 
-        let nested = make_and_expr(&mut cx, Some(or), Some(b), Loc(0));
+        let nested = make_and_expr(&mut cx, Some(or), Some(b), Loc(0)).unwrap();
         assert_ne!(nested, or);
         let e: BoolExpr = get(&cx, Some(nested));
         assert_eq!(cx.ast.lists().items(e.args), [Some(or), Some(b)]);
         // A NOT is not flattened into.
         let not = make_not_expr(&mut cx, Some(a), Loc(0));
-        let and = make_and_expr(&mut cx, Some(not), Some(b), Loc(0));
+        let and = make_and_expr(&mut cx, Some(not), Some(b), Loc(0)).unwrap();
         let e: BoolExpr = get(&cx, Some(and));
         assert_eq!(cx.ast.lists().items(e.args), [Some(not), Some(b)]);
     }
@@ -2271,7 +2281,7 @@ mod tests {
             Loc(9),
         );
         let columns = list(&mut cx, &[column]);
-        let t = table_func_type_name(&mut cx, columns);
+        let t = table_func_type_name(&mut cx, columns).unwrap();
         let own = arg_type(&cx, column)
             .and_then(|n| cx.ast.cast::<TypeName>(n))
             .unwrap();
@@ -2283,7 +2293,7 @@ mod tests {
 
         let two = list(&mut cx, &[column, column]);
         for columns in [two, ListId::NIL] {
-            let t = table_func_type_name(&mut cx, columns);
+            let t = table_func_type_name(&mut cx, columns).unwrap();
             let t = *cx.ast.get(t);
             assert_eq!(texts(&cx, t.names), ["pg_catalog", "record"]);
             assert_eq!((t.setof, t.typemod, t.location), (true, -1, Loc::UNKNOWN));
@@ -2752,7 +2762,7 @@ mod tests {
         let v = cx.push_str("v").unwrap();
         let aliases = fields(&mut cx, &["a", "b"]);
         let query = select(&mut cx).node();
-        let n = make_recursive_view_select(&mut cx, Some(v), aliases, Some(query));
+        let n = make_recursive_view_select(&mut cx, Some(v), aliases, Some(query)).unwrap();
         let s: SelectStmt = get(&cx, Some(n));
         let w = *cx.ast.get(s.with_clause.unwrap());
         assert_eq!((w.recursive, w.location), (true, Loc::UNKNOWN));

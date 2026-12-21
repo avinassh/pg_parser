@@ -36,13 +36,22 @@
 //! without `parser_errposition` passes [`Loc::UNKNOWN`], which reports no
 //! cursor, as `parser_errposition` itself does for a negative location.
 //!
+//! list.c's functions fail too, past 2^26 cells, with mcxt.c's error
+//! ([`list_too_long`], decision D?). Actions and helpers call the ones
+//! that can grow a list through the context, which returns that error:
+//! `lappend(l, x)` is `cx.lappend(l, x)?`, and so are
+//! [`crate::context::Cx::lcons`], [`crate::context::Cx::list_concat`],
+//! [`crate::context::Cx::list_copy_tail`] and
+//! [`crate::context::Cx::copy_object`]. An action raises it where C would,
+//! before anything the action does next.
+//!
 //! [`crate::context::Cx::error`], [`crate::context::Cx::notice`] and
 //! [`crate::context::Cx::parser_yyerror`] are the forms actions call; the
 //! free functions here take the source text instead of a `Cx`, so they can
 //! be tested alone. As decision D26 says, functions that build an error
 //! return a plain [`PgError`], and `.into()` or `?` boxes it.
 
-use pg_ast::Loc;
+use pg_ast::{ListTooLong, Loc};
 use pg_lexer::diag::{errposition, scanner_yyerror};
 use pg_lexer::site::{gram_y, mcxt_c};
 use pg_lexer::{Notice, PgError, Severity, Site, SqlState, Token};
@@ -105,6 +114,19 @@ pub fn out_of_memory() -> PgError {
         position: None,
         site: mcxt_c::L1163,
     }
+}
+
+/// The error for a list operation that list.c cannot allocate
+/// ([`pg_ast::ListTooLong`], decision D?): mcxt.c's
+/// `MemoryContextSizeFailure` (L1178-L1181), XX000 "invalid memory alloc
+/// request size 1073741824", without a cursor. `palloc` (`new_list`),
+/// `MemoryContextAlloc` and `repalloc` (`enlarge_list`) all report it from
+/// there, and the oracle confirms each from SQL
+/// (`tests/limits.rs`).
+#[cold]
+#[inline(never)]
+pub fn list_too_long(e: ListTooLong) -> Box<PgError> {
+    Box::new(pg_lexer::diag::memory_context_size_failure(e.request))
 }
 
 /// `ereport(ERROR, (errcode(sqlstate), errmsg(message), errdetail(detail),
