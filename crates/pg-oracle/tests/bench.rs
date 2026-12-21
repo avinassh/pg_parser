@@ -103,6 +103,22 @@ fn an_error_ends_the_loop_at_its_statement() {
 }
 
 #[test]
+fn each_statement_runs_under_its_own_settings_bq() {
+    // With backslash_quote off, `E'a\'b'` is an error; by default it is one
+    // string. PostgreSQL 19's scanner reads only this setting.
+    let sql = "SELECT E'a\\'b'";
+    let off = Gucs {
+        backslash_quote: pg_oracle::BackslashQuote::Off,
+        ..Gucs::default()
+    };
+    let b = BenchBatch::new([("SELECT 1", off), (sql, Gucs::default())]);
+    assert_eq!(bench(&b, BenchTarget::RawParser).unwrap().checksum, 2);
+    let b = BenchBatch::new([("SELECT 1", Gucs::default()), (sql, off)]);
+    assert_eq!(bench(&b, BenchTarget::RawParser).unwrap_err().statement, 1);
+}
+
+#[test]
+#[cfg(feature = "pg18")]
 fn each_statement_runs_under_its_own_settings() {
     // With standard_conforming_strings off, `'a\'b'` is one string; with it
     // on, `\` ends nothing and the literal runs to the end of input.

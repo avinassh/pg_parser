@@ -10,7 +10,9 @@ links = "pgoracle"
 
 [features]
 default = ["pg18"]
+# The major whose pin build.rs builds and links: exactly one (D4).
 pg18 = []
+pg19 = []
 # Build and link the C oracle. Off by default, so `cargo build --workspace`
 # needs no C toolchain, PostgreSQL build or Bison. With it, build.rs builds
 # PostgreSQL once per pin into ~/.cache/turso-pg-parser (decision D27).

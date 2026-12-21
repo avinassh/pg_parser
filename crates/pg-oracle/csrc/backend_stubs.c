@@ -74,7 +74,17 @@ pgo_unreachable(const char *fn)
  * up), except WARNING_CLIENT_ONLY, which none of the linked files raise.
  */
 CommandDest whereToSendOutput = DestNone;	/* tcop/postgres.c */
+#if PG_VERSION_NUM >= 190000
+/* PostgreSQL 19 keeps one level per process type (guc_tables.c). */
+int			log_min_messages[] = {
+#define PG_PROCTYPE(bktype, bkcategory, description, main_func, shmem_attach) \
+	[bktype] = INFO,
+#include "postmaster/proctypelist.h"
+#undef PG_PROCTYPE
+};
+#else
 int			log_min_messages = INFO;	/* guc_tables.c; a server's is WARNING */
+#endif
 int			client_min_messages = NOTICE;	/* guc_tables.c */
 int			log_min_error_statement = ERROR;	/* guc_tables.c */
 bool		ClientAuthInProgress = false;	/* postmaster.c */
@@ -419,3 +429,37 @@ GetExtensibleNodeMethods(const char *extnodename, bool missing_ok)
 {
 	UNREACHABLE();
 }
+
+#if PG_VERSION_NUM >= 190000
+
+/*
+ * PostgreSQL 19's elog.c. syslogger_setup_done is read only when writing the
+ * server log, which the hook turns off. The rest serve log_min_messages'
+ * GUC hooks (check_log_min_messages, assign_log_min_messages), which only
+ * the GUC machinery calls; the oracle sets no GUC through it.
+ */
+bool		syslogger_setup_done = false;	/* syslogger.c */
+
+const struct config_enum_entry server_message_level_options[] = {	/* guc_tables.c */
+	{NULL, 0, false}
+};
+
+char *
+guc_strdup(int elevel, const char *src)
+{
+	UNREACHABLE();
+}
+
+void
+guc_free(void *ptr)
+{
+	UNREACHABLE();
+}
+
+bool
+SplitGUCList(char *rawstring, char separator, List **namelist)
+{
+	UNREACHABLE();
+}
+
+#endif							/* PG_VERSION_NUM >= 190000 */
