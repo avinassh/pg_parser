@@ -1,8 +1,9 @@
 # Research notes behind docs/design.md
 
 These are the working notes from the December 2026 design research, copied
-unchanged. `docs/design.md` is the synthesis; read the notes when a TODO points
-at one, or when you need the evidence behind a number.
+unchanged, and one later note, `turso_pg_query_use.md`, written for M6.
+`docs/design.md` is the synthesis; read the notes when a TODO points at one,
+or when you need the evidence behind a number.
 
 | Note | Covers | Read it before working on |
 |---|---|---|
@@ -12,6 +13,7 @@ at one, or when you need the evidence behind a number.
 | `verification_and_project.md` | The pgtk-style oracle, nodeToString comparison, corpora, fuzzing, CI gates, version tracking, benchmarking, milestones | `pg-oracle`, `pg-difftest`, `pg-psql-split`, `fuzz/`, CI |
 | `postgres_parser_exactness.md` | gram.y facts (conflicts, precedence, IELR difference), libpg_query patches, version churn | anything that claims "PostgreSQL does X" |
 | `prototype_select_benchmark.md` | The SELECT prototype: what was built, parity results, benchmark numbers and caveats | performance work (M5) and anyone porting from `spike/` |
+| `turso_pg_query_use.md` | turso's use of pg_query counted by the compiler, why its three uses of deparse can slice the source, what changes in turso's code with the view, the view's compile time (decisions D51-D55) | turso's port (M6) |
 
 Notes on reading them:
 
