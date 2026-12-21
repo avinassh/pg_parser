@@ -49,8 +49,10 @@
 //!   and can travel with the SQL it was parsed from. Nothing points into
 //!   anything else: no `unsafe`, no `Rc`/`RefCell`, and dropping a tree frees
 //!   a handful of `Vec`s.
-//! * [`Ast::into_buffers`] and [`Ast::with_buffers`] carry the allocations to
-//!   the next parse, which then allocates nothing once warmed up.
+//! * [`Ast::reset`] starts the next parse in the same arena, keeping its
+//!   allocations, as a `Parser` does (decision D58); [`Ast::into_buffers`]
+//!   and [`Ast::with_buffers`] carry them to another arena. Either way a
+//!   warmed-up arena allocates nothing per parse (D19).
 //! * Every traversal ([`walk`]) is iterative. A tree is as deep as its input
 //!   is long; `YYMAXDEPTH` bounds only the parser's stack (decision D21), and
 //!   the native stack must never be the limit.
