@@ -114,6 +114,10 @@ jobs:
       # compares the generated table with the build's kwlist_d.h instead of
       # skipping (decision D31).
       - run: cargo test -p pg-lexer
+      # With the oracle's headers in the cache, every generated enum is
+      # compared with what cc makes of PostgreSQL's own headers instead of
+      # skipping (decision D53).
+      - run: cargo test -p pg-ast --test enum_values
       # The lexer and the filter against core_yylex and base_yylex: golden
       # inputs, the regression scripts, every string of up to 4 of 43
       # symbols and 474,397 fragment sequences, on the oracle pool in
