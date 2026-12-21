@@ -9,7 +9,7 @@ publish.workspace = true
 [features]
 default = ["pg18"]
 pg18 = ["pg-grammar-tables/pg18", "pg-lexer/pg18", "pg-ast/pg18"]
-# Per-rule and per-ereport-site hit counters for the coverage gate
+# Per-rule and per-keyword-pair counters for the coverage gate
 # (pg-difftest `coverage`). Off in normal builds: it costs a counter
 # increment per reduction.
 coverage = []
