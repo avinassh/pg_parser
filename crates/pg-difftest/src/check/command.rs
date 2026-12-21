@@ -63,6 +63,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         selection = Selection {
             golden: true,
             inputs: true,
+            keywords: true,
             depth: true,
             corpus: true,
             sentences: inputs::SENTENCES.to_vec(),

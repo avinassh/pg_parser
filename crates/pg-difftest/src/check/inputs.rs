@@ -4,6 +4,7 @@
 //! |---|---|---|
 //! | `golden` | `--golden` | the inputs of the golden files of `pg-lexer`, `pg-parser` and `pg-node-text`, with the settings their `INPUT` lines name |
 //! | `inputs` | `--inputs` | `crates/pg-difftest/inputs/recognizer.txt` |
+//! | `keywords` | `--keywords` | every keyword in every position of its category: a statement per keyword pair that `coverage` counts ([`keywords`]) |
 //! | `depth` | `--depth` | `recognizer-check`'s depth inputs (the stack limit of eleven kinds of nesting, found with the oracle, and a 1,000,000-term `+` chain), then the statement on which the oracle crashes in `exprLocation` (`known-differences.tsv`) |
 //! | `corpus` | `--corpus`, `--corpus-file FILE` | the regression corpus, each statement under the settings psql sent it with |
 //! | `scripts` | `SCRIPT...` | psql scripts, split as the corpus splits them |
@@ -25,10 +26,13 @@ use crate::paths;
 use crate::pool::Oracle;
 use crate::sentences::{self, Mode, Set};
 
+mod keywords;
+
 /// The sets, in the order they are read and reported.
-pub const SETS: [&str; 9] = [
+pub const SETS: [&str; 10] = [
     "golden",
     "inputs",
+    "keywords",
     "depth",
     "corpus",
     "scripts",
@@ -91,6 +95,7 @@ pub struct Inputs {
 pub struct Selection {
     pub golden: bool,
     pub inputs: bool,
+    pub keywords: bool,
     pub depth: bool,
     pub corpus: bool,
     pub corpus_file: Option<PathBuf>,
@@ -109,6 +114,7 @@ impl Selection {
         match arg {
             "--golden" => self.golden = true,
             "--inputs" => self.inputs = true,
+            "--keywords" => self.keywords = true,
             "--depth" => self.depth = true,
             "--corpus" => self.corpus = true,
             "--corpus-file" => self.corpus_file = Some(path_arg(args, arg)?),
@@ -161,6 +167,10 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
     if selection.inputs {
         input_items(&mut items)?;
         lap("inputs", &mut times);
+    }
+    if selection.keywords {
+        keywords::items(&mut items)?;
+        lap("keywords", &mut times);
     }
     if selection.depth {
         let oracle = oracle.ok_or("--depth needs the oracle")?;
@@ -278,6 +288,8 @@ mod tests {
         let s = take(&["--golden", "--sentences", "rules", "--sentences", "all"]).expect("sets");
         assert!(s.golden && !s.corpus && !s.is_empty());
         assert_eq!(s.sentences, SENTENCES);
+        let s = take(&["--keywords"]).expect("a set");
+        assert!(s.keywords && !s.inputs);
         let s = take(&["--corpus-file", "c.jsonl"]).expect("a file");
         assert_eq!(s.corpus_file, Some(PathBuf::from("c.jsonl")));
         assert!(!s.is_empty());
