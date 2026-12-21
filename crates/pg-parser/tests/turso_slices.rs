@@ -11,17 +11,17 @@
 //! | a policy's `USING` and `WITH CHECK` | `postgres/parser/policy_condition.rs` L16-L36, deparse at L153 | between the clause's parentheses, the columns' qualifiers cut |
 //!
 //! Each needs only what the parser already gives: the statement's span
-//! (`RawStmt.stmt_location` and `stmt_len`), pg-lexer's tokens, and node
-//! locations; no end positions and no deparser. Each test slices as turso
-//! would, does to the tree what turso does to it before deparsing, and
-//! checks that the slice parses back to a tree equal to that (C's
-//! `equal()`, which leaves locations out).
+//! (`RawStmt.stmt_location` and `stmt_len`, whose text
+//! `View<RawStmt>::text` gives), pg-lexer's tokens (`pg_lexer::scan`),
+//! and node locations; no end positions and no deparser. Each test slices
+//! as turso would, does to the tree what turso does to it before
+//! deparsing, and checks that the slice parses back to a tree equal to
+//! that (C's `equal()`, which leaves locations out).
 
-use pg_ast::view::{ListRef, NodeRef, View};
+use pg_ast::view::{NodeRef, View};
 use pg_ast::{ColumnRef, Id, NodeId, RangeVar, RawStmt, walk};
 use pg_grammar_tables::pg18::tok;
-use pg_lexer::keywords::{KeywordCategory, keyword};
-use pg_lexer::{LexConfig, Lexer, Sink, Token, TokenValue};
+use pg_lexer::{KeywordCategory, LexConfig, Token};
 use pg_parser::{ParseOptions, ParseOutput};
 
 const OPEN: [u16; 2] = [b'(' as u16, b'[' as u16];
@@ -36,51 +36,35 @@ fn parse(sql: &str) -> ParseOutput {
 fn one(sql: &str) -> (ParseOutput, NodeId) {
     let out = parse(sql);
     let id = {
-        let stmts = ListRef::new(&out.ast, out.stmts);
+        let mut stmts = out.statements();
         assert_eq!(stmts.len(), 1, "{sql}");
-        let Some(Some(NodeRef::RawStmt(raw))) = stmts.first() else {
-            panic!("{sql}: no RawStmt");
-        };
+        let raw = stmts.next().expect("a RawStmt");
         raw.stmt().expect("a statement").id()
     };
     (out, id)
 }
 
-/// The statements of `out`, a parse of `sql`, each with its tokens.
-fn statements<'a>(sql: &str, out: &'a ParseOutput) -> Vec<(NodeRef<'a>, Vec<Token>)> {
-    ListRef::new(&out.ast, out.stmts)
-        .iter()
-        .map(|stmt| match stmt {
-            Some(NodeRef::RawStmt(raw)) => (raw.stmt().expect("a statement"), tokens(sql, raw)),
-            other => panic!("{sql}: {other:?}"),
-        })
+/// The statements of `out`, each with its tokens.
+fn statements(out: &ParseOutput) -> Vec<(NodeRef<'_>, Vec<Token>)> {
+    out.statements()
+        .map(|raw| (raw.stmt().expect("a statement"), tokens(raw)))
         .collect()
 }
 
-/// pg-lexer's tokens of `raw`, a statement of `sql`: those of its span,
-/// where a `stmt_len` of 0 means the rest of the input.
-fn tokens(sql: &str, raw: View<'_, RawStmt>) -> Vec<Token> {
-    let start = raw.stmt_location() as usize;
-    let end = match raw.stmt_len() {
-        0 => sql.len(),
-        len => start + len as usize,
-    };
-    let (mut buf, mut notices) = (Vec::new(), Vec::new());
-    let mut lexer = Lexer::new(&sql[start..end], LexConfig::default());
-    let mut out = Vec::new();
-    loop {
-        let mut sink = Sink {
-            buf: &mut buf,
-            notices: &mut notices,
-        };
-        let mut token = lexer.next_token(&mut sink).expect("a statement lexes");
-        if token.code == 0 {
-            return out;
-        }
-        token.start += start as u32;
-        token.end += start as u32;
-        out.push(token);
-    }
+/// pg-lexer's tokens of `raw`'s text, at their offsets in the whole
+/// input.
+fn tokens(raw: View<'_, RawStmt>) -> Vec<Token> {
+    let start = u32::try_from(raw.stmt_location()).expect("a known location");
+    let text = raw.text().expect("the statement's text");
+    let scan = pg_lexer::scan(text, LexConfig::default()).expect("a statement lexes");
+    scan.tokens()
+        .iter()
+        .map(|t| Token {
+            start: t.start + start,
+            end: t.end + start,
+            ..*t
+        })
+        .collect()
 }
 
 /// How deep in brackets each token is.
@@ -151,7 +135,7 @@ fn a_prepared_query_is_the_statement_after_as() {
     ] {
         let out = parse(sql);
         let mut sliced = Vec::new();
-        for (stmt, toks) in statements(sql, &out) {
+        for (stmt, toks) in statements(&out) {
             let NodeRef::PrepareStmt(prepare) = stmt else {
                 panic!("{sql}: {stmt:?}");
             };
@@ -227,7 +211,7 @@ fn a_schema_element_runs_up_to_the_next_one() {
     ] {
         let mut out = parse(sql);
         let (schema, elements, unqualified) = {
-            let [(stmt, toks)] = &statements(sql, &out)[..] else {
+            let [(stmt, toks)] = &statements(&out)[..] else {
                 panic!("{sql}");
             };
             let NodeRef::CreateSchemaStmt(create) = *stmt else {
@@ -314,10 +298,9 @@ fn without_qualifiers(
             .find(|&i| toks[i].start as i32 == column.location())
             .expect("a token where the column starts");
         let kept = &toks[at + 2 * (fields.len() - 1)];
-        let reserved = match kept.value {
-            TokenValue::Keyword(k) => keyword(k).category != KeywordCategory::Unreserved,
-            _ => false,
-        };
+        let reserved = kept
+            .keyword_category()
+            .is_some_and(|c| c != KeywordCategory::Unreserved);
         let written = if reserved {
             format!("\"{}\"", name.sval())
         } else {
@@ -376,7 +359,7 @@ fn a_policy_condition_is_the_text_in_its_parentheses() {
     ] {
         let mut out = parse(sql);
         let (written, cuts) = {
-            let [(stmt, toks)] = &statements(sql, &out)[..] else {
+            let [(stmt, toks)] = &statements(&out)[..] else {
                 panic!("{sql}");
             };
             let NodeRef::CreatePolicyStmt(policy) = *stmt else {
