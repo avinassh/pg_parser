@@ -23,7 +23,8 @@ project replaces that path with safe Rust and no FFI.
 > every error site of PostgreSQL's parser that SQL can reach gives
 > PostgreSQL's error (M4), as do its allocation limits. A port of turso's
 > frontend to it, behind a feature of turso's, awaits turso's review
-> (M6). What is left is that review; AGENT.md lists the optional work.
+> (M6). What is left is that review. AGENT.md lists the optional work,
+> and [TODO.md](TODO.md) the verification that is still to build.
 > **Start with [AGENT.md](AGENT.md)** if you are going to work on it,
 > whether you are a person or a coding agent.
 
@@ -157,6 +158,7 @@ Some later steps need more tools:
 | `fuzz` | cargo-fuzz targets (nightly; outside the workspace) |
 | `vendor/postgres` | The subset of PostgreSQL sources the generators and ports read, at the pinned commit |
 | `LICENSE`, `NOTICE.md` | The MIT License, and which parts come from PostgreSQL, under its license (decision D86) |
+| `TODO.md` | The verification work that is still to build, numbered, with what shows that each item is done |
 | `pins.tsv` | The pinned release of each PostgreSQL major: `pg18` is `REL_18_7` (`f5c41f6681c9`), `pg19` is `REL_19_0` (`5c839a2a08b9`) |
 | `spike` | Frozen prototype code from the design research (reference only, not built) |
 | `docs` | Design, decision log, research notes |
@@ -181,6 +183,8 @@ sources, golden files) is done.
 
 - [AGENT.md](AGENT.md): rules, how to pick a task, task map, definition of
   done, conventions. Read it before changing code.
+- [TODO.md](TODO.md): the verification work that is still to build,
+  numbered, with what shows that each item is done.
 - [docs/design.md](docs/design.md): the design and the reasons behind it.
 - [docs/decisions.md](docs/decisions.md): numbered decisions (D1, D2, ...),
   including where the code departs from the design.
