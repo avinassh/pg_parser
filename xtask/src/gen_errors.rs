@@ -95,17 +95,7 @@ fn sites_of_major(root: &Path, feature: &str) -> Result<Vec<sites::Site>, String
 /// The constant names of a major's sites, `all` (decision D?): each
 /// site's line in the oldest major of `pins.tsv` ([`sites::names`]).
 fn site_names(root: &Path, feature: &str, all: &[sites::Site]) -> Result<Vec<String>, String> {
-    let pins = std::fs::read_to_string(root.join("pins.tsv"))
-        .map_err(|e| format!("reading pins.tsv: {e}"))?;
-    let oldest = crate::pin::parse(&pins)?
-        .into_iter()
-        .filter_map(|pin| {
-            let major: u32 = pin.feature.strip_prefix("pg")?.parse().ok()?;
-            Some((major, pin.feature))
-        })
-        .min()
-        .map(|(_, feature)| feature)
-        .ok_or("pins.tsv has no pin")?;
+    let oldest = oldest_major(root)?;
     if oldest == feature {
         return Ok(sites::names(all, None, feature));
     }
@@ -128,6 +118,53 @@ pub fn gram_y_site_names(
         .filter(|(site, _)| site.file == "gram.y")
         .map(|(site, name)| (site.line, name))
         .collect())
+}
+
+/// One error site of a major, as `bump-pin` and `add-major` report it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SiteConstant {
+    /// What finds the same call in another release ([`sites::key`]).
+    pub key: String,
+    /// `gram_y::L19041`, as code names it.
+    pub constant: String,
+    /// `context: message`.
+    pub what: String,
+}
+
+/// A major's error sites, in the order of `SITES`, each with its constant
+/// as `gen-errors` would name it now (decision D?).
+pub fn site_constants(root: &Path, feature: &str) -> Result<Vec<SiteConstant>, String> {
+    let all = sites_of_major(root, feature)?;
+    let names = site_names(root, feature, &all)?;
+    Ok(all
+        .iter()
+        .zip(names)
+        .map(|(site, name)| SiteConstant {
+            key: sites::key(site),
+            constant: format!("{}::{name}", sites::module_of(site.file)),
+            what: format!(
+                "{}: {}",
+                site.context,
+                site.message.as_deref().unwrap_or("(not a literal)")
+            ),
+        })
+        .collect())
+}
+
+/// The oldest major of `pins.tsv`, whose lines name every major's sites
+/// (decision D?).
+pub fn oldest_major(root: &Path) -> Result<String, String> {
+    let pins = std::fs::read_to_string(root.join("pins.tsv"))
+        .map_err(|e| format!("reading pins.tsv: {e}"))?;
+    crate::pin::parse(&pins)?
+        .into_iter()
+        .filter_map(|pin| {
+            let major: u32 = pin.feature.strip_prefix("pg")?.parse().ok()?;
+            Some((major, pin.feature))
+        })
+        .min()
+        .map(|(_, feature)| feature)
+        .ok_or_else(|| "pins.tsv has no pin".to_owned())
 }
 
 /// A vendored file as text, after checking it against `SHA256SUMS`.
