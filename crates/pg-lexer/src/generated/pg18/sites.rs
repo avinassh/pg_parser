@@ -452,15 +452,37 @@ pub mod mcxt_c {
     pub const L1180: Site = Site::at(137);
 }
 
+/// The 2 sites of `src/common/psprintf.c`, in `pvsnprintf`.
+pub mod psprintf_c {
+    use super::Site;
+
+    /// `elog(ERROR)` in `pvsnprintf`.
+    pub const L113: Site = Site::at(138);
+
+    /// `ereport(ERROR)` in `pvsnprintf`.
+    pub const L138: Site = Site::at(139);
+}
+
+/// The 2 sites of `src/common/stringinfo.c`, in `enlargeStringInfo`.
+pub mod stringinfo_c {
+    use super::Site;
+
+    /// `elog(ERROR)` in `enlargeStringInfo`.
+    pub const L351: Site = Site::at(140);
+
+    /// `ereport(ERROR)` in `enlargeStringInfo`.
+    pub const L360: Site = Site::at(141);
+}
+
 /// The 2 sites of `src/backend/commands/define.c`, in `defGetInt32`.
 pub mod define_c {
     use super::Site;
 
     /// `ereport(ERROR)` in `defGetInt32`.
-    pub const L152: Site = Site::at(138);
+    pub const L152: Site = Site::at(142);
 
     /// `ereport(ERROR)` in `defGetInt32`.
-    pub const L161: Site = Site::at(139);
+    pub const L161: Site = Site::at(143);
 }
 
 /// The 1 site of `src/backend/catalog/namespace.c`, in `NameListToString`.
@@ -468,12 +490,12 @@ pub mod namespace_c {
     use super::Site;
 
     /// `elog(ERROR)` in `NameListToString`.
-    pub const L3616: Site = Site::at(140);
+    pub const L3616: Site = Site::at(144);
 }
 
 /// Every site, by file in the order of the modules above, then by line;
 /// a site's constant is its index here.
-pub static SITES: [SiteInfo; 141] = [
+pub static SITES: [SiteInfo; 145] = [
     SiteInfo {
         file: "gram.y",
         line: 1220,
@@ -1577,6 +1599,38 @@ pub static SITES: [SiteInfo; 141] = [
         level: "ERROR",
         context: "MemoryContextSizeFailure",
         message: Some("invalid memory alloc request size %zu"),
+    },
+    SiteInfo {
+        file: "psprintf.c",
+        line: 113,
+        kind: Kind::Elog,
+        level: "ERROR",
+        context: "pvsnprintf",
+        message: Some("vsnprintf failed: %m with format string \"%s\""),
+    },
+    SiteInfo {
+        file: "psprintf.c",
+        line: 138,
+        kind: Kind::Ereport,
+        level: "ERROR",
+        context: "pvsnprintf",
+        message: Some("out of memory"),
+    },
+    SiteInfo {
+        file: "stringinfo.c",
+        line: 351,
+        kind: Kind::Elog,
+        level: "ERROR",
+        context: "enlargeStringInfo",
+        message: Some("invalid string enlargement request size: %d"),
+    },
+    SiteInfo {
+        file: "stringinfo.c",
+        line: 360,
+        kind: Kind::Ereport,
+        level: "ERROR",
+        context: "enlargeStringInfo",
+        message: Some("string buffer exceeds maximum allowed length (%zu bytes)"),
     },
     SiteInfo {
         file: "define.c",
