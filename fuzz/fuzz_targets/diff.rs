@@ -1,9 +1,9 @@
-//! Differential fuzzing against vanilla PostgreSQL: for any input, our
-//! `Parser::parse` and the oracle's `raw_parser` must agree at levels L0-L3
-//! and in the notices, compared as `pg-difftest check` compares them
-//! (decision D48), with `crates/pg-difftest/known-differences.tsv`
-//! explaining what it lists (decision D49). Unlike `check`, a difference
-//! at L1 is a finding too.
+//! Differential fuzzing against vanilla PostgreSQL (decision D60): for any
+//! input, our `Parser::parse` and the oracle's `raw_parser` must agree at
+//! levels L0-L3 and in the notices, compared as `pg-difftest check`
+//! compares them (decision D48), with
+//! `crates/pg-difftest/known-differences.tsv` explaining what it lists
+//! (decision D49). Unlike `check`, a difference at L1 is a finding too.
 //!
 //! The oracle never runs in the fuzzer's address space: PostgreSQL
 //! longjmps out of its errors, keeps its state in process globals, and can
