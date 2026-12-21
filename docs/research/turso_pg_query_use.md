@@ -304,37 +304,115 @@ Deep trees: the view never recurses, but turso's translator still does
 (open question 10); `ParseOutput::max_depth` or an explicit stack is
 still turso's to add.
 
-## 4. The first statement
+## 4. The statements and the tokens
+
+### 4.1 The statements
 
 turso starts most extractions with `parse_result.protobuf.nodes()` and
-takes the first element: the first statement's node. Today that is
+takes the first element, which is the first statement's node. It also
+reads `protobuf.stmts` or splits the input in these places (paths under
+`postgres/`, except the last):
+
+| What it reads | Where |
+|---|---|
+| the first statement | `parser/lib.rs` L262 |
+| the only statement, `let [statement] = stmts.as_slice()` | `parser/type_name.rs` L49, `parser/translator.rs` L644 and L5736 [L5748], `parser/create_function.rs` L350-L351 (none is allowed too) |
+| each statement in turn, changing names in place | `parser/lib.rs` L175 and L640, through `&mut` |
+| each statement in turn | `parser/lib.rs` L720 |
+| how many there are | `parser/copy.rs` L14 and L33 |
+| where the second starts, as the end of the first | `frontend/catalog.rs` L135-L146 |
+| the pieces of `split_with_parser` | `parser/lib.rs` L265-L278 (`split_statements`), `testing/sqltest/src/backends/pg_connection.rs` L113-L122 |
+
+`ParseOutput::statements` (decision D61) gives the statements as views of
+their `RawStmt`s. `View<RawStmt>::text` gives each one's text:
 
 ```rust
-let first = ListRef::new(&out.ast, out.stmts).first().flatten();
-let stmt = match first {
-    Some(NodeRef::RawStmt(raw)) => raw.stmt(),
+let first = out.statements().next().and_then(|raw| raw.stmt());
+let mut it = out.statements();
+let only = match (it.next(), it.next()) {
+    (Some(raw), None) => raw.stmt(),
     _ => None,
 };
+let pieces: Vec<&str> = out.statements().filter_map(|raw| raw.text()).collect();
+let consumed = match out.statements().nth(1) {
+    Some(next) => next.stmt_location() as usize,
+    None => sql.len(),
+};
+let several = out.statements().len() > 1;
 ```
 
-A convenience on `ParseOutput` in `crates/pg-parser/src/lib.rs` would make
-it one call and keep `out.stmts` an implementation detail:
+The two sites that change names in place read the tree through the view
+first. They collect the ids of the nodes to change (`View::id`), then
+change those nodes with `Ast::get_mut` (D20).
 
-```rust
-impl ParseOutput {
-    /// The statements, in order: C's `List *` of `RawStmt` that
-    /// `raw_parser` returns in `Default` mode.
-    pub fn statements(&self) -> impl Iterator<Item = View<'_, RawStmt>> + '_ {
-        ListRef::new(&self.ast, self.stmts).iter().filter_map(|stmt| match stmt {
-            Some(NodeRef::RawStmt(raw)) => Some(raw),
-            _ => None,
-        })
-    }
-}
-```
+`statements()` returns a `Statements`, an exact-size, double-ended
+iterator. In the default parse mode every element of `raw_parser`'s
+list is a `RawStmt` and none is NULL (gram.y L961-L979), so its length
+is the number of statements. An `impl Iterator` with `filter_map`, as
+this note first suggested, would have had no length.
 
-(`filter_map` gives no length; returning the `ListRef` itself would, with
-callers matching `RawStmt`.) The view's `TODO(M6)` names this.
+`text()` is `stmt_len` bytes from `stmt_location`, or the rest of the
+source when `stmt_len` is 0. libpg_query's `pg_query_split_with_parser`
+cuts the same piece. On four inputs with comments, empty statements and
+trailing space, pg_query 18.1.0's `split_with_parser` gave the same
+pieces (`turso_s_statements_are_the_parse_s` in
+`crates/pg-parser/tests/turso_scan.rs`, which also runs turso's own
+cases from `tests/parse_valid.rs` L414-L440).
+
+### 4.2 The tokens
+
+turso scans in ten places, all in `postgres/parser/` (section 1:
+`scan` 9, `scan_tokens` 1). `pg_lexer::scan` replaces both. It gives
+the core scanner's tokens to the end of the input, as libpg_query's
+`scan_tokens` lists them, with spans and values, and
+`Token::keyword_category` takes the place of `keyword_kind`. A port
+changes only names:
+
+| pg_query.rs (turso today) | pg_lexer |
+|---|---|
+| `pg_query::scan(sql)?.tokens`, `pg_query::scan_tokens(sql)?` | `pg_lexer::scan(sql, LexConfig::default())?`, then `.tokens()` |
+| `token.token == Token::Sconst as i32`, `token.token() == Token::Sconst` | `token.code == tok::SCONST` (`pg_grammar_tables::pg18::tok`) |
+| `Token::Ascii40` | `u16::from(b'(')` |
+| `token.start`, `token.end` (`i32`) | the same fields (`u32`) |
+| `token.keyword_kind()`: `KeywordKind::NoKeyword`, `UnreservedKeyword` | `token.keyword_category()`: `None`, `Some(KeywordCategory::Unreserved)` |
+| filtering out `Token::SqlComment` and `Token::CComment` | nothing: there are no comment tokens |
+| `Err(Error::Scan(message))` | `Err(ScanFailure { error, notices })` |
+
+The sites, and what each reads:
+
+| turso | What it reads |
+|---|---|
+| `type_name.rs` L82-L96 | `(` and `)` of a type name |
+| `prepared.rs` L162-L181 | each `$n`: span and number |
+| `lib.rs` L912-L952 | a string constant's end, `UESCAPE` included |
+| `lib.rs` L966-L1000 | the end of `IDENTITY (...)` |
+| `lib.rs` L1002-L1018 | the name after `CREATE TYPE` or `DOMAIN` (comments filtered) |
+| `lib.rs` L1028-L1053 | the end of `name` or `schema.name` |
+| `lib.rs` L1055-L1068 | whether a word is a keyword that needs quotes |
+| `translator.rs` L9177-L9210 [L9196-L9229] | `RENAME VALUE`, or `BEFORE`/`AFTER` a string (comments filtered) |
+| `translator.rs` L10688-L10697 [L10707-L10716] | the last `ON` before the table of `CREATE INDEX` |
+| `copy.rs` L55-L70 | the word after `TO` (comments filtered) |
+
+`crates/pg-parser/tests/turso_scan.rs` ports each site this way and runs
+it on the SQL turso gives it. With the `oracle` feature it also compares
+every scan, 558 of them, with PostgreSQL's `core_yylex`.
+
+Against pg_query 18.1.0, the tokens differ in two ways, both libpg_query
+patches:
+
+- **No comment tokens (patch 04).** Three sites read the token after a
+  known one: `replace_string_constant`, `identity_constraint_end` and
+  `qualified_name_end`. A comment between the two no longer misleads
+  them.
+- **`$1abc` is an error, as in PostgreSQL.** Patch 09 gives `PARAM`
+  `IDENT` instead, and pg_query 18.1.0 then parses `SELECT $1abc` as
+  `SELECT $1 AS abc`.
+
+Two sites scan only because the protobuf writes NULL as `""`:
+`unsupported_alter_enum` (`translator.rs` L9177-L9210 [L9196-L9229],
+called from `frontend/session.rs` L760-L767 [L749-L756]) and the `TO
+STDOUT` check in `copy.rs`. The view's `Option<&str>` answers both from
+the tree: `old_val()` and `new_val_neighbor()`, and `filename()`.
 
 ## 5. Compile time
 
