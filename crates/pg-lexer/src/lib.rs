@@ -31,9 +31,9 @@
 //! | Golden-file format, with NOTICEs and settings: `dump::{dump, write_token, write_error, write_notice, write_message, token_name, write_quoted, read_quoted, read_golden, read_input, read_input_in_major, write_input}` | M2 | done, tested against the golden files |
 //! | [`LexConfig`] defaults | M2 | done |
 //! | [`scan()`], [`Scan`], [`ScanFailure`], [`Token::keyword`], [`Token::keyword_category`]: a whole input's tokens with their text and keyword category, for turso's `scan` sites (libpg_query's `pg_query_scan`) | M6 | done, unit-tested; pg-parser's `tests/turso_scan.rs` ports turso's ten sites and, with the `oracle` feature, compares each scan with `core_yylex` |
-//! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25), `memory_context_size_failure` (mcxt.c's error for a request over `MaxAllocSize`, which lists reach too; decision D?) | M2, M4 | done, unit-tested |
+//! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25), `memory_context_size_failure` (mcxt.c's error for a request over `MaxAllocSize`, which lists reach too; decision D79) | M2, M4 | done, unit-tested |
 //! | The literal limit: a value of 2^29 bytes fails as `literalbuf`'s growth does ([`MAX_LITERAL_LEN`], `diag::literal_too_long`) | M4 | done, unit-tested; the oracle's thresholds checked by hand (too big for the suite) |
-//! | A message too long for elog.c to build: the error of psprintf.c or stringinfo.c in its place, from an input within about 100 bytes of [`MAX_INPUT_LEN`] ([`MAX_MESSAGE_LEN`], `diag::evaluate_message`; decision D?) | M4 | done, unit-tested; the oracle's thresholds checked by hand for scan.l's "at or near" text, scansup.c's NOTICE and gram.y's "improper qualified name" (too big for the suite) |
+//! | A message too long for elog.c to build: the error of psprintf.c or stringinfo.c in its place, from an input within about 100 bytes of [`MAX_INPUT_LEN`] ([`MAX_MESSAGE_LEN`], `diag::evaluate_message`; decision D80) | M4 | done, unit-tested; the oracle's thresholds checked by hand for scan.l's "at or near" text, scansup.c's NOTICE and gram.y's "improper qualified name" (too big for the suite) |
 //! | Encoding ([`encoding`]): `utf8_mblen`, `char_count`, `invalid_byte_sequence`, `verify_literal`, `mbcliplen`, `is_valid_codepoint`, `push_utf8` | M2 | done, unit-tested |
 //! | [`diag::errcodes`]: every SQLSTATE of errcodes.txt, as `ERRCODE_*` constants that `cargo xtask gen-errors` generates | M4 | done; equal to the `errcodes.h` of the oracle's build |
 //! | [`site`]: the error sites of gram.y, scan.l, parser.c and the helpers whose errors the port raises, as constants `cargo xtask gen-errors` generates; every [`PgError`] and [`Notice`] carries its [`Site`] | M4 | done; `pg-difftest coverage` compares each site hit with the oracle's |
@@ -165,7 +165,7 @@ pub const MAX_LITERAL_LEN: usize = (1 << 29) - 1;
 /// bytes: `MaxAllocSize - 2`. elog.c formats it into a `StringInfo`,
 /// which `enlargeStringInfo` grows only while the text and its NUL stay
 /// below `MaxAllocSize`; a longer text makes PostgreSQL raise another
-/// error in place of the report ([`diag::evaluate_message`], decision D?).
+/// error in place of the report ([`diag::evaluate_message`], decision D80).
 pub const MAX_MESSAGE_LEN: usize = MAX_ALLOC_SIZE - 2;
 
 /// Anything the LR driver can pull tokens from.

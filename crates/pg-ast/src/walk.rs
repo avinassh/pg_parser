@@ -220,7 +220,7 @@ impl ChildMap for Copies<'_> {
 /// list of the same length whose elements are `copyObjectImpl` of the old
 /// ones, which keeps NULL as NULL (copyfuncs.c L181-L182). The new list
 /// comes from `new_list`, before any element is copied, so a list too
-/// long for it fails the copy there ([`crate::ListPool`], decision D?).
+/// long for it fails the copy there ([`crate::ListPool`], decision D79).
 pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> Result<NodeId, ListTooLong> {
     enum Step {
         /// Copy this node's children, then the node.

@@ -178,7 +178,7 @@ pub(crate) fn downcase_truncate_identifier(
 /// A NOTICE of more than [`crate::MAX_MESSAGE_LEN`] bytes, from an
 /// unquoted identifier of more than 1 GiB - 103 bytes, cannot be built:
 /// the error elog.c raises instead fails the statement
-/// ([`evaluate_message`], decision D?). A delimited identifier is a
+/// ([`evaluate_message`], decision D80). A delimited identifier is a
 /// literal, too short for that ([`crate::MAX_LITERAL_LEN`]).
 pub(crate) fn truncate_identifier(
     text: &[u8],
@@ -276,7 +276,7 @@ mod tests {
     /// The NOTICE quotes the identifier and the 63 bytes it keeps: 100
     /// bytes more than the identifier. elog.c builds it up to 2^30 - 3
     /// bytes, and raises its own error for a longer one, in place of the
-    /// NOTICE ([`evaluate_message`], decision D?); without `warn` there is
+    /// NOTICE ([`evaluate_message`], decision D80); without `warn` there is
     /// no text to build. pg-parser's `tests/limits.rs` shows the oracle's
     /// thresholds.
     #[test]

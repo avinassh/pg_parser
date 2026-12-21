@@ -4,7 +4,7 @@
 //! and those that fail in it, with what the oracle's `raw_parser` gave
 //! for each at both pins, the C call that raised it included.
 //!
-//! ## 2^26 cells per list (decision D?)
+//! ## 2^26 cells per list (decision D79)
 //!
 //! list.c asks mcxt.c for a list's cells in one piece, and mcxt.c refuses
 //! more than `MaxAllocSize`, so every list operation that can grow a list
@@ -26,7 +26,7 @@
 //! raises the action's next error; where the list fails, its error comes
 //! first.
 //!
-//! ## Texts of 2^30 - 3 bytes (decision D?)
+//! ## Texts of 2^30 - 3 bytes (decision D80)
 //!
 //! `errmsg` formats its text into a `StringInfo`, which stops short of
 //! `MaxAllocSize` (`pg_lexer::diag::evaluate_message`): a text of
@@ -46,7 +46,7 @@
 //!
 //! The statements take 134 MB to 1 GiB, and a test takes this parser 2.8
 //! to 7.3 GiB and the oracle 2.1 to 7.3 GiB, so the tests are ignored and
-//! run by hand (decision D?), in a release build (add
+//! run by hand (decision D81), in a release build (add
 //! `--no-default-features --features pg19` for PostgreSQL 19):
 //!
 //! ```text

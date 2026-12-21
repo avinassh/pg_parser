@@ -37,7 +37,7 @@
 //! cursor, as `parser_errposition` itself does for a negative location.
 //!
 //! list.c's functions fail too, past 2^26 cells, with mcxt.c's error
-//! ([`list_too_long`], decision D?). Actions and helpers call the ones
+//! ([`list_too_long`], decision D79). Actions and helpers call the ones
 //! that can grow a list through the context, which returns that error:
 //! `lappend(l, x)` is `cx.lappend(l, x)?`, and so are
 //! [`crate::context::Cx::lcons`], [`crate::context::Cx::list_concat`],
@@ -117,7 +117,7 @@ pub fn out_of_memory() -> PgError {
 }
 
 /// The error for a list operation that list.c cannot allocate
-/// ([`pg_ast::ListTooLong`], decision D?): mcxt.c's
+/// ([`pg_ast::ListTooLong`], decision D79): mcxt.c's
 /// `MemoryContextSizeFailure` (L1178-L1181), XX000 "invalid memory alloc
 /// request size 1073741824", without a cursor. `palloc` (`new_list`),
 /// `MemoryContextAlloc` and `repalloc` (`enlarge_list`) all report it from
@@ -146,7 +146,7 @@ pub fn list_too_long(e: ListTooLong) -> Box<PgError> {
 ///
 /// Before that, `errmsg`, `errdetail` and `errhint` build their texts, and
 /// one too long for elog.c gives its error in place of this one, without
-/// a cursor ([`evaluate_message`], decision D?). Of gram.y's texts, only
+/// a cursor ([`evaluate_message`], decision D80). Of gram.y's texts, only
 /// "improper qualified name (too many dotted names): %s" can be that long:
 /// `NameListToString` of a name of 2^24 parts, from an input of about
 /// 1 GiB. The oracle gives both errors for it (`tests/limits.rs`). That
