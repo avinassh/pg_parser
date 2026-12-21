@@ -74,7 +74,7 @@ use pg_oracle::{
     BackslashQuote, Gucs, LexLevel, LexRun, Message, ParseVerdict, RawParseMode, Token, TokenValue,
 };
 
-/// The hidden command that runs a worker (`main.rs`).
+/// The hidden command that runs a worker (`lib.rs`, [`crate::run`]).
 pub const WORKER_COMMAND: &str = "oracle-worker";
 
 /// The environment variable that makes a worker abort on one input (module

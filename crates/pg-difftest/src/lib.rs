@@ -22,18 +22,21 @@
 //! <command>`; `coverage` needs the `coverage` feature, which turns on
 //! `pg-parser`'s counters.
 //!
-//! The oracle runs in a pool of subprocesses ([`pool`]), so a crash inside
-//! PostgreSQL (deep input on an unguarded path, for instance) is reported as
-//! "not comparable" for that statement instead of ending the run (decision
-//! D22). Each worker is this same binary, started with the hidden command
-//! `oracle-worker`. `baseline`, `recognizer-check`, `lexcheck`,
-//! `sentences --check`, `check` and `server-check` run on the pool.
-//! `server-check` also starts a throwaway PostgreSQL server, built from
-//! the oracle's source tree, and talks to it over a Unix socket
-//! ([`server_check`]).
+//! The oracle runs in a pool of subprocesses (`src/pool.rs`), so a crash
+//! inside PostgreSQL (deep input on an unguarded path, for instance) is
+//! reported as "not comparable" for that statement instead of ending the
+//! run (decision D22). Each worker is this same binary, started with the
+//! hidden command `oracle-worker`. `baseline`, `recognizer-check`,
+//! `lexcheck`, `sentences --check`, `check` and `server-check` run on the
+//! pool. `server-check` also starts a throwaway PostgreSQL server, built
+//! from the oracle's source tree, and talks to it over a Unix socket
+//! (`src/server_check.rs`).
 //!
 //! Exit status 0 means "no new differences". Every difference prints the
 //! statement, both outcomes, and the first differing byte of node text.
+//!
+//! The commands live in this library, and `src/main.rs` only calls
+//! [`run`]. Nothing else is public.
 
 mod bench;
 mod check;
@@ -52,8 +55,9 @@ use std::process::ExitCode;
 
 type CmdResult = Result<(), String>;
 
-fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+/// Run the command that `args` names (the arguments without the program's
+/// name), as `pg-difftest <command> [args]` does.
+pub fn run(args: &[String]) -> ExitCode {
     let Some((cmd, rest)) = args.split_first() else {
         eprintln!("{}", USAGE);
         return ExitCode::from(2);
@@ -86,4 +90,4 @@ fn main() -> ExitCode {
 }
 
 const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|server-check> [args]
-see crates/pg-difftest/src/main.rs for what each command does";
+see crates/pg-difftest/src/lib.rs for what each command does";
