@@ -456,8 +456,10 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   (it crashes in `exprLocation` on one, which `known-differences.tsv`
   records, decision D49, and cannot print the other's tree).
   `pg-difftest coverage` shows that its default inputs reduce 3,430 of
-  gram.y's 3,434 rules (decision D50). What M3 still owes is the `diff`
-  fuzz target.
+  gram.y's 3,434 rules (decision D50). A two-hour cargo-fuzz run of the
+  `parse` target on nightly, under AddressSanitizer with the SQL
+  dictionary, found nothing in 12.5 million inputs. What M3 still owes is
+  the `diff` fuzz target.
 
 ### Tasks that can start now
 
@@ -466,7 +468,6 @@ These need nothing that is unbuilt:
 | Task | Milestone | Files | Proved by |
 |---|---|---|---|
 | The `diff` fuzz target: our L0-L3 against the oracle's through a worker process | M3 | `fuzz/fuzz_targets/diff.rs` (reusing `pg-difftest`'s `check::compare`) | a run of an hour without a finding |
-| Fuzz the `parse` target with cargo-fuzz on nightly for hours | M3 | `fuzz/` | no finding; a 15-minute run on stable (13.6 million inputs) found none after the two fixes in decision D42 |
 
 Several of these can run in parallel; they touch different files.
 
@@ -481,7 +482,7 @@ landed (decisions D47-D50), on 2026-12-20. To recount, run the `grep` commands u
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
 | M1 | 0 | 0 | 0 | done: the driver, the oracle, the splitter, `corpus`, `baseline`, `recognizer-check`, the pool (with `lexcheck` on it) and CI's `recognizer-check` step |
 | M2 | 0 | 0 | 0 | done but for the speed comparison with flex, which M5's `bench` makes: the lexer, the filter, `gen-keywords`, `lexcheck`, `recognizer-check` on `pg_lexer::Filter`'s tokens, the `lex` target and its two-hour nightly run, CI's minute of fuzzing and the check of `pg-parser`'s hand-tokenized test streams |
-| M3 | 1 | 0 | 0 | the `diff` fuzz target; the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps are done (D28, D29, D33-D35, D41, D42, D46-D50) |
+| M3 | 1 | 0 | 0 | the `diff` fuzz target; the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target and its two-hour nightly run, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps are done (D28, D29, D33-D35, D41, D42, D46-D50) |
 | M4 | 7 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, the table of `ereport` sites for the coverage gate (`pg-parser/src/coverage.rs`) and `pg-difftest coverage`'s counters for those sites and for keywords in each category position, `pg-difftest server-check` (decision D22) |
 | M5 | 5 | 1 | 0 | `pg-difftest bench`, token layout, filter |
 | M6 | 2 | 0 | 0 | `pg-ast/src/view.rs` (`NodeRef`), license in `Cargo.toml`; decision D20 lists the rest of what turso uses |
