@@ -2,8 +2,9 @@
 //!
 //! gram.y uses: `list_make1..4` (270 calls), `lappend` (130), `lcons` (25),
 //! `list_concat` (8), `linitial`/`lsecond`/`llast` and their `_node` forms,
-//! `list_length`, `list_truncate`, `list_copy_tail`. No integer or OID lists
-//! occur in raw parse trees.
+//! `list_length`, `list_truncate`, `list_copy_tail`, and `copyObject`
+//! (`list_copy_deep`) through [`crate::Ast::copy_subtree`]. No integer or
+//! OID lists occur in raw parse trees.
 //!
 //! The pool reproduces the one property that matters for exactness: **a list
 //! keeps its identity when it grows**. In C, `lappend(l, x)` returns the same
@@ -43,8 +44,92 @@
 //! * making a list allocates nothing (C: one bump allocation);
 //! * [`ListPool::items`] is a plain slice, with no compaction pass;
 //! * `lappend` is amortised O(1); `lcons` is O(n), like C's `memmove`.
+//!
+//! ## 2^26 cells (decision D?)
+//!
+//! The functions that grow or copy a list fail where list.c's
+//! allocations do, near 2^26 cells, with [`ListTooLong`]: [`ListPool`]
+//! has the table.
+
+use std::fmt;
+use std::ops::Range;
 
 use crate::ids::{ListId, NodeId};
+
+/// `MaxAllocSize` (utils/memutils.h L40): the largest request that
+/// `palloc`, `MemoryContextAlloc` and `repalloc` take.
+const MAX_ALLOC_SIZE: usize = 0x3fff_ffff;
+
+/// `sizeof(ListCell)` (pg_list.h L45-L51) in a 64-bit build, which is what
+/// the oracle and PostgreSQL's servers run.
+const LIST_CELL_SIZE: usize = 8;
+
+/// `LIST_HEADER_OVERHEAD` (list.c L45-L47): the 24 bytes of the header
+/// that `new_list` allocates in front of the cells, in cells.
+const LIST_HEADER_OVERHEAD: usize = 3;
+
+/// The most cells a list holds, 2^26: one more makes `enlarge_list` ask
+/// for 2^30 bytes ([`ListPool`] has the table).
+pub const MAX_LIST_LEN: usize = 1 << 26;
+
+/// The most cells a list that `new_list` makes can start with, 2^26 - 3:
+/// with one more, the header and the cells take 2^30 bytes. `list_copy`
+/// and the other copies stop here ([`ListPool`] has the table).
+pub const MAX_NEW_LIST_LEN: usize = MAX_LIST_LEN - LIST_HEADER_OVERHEAD;
+
+/// What `enlarge_list(list, min_size)` asks for, in bytes (list.c
+/// L167-L184).
+fn enlarge_request(min_size: usize) -> usize {
+    min_size
+        .max(16)
+        .checked_next_power_of_two()
+        .map_or(usize::MAX, |cells| cells.saturating_mul(LIST_CELL_SIZE))
+}
+
+/// What `new_list(type, min_size)` asks `palloc` for, in bytes (list.c
+/// L123-L135): the header and the cells, a power of two in all.
+fn new_list_request(min_size: usize) -> usize {
+    min_size
+        .saturating_add(LIST_HEADER_OVERHEAD)
+        .max(8)
+        .checked_next_power_of_two()
+        .map_or(usize::MAX, |cells| cells.saturating_mul(LIST_CELL_SIZE))
+}
+
+/// `new_list`'s allocation for a list of `len` cells, which fails where
+/// mcxt.c refuses it ([`ListPool`] has the table).
+pub(crate) fn check_new_list(len: usize) -> Result<(), ListTooLong> {
+    let request = new_list_request(len);
+    if request > MAX_ALLOC_SIZE {
+        return Err(ListTooLong { request });
+    }
+    Ok(())
+}
+
+/// A list operation that list.c cannot do: the cell array it needs is
+/// larger than `MaxAllocSize`, so mcxt.c refuses to allocate it
+/// ([`ListPool`] has the table). pg-parser reports it as PostgreSQL
+/// does: XX000 "invalid memory alloc request size {request}", without a
+/// cursor (`MemoryContextSizeFailure`, mcxt.c L1178-L1181). The list is
+/// unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ListTooLong {
+    /// The bytes list.c asks for, which mcxt.c's message names: 2^30 for
+    /// every list an input can build.
+    pub request: usize,
+}
+
+impl fmt::Display for ListTooLong {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "list too long: list.c would ask for {} bytes, more than MaxAllocSize",
+            self.request
+        )
+    }
+}
+
+impl std::error::Error for ListTooLong {}
 
 /// Where one list's elements are in [`ListPool::items`].
 #[derive(Clone, Copy, Debug)]
@@ -55,6 +140,32 @@ struct Header {
 }
 
 /// Storage for every list of one [`crate::Ast`].
+///
+/// # 2^26 cells (decision D?)
+///
+/// list.c keeps a list's cells in one array and asks mcxt.c for the whole
+/// array at once, and mcxt.c refuses a request over `MaxAllocSize`
+/// (2^30 - 1 bytes) with XX000 "invalid memory alloc request size %zu"
+/// (`MemoryContextSizeFailure`, mcxt.c L1178-L1181). A cell is 8 bytes in
+/// a 64-bit build, and list.c rounds each request up to a power of two, so
+/// every operation that can grow a list stops at about 2^26 cells. The
+/// pool fails where list.c does, with [`ListTooLong`] and the size list.c
+/// asks for, and pg-parser reports it as PostgreSQL does:
+///
+/// | Operation | Allocation in list.c | Fails when the list it makes would have |
+/// |---|---|---|
+/// | [`ListPool::lappend`], [`ListPool::lcons`], [`ListPool::list_concat`] of two lists | `enlarge_list` (L155-L229): `8 * pg_nextpower2_32(Max(16, n))` bytes, from `repalloc`, or from `MemoryContextAlloc` while the cells are still in the header's block | more than [`MAX_LIST_LEN`] (2^26) cells |
+/// | [`ListPool::list_copy`], [`ListPool::list_copy_tail`], [`ListPool::list_concat`] onto NIL, [`ListPool::new_list`] (`list_copy_deep`, for `copyObject`) | `new_list` (L91-L145): `8 * pg_nextpower2_32(Max(8, n + 3))` bytes from `palloc`, the header's 24 bytes and the cells | more than [`MAX_NEW_LIST_LEN`] (2^26 - 3) cells |
+/// | [`ListPool::list_make`] (`list_make1` .. `list_make5`), and `lappend` or `lcons` onto NIL | `new_list` of at most 5 cells | never |
+///
+/// Every failure asks for exactly 2^30 bytes, because no list is longer
+/// than 2^26 cells and so no request is larger. The three allocators
+/// check the size in the same function, so PostgreSQL reports each
+/// failure from the same `elog` call. The oracle confirms each row from
+/// SQL, both sides of each limit
+/// (`crates/pg-parser/tests/limits.rs`). The pool never holds a list
+/// longer than `MAX_LIST_LEN`, so the check costs nothing until a list
+/// is full.
 #[derive(Clone, Default, Debug)]
 pub struct ListPool {
     /// List `ListId(k)` is `headers[k - 1]`; `ListId::NIL` has no header.
@@ -95,7 +206,7 @@ impl ListPool {
         }
     }
 
-    fn range(&self, list: ListId) -> std::ops::Range<usize> {
+    fn range(&self, list: ListId) -> Range<usize> {
         match Self::header_index(list) {
             None => 0..0,
             Some(i) => {
@@ -105,13 +216,14 @@ impl ListPool {
         }
     }
 
-    /// A new list holding `items[src]` (a range of the pool itself), with
-    /// room for exactly that many elements.
-    fn new_list_from_pool(&mut self, src: std::ops::Range<usize>) -> ListId {
+    /// `new_list` of `src.len()` cells holding `items[src]`, a range of the
+    /// pool itself, with room for exactly that many.
+    fn new_list_from_pool(&mut self, src: Range<usize>) -> Result<ListId, ListTooLong> {
+        check_new_list(src.len())?;
         let start = self.items.len();
         let len = src.len();
         self.items.extend_from_within(src);
-        self.push_header(start, len, len)
+        Ok(self.push_header(start, len, len))
     }
 
     fn push_header(&mut self, start: usize, len: usize, cap: usize) -> ListId {
@@ -123,15 +235,23 @@ impl ListPool {
         ListId::from_raw(to_u32(self.headers.len()))
     }
 
-    /// Make room for `extra` more elements in list `idx`. Grows in place when
-    /// the list is the last block of the pool, otherwise moves it to the end.
-    fn reserve(&mut self, idx: usize, extra: u32) {
+    /// Make room for `extra` more elements in list `idx`, failing where
+    /// `enlarge_list` would ask for more than `MaxAllocSize`. Grows in
+    /// place when the list is the last block of the pool, otherwise moves
+    /// it to the end.
+    fn reserve(&mut self, idx: usize, extra: usize) -> Result<(), ListTooLong> {
         let h = self.headers[idx];
-        let need = h.len + extra;
-        if need <= h.cap {
-            return;
+        let need = h.len as usize + extra;
+        if need <= h.cap as usize {
+            return Ok(());
         }
-        let new_cap = need.max(h.cap.saturating_mul(2)).max(4);
+        let request = enlarge_request(need);
+        if request > MAX_ALLOC_SIZE {
+            return Err(ListTooLong { request });
+        }
+        // Never more room than MAX_LIST_LEN: a list that reaches it is
+        // full, so the element after it comes through the check above.
+        let new_cap = to_u32(need.max(h.cap as usize * 2).clamp(4, MAX_LIST_LEN));
         if (h.start + h.cap) as usize == self.items.len() {
             self.items.resize(h.start as usize + new_cap as usize, None);
         } else {
@@ -142,94 +262,111 @@ impl ListPool {
             self.headers[idx].start = to_u32(start);
         }
         self.headers[idx].cap = new_cap;
+        Ok(())
     }
 
-    /// `list_make1(x)` .. `list_make4(a, b, c, d)`: a new list. An empty
-    /// slice gives `NIL`; `&[None]` is `list_make1(NULL)`, a list of one
-    /// NULL, which is not NIL.
-    pub fn list_make(&mut self, items: &[Option<NodeId>]) -> ListId {
-        if items.is_empty() {
+    /// `list_make1(x)` .. `list_make5(a, b, c, d, e)` (list.c L235-L292):
+    /// a new list. `&[]` gives `NIL`; `&[None]` is `list_make1(NULL)`, a
+    /// list of one NULL, which is not NIL. It takes at most five elements,
+    /// as C does, so it never fails; [`ListPool::new_list`] makes a list of
+    /// any length.
+    pub fn list_make<const N: usize>(&mut self, items: &[Option<NodeId>; N]) -> ListId {
+        const {
+            assert!(N <= 5, "list_make1..5 take at most five elements");
+        }
+        if N == 0 {
             return ListId::NIL;
         }
         let start = self.items.len();
         self.items.extend_from_slice(items);
-        self.push_header(start, items.len(), items.len())
+        self.push_header(start, N, N)
     }
 
-    // TODO(M4): PostgreSQL's lists stop at 2^26 cells. `enlarge_list`
-    // (list.c L155-L229) grows the cell array to a power of two, so the
-    // (2^26 + 1)th cell of an `lappend`, `lcons` or `list_concat` asks
-    // for 2^30 bytes, and mcxt.c raises XX000 "invalid memory alloc
-    // request size 1073741824", no cursor (`pg_lexer::site::mcxt_c::L1180`).
-    // Confirmed with the oracle's `raw_parser`: `SELECT 1::int` followed
-    // by 2^26 + 1 `[]` fails so (`opt_array_bounds`), with 2^26 it
-    // parses, and this pool accepts both. `new_list` (L91-L145, for
-    // `list_copy` and `list_concat` onto NIL) fails from 2^26 - 2 cells
-    // (UNVERIFIED). Porting it means these functions return `PgResult`
-    // and the action translator and the hand ports pass the error on
-    // (decision D67).
-    /// `lappend(list, x)`: `NIL` makes a new list; otherwise append in place
-    /// and return the same id. `x` may be NULL (`None`).
-    pub fn lappend(&mut self, list: ListId, item: Option<NodeId>) -> ListId {
+    /// A new list of `items`, made as list.c makes its copies: `new_list`
+    /// for that many cells (list.c L91-L145), then filled, as `list_copy`
+    /// and `list_copy_deep` do. `NIL` if there are none. Fails, making
+    /// nothing, from 2^26 - 2 items ([`MAX_NEW_LIST_LEN`]).
+    pub fn new_list(&mut self, items: &[Option<NodeId>]) -> Result<ListId, ListTooLong> {
+        if items.is_empty() {
+            return Ok(ListId::NIL);
+        }
+        check_new_list(items.len())?;
+        let start = self.items.len();
+        self.items.extend_from_slice(items);
+        Ok(self.push_header(start, items.len(), items.len()))
+    }
+
+    /// `lappend(list, x)` (list.c L339-L351): `NIL` makes a new list;
+    /// otherwise append in place and return the same id. `x` may be NULL
+    /// (`None`). Fails, leaving the list as it was, when the list already
+    /// has [`MAX_LIST_LEN`] elements.
+    pub fn lappend(&mut self, list: ListId, item: Option<NodeId>) -> Result<ListId, ListTooLong> {
         let Some(idx) = Self::header_index(list) else {
-            return self.list_make(&[item]);
+            return Ok(self.list_make(&[item]));
         };
-        self.reserve(idx, 1);
+        self.reserve(idx, 1)?;
         let h = &mut self.headers[idx];
         self.items[(h.start + h.len) as usize] = item;
         h.len += 1;
-        list
+        Ok(list)
     }
 
-    /// `lcons(x, list)`: `NIL` makes a new list; otherwise insert at the
-    /// front in place and return the same id. `x` may be NULL (`None`).
-    pub fn lcons(&mut self, item: Option<NodeId>, list: ListId) -> ListId {
+    /// `lcons(x, list)` (list.c L495-L507): `NIL` makes a new list;
+    /// otherwise insert at the front in place and return the same id. `x`
+    /// may be NULL (`None`). Fails, leaving the list as it was, when the
+    /// list already has [`MAX_LIST_LEN`] elements.
+    pub fn lcons(&mut self, item: Option<NodeId>, list: ListId) -> Result<ListId, ListTooLong> {
         let Some(idx) = Self::header_index(list) else {
-            return self.list_make(&[item]);
+            return Ok(self.list_make(&[item]));
         };
-        self.reserve(idx, 1);
+        self.reserve(idx, 1)?;
         let h = &mut self.headers[idx];
         let start = h.start as usize;
         let end = start + h.len as usize;
         self.items.copy_within(start..end, start + 1);
         self.items[start] = item;
         h.len += 1;
-        list
+        Ok(list)
     }
 
-    /// `list_copy(list)`: a new list with the same elements; `NIL` for `NIL`.
-    pub fn list_copy(&mut self, list: ListId) -> ListId {
+    /// `list_copy(list)` (list.c L1573-L1586): a new list with the same
+    /// elements; `NIL` for `NIL`. Fails from 2^26 - 2 elements
+    /// ([`MAX_NEW_LIST_LEN`]).
+    pub fn list_copy(&mut self, list: ListId) -> Result<ListId, ListTooLong> {
         if list.is_nil() {
-            return ListId::NIL;
+            return Ok(ListId::NIL);
         }
         let src = self.range(list);
         self.new_list_from_pool(src)
     }
 
-    /// `list_concat(list1, list2)`: if `list1` is NIL, a **copy** of `list2`
-    /// (`list_copy`); if `list2` is NIL, `list1`; otherwise append `list2`'s
-    /// elements to `list1` in place and return `list1`. `list2` is never
-    /// modified. As in C, `list1 == list2` doubles the list.
-    pub fn list_concat(&mut self, list1: ListId, list2: ListId) -> ListId {
+    /// `list_concat(list1, list2)` (list.c L561-L583): if `list1` is NIL,
+    /// a **copy** of `list2` (`list_copy`); if `list2` is NIL, `list1`;
+    /// otherwise append `list2`'s elements to `list1` in place and return
+    /// `list1`. `list2` is never modified. As in C, `list1 == list2`
+    /// doubles the list. Fails, changing nothing, where `list_copy` does
+    /// or where `list1` would get more than [`MAX_LIST_LEN`] elements.
+    pub fn list_concat(&mut self, list1: ListId, list2: ListId) -> Result<ListId, ListTooLong> {
         let Some(idx1) = Self::header_index(list1) else {
             return self.list_copy(list2);
         };
         if list2.is_nil() {
-            return list1;
+            return Ok(list1);
         }
         // Read list2's range before `reserve`: moving list1 never touches the
         // slots list2 occupied, even when list2 is list1.
         let src = self.range(list2);
-        self.reserve(idx1, to_u32(src.len()));
+        self.reserve(idx1, src.len())?;
         let h = &mut self.headers[idx1];
         let dst = (h.start + h.len) as usize;
         h.len += to_u32(src.len());
         self.items.copy_within(src, dst);
-        list1
+        Ok(list1)
     }
 
     /// `list_truncate(list, n)`: `NIL` if `n <= 0`; otherwise shorten in
-    /// place when `n < len` (never extends) and return the same id.
+    /// place when `n < len` (never extends) and return the same id. It
+    /// allocates nothing, so it cannot fail.
     pub fn list_truncate(&mut self, list: ListId, n: i32) -> ListId {
         if n <= 0 {
             return ListId::NIL;
@@ -241,13 +378,15 @@ impl ListPool {
         list
     }
 
-    /// `list_copy_tail(list, nskip)`: a new list without the first `nskip`
-    /// elements (a negative `nskip` counts as 0); `NIL` if `nskip >= len`.
-    pub fn list_copy_tail(&mut self, list: ListId, nskip: i32) -> ListId {
+    /// `list_copy_tail(list, nskip)` (list.c L1613-L1630): a new list
+    /// without the first `nskip` elements (a negative `nskip` counts as 0);
+    /// `NIL` if `nskip >= len`. Fails where the copy would have 2^26 - 2
+    /// elements or more ([`MAX_NEW_LIST_LEN`]).
+    pub fn list_copy_tail(&mut self, list: ListId, nskip: i32) -> Result<ListId, ListTooLong> {
         let range = self.range(list);
         let nskip = nskip.max(0) as usize;
         if nskip >= range.len() {
-            return ListId::NIL;
+            return Ok(ListId::NIL);
         }
         self.new_list_from_pool(range.start + nskip..range.end)
     }
@@ -260,6 +399,13 @@ impl ListPool {
     /// The elements, in order, `None` for a NULL element; empty for NIL.
     pub fn items(&self, list: ListId) -> &[Option<NodeId>] {
         &self.items[self.range(list)]
+    }
+
+    /// The elements, to change in place, as C assigns to a cell
+    /// (`linitial(l) = x`); empty for NIL.
+    pub fn items_mut(&mut self, list: ListId) -> &mut [Option<NodeId>] {
+        let range = self.range(list);
+        &mut self.items[range]
     }
 
     /// The elements of `list`, empty for NIL, or `None` if this pool has no
@@ -323,11 +469,14 @@ mod tests {
         let mut p = ListPool::new();
         assert_eq!(p.len(ListId::NIL), 0);
         assert!(p.items(ListId::NIL).is_empty());
+        assert!(p.items_mut(ListId::NIL).is_empty());
         assert_eq!(p.list_make(&[]), ListId::NIL);
+        assert_eq!(p.new_list(&[]), Ok(ListId::NIL));
         assert_eq!(p.list_truncate(ListId::NIL, 3), ListId::NIL);
-        assert_eq!(p.list_copy_tail(ListId::NIL, 0), ListId::NIL);
-        assert_eq!(p.list_concat(ListId::NIL, ListId::NIL), ListId::NIL);
-        let l = p.lappend(ListId::NIL, n(1));
+        assert_eq!(p.list_copy(ListId::NIL), Ok(ListId::NIL));
+        assert_eq!(p.list_copy_tail(ListId::NIL, 0), Ok(ListId::NIL));
+        assert_eq!(p.list_concat(ListId::NIL, ListId::NIL), Ok(ListId::NIL));
+        let l = p.lappend(ListId::NIL, n(1)).unwrap();
         assert!(!l.is_nil());
         assert_eq!(ids(&p, l), [1]);
     }
@@ -340,8 +489,8 @@ mod tests {
         // to move when it grows.
         let b = p.list_make(&[n(100)]);
         for i in 2..=50 {
-            assert_eq!(p.lappend(a, n(i)), a);
-            assert_eq!(p.lappend(b, n(100 + i)), b);
+            assert_eq!(p.lappend(a, n(i)), Ok(a));
+            assert_eq!(p.lappend(b, n(100 + i)), Ok(b));
         }
         assert_eq!(ids(&p, a), (1..=50).collect::<Vec<_>>());
         assert_eq!(
@@ -355,10 +504,10 @@ mod tests {
         let mut p = ListPool::new();
         let a = p.list_make(&[n(3)]);
         let _other = p.list_make(&[n(9)]);
-        assert_eq!(p.lcons(n(2), a), a);
-        assert_eq!(p.lcons(n(1), a), a);
+        assert_eq!(p.lcons(n(2), a), Ok(a));
+        assert_eq!(p.lcons(n(1), a), Ok(a));
         assert_eq!(ids(&p, a), [1, 2, 3]);
-        let fresh = p.lcons(n(7), ListId::NIL);
+        let fresh = p.lcons(n(7), ListId::NIL).unwrap();
         assert_eq!(ids(&p, fresh), [7]);
     }
 
@@ -367,16 +516,16 @@ mod tests {
         let mut p = ListPool::new();
         let a = p.list_make(&[n(1), n(2)]);
         let b = p.list_make(&[n(3), n(4)]);
-        assert_eq!(p.list_concat(a, b), a);
+        assert_eq!(p.list_concat(a, b), Ok(a));
         assert_eq!(ids(&p, a), [1, 2, 3, 4]);
         assert_eq!(ids(&p, b), [3, 4], "list2 is unchanged");
-        let c = p.list_concat(ListId::NIL, b);
+        let c = p.list_concat(ListId::NIL, b).unwrap();
         assert_ne!(c, b, "NIL ++ list2 is a copy");
-        p.lappend(c, n(5));
+        p.lappend(c, n(5)).unwrap();
         assert_eq!(ids(&p, b), [3, 4]);
-        assert_eq!(p.list_concat(a, ListId::NIL), a);
+        assert_eq!(p.list_concat(a, ListId::NIL), Ok(a));
         // C's list_concat(l, l) duplicates the elements.
-        assert_eq!(p.list_concat(b, b), b);
+        assert_eq!(p.list_concat(b, b), Ok(b));
         assert_eq!(ids(&p, b), [3, 4, 3, 4]);
     }
 
@@ -390,13 +539,26 @@ mod tests {
         assert_eq!(ids(&p, a), [1, 2]);
         assert_eq!(p.list_truncate(a, 0), ListId::NIL);
         let b = p.list_make(&[n(1), n(2), n(3)]);
-        let t = p.list_copy_tail(b, 1);
+        let t = p.list_copy_tail(b, 1).unwrap();
         assert_eq!(ids(&p, t), [2, 3]);
-        let whole = p.list_copy_tail(b, -4);
+        let whole = p.list_copy_tail(b, -4).unwrap();
         assert_eq!(ids(&p, whole), [1, 2, 3]);
-        assert_eq!(p.list_copy_tail(b, 3), ListId::NIL);
+        assert_eq!(p.list_copy_tail(b, 3), Ok(ListId::NIL));
         assert_eq!(p.nth(b, 1), n(2));
         assert_eq!(p.last(b), n(3));
+        let copy = p.list_copy(b).unwrap();
+        assert_ne!(copy, b);
+        assert_eq!(ids(&p, copy), [1, 2, 3]);
+    }
+
+    #[test]
+    fn items_mut_changes_a_list_in_place() {
+        let mut p = ListPool::new();
+        let a = p.list_make(&[n(1), n(2)]);
+        let wrapper = p.list_make(&[n(7)]);
+        p.items_mut(a)[0] = n(5);
+        assert_eq!(ids(&p, a), [5, 2]);
+        assert_eq!(ids(&p, wrapper), [7]);
     }
 
     #[test]
@@ -412,23 +574,25 @@ mod tests {
         let alias = p.list_make(&[None, None]);
         assert_eq!(p.len(alias), 2);
         // lappend(NIL, NULL) makes a list, as in list.c.
-        let l = p.lappend(ListId::NIL, None);
+        let l = p.lappend(ListId::NIL, None).unwrap();
         assert_eq!(p.items(l), [None]);
-        assert_eq!(p.lappend(l, n(1)), l);
-        assert_eq!(p.lcons(None, l), l);
+        assert_eq!(p.lappend(l, n(1)), Ok(l));
+        assert_eq!(p.lcons(None, l), Ok(l));
         assert_eq!(p.items(l), [None, None, n(1)]);
         assert_eq!(p.last(l), n(1));
         // Moving and copying keep them.
         let _other = p.list_make(&[n(9)]);
         for _ in 0..8 {
-            p.lappend(l, None);
+            p.lappend(l, None).unwrap();
         }
         assert_eq!(p.len(l), 11);
         assert_eq!(p.items(l)[..3], [None, None, n(1)]);
-        let tail = p.list_copy_tail(l, 1);
+        let tail = p.list_copy_tail(l, 1).unwrap();
         assert_eq!(p.items(tail)[..2], [None, n(1)]);
-        let both = p.list_concat(distinct, alias);
+        let both = p.list_concat(distinct, alias).unwrap();
         assert_eq!(p.items(both), [None, None, None]);
+        let made = p.new_list(&[None, n(2), None]).unwrap();
+        assert_eq!(p.items(made), [None, n(2), None]);
     }
 
     #[test]
@@ -436,15 +600,72 @@ mod tests {
         let mut p = ListPool::new();
         for i in 0..100 {
             let l = p.list_make(&[n(i)]);
-            p.lappend(l, n(i + 1));
+            p.lappend(l, n(i + 1)).unwrap();
         }
         let (headers, items) = (p.headers.capacity(), p.items.capacity());
         p.clear();
         assert_eq!(p.list_count(), 0);
         for i in 0..100 {
             let l = p.list_make(&[n(i)]);
-            p.lappend(l, n(i + 1));
+            p.lappend(l, n(i + 1)).unwrap();
         }
         assert_eq!((p.headers.capacity(), p.items.capacity()), (headers, items));
+    }
+
+    /// list.c's requests, `8 * pg_nextpower2_32(..)` bytes, pass
+    /// `MaxAllocSize` exactly past `MAX_LIST_LEN` cells (`enlarge_list`) and
+    /// past `MAX_NEW_LIST_LEN` cells (`new_list`), and then ask for 2^30.
+    #[test]
+    fn the_requests_pass_max_alloc_size_where_list_c_fails() {
+        assert_eq!(enlarge_request(1), 128);
+        assert_eq!(enlarge_request(17), 256);
+        assert_eq!(enlarge_request(MAX_LIST_LEN), 1 << 29);
+        assert_eq!(enlarge_request(MAX_LIST_LEN + 1), 1 << 30);
+        assert_eq!(enlarge_request(2 * MAX_LIST_LEN), 1 << 30);
+        assert_eq!(new_list_request(1), 64);
+        assert_eq!(new_list_request(5), 64);
+        assert_eq!(new_list_request(6), 128);
+        assert_eq!(new_list_request(MAX_NEW_LIST_LEN), 1 << 29);
+        assert_eq!(new_list_request(MAX_NEW_LIST_LEN + 1), 1 << 30);
+        assert_eq!(check_new_list(MAX_NEW_LIST_LEN), Ok(()));
+        assert_eq!(
+            check_new_list(MAX_NEW_LIST_LEN + 1),
+            Err(ListTooLong { request: 1 << 30 })
+        );
+        assert_eq!(enlarge_request(usize::MAX), usize::MAX);
+        assert_eq!(new_list_request(usize::MAX), usize::MAX);
+    }
+
+    /// Both limits on lists of their full length: `new_list` makes 2^26 - 3
+    /// cells, a copy of one more fails, and `lappend`s take the list to
+    /// 2^26 and no further. The pool holds 256 MiB of elements, and
+    /// nothing is copied past either limit.
+    #[test]
+    fn a_list_stops_at_2_26_cells_and_a_copy_at_2_26_minus_3() {
+        let too_long = Err(ListTooLong { request: 1 << 30 });
+        let mut p = ListPool::new();
+        let l = p.new_list(&vec![None; MAX_NEW_LIST_LEN]).unwrap();
+        assert_eq!(p.len(l), MAX_NEW_LIST_LEN);
+        assert_eq!(p.lappend(l, n(1)), Ok(l));
+        let used = p.items.len();
+        assert_eq!(p.list_copy(l), too_long);
+        assert_eq!(p.list_copy_tail(l, 0), too_long);
+        assert_eq!(p.list_concat(ListId::NIL, l), too_long);
+        assert_eq!(p.items.len(), used, "nothing was copied");
+        for _ in 0..2 {
+            assert_eq!(p.lappend(l, n(1)), Ok(l));
+        }
+        assert_eq!(p.len(l), MAX_LIST_LEN);
+        let used = p.items.len();
+        let short = p.list_make(&[n(2)]);
+        assert_eq!(p.lappend(l, n(3)), too_long);
+        assert_eq!(p.lcons(n(3), l), too_long);
+        assert_eq!(p.list_concat(l, short), too_long);
+        assert_eq!(p.list_concat(short, l), too_long);
+        assert_eq!(p.list_copy_tail(l, 2), too_long);
+        assert_eq!(p.list_concat(l, ListId::NIL), Ok(l));
+        assert_eq!((p.len(l), p.len(short)), (MAX_LIST_LEN, 1));
+        assert_eq!(p.items(l)[MAX_LIST_LEN - 1], n(1));
+        assert_eq!(p.items.len(), used + 1, "only `short` was added");
     }
 }
