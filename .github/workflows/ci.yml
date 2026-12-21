@@ -109,6 +109,10 @@ jobs:
       # (decision D44): the golden inputs, the regression scripts, chosen
       # statements and the other parse modes. About 15 s.
       - run: cargo test -p pg-parser --features oracle --test parse_oracle
+      # turso's ten scan sites, ported to pg_lexer::scan, and every scan
+      # they make against core_yylex: tokens, spans, values, the error and
+      # the notices (decision D61). Under a second.
+      - run: cargo test -p pg-parser --features oracle --test turso_scan
       # Level L2 without actions (decision D35): every tree the oracle
       # prints for the golden inputs, the other parse modes and the
       # regression scripts reads back and prints byte for byte, and
