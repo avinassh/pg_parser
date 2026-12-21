@@ -9,7 +9,9 @@ publish.workspace = true
 [features]
 default = ["pg18"]
 # One generated grammar module per supported PostgreSQL major (see docs/decisions.md, D4).
+# Exactly one is on in a build: `--no-default-features --features pg19` for PostgreSQL 19.
 pg18 = []
+pg19 = []
 
 [lints]
 workspace = true
