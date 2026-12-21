@@ -35,7 +35,8 @@
 //! position of its category, the regression corpus and the statements
 //! derived from the automaton for every rule ([`DEFAULT_SETS`]), and
 //! compares the rules reduced, the sites hit and the keyword pairs seen
-//! with `baselines/coverage.txt`. That file lists the rules of gram.y that the
+//! with `baselines/<major>-coverage.txt` (`pg18-coverage.txt`,
+//! `pg19-coverage.txt`). That file lists the rules of gram.y that the
 //! default inputs do not reduce, one `not_reduced` line each, in gram.y's
 //! order, by signature (`Grammar::rule_signature`; rule numbers change
 //! between PostgreSQL versions, signatures rarely), and the sites they do
@@ -63,8 +64,8 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use pg_grammar_tables::Active;
 use pg_grammar_tables::Grammar;
-use pg_grammar_tables::active::Pg18;
 use pg_lexer::Site;
 use pg_parser::Parser;
 
@@ -76,8 +77,12 @@ use crate::sentences::Set;
 
 mod sites;
 
-/// The checked-in record, relative to the workspace root.
-const PATH: &str = "crates/pg-difftest/baselines/coverage.txt";
+/// The checked-in record of the build's major, relative to the workspace
+/// root (decision D?).
+#[cfg(feature = "pg18")]
+const PATH: &str = "crates/pg-difftest/baselines/pg18-coverage.txt";
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+const PATH: &str = "crates/pg-difftest/baselines/pg19-coverage.txt";
 
 /// The input sets of a run without flags, whose rules [`PATH`] records.
 pub const DEFAULT_SETS: &str = "golden, inputs, keywords, corpus, sentences-rules";
@@ -332,7 +337,7 @@ fn parse(oracle: &mut Oracle, input: &Input) -> Result<sites::Seen, String> {
 /// The reductions so far of gram.y's rules, `2..=YYNRULES`, in rule order
 /// (rule 1, Bison's `$accept`, is never reduced).
 fn counts() -> Vec<u32> {
-    let mut counts = vec![0; usize::from(Pg18::YYNRULES) - 1];
+    let mut counts = vec![0; usize::from(Active::YYNRULES) - 1];
     for (rule, n) in pg_parser::coverage::snapshot() {
         if let Some(count) = usize::from(rule)
             .checked_sub(2)
@@ -352,10 +357,10 @@ struct Rules {
 
 impl Rules {
     fn of_grammar() -> Rules {
-        let rules = 2..=Pg18::YYNRULES;
+        let rules = 2..=Active::YYNRULES;
         Rules {
-            signatures: rules.clone().map(Pg18::rule_signature).collect(),
-            lines: rules.map(Pg18::rule_line).collect(),
+            signatures: rules.clone().map(Active::rule_signature).collect(),
+            lines: rules.map(Active::rule_line).collect(),
         }
     }
 
@@ -431,6 +436,7 @@ fn record(
     seen: &[bool],
 ) -> String {
     let mut out = String::new();
+    let flags = paths::cargo_flags(&["coverage"]);
     let _ = write!(
         out,
         "# The rules of gram.y that Parser::parse does not reduce, the error\n\
@@ -438,7 +444,7 @@ fn record(
          # with PostgreSQL's message and site, and the keywords it does not see\n\
          # in a position of their category, on the default inputs of\n\
          # `pg-difftest coverage` ({DEFAULT_SETS}).\n\
-         # Written by `cargo run --release -p pg-difftest --features coverage --\n\
+         # Written by `cargo run --release -p pg-difftest {flags} --\n\
          # coverage --write`; do not edit. One line per rule, in gram.y's order,\n\
          # by signature; then one per site, in the table's order, by file and\n\
          # line, with its context and message; then one per keyword pair, by\n\
@@ -479,18 +485,18 @@ fn record(
 /// `ColId: unreserved_keyword\tABORT_P`: the key of a keyword pair in
 /// the record, the rule that uses the category and the keyword's token.
 fn pair_key((keyword, user): (u16, u16)) -> String {
-    let token = Pg18::rule_signature(keyword)
+    let token = Active::rule_signature(keyword)
         .split_once(": ")
         .map_or("", |(_, token)| token);
-    format!("{}\t{token}", Pg18::rule_signature(user))
+    format!("{}\t{token}", Active::rule_signature(user))
 }
 
 /// `unreserved_keyword: ABORT_P, then ColId: unreserved_keyword`.
 fn describe_pair((keyword, user): (u16, u16)) -> String {
     format!(
         "{}, then {}",
-        Pg18::rule_signature(keyword),
-        Pg18::rule_signature(user)
+        Active::rule_signature(keyword),
+        Active::rule_signature(user)
     )
 }
 
@@ -666,7 +672,7 @@ mod tests {
     #[test]
     fn signatures_name_every_rule_once() {
         let rules = Rules::of_grammar();
-        assert_eq!(rules.signatures.len(), usize::from(Pg18::YYNRULES) - 1);
+        assert_eq!(rules.signatures.len(), usize::from(Active::YYNRULES) - 1);
         let mut sorted = rules.signatures.clone();
         sorted.sort_unstable();
         sorted.dedup();
@@ -677,8 +683,8 @@ mod tests {
 
     /// The rule of `signature`.
     fn rule(signature: &str) -> u16 {
-        (2..=Pg18::YYNRULES)
-            .find(|&r| Pg18::rule_signature(r) == signature)
+        (2..=Active::YYNRULES)
+            .find(|&r| Active::rule_signature(r) == signature)
             .expect("a rule of gram.y")
     }
 

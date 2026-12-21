@@ -2,7 +2,7 @@
 //! every rule of gram.y, hits every error site of the parser's C with
 //! PostgreSQL's message and site, and sees every keyword in every
 //! position of its category, that
-//! `crates/pg-difftest/baselines/coverage.txt` does not list
+//! `crates/pg-difftest/baselines/<major>-coverage.txt` does not list
 //! (`pg-difftest coverage`).
 //!
 //! The `coverage` feature includes `oracle`, which compares the messages

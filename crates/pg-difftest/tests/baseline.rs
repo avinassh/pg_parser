@@ -1,5 +1,5 @@
 //! The oracle's outcomes for the regression corpus match the checked-in
-//! summary (`crates/pg-difftest/baselines/pg18-regress.tsv`): the same
+//! summary (`crates/pg-difftest/baselines/<major>-regress.tsv`): the same
 //! verdicts, errors, statement spans and node-text hashes, statement for
 //! statement.
 //!

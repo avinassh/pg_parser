@@ -73,7 +73,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use pg_grammar_tables::active::Pg18;
+use pg_grammar_tables::Active;
 use pg_lexer::{Filter, LexConfig, Lexer, PgResult, Sink, Token, TokenSource};
 use pg_oracle::{BenchBatch, BenchTarget, Gucs, ParseVerdict, RawParseMode};
 use pg_parser::driver::{self, Recognizer, Stacks};
@@ -528,7 +528,7 @@ fn recognize(stmts: &[Stmt]) -> Result<(Duration, u64), String> {
         recognizer.buf.clear();
         recognizer.notices.clear();
         let mut tokens = Filter::new(Lexer::new(&s.text, s.opts.lex));
-        driver::parse::<Pg18, _, _>(&mut stacks, &mut tokens, &mut recognizer)
+        driver::parse::<Active, _, _>(&mut stacks, &mut tokens, &mut recognizer)
             .map_err(|e| format!("{:?}: {}", s.text, e.message))?;
         accepted += 1;
     }

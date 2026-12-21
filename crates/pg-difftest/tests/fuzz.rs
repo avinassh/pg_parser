@@ -15,13 +15,29 @@ fn diff() -> Diff {
     Diff::new(Path::new(env!("CARGO_BIN_EXE_pg-difftest"))).expect("start the worker")
 }
 
+/// The tag of the build's major in `pins.tsv`.
+fn tag() -> String {
+    let feature = pg_grammar_tables::active::FEATURE;
+    include_str!("../../../pins.tsv")
+        .lines()
+        .find_map(|l| l.strip_prefix(&format!("{feature}\t")))
+        .and_then(|l| l.split('\t').next())
+        .expect("pins.tsv has the build's major")
+        .to_owned()
+}
+
 #[test]
 fn both_sides_agree_in_every_mode_and_under_other_settings() {
     let mut diff = diff();
-    assert!(diff.pin().starts_with("REL_18_7 "), "{}", diff.pin());
+    assert!(
+        diff.pin().starts_with(&format!("{} ", tag())),
+        "{}",
+        diff.pin()
+    );
     let pg = LexConfig::default();
+    // PostgreSQL 19's scanner reads only backslash_quote.
     let off = LexConfig {
-        standard_conforming_strings: false,
+        standard_conforming_strings: !cfg!(feature = "pg18"),
         backslash_quote: BackslashQuote::Off,
         escape_string_warning: true,
     };
@@ -37,8 +53,11 @@ fn both_sides_agree_in_every_mode_and_under_other_settings() {
         ("int[3]", RawParseMode::TypeName, pg),
         ("a + 1", RawParseMode::PlpgsqlExpr, pg),
         ("a.b := 1", RawParseMode::PlpgsqlAssign2, pg),
-        // A WARNING from the scanner, and its settings.
+        // A WARNING from PostgreSQL 18's scanner, and its settings.
+        #[cfg(feature = "pg18")]
         ("SELECT 'a\\nb'", RawParseMode::Default, off),
+        // An error under PostgreSQL 19's one setting.
+        ("SELECT E'a\\'b'", RawParseMode::Default, off),
         // Both stop at the NUL (decision D6).
         ("SELECT 1\0 FROM FROM", RawParseMode::Default, pg),
         ("", RawParseMode::Default, pg),

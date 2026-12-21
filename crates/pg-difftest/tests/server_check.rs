@@ -2,7 +2,7 @@
 //! on a small sample: the golden inputs, the multibyte inputs and the depth
 //! limits. The oracle and the server must agree on every input but one:
 //! the statement on which the oracle crashes in `exprLocation`
-//! (`known-differences.tsv`), which is not comparable.
+//! (`known-differences/<major>.tsv`), which is not comparable.
 //!
 //! PostgreSQL refuses to run as root. As root, the test needs a user to
 //! run the server as, named by `PG_DIFFTEST_SERVER_USER` (`useradd -m

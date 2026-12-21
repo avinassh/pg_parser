@@ -1,5 +1,5 @@
 //! The regression corpus built from the pinned tree matches its checked-in
-//! manifest (`crates/pg-difftest/corpus/pg18-regress.tsv`): the same
+//! manifest (`crates/pg-difftest/corpus/<major>-regress.tsv`): the same
 //! scripts with the same git blob ids, split into the same statements.
 //!
 //! The tree is the one the oracle's build leaves in the cache, so this runs

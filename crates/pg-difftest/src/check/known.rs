@@ -1,5 +1,6 @@
-//! `known-differences.tsv`: the differences from PostgreSQL that `check`
-//! accepts for now, each with a reason and an owner.
+//! `known-differences/<major>.tsv`: the differences from PostgreSQL that
+//! `check` accepts for now, each with a reason and an owner, one file per
+//! major (`pg18.tsv`, `pg19.tsv`).
 //!
 //! The file should stay empty: an entry is a bug with an owner, not a
 //! feature.
@@ -49,8 +50,13 @@ use super::inputs::Input;
 use super::lex_config;
 use crate::paths;
 
-/// The file, from the workspace root.
-pub const PATH: &str = "crates/pg-difftest/known-differences.tsv";
+/// The file of the build's major, from the workspace root: each major's
+/// differences have their own evidence, and an entry is stale when its
+/// major's run no longer needs it (decision D?).
+#[cfg(feature = "pg18")]
+pub const PATH: &str = "crates/pg-difftest/known-differences/pg18.tsv";
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+pub const PATH: &str = "crates/pg-difftest/known-differences/pg19.tsv";
 
 const HEADER: &str = "statement_or_pattern\tlevel\treason\towner";
 
@@ -268,7 +274,7 @@ mod tests {
         statement_or_pattern\tlevel\treason\towner\n\
         \n\
         \"SELECT 1\"\tL2\tbecause\tsomeone\n\
-        glob \"SELECT *\" standard_conforming_strings=off\tL1\tbecause\tunassigned\n\
+        glob \"SELECT *\" backslash_quote=off\tL1\tbecause\tunassigned\n\
         glob \"(SELECT 1 ORDER BY 1) ORDER BY 1+1*\"\tcrash\texprLocation\tunassigned\n\
         \"SELECT 'a\\\\'\"\tnotices\tbecause\tsomeone\n";
 
@@ -314,7 +320,7 @@ mod tests {
             entries[1].text,
             Text::Glob(vec!["SELECT ".into(), "".into()])
         );
-        assert!(!entries[1].config.standard_conforming_strings);
+        assert_eq!(entries[1].config.backslash_quote, BackslashQuote::Off);
         assert_eq!(entries[2].kind, Kind::Crash);
         assert_eq!(entries[2].kind.name(), "crash");
         assert_eq!(entries[2].owner, "unassigned");
@@ -324,7 +330,7 @@ mod tests {
 
     #[test]
     fn the_checked_in_file_parses() {
-        read().expect("known-differences.tsv");
+        read().expect("known-differences/<major>.tsv");
     }
 
     #[test]
@@ -396,8 +402,10 @@ mod tests {
     #[test]
     fn entries_match_text_and_settings() {
         let entries = parse(FILE).expect("a valid file");
+        // A setting every major has (PostgreSQL 19's scanner reads only
+        // this one).
         let off = LexConfig {
-            standard_conforming_strings: false,
+            backslash_quote: BackslashQuote::Off,
             ..LexConfig::default()
         };
         assert!(entries[0].matches("SELECT 1", LexConfig::default()));

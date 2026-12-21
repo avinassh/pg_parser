@@ -5,7 +5,7 @@
 //! | `golden` | `--golden` | the inputs of the golden files of `pg-lexer`, `pg-parser` and `pg-node-text`, with the settings their `INPUT` lines name |
 //! | `inputs` | `--inputs` | `crates/pg-difftest/inputs/recognizer.txt`, then `inputs/modes.txt`, statements in `raw_parser`'s other parse modes ([`mode_inputs`]) |
 //! | `keywords` | `--keywords` | every keyword in every position of its category: a statement per keyword pair that `coverage` counts ([`keywords`]) |
-//! | `depth` | `--depth` | `recognizer-check`'s depth inputs (the stack limit of eleven kinds of nesting, found with the oracle, and a 1,000,000-term `+` chain), then the statement on which the oracle crashes in `exprLocation` (`known-differences.tsv`) |
+//! | `depth` | `--depth` | `recognizer-check`'s depth inputs (the stack limit of eleven kinds of nesting, found with the oracle, and a 1,000,000-term `+` chain), then the statement on which the oracle crashes in `exprLocation` (`known-differences/<major>.tsv`) |
 //! | `corpus` | `--corpus`, `--corpus-file FILE` | the regression corpus, each statement under the settings psql sent it with |
 //! | `scripts` | `SCRIPT...` | psql scripts, split as the corpus splits them |
 //! | `sentences-rules`, `sentences-actions`, `sentences-depth` | `--sentences rules\|actions\|depth` | the statements derived from gram.y's automaton (decision D41), accepted and rejected, each in its parse mode |
@@ -254,14 +254,16 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
 
 /// Decision D27's crash: `exprLocation` recursing without a stack check at
 /// the pin, on the error path of a second ORDER BY clause, overflows even
-/// the oracle's 64 MiB thread (`tests/pool.rs`; `known-differences.tsv`).
+/// the oracle's 64 MiB thread (`tests/pool.rs`; `known-differences/<major>.tsv`).
 pub fn expr_location_crash() -> String {
     format!("(SELECT 1 ORDER BY 1) ORDER BY 1{}", "+1".repeat(2_499_999))
 }
 
-/// `crates/pg-node-text/tests/golden/pg18/node_text.txt`.
+/// `crates/pg-node-text/tests/golden/<major>/node_text.txt`.
 fn node_text_items(items: &mut Vec<Item>) -> Result<(), String> {
-    let path = paths::workspace_root()?.join("crates/pg-node-text/tests/golden/pg18/node_text.txt");
+    let path = paths::workspace_root()?.join(paths::of_major(
+        "crates/pg-node-text/tests/golden/{pg}/node_text.txt",
+    ));
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let cases =
         pg_lexer::dump::read_golden(&text).map_err(|e| format!("{}: {e}", path.display()))?;

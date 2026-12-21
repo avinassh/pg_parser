@@ -59,7 +59,7 @@
 //! ([`report`]). It fails on any failing difference, on any panic, on a
 //! corpus or oracle that is not the baseline's, and, in a full run (no
 //! input flag, no script, no `--class`), on a stale entry of
-//! `known-differences.tsv` ([`known`]).
+//! `known-differences/<major>.tsv` ([`known`]).
 //!
 //! ## Baselines
 //!
@@ -146,7 +146,7 @@
 //!
 //! ## Known differences
 //!
-//! `known-differences.tsv` lists accepted divergences with a reason and an
+//! `known-differences/<major>.tsv` lists accepted divergences with a reason and an
 //! owner. It should stay empty; an entry is a bug with a ticket, not a
 //! feature. Entries that no longer reproduce fail the run (so the file
 //! cannot rot). `recognizer-check` has none: nothing in the file concerns
@@ -160,7 +160,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use pg_lexer::dump::{read_input, write_error, write_input, write_message};
+use pg_lexer::dump::{read_input_in_major, write_error, write_input, write_message};
 use pg_lexer::{Filter, LexConfig, Lexer, PgError, PgResult, Sink, Site, SqlState, TokenSource};
 use pg_oracle::{Gucs, LexLevel, LexRun, Message, ParseVerdict, RawParseMode};
 use pg_parser::Parser;
@@ -383,11 +383,12 @@ fn summary_text(
     jsonl_sha256: &str,
 ) -> String {
     let mut out = String::new();
+    let flags = paths::cargo_flags(&["oracle"]);
     let _ = write!(
         out,
         "# The oracle's outcome for every statement of the {name} corpus, as\n\
          # crates/pg-difftest/src/check.rs computes it. Written by `cargo run\n\
-         # -p pg-difftest --features oracle -- baseline --write`; do not edit.\n\
+         # -p pg-difftest {flags} -- baseline --write`; do not edit.\n\
          # The outcomes are in target/pg-difftest/baselines/{name}.jsonl, whose\n\
          # SHA-256 is `jsonl_sha256`. Then the count of each SQLSTATE among the\n\
          # rejected, and per script: its blob id, statements, accepted, rejected\n\
@@ -754,17 +755,23 @@ fn lex_config(gucs: Gucs) -> LexConfig {
     }
 }
 
+/// The inputs of the build's major's golden files of `pg-lexer` and
+/// `pg-parser` (`tests/golden/<major>/*.txt`).
 fn golden_items(items: &mut Vec<Item>) -> Result<(), String> {
     let root = paths::workspace_root()?;
     for dir in [
-        "crates/pg-lexer/tests/golden",
-        "crates/pg-parser/tests/golden",
+        "crates/pg-lexer/tests/golden/{pg}",
+        "crates/pg-parser/tests/golden/{pg}",
     ] {
-        let mut files: Vec<PathBuf> = std::fs::read_dir(root.join(dir))
+        let dir = paths::of_major(dir);
+        let mut files: Vec<PathBuf> = std::fs::read_dir(root.join(&dir))
             .map_err(|e| format!("{dir}: {e}"))?
             .filter_map(|e| e.ok().map(|e| e.path()))
             .filter(|p| p.extension().is_some_and(|x| x == "txt"))
             .collect();
+        if files.is_empty() {
+            return Err(format!("{dir}: no golden files"));
+        }
         files.sort();
         for file in files {
             let text =
@@ -786,10 +793,14 @@ fn golden_items(items: &mut Vec<Item>) -> Result<(), String> {
 }
 
 /// `crates/pg-difftest/inputs/recognizer.txt`: `INPUT` lines, as in the
-/// golden files but without expected lines, and `#` comments.
+/// golden files but without expected lines, and `#` comments. Every major
+/// reads the file; a line that sets what this major's scanner does not
+/// have (in PostgreSQL 19, `standard_conforming_strings=off` or
+/// `escape_string_warning`) is left out, and counted (decision D?).
 fn input_items(items: &mut Vec<Item>) -> Result<(), String> {
     let path = paths::workspace_root()?.join("crates/pg-difftest/inputs/recognizer.txt");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut left_out = 0;
     for (n, line) in text.lines().enumerate() {
         if line.starts_with('#') || line.trim().is_empty() {
             continue;
@@ -797,14 +808,25 @@ fn input_items(items: &mut Vec<Item>) -> Result<(), String> {
         let quoted = line
             .strip_prefix("INPUT ")
             .ok_or_else(|| format!("{}:{}: expected INPUT", path.display(), n + 1))?;
-        let (sql, config) =
-            read_input(quoted).map_err(|e| format!("{}:{}: {e}", path.display(), n + 1))?;
+        let Some((sql, config)) = read_input_in_major(quoted)
+            .map_err(|e| format!("{}:{}: {e}", path.display(), n + 1))?
+        else {
+            left_out += 1;
+            continue;
+        };
         items.push(Item {
             set: "inputs",
             label: format!("recognizer.txt:{}", n + 1),
             sql,
             gucs: crate::golden::gucs(config),
         });
+    }
+    if left_out > 0 {
+        println!(
+            "inputs: {left_out} lines of recognizer.txt set what PostgreSQL {}'s scanner does \
+             not have, and are left out",
+            pg_grammar_tables::active::MAJOR
+        );
     }
     Ok(())
 }

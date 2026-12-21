@@ -13,7 +13,7 @@
 //! Input sets (all four when none is named and no file is given):
 //!
 //! * `--golden`: every input of the golden files in
-//!   `crates/pg-lexer/tests/golden/`.
+//!   `crates/pg-lexer/tests/golden/<major>/`.
 //! * `--regress`: every script in PostgreSQL's `src/test/regress/sql/` at the
 //!   pin, from the oracle's source tree in the cache
 //!   (`$TURSO_PG_PARSER_CACHE`, by default `~/.cache/turso-pg-parser`), each
@@ -34,7 +34,9 @@
 //! `{xusstart}`, L709-L710 `backslash_quote` in `{xeescape}`, L1428-L1453
 //! `escape_string_warning` in the escape warnings). So inputs containing
 //! `'` also run under each other setting in [`CONFIGS`]; the rest would
-//! give the same result there.
+//! give the same result there. PostgreSQL 19's scanner reads only
+//! `backslash_quote`, so a `pg19` build tries its three values and
+//! nothing else (decision D?).
 //!
 //! The summary counts inputs, runs (input, level, settings), tokens compared
 //! and differences; `--show` caps how many differences are printed (20).
@@ -185,6 +187,7 @@ const fn config(scs: bool, bq: BackslashQuote, esw: bool) -> LexConfig {
 
 /// The settings each input runs with: the defaults first; the others only
 /// on inputs with a quote.
+#[cfg(feature = "pg18")]
 pub const CONFIGS: [LexConfig; 7] = [
     config(true, BackslashQuote::SafeEncoding, true),
     config(false, BackslashQuote::SafeEncoding, true),
@@ -193,6 +196,16 @@ pub const CONFIGS: [LexConfig; 7] = [
     config(false, BackslashQuote::Off, true),
     config(false, BackslashQuote::On, true),
     config(false, BackslashQuote::SafeEncoding, false),
+];
+
+/// The settings each input runs with: the defaults first; the others only
+/// on inputs with a quote. PostgreSQL 19's scanner reads only
+/// `backslash_quote` (scan.l at REL_19_0 has neither of the other two).
+#[cfg(not(feature = "pg18"))]
+pub const CONFIGS: [LexConfig; 3] = [
+    config(true, BackslashQuote::SafeEncoding, true),
+    config(true, BackslashQuote::Off, true),
+    config(true, BackslashQuote::On, true),
 ];
 
 /// The most inputs in one batch (module docs).
@@ -318,9 +331,9 @@ pub fn run(args: &[String]) -> super::CmdResult {
     Ok(())
 }
 
-/// Every input of the lexer's golden files.
+/// Every input of the lexer's golden files of the build's major.
 fn golden_inputs() -> Result<Vec<String>, String> {
-    let dir = paths::workspace_root()?.join("crates/pg-lexer/tests/golden");
+    let dir = paths::workspace_root()?.join(paths::of_major("crates/pg-lexer/tests/golden/{pg}"));
     let mut inputs = Vec::new();
     for name in [
         "core_yylex_cases.txt",

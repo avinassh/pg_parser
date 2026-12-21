@@ -53,7 +53,7 @@
 //! 100%" is well defined: `check --class X` passes, which means that our
 //! parser panics on no statement of class X and that every one compares
 //! equal at the failing levels, or is not comparable, or is explained by
-//! `known-differences.tsv`.
+//! `known-differences/<major>.tsv`.
 //!
 //! ## Which tree
 //!
@@ -269,7 +269,6 @@ pub fn role(tag: NodeTag) -> Role {
         | T::TruncateStmt
         | T::LockStmt
         | T::VacuumStmt
-        | T::ClusterStmt
         | T::ReindexStmt
         | T::RefreshMatViewStmt
         | T::CheckPointStmt
@@ -279,6 +278,16 @@ pub fn role(tag: NodeTag) -> Role {
         | T::ListenStmt
         | T::NotifyStmt
         | T::UnlistenStmt => Statement(Utility),
+        // PostgreSQL 18's CLUSTER; PostgreSQL 19's CLUSTER and REPACK give a
+        // RepackStmt, and its WAIT FOR LSN a WaitStmt.
+        #[cfg(feature = "pg18")]
+        T::ClusterStmt => Statement(Utility),
+        #[cfg(not(feature = "pg18"))]
+        T::RepackStmt | T::WaitStmt => Statement(Utility),
+        // PostgreSQL 19's `FOR ALL TABLES` or `ALL SEQUENCES` of a
+        // publication.
+        #[cfg(not(feature = "pg18"))]
+        T::PublicationAllObjSpec => Part,
 
         // JSON and XML. `FuncCall` is a part, but for the two calls the
         // module docs name ([`json_or_xml_call`]).
@@ -466,7 +475,7 @@ const KEYWORDS: usize = 8;
 /// | `INSERT`, `UPDATE`, `DELETE` | `dml` |
 /// | `MERGE`, `WITH` | `merge_with` |
 /// | `CREATE`, any of `OR REPLACE`, `GLOBAL`, `LOCAL`, `TEMP`, `TEMPORARY`, `UNLOGGED` and `UNIQUE`, then `TABLE`, `INDEX`, `FOREIGN TABLE` or `MATERIALIZED`; `ALTER` then one of those four | `table_ddl` |
-/// | `ALTER SYSTEM`, `ALTER DEFAULT`, `DROP OWNED`, and the keywords of [`UTILITY`] | `utility` |
+/// | `ALTER SYSTEM`, `ALTER DEFAULT`, `DROP OWNED`, and the keywords of [`UTILITY`] (and of [`UTILITY_SINCE_19`] in PostgreSQL 19) | `utility` |
 /// | other `CREATE`, `ALTER` and `DROP`; `COMMENT`, `SECURITY`, `IMPORT` | `other_ddl` |
 /// | anything else, and every input in a mode other than the default | `select` |
 ///
@@ -508,12 +517,17 @@ pub fn of_keywords(sql: &str, config: LexConfig, mode: Mode) -> Class {
         "drop" if word(1) == "owned" => Class::Utility,
         "drop" | "comment" | "security" | "import" => Class::OtherDdl,
         w if UTILITY.contains(&w) => Class::Utility,
+        w if cfg!(not(feature = "pg18")) && UTILITY_SINCE_19.contains(&w) => Class::Utility,
         _ => Class::Select,
     }
 }
 
+/// The first keywords of the utility statements that PostgreSQL 19 added
+/// (`REPACK`, `WAIT FOR LSN`); a PostgreSQL 18 build has no such keywords.
+pub const UTILITY_SINCE_19: [&str; 2] = ["repack", "wait"];
+
 /// The first keywords of the utility statements (gram.y's `stmt`), as
-/// kwlist.h spells them.
+/// kwlist.h spells them, in every major.
 pub const UTILITY: [&str; 38] = [
     "abort",
     "analyse",
@@ -783,11 +797,12 @@ mod tests {
 
     #[test]
     fn utility_keywords_are_keywords() {
+        let is_keyword = |word: &str| pg_lexer::keywords::all().iter().any(|k| k.name == word);
         for word in UTILITY {
-            assert!(
-                pg_lexer::keywords::all().iter().any(|k| k.name == word),
-                "{word}"
-            );
+            assert!(is_keyword(word), "{word}");
+        }
+        for word in UTILITY_SINCE_19 {
+            assert_eq!(is_keyword(word), cfg!(not(feature = "pg18")), "{word}");
         }
     }
 }

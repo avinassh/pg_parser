@@ -6,8 +6,8 @@
 //! They count only with the `coverage` feature, which compiles in the
 //! action dispatcher's call. `pg-difftest coverage` reads them after
 //! parsing its inputs and fails when a rule is not reduced, or a keyword
-//! pair not seen, that `crates/pg-difftest/baselines/coverage.txt` does
-//! not list (decisions D50 and D66). Report rules by
+//! pair not seen, that `crates/pg-difftest/baselines/<major>-coverage.txt`
+//! does not list (decisions D50 and D66). Report rules by
 //! `Grammar::rule_signature`, never by rule number: numbers change
 //! between PostgreSQL versions.
 //!

@@ -7,8 +7,10 @@
 //! oracle worker aborts before it lexes exactly that text (`src/pool.rs`,
 //! "A crash on demand"), which is what a crash inside PostgreSQL looks like
 //! from `lexcheck`'s side. The input that crashes has a quote, so it runs
-//! at both levels under seven settings, all in the same batch as the
-//! inputs around it.
+//! at both levels under every combination of settings that `lexcheck`
+//! tries on a quote (seven in PostgreSQL 18; three in 19, whose scanner
+//! reads only `backslash_quote`), all in the same batch as the inputs
+//! around it.
 //!
 //! `cargo test -p pg-difftest --features oracle --test lexcheck`
 
@@ -46,13 +48,17 @@ fn a_crash_is_not_comparable_and_the_run_goes_on() {
         "{stdout}"
     );
     // The other three inputs were compared at both levels; the whole file
-    // has a quote, so under all seven settings: 2 + 2 + 14 runs, of 4, 4
-    // and 10 tokens (end of input included).
+    // has a quote, so under every combination of settings: 2 + 2 + 14 runs
+    // in PostgreSQL 18 (2 + 2 + 6 in 19), of 4, 4 and 10 tokens (end of
+    // input included).
+    let settings = if cfg!(feature = "pg18") { 7 } else { 3 };
+    let runs = 2 + 2 + 2 * settings;
+    let tokens = 2 * 4 + 2 * 4 + 2 * settings * 10;
     assert!(
-        stdout.contains(
-            "lexcheck: total: 4 inputs, 18 runs, 156 tokens compared, 0 differences, \
+        stdout.contains(&format!(
+            "lexcheck: total: 4 inputs, {runs} runs, {tokens} tokens compared, 0 differences, \
              1 not comparable"
-        ),
+        )),
         "{stdout}"
     );
 }

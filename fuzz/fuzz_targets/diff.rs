@@ -2,7 +2,7 @@
 //! input, our `Parser::parse` and the oracle's `raw_parser` must agree at
 //! levels L0-L3 and in the notices, compared as `pg-difftest check`
 //! compares them (decision D48), with
-//! `crates/pg-difftest/known-differences.tsv` explaining what it lists
+//! `crates/pg-difftest/known-differences/<major>.tsv` explaining what it lists
 //! (decision D49). Unlike `check`, a difference at L1 is a finding too.
 //!
 //! The oracle never runs in the fuzzer's address space: PostgreSQL
@@ -41,7 +41,7 @@
 //!
 //! ## A finding
 //!
-//! A difference that no entry of `known-differences.tsv` explains panics
+//! A difference that no entry of `known-differences/<major>.tsv` explains panics
 //! with the difference as `check` prints it, the input as a golden `INPUT`
 //! line (with its settings) and its parse mode; so does a panic in our
 //! parser or in the comparison. libFuzzer saves the input in

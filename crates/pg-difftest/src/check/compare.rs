@@ -10,7 +10,7 @@
 //!
 //! The notices are not one of design.md's levels, but they are compared
 //! like one and named like one (`--level notices`, a `notices` entry in
-//! `known-differences.tsv`). They come from the lexer (M2) and from the
+//! `known-differences/<major>.tsv`). They come from the lexer (M2) and from the
 //! actions (M3), while L1's errors are M4's work, so they are kept apart,
 //! as `pg-parser`'s `tests/parse_oracle.rs` keeps them (decision D44).
 //! Messages are compared as the golden files write them

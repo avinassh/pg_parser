@@ -5,8 +5,12 @@
 //! cargo run -p pg-difftest --features oracle -- golden [--write] [<file>...]
 //! ```
 //!
-//! Without files it takes all of them: the three token-stream files in
-//! `crates/pg-lexer/tests/golden/` and `crates/pg-parser/tests/golden/pg18/parse.txt`.
+//! Without files it takes all of the build's major (decision D?): the
+//! three token-stream files in `crates/pg-lexer/tests/golden/<major>/` and
+//! `crates/pg-parser/tests/golden/<major>/parse.txt`, where `<major>` is
+//! `pg18` or `pg19`. A file of another major is checked against this
+//! build's oracle, which is how a later major's file starts: its `INPUT`
+//! lines copied, its expected lines written by its own oracle.
 //! The file name says what runs: `core_yylex*` runs `pg_oracle::lex` at
 //! [`LexLevel::Core`], `base_yylex*` at [`LexLevel::Filtered`], and `parse*`
 //! runs `pg_oracle::parse`. A case runs with PostgreSQL's default settings
@@ -56,6 +60,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
             .ok_or("golden: cannot find the workspace root")?;
         files = DEFAULT_FILES
             .iter()
+            .map(|f| crate::paths::of_major(f))
             .map(|f| match std::env::current_dir() {
                 Ok(cwd) if cwd == root => PathBuf::from(f),
                 _ => root.join(f),
@@ -76,10 +81,10 @@ pub fn run(args: &[String]) -> super::CmdResult {
 }
 
 const DEFAULT_FILES: [&str; 4] = [
-    "crates/pg-lexer/tests/golden/pg18/core_yylex_cases.txt",
-    "crates/pg-lexer/tests/golden/pg18/base_yylex_core_cases.txt",
-    "crates/pg-lexer/tests/golden/pg18/base_yylex_filter_cases.txt",
-    "crates/pg-parser/tests/golden/pg18/parse.txt",
+    "crates/pg-lexer/tests/golden/{pg}/core_yylex_cases.txt",
+    "crates/pg-lexer/tests/golden/{pg}/base_yylex_core_cases.txt",
+    "crates/pg-lexer/tests/golden/{pg}/base_yylex_filter_cases.txt",
+    "crates/pg-parser/tests/golden/{pg}/parse.txt",
 ];
 
 #[derive(Clone, Copy)]

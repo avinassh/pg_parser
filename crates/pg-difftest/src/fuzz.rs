@@ -32,12 +32,12 @@ use crate::sentences::Mode;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Comparison {
     /// Equal at every level that could be compared, or every difference is
-    /// one that `crates/pg-difftest/known-differences.tsv` explains.
+    /// one that `crates/pg-difftest/known-differences/<major>.tsv` explains.
     Agree,
     /// The oracle's process died on the input, so nothing could be compared
     /// (decision D22): how it died.
     NotComparable(String),
-    /// A difference that no entry of `known-differences.tsv` explains, as
+    /// A difference that no entry of `known-differences/<major>.tsv` explains, as
     /// `check` prints it, with the input as a golden `INPUT` line.
     Differs(String),
 }
@@ -51,7 +51,7 @@ pub struct Diff {
 
 impl Diff {
     /// Start `worker`, which must be `pg-difftest` built with `--features
-    /// oracle` for the pin in `pins.tsv`, and read `known-differences.tsv`.
+    /// oracle` for the pin in `pins.tsv`, and read `known-differences/<major>.tsv`.
     pub fn new(worker: &Path) -> Result<Diff, String> {
         let entries = known::read()?;
         let mut oracle = Oracle::new(worker);

@@ -7,7 +7,7 @@
 //! chain one call per term, without `check_stack_depth` (nodeFuncs.c
 //! L1656-L1665). At 2,500,000 terms that overflows even the oracle thread's
 //! 64 MiB stack, and the process aborts
-//! (`crates/pg-difftest/known-differences.tsv`).
+//! (`crates/pg-difftest/known-differences/<major>.tsv`).
 //!
 //! `cargo test -p pg-difftest --features oracle --test pool`
 
