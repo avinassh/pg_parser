@@ -37,7 +37,7 @@
 //!
 //! `--level` names the levels at which a difference fails the run. The
 //! default is every level: L0, L2, L3 and the notices, M3's gate, and L1,
-//! the errors when both reject, M4's. `--level L0,L2,L3,notices` leaves
+//! the errors when both reject, M4's (decision D62). `--level L0,L2,L3,notices` leaves
 //! L1 out: its differences are then compared and counted, but do not
 //! fail. Every statement has one of M3's statement classes, taken from
 //! the oracle's tree ([`classes`]), and the report counts each class and

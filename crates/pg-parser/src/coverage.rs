@@ -7,8 +7,9 @@
 //! action dispatcher's call. `pg-difftest coverage` reads them after
 //! parsing its inputs and fails when a rule is not reduced, or a keyword
 //! pair not seen, that `crates/pg-difftest/baselines/coverage.txt` does
-//! not list. Report rules by `Grammar::rule_signature`, never by rule
-//! number: numbers change between PostgreSQL versions.
+//! not list (decisions D50 and D66). Report rules by
+//! `Grammar::rule_signature`, never by rule number: numbers change
+//! between PostgreSQL versions.
 //!
 //! The error sites need no counter here: every error and notice names the
 //! call of PostgreSQL's C that raises it ([`pg_lexer::site`]), and

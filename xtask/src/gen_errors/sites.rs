@@ -1,7 +1,7 @@
 //! The error sites of the parser's C, for `sites.rs`: every call of
 //! `ereport`, `elog`, `yyerror`, `parser_yyerror` and `scanner_yyerror`
 //! in gram.y, scan.l and parser.c, and in the helper functions of other
-//! files whose errors the port reproduces ([`SOURCES`]).
+//! files whose errors the port reproduces ([`SOURCES`]; decision D65).
 //!
 //! The files are read with a small C tokenizer that skips comments,
 //! string and character literals and preprocessor lines, and counts

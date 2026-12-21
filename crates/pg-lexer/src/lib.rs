@@ -157,7 +157,8 @@ pub const MAX_INPUT_LEN: usize = MAX_ALLOC_SIZE - 2;
 /// 2^29 bytes asks `repalloc` for 2^30, more than `MaxAllocSize`, and
 /// fails with [`diag::literal_too_long`]. Quoted, `E''`, `U&''`, bit,
 /// hex and dollar-quoted strings and delimited identifiers all build
-/// their value there; an unquoted identifier or a number does not.
+/// their value there; an unquoted identifier or a number does not
+/// (decision D25).
 pub const MAX_LITERAL_LEN: usize = (1 << 29) - 1;
 
 /// Anything the LR driver can pull tokens from.

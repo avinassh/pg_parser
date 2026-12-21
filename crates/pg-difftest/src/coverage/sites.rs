@@ -1,6 +1,6 @@
 //! The second counter of the coverage gate: the error sites of the
 //! parser's C ([`pg_lexer::site::SITES`]) that an input hits with the
-//! error or notice PostgreSQL gives, site included.
+//! error or notice PostgreSQL gives, site included (decision D65).
 //!
 //! Every [`PgError`] and [`Notice`] of the port names its site, and the
 //! oracle reports where PostgreSQL raised each message, as elog.c records

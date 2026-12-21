@@ -2,7 +2,7 @@
 //! reproduces: the C file's base name and the line of the `ereport`,
 //! `elog` or yyerror-style call, which is what elog.c records in
 //! `ErrorData` (`filename`, `lineno`) and a server sends as the `F` and
-//! `L` fields of an ErrorResponse.
+//! `L` fields of an ErrorResponse (decision D65).
 //!
 //! Every [`PgError`](crate::PgError) and [`Notice`](crate::Notice)
 //! carries its [`Site`]. The code that raises one names it with a

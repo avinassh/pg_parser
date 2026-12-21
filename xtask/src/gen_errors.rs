@@ -1,5 +1,5 @@
 //! `gen-errors --pg 18` (milestone **M4**): the tables of PostgreSQL's
-//! errors that the lexer and the parser raise.
+//! errors that the lexer and the parser raise (decisions D63 and D65).
 //!
 //! * `errcodes.rs`: one constant per line of
 //!   `src/backend/utils/errcodes.txt`, named as the C macro that

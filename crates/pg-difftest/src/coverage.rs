@@ -1,7 +1,8 @@
 //! `coverage`: which of gram.y's rules `Parser::parse` reduces, which
 //! error sites of the parser's C it hits with PostgreSQL's message, and
 //! which keywords it sees in each position of their category, against the
-//! checked-in record of those it did not before.
+//! checked-in record of those it did not before (decisions D50 and
+//! D65-D67).
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features coverage -- coverage \

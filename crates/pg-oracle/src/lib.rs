@@ -243,7 +243,7 @@ pub fn parse(sql: &str, mode: RawParseMode, gucs: Gucs) -> ParseVerdict {
 }
 
 /// The texts of [`parse`]'s error as PostgreSQL's bytes, before
-/// [`Message`] decodes them; `None` when it accepts.
+/// [`Message`] decodes them (decision D64); `None` when it accepts.
 pub fn parse_error_bytes(sql: &str, mode: RawParseMode, gucs: Gucs) -> Option<MessageBytes> {
     #[cfg(feature = "oracle")]
     {

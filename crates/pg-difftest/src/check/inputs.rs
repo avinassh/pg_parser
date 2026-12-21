@@ -283,7 +283,8 @@ const MODES: &str = "crates/pg-difftest/inputs/modes.txt";
 /// [`MODES`]: statements in the parse modes other than the default, which
 /// the INPUT lines of `recognizer.txt` cannot name. Each line names the
 /// mode as the sentences do ([`Mode::name`]), then holds what follows
-/// `INPUT ` in `recognizer.txt`: the quoted input and its settings.
+/// `INPUT ` in `recognizer.txt`: the quoted input and its settings
+/// (decision D67).
 ///
 /// ```text
 /// plpgsql_expr "a FROM t FETCH FIRST 1 ROW WITH TIES"
