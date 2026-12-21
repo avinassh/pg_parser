@@ -406,7 +406,7 @@ mod tests {
         };
         let out = scan("'a\\nb'", off).unwrap();
         // PostgreSQL 19's scanner has no `standard_conforming_strings`; a
-        // PG 19 build ignores the field (decision D?).
+        // PG 19 build ignores the field (decision D70).
         if cfg!(feature = "pg18") {
             assert_eq!(out.str_value(&out.tokens()[0]), Some("a\nb"));
             assert_eq!(out.notices().len(), 1);

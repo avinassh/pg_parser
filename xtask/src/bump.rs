@@ -1,4 +1,4 @@
-//! `bump-pin` and `add-major` (milestone **M7**, decision D?): move a
+//! `bump-pin` and `add-major` (milestone **M7**, decision D71): move a
 //! PostgreSQL major to another release, or add a major, in one command.
 //!
 //! ```text
@@ -22,7 +22,7 @@
 //! command shows everything a release asks for.
 //!
 //! Every major names its sites by the lines of the oldest major in
-//! `pins.tsv` (decision D?), so when that major moves, the other majors'
+//! `pins.tsv` (decision D74), so when that major moves, the other majors'
 //! `gen-errors` and `gen-actions` run again too. Nothing is committed and
 //! nothing outside `pins.tsv`, `vendor/postgres/<feature>/` and the
 //! generators' outputs is written; the checks that need the oracle are
@@ -157,7 +157,7 @@ fn run(root: &Path, new: &Pin, before: &Snapshot, cmd: &str) -> super::CmdResult
     }
 
     // Every major names its error sites by the oldest major's lines
-    // (decision D?): when the oldest moves, the others' site tables and
+    // (decision D74): when the oldest moves, the others' site tables and
     // the actions that name their sites follow.
     let mut followers = Vec::new();
     if crate::gen_errors::oldest_major(root)? == new.feature {
@@ -518,7 +518,7 @@ fn report(before: &Snapshot, after: &Snapshot, ports: &[crate::gen_actions::Hand
 
 /// The error sites whose constant changed, that appeared and that went
 /// away. A site is the same call in both when [`crate::gen_errors`]'s key
-/// is, and it is the n-th call with that key in both (decision D?).
+/// is, and it is the n-th call with that key in both (decision D74).
 fn sites_report(
     before: &Result<Vec<crate::gen_errors::SiteConstant>, String>,
     after: &Result<Vec<crate::gen_errors::SiteConstant>, String>,

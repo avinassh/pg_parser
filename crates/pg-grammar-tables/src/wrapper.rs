@@ -3,7 +3,7 @@
 /// `impl Grammar for $t` over the modules `tables` and `symbols` that the
 /// invoking version module declares (`src/pg18.rs`, `src/pg19.rs`): one
 /// body for every major, so a new major's module holds declarations only
-/// (decision D?).
+/// (decision D68).
 macro_rules! grammar_impl {
     ($t:ident) => {
         // Conversions use `From` (or none, where the table already has the

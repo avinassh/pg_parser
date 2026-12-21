@@ -796,7 +796,7 @@ fn golden_items(items: &mut Vec<Item>) -> Result<(), String> {
 /// golden files but without expected lines, and `#` comments. Every major
 /// reads the file; a line that sets what this major's scanner does not
 /// have (in PostgreSQL 19, `standard_conforming_strings=off` or
-/// `escape_string_warning`) is left out, and counted (decision D?).
+/// `escape_string_warning`) is left out, and counted (decision D70).
 fn input_items(items: &mut Vec<Item>) -> Result<(), String> {
     let path = paths::workspace_root()?.join("crates/pg-difftest/inputs/recognizer.txt");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;

@@ -25,4 +25,4 @@ once for every major: `gram_y::L19041` here is `insertSelectOptions`'s
 19 reports. The same call means the same file, kind, level, context and
 message, the n-th such call with the n-th. A call PostgreSQL 18 does not
 have is named by its own line and its major, `gram_y::L19897_PG19`
-(`xtask/src/gen_errors/sites.rs`, `names`; decision D?).
+(`xtask/src/gen_errors/sites.rs`, `names`; decision D74).

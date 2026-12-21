@@ -8,7 +8,7 @@ publish.workspace = true
 
 [features]
 default = ["pg18"]
-# One major per build (decisions D4 and D?); the dev-dependencies follow it.
+# One major per build (decisions D4 and D68); the dev-dependencies follow it.
 pg18 = ["pg-grammar-tables/pg18", "pg-lexer/pg18", "pg-ast/pg18", "pg-oracle/pg18", "pg-node-text/pg18"]
 pg19 = ["pg-grammar-tables/pg19", "pg-lexer/pg19", "pg-ast/pg19", "pg-oracle/pg19", "pg-node-text/pg19"]
 # Per-rule and per-keyword-pair counters for the coverage gate

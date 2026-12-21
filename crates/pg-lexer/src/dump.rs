@@ -305,7 +305,7 @@ pub fn read_golden(text: &str) -> Result<Vec<GoldenCase>, String> {
 /// These are the only settings the scanner reads (scan.l L1265-L1267).
 /// PostgreSQL 19's reads only `backslash_quote`, refuses to turn
 /// `standard_conforming_strings` off and has no `escape_string_warning`,
-/// so in a PG 19 build those are errors here (decision D?).
+/// so in a PG 19 build those are errors here (decision D70).
 pub fn read_input(s: &str) -> Result<(String, LexConfig), String> {
     let line = read_input_line(s)?;
     match line.lacks {
@@ -317,7 +317,7 @@ pub fn read_input(s: &str) -> Result<(String, LexConfig), String> {
 /// [`read_input`], except that a well-formed line which sets what this
 /// build's PostgreSQL major does not have gives `Ok(None)`, not an error.
 /// Lists of inputs without expected results, which every major reads,
-/// leave such a line out (decision D?); a golden file, whose expected
+/// leave such a line out (decision D70); a golden file, whose expected
 /// lines come from one major's oracle, has none.
 pub fn read_input_in_major(s: &str) -> Result<Option<(String, LexConfig)>, String> {
     let line = read_input_line(s)?;
@@ -572,7 +572,7 @@ mod tests {
 
     /// PostgreSQL 19's scanner has one setting, `backslash_quote`; an
     /// `INPUT` line that turns `standard_conforming_strings` off or names
-    /// `escape_string_warning` describes no PG 19 session (decision D?).
+    /// `escape_string_warning` describes no PG 19 session (decision D70).
     #[test]
     #[cfg(not(feature = "pg18"))]
     fn read_input_settings() {

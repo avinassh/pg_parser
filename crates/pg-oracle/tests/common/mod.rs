@@ -1,6 +1,6 @@
 //! The lines on which PostgreSQL raises the messages these tests see. elog.c
 //! reports the file and line of the call, and lines move from one major to
-//! the next, so each is a constant per major (decision D?). A constant is
+//! the next, so each is a constant per major (decision D74). A constant is
 //! named as the site table names the call (`pg_lexer::site`): by its line in
 //! the oldest major, PostgreSQL 18; its value is the line in the build's
 //! major, as that major's oracle reports it.

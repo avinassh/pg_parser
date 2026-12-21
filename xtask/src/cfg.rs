@@ -1,5 +1,5 @@
 //! The `#[cfg(...)]` attributes that hand-written code uses where two
-//! PostgreSQL majors differ (decision D?), as the generators that read
+//! PostgreSQL majors differ (decision D72), as the generators that read
 //! that code by its text meet them: a runtime helper, or one of its
 //! parameters, that exists for one major only.
 //!

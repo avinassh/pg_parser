@@ -108,7 +108,7 @@ pub enum BackslashQuote {
 /// refuses `standard_conforming_strings = off` and has no
 /// `escape_string_warning`. With the `pg19` feature the oracle aborts on a
 /// call that turns either off, since no PostgreSQL 19 session has those
-/// settings (decision D?).
+/// settings (decision D70).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gucs {
     pub standard_conforming_strings: bool,

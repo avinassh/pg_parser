@@ -5,7 +5,7 @@
 //! cargo run -p pg-difftest --features oracle -- golden [--write] [<file>...]
 //! ```
 //!
-//! Without files it takes all of the build's major (decision D?): the
+//! Without files it takes all of the build's major (decision D69): the
 //! three token-stream files in `crates/pg-lexer/tests/golden/<major>/` and
 //! `crates/pg-parser/tests/golden/<major>/parse.txt`, where `<major>` is
 //! `pg18` or `pg19`. A file of another major is checked against this

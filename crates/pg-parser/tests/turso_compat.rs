@@ -30,7 +30,7 @@
 //!   giving a field a value other than its default: the test.
 //!
 //! turso's code is written against PostgreSQL 18's tree, so this test is
-//! PostgreSQL 18's: a `pg19` build leaves it out (decision D?). PostgreSQL
+//! PostgreSQL 18's: a `pg19` build leaves it out (decision D75). PostgreSQL
 //! 19's tree has no `ClusterStmt` (`CLUSTER` gives a `RepackStmt`), so
 //! turso's code would not compile against it; moving turso to a later
 //! major is a port of its own, and this test moves with it.

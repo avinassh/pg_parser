@@ -15,5 +15,5 @@ PostgreSQL 19's C differs (`makeJsonIsPredicate`'s `exprBaseType`,
 `makeFuncCall`'s `ignore_nulls`, `exprLocation`'s `IndexElem`, and
 `preprocess_pub_all_objtype_list`, which only PostgreSQL 19 has), the
 difference sits behind the `pg18` feature in `crates/pg-parser/src/runtime/`
-(decision D?), and the translator reads each helper's signature as the
+(decision D68), and the translator reads each helper's signature as the
 `pg19` build has it.

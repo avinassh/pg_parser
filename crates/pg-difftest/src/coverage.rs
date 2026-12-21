@@ -78,7 +78,7 @@ use crate::sentences::Set;
 mod sites;
 
 /// The checked-in record of the build's major, relative to the workspace
-/// root (decision D?).
+/// root (decision D69).
 #[cfg(feature = "pg18")]
 const PATH: &str = "crates/pg-difftest/baselines/pg18-coverage.txt";
 #[cfg(all(feature = "pg19", not(feature = "pg18")))]
@@ -742,7 +742,7 @@ mod tests {
         hit[Site::all().position(|site| site == scan_l::L1236).unwrap()] = false;
         // The record names a site by its file and its line in the build's
         // major, which a constant's name gives in PostgreSQL 18 only
-        // (decision D?): in 19, scan_l::L742 is on line 717.
+        // (decision D74): in 19, scan_l::L742 is on line 717.
         let (unterminated, not_a_site) = (scan_l::L742.to_string(), {
             let line = scan_l::L742.line() + 1;
             assert_eq!(Site::find("scan.l", line), None);

@@ -52,7 +52,7 @@ use crate::paths;
 
 /// The file of the build's major, from the workspace root: each major's
 /// differences have their own evidence, and an entry is stale when its
-/// major's run no longer needs it (decision D?).
+/// major's run no longer needs it (decision D69).
 #[cfg(feature = "pg18")]
 pub const PATH: &str = "crates/pg-difftest/known-differences/pg18.tsv";
 #[cfg(all(feature = "pg19", not(feature = "pg18")))]

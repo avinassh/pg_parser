@@ -16,9 +16,9 @@ publish = false
 cargo-fuzz = true
 
 # The PostgreSQL major the targets build, as in the workspace (decisions
-# D4 and D?a): PostgreSQL 18 by default, or 19 with
+# D4 and D68): PostgreSQL 18 by default, or 19 with
 #   cargo +nightly fuzz run parse --no-default-features --features pg19
-# CI fuzzes the default only (decision D?h). For `diff` under pg19, the
+# CI fuzzes the default only (decision D75). For `diff` under pg19, the
 # worker is `pg-difftest` built with `--no-default-features --features
 # pg19,oracle`.
 [features]
