@@ -69,7 +69,10 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
                 previous = start;
             }
             for notice in &out.notices {
-                assert!(notice.position.is_none_or(|p| p as usize <= len), "{notice:?}");
+                assert!(
+                    notice.position.is_none_or(|p| p as usize <= len),
+                    "{notice:?}"
+                );
                 let _ = notice.cursor(&text);
             }
             let _ = out.max_depth();
@@ -86,10 +89,16 @@ libfuzzer_sys::fuzz_target!(|data: &[u8]| {
         }
         Err(failure) => {
             let error = &failure.error;
-            assert!(error.position.is_none_or(|p| p as usize <= len), "{error:?}");
+            assert!(
+                error.position.is_none_or(|p| p as usize <= len),
+                "{error:?}"
+            );
             let _ = error.cursor(&text);
             for notice in &failure.notices {
-                assert!(notice.position.is_none_or(|p| p as usize <= len), "{notice:?}");
+                assert!(
+                    notice.position.is_none_or(|p| p as usize <= len),
+                    "{notice:?}"
+                );
             }
         }
     }
