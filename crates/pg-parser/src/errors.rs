@@ -149,9 +149,11 @@ pub fn list_too_long(e: ListTooLong) -> Box<PgError> {
 /// a cursor ([`evaluate_message`], decision D?). Of gram.y's texts, only
 /// "improper qualified name (too many dotted names): %s" can be that long:
 /// `NameListToString` of a name of 2^24 parts, from an input of about
-/// 1 GiB. The oracle gives both errors for it (`tests/limits.rs`); that it
-/// builds the text at 2^30 - 3 bytes would take the oracle about 10 GiB
-/// to show, and is shown for scan.l's and scansup.c's texts instead.
+/// 1 GiB. The oracle gives both errors for it (`tests/limits.rs`). That
+/// PostgreSQL builds this text at 2^30 - 3 bytes is UNVERIFIED: the oracle
+/// would need about 10 GiB to show it (an estimate), and it is shown for
+/// scan.l's and scansup.c's texts instead, which elog.c builds the same
+/// way.
 pub fn action_error(
     site: Site,
     source: &str,
