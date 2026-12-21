@@ -5,7 +5,9 @@
 
 #![cfg(feature = "oracle")]
 
-use pg_oracle::{Gucs, Message, ParseVerdict, RawParseMode, parse, recognize};
+use pg_oracle::{
+    Gucs, Message, MessageBytes, ParseVerdict, RawParseMode, parse, parse_error_bytes, recognize,
+};
 
 fn parse_default(sql: &str) -> ParseVerdict {
     parse(sql, RawParseMode::Default, Gucs::default())
@@ -136,5 +138,48 @@ fn an_error_position_inside_a_multibyte_character_raises_22021() {
             },
             notices: vec![],
         }
+    );
+}
+
+#[test]
+fn an_at_or_near_text_can_end_inside_a_character() {
+    // After the first half of a surrogate pair, `<xeu>.` matches one byte
+    // (scan.l L690-L696), and scanner_yyerror quotes the input from the
+    // error's location to the end of that match (L1222-L1240). Before a
+    // character of two, three or four bytes, that is its lead byte alone,
+    // so the message is not UTF-8. `Message` decodes the byte as U+FFFD,
+    // as `String::from_utf8_lossy` does, and so does `pg_lexer::PgError`.
+    for (c, lead) in [("é", 0xc3), ("€", 0xe2), ("😀", 0xf0)] {
+        let sql = format!(r"SELECT E'\ud83d{c}'");
+        let mut message = b"invalid Unicode surrogate pair at or near \"".to_vec();
+        message.extend([lead, b'"']);
+        assert_eq!(
+            parse_error_bytes(&sql, RawParseMode::Default, Gucs::default()),
+            Some(MessageBytes {
+                message,
+                detail: None,
+                hint: None
+            }),
+            "{sql}"
+        );
+        assert_eq!(
+            parse_default(&sql),
+            ParseVerdict::Reject {
+                error: Message {
+                    severity: "ERROR",
+                    sqlstate: "42601".into(),
+                    message: "invalid Unicode surrogate pair at or near \"\u{fffd}\"".into(),
+                    detail: None,
+                    hint: None,
+                    cursor: 16,
+                },
+                notices: vec![],
+            },
+            "{sql}"
+        );
+    }
+    assert_eq!(
+        parse_error_bytes("SELECT 1", RawParseMode::Default, Gucs::default()),
+        None
     );
 }

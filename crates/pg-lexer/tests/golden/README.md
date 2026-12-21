@@ -6,7 +6,7 @@ the canonical dump format documented in `src/dump.rs` (`pg_lexer::dump`).
 | File | Entry point | Rust stage | Cases |
 |---|---|---|---|
 | `core_yylex_cases.txt` | `core_yylex` (scan.l) | `Lexer` (`DumpLevel::Core`) | 5 |
-| `base_yylex_core_cases.txt` | `base_yylex` (parser.c), inputs that exercise scan.l rules | `Filter` (`DumpLevel::Filtered`) | 70 |
+| `base_yylex_core_cases.txt` | `base_yylex` (parser.c), inputs that exercise scan.l rules | `Filter` (`DumpLevel::Filtered`) | 74 |
 | `base_yylex_filter_cases.txt` | `base_yylex`, inputs that exercise the lookahead filter and UESCAPE | `Filter` | 32 |
 
 `tests/golden.rs` runs them against `Lexer` and `Filter`, as part of
@@ -74,6 +74,14 @@ confirmed (`crates/pg-oracle/tests/lex.rs`). The one in
 lookahead: after `U&"<64 a>"` the filter lexes the next identifier, which
 raises its truncation NOTICE, before it truncates the `U&` identifier and
 raises that one.
+
+The last four cases of `base_yylex_core_cases.txt` were added on
+2026-12-21, written by the oracle. In each, `<xeu>.` matches the lead
+byte of the character after `\ud83d`, and PostgreSQL's message quotes
+that byte alone, which is not UTF-8. `pg-oracle` decodes it as U+FFFD
+(`String::from_utf8_lossy`), as `PgError` does, so the expected line
+holds `�` where PostgreSQL's bytes hold `0xc3`, `0xe2` or `0xf0`;
+`crates/pg-oracle/tests/messages.rs` shows those bytes.
 
 ## Rules for changing these files
 

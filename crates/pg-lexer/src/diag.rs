@@ -66,11 +66,12 @@ pub enum Severity {
 pub struct PgError {
     pub sqlstate: SqlState,
     /// Primary message, byte-identical to PostgreSQL's English text
-    /// (translation via `_()` is out of scope).
-    ///
-    /// TODO(M4): "at or near" text is raw scanner bytes and can, in rare
-    /// cases, end inside a multibyte character (e.g. `<xeu>.` matches one
-    /// byte). Decide how to represent that (lossy vs bytes) and document it.
+    /// (translation via `_()` is out of scope), except where PostgreSQL's
+    /// is not UTF-8. One message can be: an "at or near" text that ends
+    /// inside a character ([`scanner_yyerror`]), where PostgreSQL quotes a
+    /// lone lead byte and this holds U+FFFD in its place, as
+    /// `String::from_utf8_lossy` decodes it. Every other text, `detail`,
+    /// `hint` and the notices' included, is UTF-8 at PostgreSQL too.
     pub message: String,
     pub detail: Option<String>,
     pub hint: Option<String>,
@@ -227,10 +228,17 @@ impl Notice {
 /// `e'\ud83dx'` reports just `"x"`. Each call site in the port must pass the
 /// end of the sub-match flex would have been processing.
 ///
+/// The text is the input's bytes, and one match can end inside a
+/// character: after the first half of a surrogate pair, `<xeu>.`
+/// (L690-L696) matches a single byte, so `E'\ud83dé'` quotes the lead byte
+/// of `é` alone. PostgreSQL's message is then not UTF-8, and this one holds
+/// U+FFFD for that byte, as `String::from_utf8_lossy` decodes it.
+/// `pg_oracle::parse_error_bytes` shows PostgreSQL's bytes
+/// (`crates/pg-oracle/tests/messages.rs`).
+///
 /// The position goes through [`errposition`], as `lexer_errposition()` does,
 /// so a location inside a multibyte character yields that function's error
-/// instead. Text that is not valid UTF-8 (possible only if `match_end` splits
-/// a character) is replaced lossily for now; TODO(M4) on [`PgError::message`].
+/// instead.
 pub fn scanner_yyerror(source: &str, message: &str, location: u32, match_end: u32) -> PgError {
     let bytes = source.as_bytes();
     let start = usize::try_from(location).map_or(bytes.len(), |l| l.min(bytes.len()));

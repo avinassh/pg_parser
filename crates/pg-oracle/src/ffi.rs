@@ -2,10 +2,11 @@
 //! struct here is `#[repr(C)]` with the same fields in the same order.
 //!
 //! This is the only module in the workspace, besides `alloc-count`, that may
-//! use `unsafe`. Its safe wrappers ([`init`], [`parse`], [`lex`],
-//! [`recognize`], [`bench`](fn@bench), [`pin`], [`max_stack_depth`]) copy
-//! everything the C side returns into owned Rust values and free the C
-//! memory before returning, so no raw pointer escapes this module.
+//! use `unsafe`. Its safe wrappers ([`init`], [`parse`],
+//! [`parse_error_bytes`], [`lex`], [`recognize`], [`bench`](fn@bench),
+//! [`pin`], [`max_stack_depth`]) copy everything the C side returns into
+//! owned Rust values and free the C memory before returning, so no raw
+//! pointer escapes this module.
 //!
 //! Every function here must run on the oracle thread (`crate::with_oracle`):
 //! the C side aborts the process when called from any other thread.
@@ -13,7 +14,7 @@
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::ptr;
 
-use crate::{Gucs, Message, Token, TokenValue};
+use crate::{Gucs, Message, MessageBytes, Token, TokenValue};
 
 #[repr(C)]
 struct PgoGucs {
@@ -138,30 +139,43 @@ unsafe fn opt_bytes(p: *const c_char) -> Option<Vec<u8>> {
 }
 
 /// Error texts are UTF-8 because the database encoding is UTF-8, except
-/// that a message can quote input bytes that are not; those are replaced.
+/// that an "at or near" text can end inside a character and quote a lone
+/// lead byte (`tests/messages.rs`). `String::from_utf8_lossy` replaces such
+/// bytes with U+FFFD, as `pg_lexer::PgError` does.
 fn text(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
 }
 
 /// # Safety
 /// `m` was filled by the C side and not yet freed.
-unsafe fn message(m: &PgoMessage) -> Message {
-    // SAFETY (all four reads): the C side wrote NUL-terminated strings or
+unsafe fn message_bytes(m: &PgoMessage) -> MessageBytes {
+    // SAFETY (all three reads): the C side wrote NUL-terminated strings or
     // NULL into these fields (oracle.c, pgo_copy_message), and they live
     // until the caller frees the result.
+    MessageBytes {
+        message: unsafe { opt_bytes(m.message) }.unwrap_or_default(),
+        detail: unsafe { opt_bytes(m.detail) },
+        hint: unsafe { opt_bytes(m.hint) },
+    }
+}
+
+/// # Safety
+/// `m` was filled by the C side and not yet freed.
+unsafe fn message(m: &PgoMessage) -> Message {
+    // SAFETY: the C side NUL-terminates `sqlstate` inside `*m`
+    // (oracle.c, pgo_copy_message).
     let sqlstate = unsafe { opt_bytes(m.sqlstate.as_ptr()) }.unwrap_or_default();
-    let msg = unsafe { opt_bytes(m.message) }.unwrap_or_default();
-    let detail = unsafe { opt_bytes(m.detail) };
-    let hint = unsafe { opt_bytes(m.hint) };
+    // SAFETY: the caller's guarantee.
+    let texts = unsafe { message_bytes(m) };
     // SAFETY: a string constant from pgo_severity, or NULL in a message the
     // C side never filled.
     let severity = unsafe { opt_bytes(m.severity) }.unwrap_or_default();
     Message {
         severity: severity_name(&severity),
         sqlstate: text(sqlstate),
-        message: text(msg),
-        detail: detail.map(text),
-        hint: hint.map(text),
+        message: text(texts.message),
+        detail: texts.detail.map(text),
+        hint: texts.hint.map(text),
         cursor: m.cursor,
     }
 }
@@ -208,7 +222,9 @@ pub(crate) struct Parsed {
     pub stmts: Vec<(i32, i32)>,
 }
 
-pub(crate) fn parse(sql: &str, mode: i32, gucs: Gucs) -> Parsed {
+/// Runs `pgo_parse` and gives its result to `read`, then frees it: the
+/// result's pointers are valid until `read` returns.
+fn with_parse<R>(sql: &str, mode: i32, gucs: Gucs, read: impl FnOnce(&PgoParseResult) -> R) -> R {
     let sql = c_sql(sql);
     let gucs = c_gucs(gucs);
     let mut res = std::mem::MaybeUninit::<PgoParseResult>::zeroed();
@@ -217,10 +233,31 @@ pub(crate) fn parse(sql: &str, mode: i32, gucs: Gucs) -> Parsed {
     unsafe { pgo_parse(sql.as_ptr(), mode, &gucs, res.as_mut_ptr()) };
     // SAFETY: initialized by pgo_parse.
     let mut res = unsafe { res.assume_init() };
+    let value = read(&res);
+    // SAFETY: `res` came from pgo_parse and is freed once.
+    unsafe { pgo_free_parse(&mut res) };
+    value
+}
+
+/// The texts of `raw_parser`'s error, as PostgreSQL's bytes.
+pub(crate) fn parse_error_bytes(sql: &str, mode: i32, gucs: Gucs) -> Option<MessageBytes> {
+    with_parse(sql, mode, gucs, |res| {
+        // SAFETY: filled by pgo_parse, and freed only after this returns.
+        (res.accepted == 0).then(|| unsafe { message_bytes(&res.error) })
+    })
+}
+
+pub(crate) fn parse(sql: &str, mode: i32, gucs: Gucs) -> Parsed {
+    // SAFETY: filled by pgo_parse, and freed only after this returns.
+    with_parse(sql, mode, gucs, |res| unsafe { parsed(res) })
+}
+
+/// # Safety
+/// `res` was filled by pgo_parse and not yet freed.
+unsafe fn parsed(res: &PgoParseResult) -> Parsed {
     let accepted = res.accepted != 0;
-    // SAFETY: every pointer below was filled by pgo_parse and is freed only
-    // by pgo_free_parse at the end of this function.
-    let parsed = unsafe {
+    // SAFETY: the caller's guarantee covers every pointer below.
+    unsafe {
         Parsed {
             error: (!accepted).then(|| message(&res.error)),
             notices: messages(res.notices, res.n_notices),
@@ -238,10 +275,7 @@ pub(crate) fn parse(sql: &str, mode: i32, gucs: Gucs) -> Parsed {
                     .collect()
             },
         }
-    };
-    // SAFETY: `res` came from pgo_parse and is freed once.
-    unsafe { pgo_free_parse(&mut res) };
-    parsed
+    }
 }
 
 /// [`lex`]'s result.
@@ -255,7 +289,7 @@ pub(crate) fn lex(sql: &str, filtered: bool, gucs: Gucs) -> Lexed {
     let sql = c_sql(sql);
     let gucs = c_gucs(gucs);
     let mut res = std::mem::MaybeUninit::<PgoLexResult>::zeroed();
-    // SAFETY: as in `parse`; pgo_lex initializes `*res` first.
+    // SAFETY: as in `with_parse`; pgo_lex initializes `*res` first.
     unsafe { pgo_lex(sql.as_ptr(), filtered.into(), &gucs, res.as_mut_ptr()) };
     // SAFETY: initialized by pgo_lex.
     let mut res = unsafe { res.assume_init() };

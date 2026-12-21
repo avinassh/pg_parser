@@ -356,7 +356,9 @@ impl Lexer<'_> {
                 lit.add_utf8(s, surrogate_pair_to_codepoint(c, c2), sink.buf);
                 Ok(end2)
             }
-            // <xeu>. | <xeu>\n | <xeu><<EOF>>: one byte, or the end.
+            // <xeu>. | <xeu>\n | <xeu><<EOF>>: one byte, or the end. The
+            // byte can be a character's lead byte, quoted alone: the one
+            // message that is not UTF-8 at PostgreSQL (scanner_yyerror).
             None => {
                 let match_end = (p + 1).min(s.len());
                 Err(self.yyerror("invalid Unicode surrogate pair", p, match_end))
