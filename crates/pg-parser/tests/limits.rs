@@ -45,9 +45,9 @@
 //! ## Running them
 //!
 //! The statements take 134 MB to 1 GiB, and a test takes this parser 2.8
-//! to 7.3 GiB and the oracle 2.1 to 7.3 GiB, so the tests are ignored. Run
-//! them by hand, in a release build (add `--no-default-features
-//! --features pg19` for PostgreSQL 19):
+//! to 7.3 GiB and the oracle 2.1 to 7.3 GiB, so the tests are ignored and
+//! run by hand (decision D?), in a release build (add
+//! `--no-default-features --features pg19` for PostgreSQL 19):
 //!
 //! ```text
 //! cargo test --release -p pg-parser --test limits -- --ignored --test-threads 1
