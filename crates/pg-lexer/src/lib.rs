@@ -28,7 +28,7 @@
 //! | [`Filter`] (`base_yylex`): `_LA` rewrites, `UESCAPE`, mode tokens | M2 | done; golden files, `pg-difftest lexcheck` |
 //! | [`keywords`]: `ScanKeywordLookup` over the table `gen-keywords` generates (PostgreSQL's perfect hash) | M2 | done; tested against kwlist.h and kwlist_d.h |
 //! | Helpers: character classes, identifier folding and truncation, `pg_strtoint32_safe`, `str_udeescape` | M2 | done, unit-tested |
-//! | Golden-file format, with NOTICEs and settings: `dump::{dump, write_token, write_error, write_notice, write_message, token_name, write_quoted, read_quoted, read_golden, read_input, write_input}` | M2 | done, tested against the golden files |
+//! | Golden-file format, with NOTICEs and settings: `dump::{dump, write_token, write_error, write_notice, write_message, token_name, write_quoted, read_quoted, read_golden, read_input, read_input_in_major, write_input}` | M2 | done, tested against the golden files |
 //! | [`LexConfig`] defaults | M2 | done |
 //! | [`scan()`], [`Scan`], [`ScanFailure`], [`Token::keyword`], [`Token::keyword_category`]: a whole input's tokens with their text and keyword category, for turso's `scan` sites (libpg_query's `pg_query_scan`) | M6 | done, unit-tested; pg-parser's `tests/turso_scan.rs` ports turso's ten sites and, with the `oracle` feature, compares each scan with `core_yylex` |
 //! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25) | M2 | done, unit-tested |

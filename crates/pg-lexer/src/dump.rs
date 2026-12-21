@@ -307,9 +307,36 @@ pub fn read_golden(text: &str) -> Result<Vec<GoldenCase>, String> {
 /// `standard_conforming_strings` off and has no `escape_string_warning`,
 /// so in a PG 19 build those are errors here (decision D?).
 pub fn read_input(s: &str) -> Result<(String, LexConfig), String> {
+    let line = read_input_line(s)?;
+    match line.lacks {
+        Some(why) => Err(why),
+        None => Ok((line.input, line.config)),
+    }
+}
+
+/// [`read_input`], except that a well-formed line which sets what this
+/// build's PostgreSQL major does not have gives `Ok(None)`, not an error.
+/// Lists of inputs without expected results, which every major reads,
+/// leave such a line out (decision D?); a golden file, whose expected
+/// lines come from one major's oracle, has none.
+pub fn read_input_in_major(s: &str) -> Result<Option<(String, LexConfig)>, String> {
+    let line = read_input_line(s)?;
+    Ok(line.lacks.is_none().then_some((line.input, line.config)))
+}
+
+/// An `INPUT` line as [`read_input_line`] reads it.
+struct InputLine {
+    input: String,
+    config: LexConfig,
+    /// Why this build's major cannot run it, if it cannot.
+    lacks: Option<String>,
+}
+
+fn read_input_line(s: &str) -> Result<InputLine, String> {
     let (input, mut rest) = read_quoted(s)?;
     let input = String::from_utf8(input).map_err(|e| format!("input is not UTF-8: {e}"))?;
     let mut config = LexConfig::default();
+    let mut lacks = None;
     let mut seen: Vec<&str> = Vec::new();
     while !rest.is_empty() {
         let item = rest
@@ -336,12 +363,18 @@ pub fn read_input(s: &str) -> Result<(String, LexConfig), String> {
                 // PostgreSQL 19's check_standard_conforming_strings
                 // (variable.c) refuses `off`.
                 if !config.standard_conforming_strings && cfg!(not(feature = "pg18")) {
-                    return Err("standard_conforming_strings cannot be off in PostgreSQL 19".into());
+                    lacks.get_or_insert_with(|| {
+                        "standard_conforming_strings cannot be off in PostgreSQL 19".to_owned()
+                    });
                 }
             }
-            // PostgreSQL 19 has no such setting.
-            "escape_string_warning" if cfg!(feature = "pg18") => {
-                config.escape_string_warning = on_off()?
+            "escape_string_warning" => {
+                config.escape_string_warning = on_off()?;
+                if cfg!(not(feature = "pg18")) {
+                    lacks.get_or_insert_with(|| {
+                        "PostgreSQL 19 has no escape_string_warning".to_owned()
+                    });
+                }
             }
             "backslash_quote" => {
                 config.backslash_quote = match value {
@@ -354,7 +387,11 @@ pub fn read_input(s: &str) -> Result<(String, LexConfig), String> {
             _ => return Err(format!("unknown setting {name:?}")),
         }
     }
-    Ok((input, config))
+    Ok(InputLine {
+        input,
+        config,
+        lacks,
+    })
 }
 
 /// Append what [`read_input`] reads: the quoted input, then each setting
@@ -510,6 +547,10 @@ mod tests {
                 let mut line = String::new();
                 write_input(&mut line, "'a\\'\n", config);
                 assert_eq!(read_input(&line), Ok(("'a\\'\n".to_owned(), config)));
+                assert_eq!(
+                    read_input_in_major(&line),
+                    Ok(Some(("'a\\'\n".to_owned(), config)))
+                );
             }
         }
         let mut line = String::new();
@@ -556,13 +597,25 @@ mod tests {
             write_input(&mut line, "'a\\'\n", config);
             assert_eq!(read_input(&line), Ok(("'a\\'\n".to_owned(), config)));
         }
-        for bad in [
+        // Settings PostgreSQL 19 does not have: an error for a golden
+        // file, a line to leave out for a list of inputs.
+        for lacking in [
             r#""" standard_conforming_strings=off"#,
             r#""" escape_string_warning=off"#,
             r#""" escape_string_warning=on"#,
+            r#""" backslash_quote=on standard_conforming_strings=off"#,
+        ] {
+            assert!(read_input(lacking).is_err(), "{lacking}");
+            assert_eq!(read_input_in_major(lacking), Ok(None), "{lacking}");
+        }
+        for bad in [
             r#""" backslash_quote=yes"#,
+            r#""" escape_string_warning=yes"#,
+            r#""" standard_conforming_strings=off x"#,
+            r#""" standard_conforming_strings=off standard_conforming_strings=off"#,
         ] {
             assert!(read_input(bad).is_err(), "{bad}");
+            assert!(read_input_in_major(bad).is_err(), "{bad}");
         }
     }
 
