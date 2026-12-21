@@ -134,8 +134,9 @@ jobs:
     # is cached per major, pin and build script; a cold build takes about
     # two minutes. Tests that compare with the build tree (pg-lexer's
     # keyword hash, pg-ast's enums) skip without it elsewhere; here they
-    # fail. A row's `oracle` and `coverage` are its major's flags for
-    # those features, and `plain` its flags without them.
+    # fail. A row's `oracle`, `coverage` and `count` are its major's flags
+    # for the features `oracle`, `coverage` and `count-allocations`, and
+    # `plain` its flags without them.
     name: oracle (${{ matrix.major }})
     runs-on: ubuntu-24.04
     strategy:
@@ -146,10 +147,12 @@ jobs:
             plain: ""
             oracle: "--features oracle"
             coverage: "--features coverage"
+            count: "--features count-allocations"
           - major: pg19
             plain: "--no-default-features --features pg19"
             oracle: "--no-default-features --features pg19,oracle"
             coverage: "--no-default-features --features pg19,coverage"
+            count: "--no-default-features --features pg19,count-allocations"
     env:
       TURSO_PG_PARSER_REQUIRE_ORACLE: "1"
     steps:
@@ -186,6 +189,9 @@ jobs:
       # Nor does any other job compile pg_parser::coverage, the counters
       # under the coverage feature (decisions D50, D65 and D66).
       - run: cargo clippy -p pg-difftest -p pg-parser --all-targets ${{ matrix.coverage }} -- -D warnings
+      # Nor does any other job compile bench's allocation counts, under
+      # the count-allocations feature (decision D83).
+      - run: cargo clippy -p pg-difftest --all-targets ${{ matrix.count }} -- -D warnings
       # With the oracle's build in the cache, pg-lexer's keyword-hash test
       # compares the generated table with the build's kwlist_d.h instead of
       # skipping (decision D31).
