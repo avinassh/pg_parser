@@ -3,9 +3,9 @@
 //!
 //! This is the only module in the workspace, besides `alloc-count`, that may
 //! use `unsafe`. Its safe wrappers ([`init`], [`parse`], [`lex`],
-//! [`recognize`], [`bench`], [`pin`], [`max_stack_depth`]) copy everything
-//! the C side returns into owned Rust values and free the C memory before
-//! returning, so no raw pointer escapes this module.
+//! [`recognize`], [`bench`](fn@bench), [`pin`], [`max_stack_depth`]) copy
+//! everything the C side returns into owned Rust values and free the C
+//! memory before returning, so no raw pointer escapes this module.
 //!
 //! Every function here must run on the oracle thread (`crate::with_oracle`):
 //! the C side aborts the process when called from any other thread.
