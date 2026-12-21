@@ -134,7 +134,7 @@ pub struct Env<'m> {
     pub helpers: BTreeMap<String, Helper>,
     /// The vendored gram.y, for the lines of error sites.
     pub gram: String,
-    /// The constant of each error site of gram.y, by line (decision D?).
+    /// The constant of each error site of gram.y, by line (decision D74).
     pub gram_sites: HashMap<u32, String>,
 }
 
@@ -324,7 +324,7 @@ fn read_private_structs(gram: &str) -> Result<BTreeMap<String, Vec<PrivField>>, 
 /// whose doc comment starts by naming a C function in backticks
 /// (`` /// `makeColumnRef` (gram.y L18748-L18805). ``), as the build for
 /// `feature` has them: a helper or a parameter behind another major's
-/// `#[cfg]` is left out (decision D?).
+/// `#[cfg]` is left out (decision D72).
 fn read_helpers(root: &Path, feature: &str) -> Result<BTreeMap<String, Helper>, String> {
     let dir = root.join(RUNTIME_DIR);
     let mut files: Vec<_> = std::fs::read_dir(&dir)

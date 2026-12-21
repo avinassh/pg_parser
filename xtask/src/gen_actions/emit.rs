@@ -295,7 +295,7 @@ impl<'a, 'm> Fx<'a, 'm> {
     }
 
     /// The constants of the action's `ereport(` and `parser_yyerror(`
-    /// calls, in order (`L19041`; decision D?): each error names its site.
+    /// calls, in order (`L19041`; decision D74): each error names its site.
     pub fn with_error_sites(mut self, names: Vec<String>) -> Self {
         self.error_sites = names.into();
         self

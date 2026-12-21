@@ -1,6 +1,6 @@
 //! The two macros through which each major's generated `node_enum.rs`
 //! implements [`NodeKind`](crate::NodeKind), shared by every major
-//! (`pg18.rs`, `pg19.rs`; decision D?).
+//! (`pg18.rs`, `pg19.rs`; decision D68).
 
 /// `NodeKind` for the types stored inline in [`Node`]:
 /// `Type => Variant`. Expanded in `node_enum.rs`, where `Node`, `NodeTag`

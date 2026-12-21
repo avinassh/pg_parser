@@ -16,7 +16,7 @@
 //!
 //! One port can serve several majors: it is found by signature and hash,
 //! and serves every major whose manifest has both. Its name and its
-//! `// gram.y L<line>` tags are those of the oldest of them (decision D?).
+//! `// gram.y L<line>` tags are those of the oldest of them (decision D73).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -267,7 +267,7 @@ fn every_action_is_translated_or_ported() {
 /// that none is missing, for the coverage gate (decision D65). A
 /// constant is named by the site's line in the oldest major of
 /// `pins.tsv`, and in a newer major stands for the same call on its own
-/// line (decision D?), so names are read from the generated table.
+/// line (decision D74), so names are read from the generated table.
 #[test]
 fn every_gram_y_error_site_is_named_where_it_is_ported() {
     let gram_path = crate_dir().join(format!(

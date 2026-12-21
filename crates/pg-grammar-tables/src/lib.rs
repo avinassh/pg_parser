@@ -71,7 +71,7 @@ pub mod pg18;
 #[cfg(feature = "pg19")]
 pub mod pg19;
 
-// Exactly one major per build (decisions D4 and D?). Code that is the
+// Exactly one major per build (decisions D4 and D68). Code that is the
 // same for every major names `active` and `Active`, never `pg18`.
 
 /// The major this build targets: its token codes (`active::tok`), its

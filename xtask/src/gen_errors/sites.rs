@@ -474,7 +474,7 @@ impl Site {
 }
 
 /// The name of each site's constant, in the order of `sites` (decision
-/// D?). Code names a site by its constant, so a name must not change from
+/// D74). Code names a site by its constant, so a name must not change from
 /// one major to the next while the call stays: every major names a site
 /// by its line in the oldest major of `pins.tsv` (`oldest` is that
 /// major's sites, or `None` when `sites` are its own). A site is the same

@@ -235,7 +235,7 @@ fn main() {
 }
 
 /// The PostgreSQL major selected by the crate's version feature: exactly
-/// one (decisions D4 and D?).
+/// one (decisions D4 and D68).
 fn active_version() -> &'static str {
     let on: Vec<&'static str> = ["pg18", "pg19"]
         .into_iter()

@@ -4,7 +4,7 @@ Each file holds inputs and the token stream PostgreSQL produced for them, in
 the canonical dump format documented in `src/dump.rs` (`pg_lexer::dump`).
 Each PostgreSQL major has a folder of its own, `pg18/` and `pg19/`, with
 the same three files, and a build reads its own major's (decisions D4 and
-D?):
+D69):
 
 | File | Entry point | Rust stage | Cases in `pg18/` | in `pg19/` |
 |---|---|---|---|---|
@@ -40,7 +40,7 @@ names others after the input. PostgreSQL 18's scanner reads three:
 and `backslash_quote` (`on`, `off` or `safe_encoding`). PostgreSQL 19's
 reads only `backslash_quote`, so in `pg19/` an `INPUT` line that names
 either of the other two is an error (`pg_lexer::dump::read_input`;
-decision D?). An input may
+decision D70). An input may
 contain a NUL, written `\x00`; PostgreSQL and the lexer stop reading there
 (decision D6). The expected line ends with the NOTICEs and WARNINGs the
 run raised, in the order PostgreSQL raised them:

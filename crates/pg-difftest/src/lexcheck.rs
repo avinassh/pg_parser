@@ -36,7 +36,7 @@
 //! `'` also run under each other setting in [`CONFIGS`]; the rest would
 //! give the same result there. PostgreSQL 19's scanner reads only
 //! `backslash_quote`, so a `pg19` build tries its three values and
-//! nothing else (decision D?).
+//! nothing else (decision D70).
 //!
 //! The summary counts inputs, runs (input, level, settings), tokens compared
 //! and differences; `--show` caps how many differences are printed (20).

@@ -92,7 +92,7 @@ fn sites_of_major(root: &Path, feature: &str) -> Result<Vec<sites::Site>, String
     Ok(all)
 }
 
-/// The constant names of a major's sites, `all` (decision D?): each
+/// The constant names of a major's sites, `all` (decision D74): each
 /// site's line in the oldest major of `pins.tsv` ([`sites::names`]).
 fn site_names(root: &Path, feature: &str, all: &[sites::Site]) -> Result<Vec<String>, String> {
     let oldest = oldest_major(root)?;
@@ -132,7 +132,7 @@ pub struct SiteConstant {
 }
 
 /// A major's error sites, in the order of `SITES`, each with its constant
-/// as `gen-errors` would name it now (decision D?).
+/// as `gen-errors` would name it now (decision D74).
 pub fn site_constants(root: &Path, feature: &str) -> Result<Vec<SiteConstant>, String> {
     let all = sites_of_major(root, feature)?;
     let names = site_names(root, feature, &all)?;
@@ -152,7 +152,7 @@ pub fn site_constants(root: &Path, feature: &str) -> Result<Vec<SiteConstant>, S
 }
 
 /// The oldest major of `pins.tsv`, whose lines name every major's sites
-/// (decision D?).
+/// (decision D74).
 pub fn oldest_major(root: &Path) -> Result<String, String> {
     let pins = std::fs::read_to_string(root.join("pins.tsv"))
         .map_err(|e| format!("reading pins.tsv: {e}"))?;

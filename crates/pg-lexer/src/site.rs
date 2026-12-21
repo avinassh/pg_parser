@@ -147,7 +147,7 @@ pub struct SiteInfo {
 /// code names it once: in a pg19 build `gram_y::L19041` is the same call
 /// on another line, whose [`Site::line`] is PostgreSQL 19's. A call that
 /// PostgreSQL 18 does not have is named by its own line and its major,
-/// `gram_y::L19897_PG19` (decision D?).
+/// `gram_y::L19897_PG19` (decision D74).
 #[cfg(feature = "pg18")]
 #[rustfmt::skip]
 #[path = "generated/pg18/sites.rs"]
@@ -182,7 +182,7 @@ mod tests {
         assert_eq!(Site::PORT.info(), None);
         assert_eq!(Site::PORT.to_string(), "port");
         // A constant is named by its line in PostgreSQL 18, and stands for
-        // the same call in PostgreSQL 19, on its own line (decision D?).
+        // the same call in PostgreSQL 19, on its own line (decision D74).
         #[cfg(feature = "pg18")]
         let (base_yyerror, unterminated) = (18694, 742);
         #[cfg(not(feature = "pg18"))]

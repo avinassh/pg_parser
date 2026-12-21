@@ -59,7 +59,7 @@ mod tests {
 
     /// Every pin is well formed and its vendored files are from it. The
     /// tags themselves are not spelled out here, so that `bump-pin` needs
-    /// no test edited (decision D?).
+    /// no test edited (decision D71).
     #[test]
     fn repository_pins_are_well_formed() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();

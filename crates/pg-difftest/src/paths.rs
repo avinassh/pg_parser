@@ -76,7 +76,7 @@ pub fn cargo_flags(features: &[&str]) -> String {
 /// A file of this build's major: `pattern` with `{pg}` replaced by
 /// [`FEATURE`], from the workspace root. Golden files, corpus manifests,
 /// baselines, the coverage list and the known differences all exist once
-/// per major (decision D?).
+/// per major (decision D69).
 pub fn of_major(pattern: &str) -> String {
     pattern.replace("{pg}", FEATURE)
 }

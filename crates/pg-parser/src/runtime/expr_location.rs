@@ -269,7 +269,7 @@ fn step(ast: &Ast, id: NodeId) -> Step {
         NodeTag::ColumnDef => own!(ColumnDef),
         // PostgreSQL 19 gave IndexElem a location (nodeFuncs.c L1740-L1742
         // at REL_19_0); PostgreSQL 18's has none, so it falls to the
-        // default arm (decision D?).
+        // default arm (decision D68).
         #[cfg(not(feature = "pg18"))]
         NodeTag::IndexElem => own!(IndexElem),
         NodeTag::Constraint => own!(Constraint),

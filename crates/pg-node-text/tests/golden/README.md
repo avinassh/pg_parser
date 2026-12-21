@@ -3,7 +3,7 @@
 `node_text.txt` holds SQL inputs and the text that vanilla PostgreSQL
 prints for the list `raw_parser` returns. Each major has its own,
 `pg18/node_text.txt` (69 cases) and `pg19/node_text.txt` (83), and a build
-reads its own major's (decisions D4 and D?). The text is
+reads its own major's (decisions D4 and D69). The text is
 `nodeToStringWithLocations(raw_parser(input))`. That text is what level L2
 compares byte for byte:
 

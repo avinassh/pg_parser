@@ -196,7 +196,7 @@ mod tests {
     #[test]
     fn a_yyerror_site_is_hit_with_the_ereport_it_reports_through() {
         let text = "unterminated quoted string at or near \"'x\"";
-        // The oracle reports the line of the build's major (decision D?).
+        // The oracle reports the line of the build's major (decision D74).
         let reported = message(text, "scan.l", line(scan_l::L1236));
         let got = seen(&error(scan_l::L742, text), &reported);
         assert_eq!(got.hit, [scan_l::L742, scan_l::L1236]);
@@ -232,7 +232,7 @@ mod tests {
     fn sites_are_described_by_context_and_message() {
         #[cfg(feature = "pg18")]
         assert_eq!(key(scan_l::L742), "scan.l L742");
-        // The same call, on its line in PostgreSQL 19 (decision D?).
+        // The same call, on its line in PostgreSQL 19 (decision D74).
         #[cfg(not(feature = "pg18"))]
         assert_eq!(key(scan_l::L742), "scan.l L717");
         assert_eq!(

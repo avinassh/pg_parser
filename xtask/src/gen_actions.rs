@@ -455,7 +455,7 @@ pub fn generate(root: &Path, pin: &Pin, out: &Path) -> Result<Generated, String>
     }
     // A hand port whose action changed under it is stale, not a fallback.
     // A port of another supported major's action is that major's: it sits
-    // behind that major's cfg and is not this one's to judge (decision D?).
+    // behind that major's cfg and is not this one's to judge (decision D72).
     let mut current: BTreeSet<(String, String)> = records
         .iter()
         .map(|r| (r.signature.clone(), r.sha256.clone()))

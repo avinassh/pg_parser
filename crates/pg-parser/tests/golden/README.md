@@ -2,7 +2,7 @@
 
 `parse.txt` holds inputs and PostgreSQL's verdict for each. Each major has
 its own, `pg18/parse.txt` (24 cases) and `pg19/parse.txt` (36), and a build
-reads its own major's (decisions D4 and D?). A verdict is one of:
+reads its own major's (decisions D4 and D69). A verdict is one of:
 
 ```text
 OK stmts=[<stmt_location>:<stmt_len> ...]

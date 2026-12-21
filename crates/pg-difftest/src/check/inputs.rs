@@ -402,7 +402,7 @@ mod tests {
         assert_eq!(mode, Mode::PlpgsqlExpr);
         assert_eq!(sql, "a FROM t FETCH FIRST 1 ROW WITH TIES");
         assert_eq!(gucs, Gucs::default());
-        // A setting every major has (decision D?).
+        // A setting every major has (decision D70).
         let (mode, sql, gucs) =
             mode_line("type_name \"x\\\"y\" backslash_quote=off").expect("settings");
         assert_eq!((mode, sql.as_str()), (Mode::TypeName, "x\"y"));

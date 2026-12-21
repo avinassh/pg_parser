@@ -65,7 +65,7 @@ impl Lexer<'_> {
         start: usize,
         sink: &mut Sink<'_>,
     ) -> PgResult<Token> {
-        // The site is PostgreSQL 18's alone (decision D?).
+        // The site is PostgreSQL 18's alone (decision D74).
         #[cfg(feature = "pg18")]
         if !self.cfg.standard_strings() {
             let mut err = error_at(

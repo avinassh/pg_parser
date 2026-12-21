@@ -21,7 +21,7 @@ pub enum BackslashQuote {
 /// Lexer configuration. `Default` is PostgreSQL's default settings.
 ///
 /// Every major has the same three fields, so that code and wire formats
-/// that carry settings stay one shape (decision D?). PostgreSQL 19's
+/// that carry settings stay one shape (decision D70). PostgreSQL 19's
 /// scanner reads only `backslash_quote`: a PG 19 build ignores the other
 /// two, as PG 19 does, and the readers of settings written as text (golden
 /// `INPUT` lines and the like) refuse values PG 19 cannot have.
