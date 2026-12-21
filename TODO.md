@@ -811,6 +811,33 @@ The port is the branch `pg-parser-experiment` of
 - **Done when:** `add-major --pg 19 REL_19_0`, run in a clone as for
   decision D71, lists the changes from 18.7's automaton to 19.0's.
 
+## Ideas that rank lower
+
+The survey found evidence for these too, but ranks them below items
+23-34. Give one a number when it becomes worth doing.
+
+- **Many threads that parse at once**, as Vitess's `TestParallelValid`
+  does: the parser crates share mutable state only in
+  `pg-parser/src/coverage.rs`, the counters of `pg-difftest coverage`.
+- **Mutants of gram.y's precedence declarations**, each of which must
+  change the result of some input: this measures whether the sentence
+  sets pin each decision of precedence, rather than finding bugs in the
+  parser.
+- **Guiding the `diff` target by differences in outcome**, as NEZHA
+  does: the target already compares every level.
+- **Expressions dense in operators**, as sqlparser-rs's
+  `fuzz_postgres_expr` makes them: a mode of item 6.
+- **`check` under every combination of the scanner settings:**
+  `lexcheck` already does this for tokens.
+- **An audit of PostgreSQL's hand-written `out` functions:** each must
+  write every field of its node, or L2 cannot see a field that it
+  leaves out.
+- **SQL that a language model writes, kept as a pinned corpus**, as
+  Fuzz4All does: item 1's examples from the documentation cover new
+  syntax for less.
+- **OSS-Fuzz:** the `diff` target would need the oracle in OSS-Fuzz's
+  build.
+
 ## Considered and set aside
 
 - **Kani proofs** of small functions, such as the encoding checks and
@@ -823,6 +850,24 @@ The port is the branch `pg-parser-experiment` of
 - **Fuzzing the test-only crates** (`pg-psql-split`, and the reader of
   `pg-node-text`): only the tests use them, and the corpus and the L2
   comparisons exercise them.
+- **Full formal verification of the parser:** the verified parsers in
+  the literature are for other kinds of grammar (SLR, LL(1), ALL(*),
+  PEG) and for far smaller grammars. Item 32 takes the part that is
+  cheap: a check of the tables.
+- **A completeness validator:** the one of Jourdan, Pottier and Leroy
+  needs a grammar with no conflicts, and gram.y resolves many by
+  precedence. It would mostly check Bison again.
+- **Tools that compare grammars:** the tables equal Bison's own output
+  (decision D23).
+- **Measures of error recovery, such as CPCT+:** gram.y has no `error`
+  rules.
+- **Fuzzers that generate from the grammar's rules** (Nautilus,
+  Grammarinator, Gramatron): they ignore `%prec`. Items 6 and 23
+  generate from the automaton, in which precedence is resolved.
+- **Logic oracles for databases** (PQS, NoREC, TLP): they test
+  execution, not parsing.
+- **proptest and insta:** the oracle and the baselines already give the
+  expected results.
 
 ## Other open work
 
