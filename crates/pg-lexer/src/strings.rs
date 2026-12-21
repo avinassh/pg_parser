@@ -8,17 +8,22 @@
 
 use crate::classes::{is_newline, is_non_newline_space, is_space};
 use crate::config::BackslashQuote;
+#[cfg(feature = "pg18")]
+use crate::diag::errcodes::ERRCODE_FEATURE_NOT_SUPPORTED;
 use crate::diag::errcodes::{
-    ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_ESCAPE_SEQUENCE,
-    ERRCODE_NONSTANDARD_USE_OF_ESCAPE_CHARACTER,
+    ERRCODE_INVALID_ESCAPE_SEQUENCE, ERRCODE_NONSTANDARD_USE_OF_ESCAPE_CHARACTER,
 };
-use crate::diag::{Notice, PgResult, Severity, error_at};
+#[cfg(feature = "pg18")]
+use crate::diag::{Notice, Severity};
+use crate::diag::{PgResult, error_at};
 use crate::encoding::{
     is_utf16_surrogate_first, is_utf16_surrogate_second, is_valid_codepoint,
     surrogate_pair_to_codepoint, verify_literal,
 };
 use crate::lexer::{Lexer, Literal};
-use crate::site::{Site, scan_l};
+#[cfg(feature = "pg18")]
+use crate::site::Site;
+use crate::site::scan_l;
 use crate::token::{Sink, Token, TokenValue};
 use pg_grammar_tables::active::tok;
 
@@ -42,7 +47,9 @@ pub(crate) enum Quote {
 /// `yyextra` fields that live while one escape string is lexed.
 struct Escapes {
     /// `warn_on_first_escape`: set by `{xqstart}`, cleared by `{xestart}`
-    /// and by the first escape (scan.l L545-L560).
+    /// and by the first escape (scan.l L545-L560). PostgreSQL 19 has no
+    /// such warning.
+    #[cfg(feature = "pg18")]
     warn_on_first_escape: bool,
     /// `saw_non_ascii`: an escape produced a NUL or high-bit byte, so the
     /// value must be verified when the string ends.
@@ -58,6 +65,8 @@ impl Lexer<'_> {
         start: usize,
         sink: &mut Sink<'_>,
     ) -> PgResult<Token> {
+        // The site is PostgreSQL 18's alone (decision D?).
+        #[cfg(feature = "pg18")]
         if !self.cfg.standard_strings() {
             let mut err = error_at(
                 scan_l::L565,
@@ -114,6 +123,7 @@ impl Lexer<'_> {
         let extended = matches!(quote, Quote::Extended { .. });
         let doubling = !matches!(quote, Quote::Bit | Quote::Hex);
         let mut esc = Escapes {
+            #[cfg(feature = "pg18")]
             warn_on_first_escape: matches!(
                 quote,
                 Quote::Extended {
@@ -378,6 +388,7 @@ impl Lexer<'_> {
     }
 
     /// `check_string_escape_warning` (scan.l L1423-L1448).
+    #[cfg(feature = "pg18")]
     fn check_string_escape_warning(
         &self,
         c: u8,
@@ -402,6 +413,7 @@ impl Lexer<'_> {
     }
 
     /// `check_escape_warning` (scan.l L1450-L1460).
+    #[cfg(feature = "pg18")]
     fn check_escape_warning(&self, start: usize, esc: &mut Escapes, sink: &mut Sink<'_>) {
         self.escape_warning(
             scan_l::L1454,
@@ -413,8 +425,19 @@ impl Lexer<'_> {
         );
     }
 
+    /// PostgreSQL 19's scanner has no `check_string_escape_warning`: a
+    /// `'...'` string never takes escapes, so nothing warns (scan.l at
+    /// REL_19_0).
+    #[cfg(not(feature = "pg18"))]
+    fn check_string_escape_warning(&self, _: u8, _: usize, _: &mut Escapes, _: &mut Sink<'_>) {}
+
+    /// Nor `check_escape_warning`.
+    #[cfg(not(feature = "pg18"))]
+    fn check_escape_warning(&self, _: usize, _: &mut Escapes, _: &mut Sink<'_>) {}
+
     /// The WARNING both functions raise, at most once per string, positioned
     /// at the string start (`lexer_errposition()`).
+    #[cfg(feature = "pg18")]
     fn escape_warning(
         &self,
         site: Site,

@@ -156,6 +156,11 @@ mod tests {
         }
     }
 
+    /// The line the oracle reports for `site`.
+    fn line(site: Site) -> i32 {
+        i32::try_from(site.line()).expect("a line")
+    }
+
     fn message(text: &str, filename: &str, lineno: i32) -> Message {
         Message {
             severity: "ERROR",
@@ -191,7 +196,9 @@ mod tests {
     #[test]
     fn a_yyerror_site_is_hit_with_the_ereport_it_reports_through() {
         let text = "unterminated quoted string at or near \"'x\"";
-        let got = seen(&error(scan_l::L742, text), &message(text, "scan.l", 1236));
+        // The oracle reports the line of the build's major (decision D?).
+        let reported = message(text, "scan.l", line(scan_l::L1236));
+        let got = seen(&error(scan_l::L742, text), &reported);
         assert_eq!(got.hit, [scan_l::L742, scan_l::L1236]);
         assert!(got.wrong.is_empty() && got.differs.is_empty());
     }
@@ -199,10 +206,12 @@ mod tests {
     #[test]
     fn an_equal_message_from_another_site_is_a_wrong_site() {
         let text = "syntax error at or near \"'x\"";
-        let got = seen(&error(gram_y::L19041, text), &message(text, "scan.l", 1236));
+        let reported = message(text, "scan.l", line(scan_l::L1236));
+        let got = seen(&error(gram_y::L19041, text), &reported);
         assert!(got.hit.is_empty());
         assert_eq!(got.wrong.len(), 1, "{:?}", got.wrong);
-        assert!(got.wrong[0].starts_with("WRONG SITE inputs test: ours gram.y L19041"));
+        let ours = format!("WRONG SITE inputs test: ours {}", gram_y::L19041);
+        assert!(got.wrong[0].starts_with(&ours), "{:?}", got.wrong);
     }
 
     #[test]
@@ -212,7 +221,7 @@ mod tests {
             &message(
                 "unterminated quoted string at or near \"'x\"",
                 "scan.l",
-                1236,
+                line(scan_l::L1236),
             ),
         );
         assert!(got.hit.is_empty() && got.wrong.is_empty());
@@ -221,7 +230,11 @@ mod tests {
 
     #[test]
     fn sites_are_described_by_context_and_message() {
+        #[cfg(feature = "pg18")]
         assert_eq!(key(scan_l::L742), "scan.l L742");
+        // The same call, on its line in PostgreSQL 19 (decision D?).
+        #[cfg(not(feature = "pg18"))]
+        assert_eq!(key(scan_l::L742), "scan.l L717");
         assert_eq!(
             describe(scan_l::L742),
             "<xq,xe,xus><<EOF>>: unterminated quoted string"

@@ -734,22 +734,39 @@ mod tests {
 
     #[test]
     fn only_sites_neither_hit_nor_listed_fail() {
-        use pg_lexer::site::scan_l;
+        use pg_lexer::site::{gram_y, scan_l};
         let mut hit = hits(&[scan_l::L742]);
         hit.iter_mut().for_each(|h| *h = !*h);
         // Everything but L742 and L1236 is hit; L742 is listed, so is a
         // site that is not one, and a site that is hit.
         hit[Site::all().position(|site| site == scan_l::L1236).unwrap()] = false;
-        let change = compare_sites(&["scan.l L742", "scan.l L743", "gram.y L19041"], &hit);
+        // The record names a site by its file and its line in the build's
+        // major, which a constant's name gives in PostgreSQL 18 only
+        // (decision D?): in 19, scan_l::L742 is on line 717.
+        let (unterminated, not_a_site) = (scan_l::L742.to_string(), {
+            let line = scan_l::L742.line() + 1;
+            assert_eq!(Site::find("scan.l", line), None);
+            format!("scan.l L{line}")
+        });
+        let change = compare_sites(
+            &[
+                unterminated.as_str(),
+                not_a_site.as_str(),
+                &gram_y::L19041.to_string(),
+            ],
+            &hit,
+        );
         assert_eq!(change.lost, 1, "{}", change.text);
         assert_eq!(
             change.text,
             format!(
-                "HIT NOW gram.y L19041 insertSelectOptions: multiple ORDER BY clauses not allowed\n\
-                 LOST scan.l L1236 scanner_yyerror: %s at or near \"%s\"\n\
-                 GONE scan.l L743: no longer a site\n\
+                "HIT NOW {} insertSelectOptions: multiple ORDER BY clauses not allowed\n\
+                 LOST {} scanner_yyerror: %s at or near \"%s\"\n\
+                 GONE {not_a_site}: no longer a site\n\
                  coverage: against {PATH}: 1 site(s) lost, 2 listed site(s) to drop \
-                 (`coverage --write` drops them)\n"
+                 (`coverage --write` drops them)\n",
+                gram_y::L19041,
+                scan_l::L1236,
             )
         );
     }

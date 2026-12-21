@@ -264,7 +264,10 @@ fn every_action_is_translated_or_ported() {
 /// (`gram_y::L<line>`, generated or hand-written), and each of the
 /// epilogue's by `runtime/`. The constants exist only for lines with such
 /// a call, so the compiler has already checked each name; this checks
-/// that none is missing, for the coverage gate (decision D65).
+/// that none is missing, for the coverage gate (decision D65). A
+/// constant is named by the site's line in the oldest major of
+/// `pins.tsv`, and in a newer major stands for the same call on its own
+/// line (decision D?), so names are read from the generated table.
 #[test]
 fn every_gram_y_error_site_is_named_where_it_is_ported() {
     let gram_path = crate_dir().join(format!(
@@ -280,7 +283,21 @@ fn every_gram_y_error_site_is_named_where_it_is_ported() {
         .nth(1)
         .map(|(i, _)| i + 1)
         .expect("gram.y has two %% lines");
-    let named_in = |dirs: &[&str]| -> BTreeSet<u32> {
+    // The constants of `pg_lexer::site::gram_y`, with their index in SITES.
+    let table_path = crate_dir().join(format!("../pg-lexer/src/generated/{FEATURE}/sites.rs"));
+    let table = std::fs::read_to_string(&table_path)
+        .unwrap_or_else(|e| panic!("reading {}: {e}", table_path.display()));
+    let module = &table[table.find("pub mod gram_y {").expect("a gram_y module")..];
+    let module = &module[..module.find("\n}\n").expect("the module's end")];
+    let constants: BTreeMap<String, usize> = module
+        .lines()
+        .filter_map(|l| {
+            let rest = l.trim().strip_prefix("pub const ")?;
+            let (name, rest) = rest.split_once(": Site = Site::at(")?;
+            Some((name.to_owned(), rest.strip_suffix(");")?.parse().ok()?))
+        })
+        .collect();
+    let named_in = |dirs: &[&str]| -> BTreeSet<String> {
         let mut named = BTreeSet::new();
         for dir in dirs {
             let dir = crate_dir().join(dir);
@@ -291,25 +308,29 @@ fn every_gram_y_error_site_is_named_where_it_is_ported() {
                 }
                 let text = std::fs::read_to_string(&path).expect("source");
                 for (i, _) in text.match_indices("gram_y::L") {
-                    let digits: String = text[i + "gram_y::L".len()..]
+                    let name: String = text[i + "gram_y::".len()..]
                         .chars()
-                        .take_while(char::is_ascii_digit)
+                        .take_while(|&c| c.is_ascii_alphanumeric() || c == '_')
                         .collect();
-                    // Prose such as `gram_y::L<line>` names no site.
-                    if let Ok(line) = digits.parse::<u32>() {
-                        named.insert(line);
+                    // Prose such as `gram_y::L<line>` names no site, and
+                    // code for another major can name one this major does
+                    // not have; the compiler checks the names this build
+                    // uses.
+                    if constants.contains_key(&name) {
+                        named.insert(name);
                     }
                 }
             }
         }
         named
     };
-    let sites = |actions: bool| -> BTreeSet<u32> {
-        pg_lexer::site::SITES
+    let sites = |actions: bool| -> BTreeSet<String> {
+        constants
             .iter()
-            .filter(|info| info.file == "gram.y")
-            .map(|info| info.line)
-            .filter(|&line| (line < rules_end as u32) == actions)
+            .filter(|&(_, &index)| {
+                (pg_lexer::site::SITES[index].line < rules_end as u32) == actions
+            })
+            .map(|(name, _)| name.clone())
             .collect()
     };
     let generated = format!("src/actions/generated/{FEATURE}");
