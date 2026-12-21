@@ -177,11 +177,13 @@ jobs:
       - run: cargo run --release -p pg-difftest --features oracle -- server-check
 
   fuzz:
-    # One minute of the `lex` target under AddressSanitizer, from an empty
-    # corpus: every input gives tokens or one error, never a panic, with
-    # spans in bounds and in order (fuzz/fuzz_targets/lex.rs). That finds
-    # regressions, not deep bugs; long runs are done by hand (AGENT.md,
-    # "Environment"). The diff target joins in M3.
+    # One minute of each target under AddressSanitizer, from an empty
+    # corpus. The lexer and the parser give tokens, a tree or one error on
+    # any input, never a panic, with spans in bounds and in order
+    # (fuzz/fuzz_targets/lex.rs, parse.rs); and the parser agrees with
+    # PostgreSQL at L0-L3 and in the notices (diff.rs, decision D60).
+    # That finds regressions, not deep bugs; long runs are done by hand
+    # (AGENT.md, "Environment").
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -193,3 +195,17 @@ jobs:
       # parse on recycled buffers gives the same tree
       # (fuzz/fuzz_targets/parse.rs).
       - run: cargo +nightly fuzz run parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
+      # The parser against PostgreSQL. raw_parser runs in a worker
+      # process, pg-difftest built with the oracle from the oracle job's
+      # cached PostgreSQL build, so the fuzzer never links it
+      # (fuzz/fuzz_targets/diff.rs).
+      - run: sudo apt-get update && sudo apt-get install -y bison flex
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      - run: cargo build --release -p pg-difftest --features oracle
+      - run: cargo +nightly fuzz run diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
+        env:
+          PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
