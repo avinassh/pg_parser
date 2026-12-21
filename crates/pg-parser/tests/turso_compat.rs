@@ -1187,7 +1187,7 @@ fn a_new_select_around_a_copied_condition() {
         other => panic!("not CREATE POLICY: {other:?}"),
     };
     let ast = &mut out.ast;
-    let copy = ast.copy_subtree(qual);
+    let copy = ast.copy_subtree(qual).expect("short lists");
     let columns: Vec<Id<ColumnRef>> = ast
         .view(copy)
         .unwrap()
@@ -1200,7 +1200,7 @@ fn a_new_select_around_a_copied_condition() {
     for c in columns {
         let fields = ast.get(c).fields;
         let len = ast.lists().len(fields) as i32;
-        let last = ast.lists_mut().list_copy_tail(fields, len - 1);
+        let last = ast.lists_mut().list_copy_tail(fields, len - 1).unwrap();
         ast.get_mut(c).fields = last;
     }
     let target = ast.alloc(ResTarget {

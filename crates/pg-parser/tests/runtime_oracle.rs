@@ -154,14 +154,14 @@ fn fields(cx: &mut Cx, texts: &[&str]) -> ListId {
                 make_string(cx, Some(s)).node()
             }
         };
-        list = cx.ast.lists_mut().lappend(list, Some(n));
+        list = cx.lappend(list, Some(n)).unwrap();
     }
     list
 }
 
 fn list(cx: &mut Cx, items: &[NodeId]) -> ListId {
     let items: Vec<_> = items.iter().copied().map(Some).collect();
-    cx.ast.lists_mut().list_make(&items)
+    cx.ast.lists_mut().new_list(&items).unwrap()
 }
 
 /// A `func_arg` of type `pg_catalog.<typname>` at `location` (gram.y

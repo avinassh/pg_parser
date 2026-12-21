@@ -7,14 +7,16 @@
 //!
 //! Besides the fields, `Cx` has the few services every action and runtime
 //! helper needs: errors ([`Cx::error`], [`Cx::parser_yyerror`]), warnings
-//! and notices ([`Cx::notice`]), and strings that gram.y writes as C
+//! and notices ([`Cx::notice`]), strings that gram.y writes as C
 //! literals or computes ([`Cx::const_str`], [`Cx::push_str`],
-//! [`Cx::push_fmt`]; decision D33).
+//! [`Cx::push_fmt`]; decision D33), and the list functions that can fail
+//! ([`Cx::lappend`], [`Cx::lcons`], [`Cx::list_concat`],
+//! [`Cx::list_copy_tail`], [`Cx::copy_object`]; decision D?).
 
-use pg_ast::{ArenaRoom, Ast, ListId, Loc, StrId};
+use pg_ast::{ArenaRoom, Ast, ListId, Loc, NodeId, StrId};
 use pg_lexer::{Notice, PgError, PgResult, Severity, Sink, Site, SqlState, Token};
 
-use crate::errors::{self, out_of_memory};
+use crate::errors::{self, list_too_long, out_of_memory};
 use crate::runtime::gram_private::{
     GroupClause, ImportQual, KeyAction, KeyActions, PrivTarget, SelectLimit,
 };
@@ -232,6 +234,52 @@ impl Cx {
         let id = self.push_str(&scratch);
         self.scratch = scratch;
         id
+    }
+
+    /// `lappend(list, x)` (list.c L339-L351): [`pg_ast::ListPool::lappend`],
+    /// with list.c's error where the list already has 2^26 cells
+    /// ([`crate::errors::list_too_long`], decision D?).
+    pub fn lappend(&mut self, list: ListId, item: Option<NodeId>) -> PgResult<ListId> {
+        self.ast
+            .lists_mut()
+            .lappend(list, item)
+            .map_err(list_too_long)
+    }
+
+    /// `lcons(x, list)` (list.c L495-L507): [`pg_ast::ListPool::lcons`],
+    /// failing as [`Cx::lappend`] does.
+    pub fn lcons(&mut self, item: Option<NodeId>, list: ListId) -> PgResult<ListId> {
+        self.ast
+            .lists_mut()
+            .lcons(item, list)
+            .map_err(list_too_long)
+    }
+
+    /// `list_concat(list1, list2)` (list.c L561-L583):
+    /// [`pg_ast::ListPool::list_concat`], with list.c's error where the
+    /// result would pass 2^26 cells, or a copy onto NIL 2^26 - 3.
+    pub fn list_concat(&mut self, list1: ListId, list2: ListId) -> PgResult<ListId> {
+        self.ast
+            .lists_mut()
+            .list_concat(list1, list2)
+            .map_err(list_too_long)
+    }
+
+    /// `list_copy_tail(list, nskip)` (list.c L1613-L1630):
+    /// [`pg_ast::ListPool::list_copy_tail`], with list.c's error where the
+    /// copy would pass 2^26 - 3 cells.
+    pub fn list_copy_tail(&mut self, list: ListId, nskip: i32) -> PgResult<ListId> {
+        self.ast
+            .lists_mut()
+            .list_copy_tail(list, nskip)
+            .map_err(list_too_long)
+    }
+
+    /// `copyObject(node)`: [`pg_ast::Ast::copy_subtree`], with list.c's
+    /// error where a list in it is too long to copy (`list_copy_deep`
+    /// stops at 2^26 - 3 cells).
+    pub fn copy_object(&mut self, node: NodeId) -> PgResult<NodeId> {
+        self.ast.copy_subtree(node).map_err(list_too_long)
     }
 
     /// [`Cx::push_str`] of text built in [`Cx::scratch`] by `build`, which

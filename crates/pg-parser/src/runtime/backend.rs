@@ -166,7 +166,7 @@ mod tests {
             items.push(Some(make_string(&mut cx, Some(s)).node()));
         }
         items.push(Some(cx.ast.alloc(AStar {}).node()));
-        let names = cx.ast.lists_mut().list_make(&items);
+        let names = cx.ast.lists_mut().new_list(&items).unwrap();
         assert_eq!(name_list_to_string(&cx, names).unwrap(), "Sch.my table.*");
         assert_eq!(name_list_to_string(&cx, ListId::NIL).unwrap(), "");
 
