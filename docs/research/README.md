@@ -1,7 +1,8 @@
 # Research notes behind docs/design.md
 
 These are the working notes from the December 2026 design research, copied
-unchanged, and one later note, `turso_pg_query_use.md`, written for M6.
+unchanged, and two later notes: `turso_pg_query_use.md`, written for M6, and
+`pg19_port.md`, written for M7.
 `docs/design.md` is the synthesis; read the notes when a TODO points at one,
 or when you need the evidence behind a number.
 
@@ -14,6 +15,7 @@ or when you need the evidence behind a number.
 | `postgres_parser_exactness.md` | gram.y facts (conflicts, precedence, IELR difference), libpg_query patches, version churn | anything that claims "PostgreSQL does X" |
 | `prototype_select_benchmark.md` | The SELECT prototype: what was built, parity results, benchmark numbers and caveats | performance work (M5) and anyone porting from `spike/` |
 | `turso_pg_query_use.md` | turso's use of pg_query counted by the compiler, why its three uses of deparse can slice the source, what changes in turso's code with the view, the view's compile time (decisions D51-D55) | turso's port (M6) |
+| `pg19_port.md` | What PostgreSQL 19 changed in each layer the port reproduces, measured against 18, where each change went, how `bump-pin` and `add-major` were tested, and what was odd on the way (decisions D68-D75) | the next minor release or major (M7's procedures in AGENT.md) |
 
 Notes on reading them:
 
@@ -26,5 +28,6 @@ Notes on reading them:
   scansup.c and kwlist.h are byte-identical between the two, so the line
   numbers hold for them. Other files can differ: nodeFuncs.c gained a
   `check_stack_depth()` in `exprLocation` after the pin (decision D21).
+  `pg19_port.md` cites REL_19_0's lines where it says so.
 - Items marked **UNVERIFIED** in the notes are still unverified unless a test
   in this repository says otherwise.

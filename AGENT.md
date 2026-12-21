@@ -751,7 +751,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   `coverage` (3,475 of 3,476 rules, 131 of 142 sites, every keyword
   pair). PostgreSQL 19.0 still has 18.7's crash in `exprLocation` (open
   question 14), recorded as its known difference. PostgreSQL 18's build
-  and outputs are unchanged.
+  and outputs are unchanged. `docs/research/pg19_port.md` records what 19
+  changed in each layer and what it cost.
 
 ### Tasks that can start now
 
