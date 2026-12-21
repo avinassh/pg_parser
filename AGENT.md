@@ -135,9 +135,10 @@ changing a generator, its inputs or `xtask/skeleton/rust.m4`:
 cargo xtask check-fresh
 ```
 
-CI also fuzzes the lexer and the parser for a minute each (the `fuzz`
-job). It needs nightly Rust and `cargo-fuzz` ([Environment](#environment));
-without `-max_total_time` it runs until it finds something:
+CI also fuzzes the lexer, the parser and the comparison with PostgreSQL
+for a minute each (the `fuzz` job). It needs nightly Rust and
+`cargo-fuzz` ([Environment](#environment)); without `-max_total_time` it
+runs until it finds something:
 
 ```bash
 cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
@@ -145,6 +146,22 @@ cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
 
 ```bash
 cargo +nightly fuzz run parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
+```
+
+The `diff` target compares `Parser::parse` with PostgreSQL on fuzzed
+input (decision D60). The oracle runs in a worker process, the
+`pg-difftest` binary built with the oracle, which `PG_DIFFTEST_WORKER`
+names. A difference at any level, L1 included, that
+`known-differences.tsv` does not explain is a finding, and
+`fuzz/fuzz_targets/diff.rs` says how to minimise it and keep it as a
+golden case:
+
+```bash
+cargo build --release -p pg-difftest --features oracle
+```
+
+```bash
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
 ```
 
 List the acceptance tests still waiting for their milestone, grouped by test
@@ -220,7 +237,7 @@ translated:
 cargo xtask gen-actions --pg 18
 ```
 
-The differential test runner (`crates/pg-difftest/src/main.rs` lists its
+The differential test runner (`crates/pg-difftest/src/lib.rs` lists its
 commands and the milestone of each):
 
 ```bash
@@ -499,7 +516,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   compared them with flex: in the same process, over the regression
   corpus, the lexer takes 0.62-0.68 of `core_yylex`'s time and the
   filter 0.66-0.71 of `base_yylex`'s (decision D59).
-- **The M3 actions are done** (`cargo xtask gen-actions`,
+- **M3 is done** (`cargo xtask gen-actions`,
   `Parser::parse`, decision D42): the translator handles 2,273 of the
   2,279 actions and 6 are ported by hand. `tests/parse_oracle.rs` finds
   no difference from PostgreSQL at L0-L3 or in the notices on 52,050
@@ -514,8 +531,14 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   `pg-difftest coverage` shows that its default inputs reduce 3,430 of
   gram.y's 3,434 rules (decision D50). A two-hour cargo-fuzz run of the
   `parse` target on nightly, under AddressSanitizer with the SQL
-  dictionary, found nothing in 12.5 million inputs. What M3 still owes is
-  the `diff` fuzz target.
+  dictionary, found nothing in 12.5 million inputs. The `diff` fuzz
+  target compares `Parser::parse` with the oracle on fuzzed input, the
+  oracle in a worker process (decision D60). On nightly under
+  AddressSanitizer, two hours found no difference in 13 million inputs
+  before M5, and 20 minutes none in 1.1 million on M5's parser, after
+  comparing every input of the earlier runs' corpora, the golden
+  inputs, the rules sentences, the regression corpus and the `parse`
+  run's corpus.
 - **M4's server check is done** (`pg-difftest server-check`, decisions
   D22 and D56). A server built from the oracle's own tree gives the
   oracle's error, cursor, detail, hint and notices for each of 523,480
@@ -551,14 +574,17 @@ These need nothing that is unbuilt:
 
 | Task | Milestone | Files | Proved by |
 |---|---|---|---|
-| The `diff` fuzz target: our L0-L3 against the oracle's through a worker process | M3 | `fuzz/fuzz_targets/diff.rs` (reusing `pg-difftest`'s `check::compare`) | a run of an hour without a finding |
+| The SQLSTATE table from errcodes.txt, and "at or near" text that is not UTF-8 | M4 | `pg-lexer/src/diag.rs`, a generator in xtask | `check --level L1` and `server-check` without a difference |
+| The table of `ereport` sites, and coverage's counters for them and for keywords in each category position | M4 | `pg-parser/src/coverage.rs`, `pg-difftest/src/coverage.rs` | `pg-difftest coverage` failing on a site or position never reached |
+| Statements as views, and a whole input's tokens with their keyword categories | M6 | `pg-ast/src/view.rs`, `pg-parser/src/lib.rs`, pg-lexer | tests that port turso's `scan` sites |
+| PostgreSQL 19 behind a `pg19` feature, and `cargo xtask bump-pin` | M7 | `pins.tsv`, `xtask/src/main.rs`, every crate's features | every check passing against a PostgreSQL 19 oracle |
 
 Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when M5 had landed (decisions D57-D59), on
-2026-12-21. To recount, run the `grep` commands under
+Counts are a snapshot taken when the `diff` fuzz target had landed
+(decision D60), on 2026-12-21. To recount, run the `grep` commands under
 [Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
@@ -566,7 +592,7 @@ Counts are a snapshot taken when M5 had landed (decisions D57-D59), on
 | M0 | 0 | 0 | 0 | done: `pg-grammar-tables`, `xtask` (`gen_grammar.rs`, `fresh.rs`, `skeleton/rust.m4`), CI `check-fresh` job |
 | M1 | 0 | 0 | 0 | done: the driver, the oracle, the splitter, `corpus`, `baseline`, `recognizer-check`, the pool (with `lexcheck` on it) and CI's `recognizer-check` step |
 | M2 | 0 | 0 | 0 | done: the lexer, the filter, `gen-keywords`, `lexcheck`, `recognizer-check` on `pg_lexer::Filter`'s tokens, the `lex` target and its two-hour nightly run, CI's minute of fuzzing, the check of `pg-parser`'s hand-tokenized test streams, and the speed comparison with flex (M5's `bench`, D59) |
-| M3 | 1 | 0 | 0 | the `diff` fuzz target; the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target and its two-hour nightly run, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps are done (D28, D29, D33-D35, D41, D42, D46-D50) |
+| M3 | 0 | 0 | 0 | done: the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target and its two-hour nightly run, the fuzz `diff` target and its runs, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps (D28, D29, D33-D35, D41, D42, D46-D50, D60) |
 | M4 | 6 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, the table of `ereport` sites for the coverage gate (`pg-parser/src/coverage.rs`) and `pg-difftest coverage`'s counters for those sites and for keywords in each category position; `pg-difftest server-check` is done (D22, D56) |
 | M5 | 0 | 0 | 0 | done: `pg-difftest bench`, `pg_oracle::bench`, the CI workflow that runs it on demand, and the changes that put a reused `Parser` at 0.85-0.93 of `raw_parser`'s time (D57-D59) |
 | M6 | 2 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55) and the deparse question (`turso_slices.rs`, D54); left: what turso reads besides the tree (`pg-ast/src/view.rs`: statements as views, a whole input's tokens), the license in `Cargo.toml`, and turso's own port behind a feature flag |
@@ -731,7 +757,7 @@ xtask/                      generators (gen_*.rs, all done; gen_actions/ holds t
                             node headers as gen_node_support.pl does), skeleton/rust.m4, fresh.rs
                             (check-fresh, every generator),
                             bison.rs, vendored.rs, sha256.rs, tmp.rs, pin.rs
-fuzz/                       cargo-fuzz targets: lex and parse (done), diff; dict/sql.dict
+fuzz/                       cargo-fuzz targets: lex, parse and diff (done); dict/sql.dict
 spike/                      frozen prototype; README.md maps each file to where it goes
 docs/                       design.md, decisions.md, research/, reviews/
 ```
@@ -810,7 +836,10 @@ sources were copied to `spike/bisonrust2/`.
   Then run `fuzz/target/x86_64-unknown-linux-gnu/release/lex <corpus dir>
   -dict=fuzz/dict/sql.dict`. The `--target` keeps the flags off build
   scripts; libfuzzer-sys comes from crates.io.
-  The `parse` target builds the same way with `--bin parse`.
+  The `parse` and `diff` targets build the same way with `--bin parse`
+  and `--bin diff`. The `diff` target also needs `pg-difftest` built
+  with the oracle, its path in `PG_DIFFTEST_WORKER`
+  ([Commands](#commands)).
 - **Generated files:** to see whether they are stale, run
   `cargo xtask check-fresh`. It regenerates into a temporary directory and
   compares byte for byte, so it needs Bison but no git history.
