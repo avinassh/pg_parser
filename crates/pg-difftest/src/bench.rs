@@ -61,6 +61,32 @@
 //! with them qualifies. `--max-ratio R` fails the run when the reused
 //! parser's median ratio is above `R`, for a gate.
 //!
+//! ## Groups: the ratio by class, by size and on deep expressions
+//!
+//! design.md asks for ratios per class, "short OLTP, long DDL, deep
+//! expressions", besides the one over the whole corpus (decision D?). After
+//! the engines above, every round runs C `raw_parser`, the reused
+//! [`Parser`] and [`pg_parser::parse`] over each group of statements, the
+//! three in an order that rotates by one per round, and a group's ratio
+//! divides its Rust time by its C time of the same round, as the overall
+//! ratio does. The groups:
+//!
+//! * `check`'s seven statement classes (decision D47), each statement's
+//!   from the oracle's tree, or from ours when the oracle cannot print its
+//!   tree;
+//! * four sizes, which split the same statements by length: under 64
+//!   bytes, 64-255, 256-1,023, and 1,024 or more;
+//! * deep expressions, a synthetic set the corpus has little of: the
+//!   kinds of nesting of pg-parser's `tests/spec_depth.rs` (but `- 1`,
+//!   which `- x` covers) and nested `CASE`, nine kinds, each at depths 10,
+//!   100 and 500, ten times over. Its statements pass the same check as
+//!   the corpus's before any timing.
+//!
+//! The groups run after the engines in each round, so the engines run in
+//! the same order as before, and the overall ratios, the one
+//! `--max-ratio` reads among them, are computed as before, from the
+//! engines' passes alone. `--only lex` runs no group.
+//!
 //! [`Lexer`]: pg_lexer::Lexer
 //! [`Filter`]: pg_lexer::Filter
 //! [`Lexer::new`]: pg_lexer::Lexer::new
@@ -79,6 +105,7 @@ use pg_oracle::{BenchBatch, BenchTarget, Gucs, ParseVerdict, RawParseMode};
 use pg_parser::driver::{self, Recognizer, Stacks};
 use pg_parser::{ParseOptions, Parser};
 
+use crate::check::classes::{self, Class};
 use crate::corpus::{self, Statement};
 
 pub fn run(args: &[String]) -> super::CmdResult {
@@ -107,10 +134,15 @@ pub fn run(args: &[String]) -> super::CmdResult {
     let started = Instant::now();
     let load_before = load_average();
     let setup = opts.clone();
-    let (set, report) = pg_oracle::on_oracle_thread(move || {
+    let (set, groups, report) = pg_oracle::on_oracle_thread(move || {
         let set = Set::select(&statements)?;
-        let report = measure(&set, &setup)?;
-        Ok::<_, String>((set, report))
+        let groups = if setup.parse {
+            Group::all(&set)?
+        } else {
+            Vec::new()
+        };
+        let report = measure(&set, &groups, &setup)?;
+        Ok::<_, String>((set, groups, report))
     })?;
     let load_after = load_average();
 
@@ -136,6 +168,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
         },
     );
     report.print(&set);
+    report.print_groups(&groups);
     if let Some(max) = opts.max_ratio {
         let reused = report
             .ratio(Engine::RustReused)
@@ -253,9 +286,68 @@ struct Set {
     filtered_checksum: u64,
 }
 
+#[derive(Clone)]
 struct Stmt {
     text: String,
     opts: ParseOptions,
+    gucs: Gucs,
+    /// Its class (decision D47): the oracle's tree's, or ours if the
+    /// oracle cannot print its tree.
+    class: Class,
+    /// Its RawStmts, which C's checksum adds up.
+    raw_stmts: u64,
+}
+
+/// `text` under `gucs`, if both parsers accept it with the same statement
+/// spans; `None` if both reject it; an error if they disagree.
+fn admit(parser: &mut Parser, text: &str, gucs: Gucs, place: &str) -> Result<Option<Stmt>, String> {
+    let opts = ParseOptions {
+        mode: pg_parser::RawParseMode::Default,
+        lex: lex_config(gucs),
+    };
+    let theirs = pg_oracle::parse(text, RawParseMode::Default, gucs);
+    let ours = parser.parse(text, &opts);
+    match (theirs, ours) {
+        (
+            ParseVerdict::Accept {
+                stmts, node_text, ..
+            },
+            Ok(out),
+        ) => {
+            if out.stmt_spans() != stmts {
+                return Err(format!(
+                    "{place}: statement spans differ: PostgreSQL {stmts:?}, ours {:?}",
+                    out.stmt_spans()
+                ));
+            }
+            let class = node_text
+                .ok()
+                .and_then(|t| classes::of_node_text(&t))
+                .unwrap_or_else(|| classes::of_tree(&out.ast, out.stmts));
+            parser.recycle(out);
+            Ok(Some(Stmt {
+                text: text.to_owned(),
+                opts,
+                gucs,
+                class,
+                raw_stmts: stmts.len() as u64,
+            }))
+        }
+        (ParseVerdict::Reject { .. }, Err(_)) => Ok(None),
+        (ParseVerdict::Accept { .. }, Err(failure)) => Err(format!(
+            "{place}: PostgreSQL accepts, we reject with {}",
+            failure.error.message
+        )),
+        (ParseVerdict::Reject { error, .. }, Ok(_)) => Err(format!(
+            "{place}: PostgreSQL rejects with {:?}, we accept",
+            error.message
+        )),
+    }
+}
+
+/// The batch of `stmts` for the C loops.
+fn batch_of(stmts: &[Stmt]) -> BenchBatch {
+    BenchBatch::new(stmts.iter().map(|s| (s.text.as_str(), s.gucs)))
 }
 
 impl Set {
@@ -274,61 +366,26 @@ impl Set {
             core_checksum: 0,
             filtered_checksum: 0,
         };
-        let mut gucs = Vec::new();
         for s in statements {
-            let g = corpus::gucs(&s.settings);
-            let opts = ParseOptions {
-                mode: pg_parser::RawParseMode::Default,
-                lex: lex_config(g),
-            };
-            let theirs = pg_oracle::parse(&s.text, RawParseMode::Default, g);
-            let ours = parser.parse(&s.text, &opts);
             let place = format!("{} (#{})", s.place(), s.n);
-            match (theirs, ours) {
-                (ParseVerdict::Accept { stmts, .. }, Ok(out)) => {
-                    if out.stmt_spans() != stmts {
-                        return Err(format!(
-                            "{place}: statement spans differ: PostgreSQL {stmts:?}, ours {:?}",
-                            out.stmt_spans()
-                        ));
-                    }
-                    set.parse_checksum += stmts.len() as u64;
-                    parser.recycle(out);
-                }
-                (ParseVerdict::Reject { .. }, Err(_)) => {
-                    set.rejected += 1;
-                    continue;
-                }
-                (ParseVerdict::Accept { .. }, Err(failure)) => {
-                    return Err(format!(
-                        "{place}: PostgreSQL accepts, we reject with {}",
-                        failure.error.message
-                    ));
-                }
-                (ParseVerdict::Reject { error, .. }, Ok(_)) => {
-                    return Err(format!(
-                        "{place}: PostgreSQL rejects with {:?}, we accept",
-                        error.message
-                    ));
-                }
-            }
-            let (n, sum) = count_tokens(&s.text, opts.lex, false)?;
+            let Some(stmt) = admit(&mut parser, &s.text, corpus::gucs(&s.settings), &place)? else {
+                set.rejected += 1;
+                continue;
+            };
+            set.parse_checksum += stmt.raw_stmts;
+            let (n, sum) = count_tokens(&s.text, stmt.opts.lex, false)?;
             set.core_tokens += n;
             set.core_checksum = set.core_checksum.wrapping_add(sum);
-            let (n, sum) = count_tokens(&s.text, opts.lex, true)?;
+            let (n, sum) = count_tokens(&s.text, stmt.opts.lex, true)?;
             set.filtered_tokens += n;
             set.filtered_checksum = set.filtered_checksum.wrapping_add(sum);
             set.bytes += s.text.len();
-            gucs.push(g);
-            set.stmts.push(Stmt {
-                text: s.text.clone(),
-                opts,
-            });
+            set.stmts.push(stmt);
         }
         if set.stmts.is_empty() {
             return Err("bench: no statement that PostgreSQL accepts".into());
         }
-        set.batch = BenchBatch::new(set.stmts.iter().map(|s| s.text.as_str()).zip(gucs));
+        set.batch = batch_of(&set.stmts);
         Ok(set)
     }
 
@@ -347,6 +404,115 @@ impl Set {
             Kind::Parse | Kind::Recognize | Kind::Filtered => self.filtered_tokens,
         }
     }
+}
+
+/// Statements that the group passes time together (module docs,
+/// "Groups").
+struct Group {
+    /// The heading it is printed under: "class", "size" or "deep".
+    kind: &'static str,
+    name: String,
+    stmts: Vec<Stmt>,
+    batch: BenchBatch,
+    /// Its RawStmts, C's checksum and ours.
+    checksum: u64,
+    bytes: usize,
+}
+
+/// The size groups' lower bounds, in bytes.
+const SIZES: [usize; 4] = [0, 64, 256, 1024];
+
+/// The deep-expression set's depths, and how many times it is repeated
+/// so that a pass over it takes milliseconds.
+const DEEP_DEPTHS: [usize; 3] = [10, 100, 500];
+const DEEP_REPEAT: usize = 10;
+
+impl Group {
+    fn new(kind: &'static str, name: String, stmts: Vec<Stmt>) -> Group {
+        Group {
+            kind,
+            name,
+            batch: batch_of(&stmts),
+            checksum: stmts.iter().map(|s| s.raw_stmts).sum(),
+            bytes: stmts.iter().map(|s| s.text.len()).sum(),
+            stmts,
+        }
+    }
+
+    /// The classes and sizes of `set` that have statements, then the deep
+    /// expressions.
+    fn all(set: &Set) -> Result<Vec<Group>, String> {
+        let mut groups = Vec::new();
+        for class in Class::ALL {
+            let stmts: Vec<Stmt> = set
+                .stmts
+                .iter()
+                .filter(|s| s.class == class)
+                .cloned()
+                .collect();
+            if !stmts.is_empty() {
+                groups.push(Group::new("class", class.name().to_owned(), stmts));
+            }
+        }
+        for (i, &low) in SIZES.iter().enumerate() {
+            let high = SIZES.get(i + 1).copied();
+            let stmts: Vec<Stmt> = set
+                .stmts
+                .iter()
+                .filter(|s| s.text.len() >= low && high.is_none_or(|h| s.text.len() < h))
+                .cloned()
+                .collect();
+            let name = match high {
+                Some(h) => format!("{low}-{} bytes", h - 1),
+                None => format!("{low}+ bytes"),
+            };
+            if !stmts.is_empty() {
+                groups.push(Group::new("size", name, stmts));
+            }
+        }
+        let mut parser = Parser::new();
+        let mut deep = Vec::new();
+        for (i, text) in deep_texts().iter().enumerate() {
+            let place = format!("deep expression {i}");
+            match admit(&mut parser, text, Gucs::default(), &place)? {
+                Some(stmt) => deep.push(stmt),
+                None => return Err(format!("{place}: PostgreSQL rejects {text:?}")),
+            }
+        }
+        let deep: Vec<Stmt> = (0..DEEP_REPEAT)
+            .flat_map(|_| deep.iter().cloned())
+            .collect();
+        groups.push(Group::new("deep", "deep expressions".to_owned(), deep));
+        Ok(groups)
+    }
+}
+
+/// The deep expressions: the kinds of nesting whose stack limits
+/// pg-parser's `tests/spec_depth.rs` checks, but `- 1`, which `- x` covers,
+/// and nested `CASE`, at each of [`DEEP_DEPTHS`]. Every one is far below
+/// its kind's limit.
+fn deep_texts() -> Vec<String> {
+    let kinds: [fn(usize) -> String; 9] = [
+        |n| format!("SELECT {}1{}", "(".repeat(n), ")".repeat(n)),
+        |n| format!("SELECT {}TRUE", "NOT ".repeat(n)),
+        |n| format!("SELECT {}x", "- ".repeat(n)),
+        |n| format!("SELECT 1{}", "+1".repeat(n)),
+        |n| format!("SELECT 1{}", "::int".repeat(n)),
+        |n| format!("SELECT 1{}", " UNION ALL SELECT 1".repeat(n)),
+        |n| format!("SELECT {}1{}", "f(".repeat(n), ")".repeat(n)),
+        |n| format!("SELECT {}1{}", "(SELECT ".repeat(n), ")".repeat(n)),
+        |n| {
+            format!(
+                "SELECT {}1{}",
+                "CASE WHEN x THEN ".repeat(n),
+                " END".repeat(n)
+            )
+        },
+    ];
+    DEEP_DEPTHS
+        .iter()
+        .flat_map(|&depth| kinds.iter().map(move |kind| kind(depth)))
+        .collect()
 }
 
 fn lex_config(gucs: Gucs) -> LexConfig {
@@ -466,13 +632,14 @@ impl Engine {
         }
     }
 
-    /// One pass over the set: its time and checksum.
-    fn run(self, set: &Set) -> Result<(Duration, u64), String> {
+    /// One pass over `stmts`, whose batch for the C loops is `batch`: its
+    /// time and checksum.
+    fn run(self, stmts: &[Stmt], batch: &BenchBatch) -> Result<(Duration, u64), String> {
         let c = |target| {
-            pg_oracle::bench(&set.batch, target)
+            pg_oracle::bench(batch, target)
                 .map(|run| (run.elapsed, run.checksum))
                 .map_err(|e| {
-                    let s = &set.stmts[e.statement].text;
+                    let s = &stmts[e.statement].text;
                     format!(
                         "PostgreSQL rejects {s:?} in a timed loop: {}",
                         e.error.message
@@ -485,11 +652,11 @@ impl Engine {
             Engine::CCoreYylex => c(BenchTarget::CoreYylex),
             Engine::CBaseYylex => c(BenchTarget::BaseYylex),
             Engine::CRecognize => c(BenchTarget::Recognize),
-            Engine::RustReused => parse_reused(&set.stmts),
-            Engine::RustFresh => parse_fresh(&set.stmts),
-            Engine::RustRecognize => recognize(&set.stmts),
-            Engine::RustLexer => lex_all(&set.stmts, false),
-            Engine::RustFilter => lex_all(&set.stmts, true),
+            Engine::RustReused => parse_reused(stmts),
+            Engine::RustFresh => parse_fresh(stmts),
+            Engine::RustRecognize => recognize(stmts),
+            Engine::RustLexer => lex_all(stmts, false),
+            Engine::RustFilter => lex_all(stmts, true),
         }
     }
 }
@@ -570,15 +737,20 @@ fn drain<T: TokenSource>(mut source: T, sink: &mut Sink<'_>) -> PgResult<u64> {
     }
 }
 
+/// The engines that time each group: the C parser and both of ours.
+const GROUP_ENGINES: [Engine; 3] = [Engine::CRawParser, Engine::RustReused, Engine::RustFresh];
+
 /// The timed rounds: every engine once per round, starting one engine
-/// later in each round.
-fn measure(set: &Set, opts: &Options) -> Result<Report, String> {
+/// later in each round, then each group's three engines, the same way.
+fn measure(set: &Set, groups: &[Group], opts: &Options) -> Result<Report, String> {
     let engines = opts.engines();
     let mut times = vec![Vec::with_capacity(opts.rounds); engines.len()];
+    let mut group_times =
+        vec![vec![Vec::with_capacity(opts.rounds); GROUP_ENGINES.len()]; groups.len()];
     for round in 0..opts.warmup + opts.rounds {
         for e in order(round, engines.len()) {
             let engine = engines[e];
-            let (elapsed, checksum) = engine.run(set)?;
+            let (elapsed, checksum) = engine.run(&set.stmts, &set.batch)?;
             if checksum != set.checksum(engine) {
                 return Err(format!(
                     "{}: checksum {checksum:#x}, but the set's is {:#x}",
@@ -590,8 +762,29 @@ fn measure(set: &Set, opts: &Options) -> Result<Report, String> {
                 times[e].push(elapsed);
             }
         }
+        for (g, group) in groups.iter().enumerate() {
+            for e in order(round, GROUP_ENGINES.len()) {
+                let engine = GROUP_ENGINES[e];
+                let (elapsed, checksum) = engine.run(&group.stmts, &group.batch)?;
+                if checksum != group.checksum {
+                    return Err(format!(
+                        "{} on {}: checksum {checksum:#x}, but the group's is {:#x}",
+                        engine.label(),
+                        group.name,
+                        group.checksum
+                    ));
+                }
+                if round >= opts.warmup {
+                    group_times[g][e].push(elapsed);
+                }
+            }
+        }
     }
-    Ok(Report { engines, times })
+    Ok(Report {
+        engines,
+        times,
+        group_times,
+    })
 }
 
 /// The engines of round `round`, by index: all `n` of them, starting with
@@ -604,6 +797,9 @@ struct Report {
     engines: Vec<Engine>,
     /// Per engine, its time in each timed round.
     times: Vec<Vec<Duration>>,
+    /// Per group, per engine of [`GROUP_ENGINES`], its time in each timed
+    /// round.
+    group_times: Vec<Vec<Vec<Duration>>>,
 }
 
 /// The median and quartiles of a sample.
@@ -652,13 +848,7 @@ impl Report {
     fn ratio(&self, engine: Engine) -> Option<Quartiles> {
         let i = self.index(engine)?;
         let b = self.index(engine.baseline()?)?;
-        Some(Quartiles::of(
-            self.times[i]
-                .iter()
-                .zip(&self.times[b])
-                .map(|(t, base)| t.as_secs_f64() / base.as_secs_f64())
-                .collect(),
-        ))
+        Some(ratios(&self.times[i], &self.times[b]))
     }
 
     fn print(&self, set: &Set) {
@@ -686,6 +876,61 @@ impl Report {
             );
         }
     }
+}
+
+impl Report {
+    /// Each group's ratios (module docs, "Groups").
+    fn print_groups(&self, groups: &[Group]) {
+        if groups.is_empty() {
+            return;
+        }
+        println!();
+        println!(
+            "Groups: C raw_parser, Rust Parser reused and Rust parse() fresh over each group's \
+             statements, in the same rounds:"
+        );
+        println!(
+            "{:<27} {:>7} {:>8} {:>10}   {:>21}   {:>21}",
+            "", "stmts", "MB", "C ns/stmt", "reused/C (p25-p75)", "fresh/C (p25-p75)"
+        );
+        let mut kind = "";
+        for (group, times) in groups.iter().zip(&self.group_times) {
+            if group.kind != kind {
+                kind = group.kind;
+                println!(
+                    "{}",
+                    match kind {
+                        "class" => "by class (decision D47):",
+                        "size" => "by size:",
+                        _ => "synthetic:",
+                    }
+                );
+            }
+            let n = group.stmts.len() as f64;
+            let c = Quartiles::of(times[0].iter().map(|t| t.as_nanos() as f64 / n).collect());
+            let quartet = |q: Quartiles| format!("{:.3} ({:.3}-{:.3})", q.median, q.p25, q.p75);
+            println!(
+                "  {:<25} {:>7} {:>8.2} {:>10.0}   {:>21}   {:>21}",
+                group.name,
+                group.stmts.len(),
+                group.bytes as f64 / 1e6,
+                c.median,
+                quartet(ratios(&times[1], &times[0])),
+                quartet(ratios(&times[2], &times[0])),
+            );
+        }
+    }
+}
+
+/// `times` over `base`, round by round.
+fn ratios(times: &[Duration], base: &[Duration]) -> Quartiles {
+    Quartiles::of(
+        times
+            .iter()
+            .zip(base)
+            .map(|(t, base)| t.as_secs_f64() / base.as_secs_f64())
+            .collect(),
+    )
 }
 
 /// `/proc/loadavg`'s 1, 5 and 15 minute averages, where there is one.
@@ -731,6 +976,25 @@ mod tests {
         let lex_only = Options::parse(&["--only".into(), "lex".into()]).unwrap();
         assert_eq!(lex_only.engines()[0], Engine::CCoreYylex);
         assert!(Options::parse(&["--rounds".into(), "0".into()]).is_err());
+    }
+
+    #[test]
+    fn the_deep_expressions_are_as_deep_as_they_say() {
+        let texts = deep_texts();
+        assert_eq!(texts.len(), 9 * DEEP_DEPTHS.len());
+        assert_eq!(
+            texts[0],
+            format!("SELECT {}1{}", "(".repeat(10), ")".repeat(10))
+        );
+        // Every kind but the parentheses, which make no node, nests its
+        // tree as deep as its text.
+        for (i, depth) in DEEP_DEPTHS.into_iter().enumerate() {
+            for (kind, text) in texts[9 * i..9 * (i + 1)].iter().enumerate() {
+                let out = pg_parser::parse(text, &ParseOptions::default())
+                    .unwrap_or_else(|f| panic!("{text:?}: {}", f.error.message));
+                assert!(kind == 0 || out.max_depth() >= depth, "{text:?}");
+            }
+        }
     }
 
     #[test]
