@@ -18,6 +18,9 @@
 
 use pg_oracle::{Gucs, Message, ParseVerdict, RawParseMode, parse, recognize};
 
+mod common;
+use common::scan_l;
+
 fn parens(n: usize) -> String {
     format!("SELECT {}1{}", "(".repeat(n), ")".repeat(n))
 }
@@ -56,7 +59,7 @@ fn assert_exhausted(sql: &str, near: &str, cursor: i32) {
         hint: None,
         cursor,
         filename: "scan.l".into(),
-        lineno: 1236,
+        lineno: scan_l::L1236,
     };
     assert_eq!(
         recognize(sql, Gucs::default()),
