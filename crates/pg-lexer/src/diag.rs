@@ -470,15 +470,16 @@ mod tests {
         assert_eq!(ERRCODE_SYNTAX_ERROR.as_str(), "42601");
     }
 
-    /// A file of the oracle's build of the pinned commit
+    /// A file of the oracle's build of the build's major's pinned commit
     /// (`crates/pg-oracle/scripts/build-pg.sh`), if it has been built.
     fn read_build_file(rel: &str) -> Option<String> {
+        use pg_grammar_tables::active::FEATURE;
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let pins = std::fs::read_to_string(root.join("pins.tsv")).unwrap();
         let pin: Vec<&str> = pins
             .lines()
-            .find(|l| l.starts_with("pg18\t"))
-            .expect("pins.tsv has pg18")
+            .find(|l| l.starts_with(&format!("{FEATURE}\t")))
+            .expect("pins.tsv has the build's major")
             .split('\t')
             .collect();
         // build-pg.sh: ${TURSO_PG_PARSER_CACHE:-$HOME/.cache/turso-pg-parser}
