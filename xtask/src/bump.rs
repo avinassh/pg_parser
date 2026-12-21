@@ -482,7 +482,7 @@ fn next_steps(pin: &Pin, cmd: &str) -> String {
         format!("{features},oracle")
     };
     let mut steps = vec![
-        format!("cargo xtask check-fresh"),
+        "cargo xtask check-fresh".to_owned(),
         format!("cargo test --workspace{features}"),
         format!("cargo run -p pg-difftest{oracle} -- golden"),
         format!(
@@ -493,7 +493,10 @@ fn next_steps(pin: &Pin, cmd: &str) -> String {
         ),
         format!("cargo run --release -p pg-difftest{oracle} -- lexcheck"),
         format!("cargo run --release -p pg-difftest{oracle} -- recognizer-check"),
-        format!("cargo run --release -p pg-difftest{oracle} -- sentences --set all --check"),
+        format!("cargo run --release -p pg-difftest{oracle} -- sentences --check"),
+        format!("cargo run --release -p pg-difftest{oracle} -- sentences --set actions --check"),
+        format!("cargo run --release -p pg-difftest{oracle} -- sentences --set depth --check"),
+        format!("cargo run --release -p pg-difftest{oracle} -- sentences --set mutations --check"),
         format!("cargo run --release -p pg-difftest{oracle} -- check"),
         format!("cargo run --release -p pg-difftest{oracle} -- server-check"),
     ];
@@ -534,6 +537,34 @@ mod tests {
             tag: tag.into(),
             commit: std::iter::repeat_n(c, 40).collect(),
         }
+    }
+
+    /// The commands printed after a run take the major's flags, and name
+    /// every check, each with arguments its command accepts.
+    #[test]
+    fn next_steps_name_the_major_and_every_check() {
+        let steps = next_steps(&pin("pg18", "REL_18_8", 'a'), "bump-pin");
+        assert!(
+            steps.contains("  cargo run --release -p pg-difftest --features oracle -- check\n"),
+            "{steps}"
+        );
+        assert!(!steps.contains("--no-default-features"), "{steps}");
+        let steps = next_steps(&pin("pg19", "REL_19_1", 'b'), "add-major");
+        for line in [
+            "cargo test --workspace --no-default-features --features pg19",
+            "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \
+             check",
+            "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \
+             sentences --check",
+            "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \
+             sentences --set mutations --check",
+        ] {
+            assert!(steps.contains(&format!("  {line}\n")), "{line}\n{steps}");
+        }
+        assert!(
+            steps.contains("--features pg19,coverage -- coverage"),
+            "{steps}"
+        );
     }
 
     #[test]
