@@ -20,14 +20,20 @@ use std::process::Command;
 
 use pg_ast::ENUMS;
 
+/// The build's major, as `pins.tsv` names it.
+#[cfg(feature = "pg18")]
+const FEATURE: &str = "pg18";
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+const FEATURE: &str = "pg19";
+
 /// `src/include` of the oracle's build of the pinned commit, if built.
 fn oracle_include_dir() -> Option<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let pins = std::fs::read_to_string(root.join("pins.tsv")).unwrap();
     let pin: Vec<&str> = pins
         .lines()
-        .find(|l| l.starts_with("pg18\t"))
-        .expect("pins.tsv has pg18")
+        .find(|l| l.starts_with(&format!("{FEATURE}\t")))
+        .expect("pins.tsv has the build's major")
         .split('\t')
         .collect();
     // build-pg.sh L33: ${TURSO_PG_PARSER_CACHE:-$HOME/.cache/turso-pg-parser}

@@ -1,4 +1,4 @@
-//! The golden file `tests/golden/node_text.txt` without the oracle: every
+//! The golden file `tests/golden/<major>/node_text.txt` without the oracle: every
 //! expected line, which is the oracle's text for its input, reads into a
 //! tree that the writer prints back byte for byte. `oracle_roundtrip.rs`
 //! checks the expected lines against the oracle itself.

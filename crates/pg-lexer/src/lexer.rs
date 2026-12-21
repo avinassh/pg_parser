@@ -20,7 +20,7 @@ use crate::strings::Quote;
 use crate::token::{Sink, StrSpan, Token, TokenValue};
 use crate::{MAX_INPUT_LEN, MAX_LITERAL_LEN, TokenSource};
 use pg_grammar_tables::TokenCode;
-use pg_grammar_tables::pg18::tok;
+use pg_grammar_tables::active::tok;
 
 /// The core scanner (`core_yylex`). Construct one per statement string.
 pub struct Lexer<'src> {
@@ -90,7 +90,7 @@ impl<'src> Lexer<'src> {
         let next = self.byte(start + 1);
         match b {
             b'\'' => {
-                let quote = if self.cfg.standard_conforming_strings {
+                let quote = if self.cfg.standard_strings() {
                     Quote::Standard
                 } else {
                     Quote::Extended {

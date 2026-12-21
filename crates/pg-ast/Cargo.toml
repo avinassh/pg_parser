@@ -9,8 +9,10 @@ publish.workspace = true
 [features]
 default = ["pg18"]
 # Node types differ between PostgreSQL majors (e.g. PG 18 added
-# A_Expr.rexpr_list_start/end); one version per build (docs/decisions.md, D4).
+# A_Expr.rexpr_list_start/end); one version per build (docs/decisions.md, D4):
+# `--no-default-features --features pg19` for PostgreSQL 19.
 pg18 = []
+pg19 = []
 
 [lints]
 workspace = true

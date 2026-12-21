@@ -141,8 +141,14 @@ pub mod values;
 pub mod view;
 pub mod walk;
 
+#[macro_use]
+mod node_macros;
+#[cfg(test)]
+mod node_tests;
 #[cfg(feature = "pg18")]
 mod pg18;
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+mod pg19;
 
 pub use ast::{ArenaRoom, Ast, AstBuffers, NodeKind};
 pub use ids::{Id, ListId, Loc, NodeId, StrId};
@@ -158,6 +164,15 @@ pub use view::{ListRef, View};
 pub use pg18::*;
 #[cfg(feature = "pg18")]
 pub(crate) use pg18::{children_of, copy_node, equal_node};
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+pub use pg19::*;
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+pub(crate) use pg19::{children_of, copy_node, equal_node};
 
-#[cfg(not(any(feature = "pg18")))]
-compile_error!("enable exactly one PostgreSQL version feature of pg-ast (e.g. `pg18`)");
+#[cfg(not(any(feature = "pg18", feature = "pg19")))]
+compile_error!("enable exactly one PostgreSQL version feature of pg-ast (`pg18` or `pg19`)");
+#[cfg(all(feature = "pg18", feature = "pg19"))]
+compile_error!(
+    "the features `pg18` and `pg19` of pg-ast are both on; a build targets one major (turn off \
+     default features to choose `pg19`)"
+);

@@ -34,6 +34,9 @@ use pg_ast::{
 
 use super::nth;
 
+#[cfg(not(feature = "pg18"))]
+use pg_ast::IndexElem;
+
 /// `exprLocation` (nodeFuncs.c L1383-L1808): the leftmost known location
 /// of an expression, or -1.
 ///
@@ -264,6 +267,11 @@ fn step(ast: &Ast, id: NodeId) -> Step {
         NodeTag::RangeTableSample => own!(RangeTableSample),
         NodeTag::TypeName => own!(TypeName),
         NodeTag::ColumnDef => own!(ColumnDef),
+        // PostgreSQL 19 gave IndexElem a location (nodeFuncs.c L1740-L1742
+        // at REL_19_0); PostgreSQL 18's has none, so it falls to the
+        // default arm (decision D?).
+        #[cfg(not(feature = "pg18"))]
+        NodeTag::IndexElem => own!(IndexElem),
         NodeTag::Constraint => own!(Constraint),
         NodeTag::FunctionParameter => own!(FunctionParameter),
         NodeTag::XmlSerialize => own!(XmlSerialize),

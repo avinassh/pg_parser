@@ -3,14 +3,15 @@
 //! Tokens are replayed (`common::tokenize`), so that each test feeds the
 //! driver an exact stream; `tokenize` checks every stream against the lexer.
 //! Expected verdicts, messages and cursors come from PostgreSQL:
-//! `tests/golden/parse.txt` and the depth measurements cited in
+//! `tests/golden/pg18/parse.txt` and the depth measurements cited in
 //! `tests/spec_depth.rs`. `tests/driver_vs_yacc.rs` compares the driver with
 //! Bison's own C parser on many more streams.
 
 mod common;
 
 use common::{Event, Recorder, Replay, Rng, code, token, tokenize};
-use pg_grammar_tables::active::{Pg18, tok};
+use pg_grammar_tables::Active;
+use pg_grammar_tables::active::tok;
 use pg_grammar_tables::{Grammar, TokenCode};
 use pg_parser::driver::{self, Recognizer, Stacks, YYMAXDEPTH};
 use pg_parser::errors::ERRCODE_SYNTAX_ERROR;
@@ -21,7 +22,7 @@ fn recognize(replay: &mut Replay) -> Result<(), PgError> {
 }
 
 /// Rejected by the grammar itself, with PostgreSQL's message and cursor
-/// (`tests/golden/parse.txt`).
+/// (`tests/golden/pg18/parse.txt`).
 #[test]
 fn golden_syntax_errors() {
     let cases: &[(&str, &[&str], &str, i32)] = &[
@@ -83,7 +84,7 @@ fn golden_syntax_errors() {
     }
 }
 
-/// Accepted by PostgreSQL (`tests/golden/parse.txt`).
+/// Accepted by PostgreSQL (`tests/golden/pg18/parse.txt`).
 #[test]
 fn golden_accepts() {
     let cases: &[(&str, &[&str])] = &[
@@ -139,7 +140,7 @@ fn golden_accepts() {
 }
 
 /// Errors and warnings that gram.y's actions raise cannot happen without
-/// actions, so the recognizer accepts these (`tests/golden/parse.txt` has
+/// actions, so the recognizer accepts these (`tests/golden/pg18/parse.txt` has
 /// PostgreSQL's errors for the first three, and a WARNING for the last).
 #[test]
 fn recognizer_accepts_what_only_actions_reject() {
@@ -274,7 +275,8 @@ fn minus_exhausts_at_9996() {
 fn stacks_stay_within_yymaxdepth() {
     let mut stacks = Stacks::default();
     let mut replay = parens(20_000);
-    let result = driver::parse::<Pg18, _, _>(&mut stacks, &mut replay, &mut Recognizer::default());
+    let result =
+        driver::parse::<Active, _, _>(&mut stacks, &mut replay, &mut Recognizer::default());
     assert!(result.is_err());
     assert_eq!(stacks.states.len(), YYMAXDEPTH);
     assert_eq!(stacks.values.len(), YYMAXDEPTH);
@@ -334,7 +336,7 @@ fn lexer_errors_pass_through_when_fetched() {
 fn reducer_sees_fetches_before_reductions() {
     let mut replay = tokenize("SELECT 1", &["SELECT", "ICONST=1"]);
     let mut recorder = Recorder::default();
-    let result = driver::parse::<Pg18, _, _>(&mut Stacks::default(), &mut replay, &mut recorder);
+    let result = driver::parse::<Active, _, _>(&mut Stacks::default(), &mut replay, &mut recorder);
     assert_eq!(result, Ok(()));
     let events = &recorder.events;
     let fetches: Vec<_> = events
@@ -362,8 +364,8 @@ fn reducer_sees_fetches_before_reductions() {
     }
     // `Iconst: ICONST` (and the rules above it) reduce with @$ = 7, the
     // location of `1`; nothing reduces with a location past the input.
-    let iconst = (2..=Pg18::YYNRULES)
-        .find(|&r| Pg18::rule_signature(r) == "Iconst: ICONST")
+    let iconst = (2..=Active::YYNRULES)
+        .find(|&r| Active::rule_signature(r) == "Iconst: ICONST")
         .expect("rule Iconst: ICONST");
     assert!(events.contains(&Event::Reduce(iconst, 7)));
     assert!(
@@ -429,8 +431,8 @@ fn a_parser_is_reusable() {
 /// outside the source (AGENT.md rule 6).
 #[test]
 fn arbitrary_tokens_never_panic() {
-    let named: Vec<TokenCode> = (0..=Pg18::YYMAXUTOK)
-        .filter(|&c| Pg18::translate(c) != Pg18::YYUNDEF_KIND)
+    let named: Vec<TokenCode> = (0..=Active::YYMAXUTOK)
+        .filter(|&c| Active::translate(c) != Active::YYUNDEF_KIND)
         .collect();
     let mut rng = Rng(0x5eed);
     let source = "SELECT é";
@@ -439,7 +441,7 @@ fn arbitrary_tokens_never_panic() {
         let tokens = (0..len)
             .map(|_| {
                 let code = match rng.below(10) {
-                    0 => [1, 255, 256, 257, Pg18::YYMAXUTOK + 1, u16::MAX][rng.below(6)],
+                    0 => [1, 255, 256, 257, Active::YYMAXUTOK + 1, u16::MAX][rng.below(6)],
                     _ => named[rng.below(named.len())],
                 };
                 let start = [0, 1, 7, 8, 9, 10, u32::MAX][rng.below(7)];

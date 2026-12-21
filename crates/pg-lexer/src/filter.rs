@@ -16,7 +16,7 @@
 //! `IDENT`/`SCONST`, consuming an optional `UESCAPE 'c'` that follows.
 //!
 //! Any other token passes through untouched, without a peek. Verified
-//! outputs are in `tests/golden/base_yylex_filter_cases.txt`.
+//! outputs are in `tests/golden/pg18/base_yylex_filter_cases.txt`.
 
 use crate::TokenSource;
 use crate::diag::PgResult;
@@ -26,7 +26,7 @@ use crate::site::parser_c;
 use crate::token::{Sink, StrSpan, Token, TokenValue};
 use crate::uescape::{check_uescapechar, str_udeescape};
 use pg_grammar_tables::TokenCode;
-use pg_grammar_tables::pg18::tok;
+use pg_grammar_tables::active::tok;
 
 /// The filtered token stream the grammar consumes (`base_yylex`).
 pub struct Filter<'src> {

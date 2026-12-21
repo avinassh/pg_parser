@@ -259,9 +259,9 @@ pub fn expr_location_crash() -> String {
     format!("(SELECT 1 ORDER BY 1) ORDER BY 1{}", "+1".repeat(2_499_999))
 }
 
-/// `crates/pg-node-text/tests/golden/node_text.txt`.
+/// `crates/pg-node-text/tests/golden/pg18/node_text.txt`.
 fn node_text_items(items: &mut Vec<Item>) -> Result<(), String> {
-    let path = paths::workspace_root()?.join("crates/pg-node-text/tests/golden/node_text.txt");
+    let path = paths::workspace_root()?.join("crates/pg-node-text/tests/golden/pg18/node_text.txt");
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let cases =
         pg_lexer::dump::read_golden(&text).map_err(|e| format!("{}: {e}", path.display()))?;

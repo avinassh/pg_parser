@@ -342,15 +342,13 @@ fn read_helpers(root: &Path, feature: &str) -> Result<BTreeMap<String, Helper>, 
         }
         let text =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        // Two helpers can port one C function (`exprLocation` has one for
+        // a node and one for a list); the later one wins, as it always
+        // has. A helper written twice for one major is rustc's error.
         for h in helpers_in(&text, &format!("crate::runtime::{stem}"), feature)
             .map_err(|e| format!("{}: {e}", path.display()))?
         {
-            if let Some(old) = out.insert(h.c_name.clone(), h) {
-                return Err(format!(
-                    "two runtime helpers port `{}` for {feature}; a cfg is missing",
-                    old.c_name
-                ));
-            }
+            out.insert(h.c_name.clone(), h);
         }
     }
     Ok(out)

@@ -39,12 +39,12 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
+use pg_grammar_tables::Active;
 use pg_grammar_tables::Grammar;
-use pg_grammar_tables::active::Pg18;
 
 /// Reductions per rule, indexed by rule number (`1..=YYNRULES`).
-static RULES: [AtomicU32; Pg18::YYNRULES as usize + 1] =
-    [const { AtomicU32::new(0) }; Pg18::YYNRULES as usize + 1];
+static RULES: [AtomicU32; Active::YYNRULES as usize + 1] =
+    [const { AtomicU32::new(0) }; Active::YYNRULES as usize + 1];
 
 /// The keyword categories, as gram.y names the nonterminals: kwlist.h's
 /// four, and the keywords that can be a column label without `AS`
@@ -81,16 +81,16 @@ enum Role {
 /// The role of each rule, by rule number.
 fn roles() -> &'static [Role] {
     static ROLES: OnceLock<Vec<Role>> = OnceLock::new();
-    ROLES.get_or_init(|| (0..=Pg18::YYNRULES).map(role).collect())
+    ROLES.get_or_init(|| (0..=Active::YYNRULES).map(role).collect())
 }
 
 fn role(rule: u16) -> Role {
-    if rule == 0 || Pg18::r2(rule) != 1 {
+    if rule == 0 || Active::r2(rule) != 1 {
         return Role::Other;
     }
     let category = |name: &str| CATEGORIES.iter().position(|&c| c == name);
-    let lhs = Pg18::symbol_name(Pg18::r1(rule));
-    let rhs = Pg18::rule_signature(rule)
+    let lhs = Active::symbol_name(Active::r1(rule));
+    let rhs = Active::rule_signature(rule)
         .split_once(": ")
         .map_or("", |(_, rhs)| rhs);
     match (category(lhs), category(rhs)) {
@@ -123,7 +123,7 @@ pub fn hit_rule(rule: u16) {
 /// is that category, ordered by the using rule, then by keyword rule.
 pub fn keyword_pairs() -> Vec<(u16, u16)> {
     let roles = roles();
-    let rules = || (0..=Pg18::YYNRULES).zip(roles.iter().copied());
+    let rules = || (0..=Active::YYNRULES).zip(roles.iter().copied());
     let mut pairs = Vec::new();
     for (user, role) in rules() {
         if let Role::Uses(c) = role {
@@ -171,8 +171,8 @@ mod tests {
     }
 
     fn rule(signature: &str) -> u16 {
-        (0..=Pg18::YYNRULES)
-            .find(|&r| Pg18::rule_signature(r) == signature)
+        (0..=Active::YYNRULES)
+            .find(|&r| Active::rule_signature(r) == signature)
             .unwrap_or_else(|| panic!("no rule {signature:?}"))
     }
 
@@ -210,8 +210,8 @@ mod tests {
         let users = |category: &str| {
             let mut users: Vec<&str> = all
                 .iter()
-                .filter(|&&(_, user)| Pg18::rule_signature(user).ends_with(category))
-                .map(|&(_, user)| Pg18::rule_signature(user))
+                .filter(|&&(_, user)| Active::rule_signature(user).ends_with(category))
+                .map(|&(_, user)| Active::rule_signature(user))
                 .collect();
             users.dedup();
             users

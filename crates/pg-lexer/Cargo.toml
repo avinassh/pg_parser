@@ -9,6 +9,7 @@ publish.workspace = true
 [features]
 default = ["pg18"]
 pg18 = ["pg-grammar-tables/pg18"]
+pg19 = ["pg-grammar-tables/pg19"]
 
 [dependencies]
 pg-grammar-tables = { workspace = true }

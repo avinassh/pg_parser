@@ -9,7 +9,7 @@ use crate::lexer::Lexer;
 use crate::site::scan_l;
 use crate::token::{StrSpan, Token, TokenValue};
 use pg_grammar_tables::TokenCode;
-use pg_grammar_tables::pg18::tok;
+use pg_grammar_tables::active::tok;
 
 impl Lexer<'_> {
     /// Lex at a `$`: a parameter (`$` and a digit, `params`), a

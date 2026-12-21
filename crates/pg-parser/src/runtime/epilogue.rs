@@ -1181,6 +1181,77 @@ fn pub_obj(cx: &Cx, n: Option<NodeId>) -> Option<Id<PublicationObjSpec>> {
     o
 }
 
+/// `preprocess_pub_all_objtype_list` (PostgreSQL 19 only; gram.y
+/// L19881-L19920 at REL_19_0, the lines its sites cite): for `FOR ALL
+/// TABLES [EXCEPT (...)]` and `FOR ALL SEQUENCES`, set the statement's two
+/// flags and append each ALL TABLES' excepted tables to its object list.
+///
+/// Fails with 42601 "invalid publication object list" when ALL TABLES or
+/// ALL SEQUENCES comes twice, at the second one's location.
+#[cfg(not(feature = "pg18"))]
+pub fn preprocess_pub_all_objtype_list(
+    cx: &mut Cx,
+    all_objects_list: ListId,
+    pubobjects: &mut ListId,
+    all_tables: &mut bool,
+    all_sequences: &mut bool,
+) -> PgResult<()> {
+    use pg_ast::{PublicationAllObjSpec, PublicationAllObjType};
+
+    if all_objects_list.is_nil() {
+        return Ok(());
+    }
+    *all_tables = false;
+    *all_sequences = false;
+    for i in 0..cx.ast.lists().len(all_objects_list) {
+        // foreach_ptr(PublicationAllObjSpec, obj, all_objects_list)
+        let id =
+            nth(&cx.ast, all_objects_list, i).and_then(|n| cx.ast.cast::<PublicationAllObjSpec>(n));
+        debug_assert!(id.is_some(), "(PublicationAllObjSpec *) of another node");
+        let Some(id) = id else {
+            continue;
+        };
+        let obj = *cx.ast.get(id);
+        match obj.pubobjtype {
+            PublicationAllObjType::PublicationAllTables => {
+                if *all_tables {
+                    // gram.y L19897
+                    return Err(cx
+                        .error(
+                            ERRCODE_SYNTAX_ERROR,
+                            "invalid publication object list",
+                            Some("ALL TABLES can be specified only once."),
+                            None,
+                            obj.location,
+                        )
+                        .into());
+                }
+                *all_tables = true;
+                *pubobjects = cx
+                    .ast
+                    .lists_mut()
+                    .list_concat(*pubobjects, obj.except_tables);
+            }
+            PublicationAllObjType::PublicationAllSequences => {
+                if *all_sequences {
+                    // gram.y L19909
+                    return Err(cx
+                        .error(
+                            ERRCODE_SYNTAX_ERROR,
+                            "invalid publication object list",
+                            Some("ALL SEQUENCES can be specified only once."),
+                            None,
+                            obj.location,
+                        )
+                        .into());
+                }
+                *all_sequences = true;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `(SelectStmt *) arg`, unchecked in C: set operations combine
 /// `select_clause`s, which are SelectStmts.
 fn select_stmt(cx: &Cx, n: Option<NodeId>) -> Option<Id<SelectStmt>> {

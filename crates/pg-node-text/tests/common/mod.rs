@@ -1,6 +1,7 @@
-//! The golden file `tests/golden/node_text.txt`, shared by the tests that
-//! read it (`golden.rs`) and the one that checks and writes it against the
-//! oracle (`oracle_roundtrip.rs`). `tests/golden/README.md` describes it.
+//! The golden file `tests/golden/<major>/node_text.txt` of the build's
+//! major (`pg18/`, `pg19/`), shared by the tests that read it (`golden.rs`)
+//! and the one that checks and writes it against the oracle
+//! (`oracle_roundtrip.rs`). `tests/golden/README.md` describes it.
 
 #![allow(dead_code)]
 
@@ -9,7 +10,18 @@ use std::path::PathBuf;
 use pg_lexer::LexConfig;
 use pg_lexer::dump::{read_golden, read_input, read_quoted, write_quoted};
 
-pub const GOLDEN: &str = "crates/pg-node-text/tests/golden/node_text.txt";
+/// The golden file of the build's major, relative to the repository root.
+pub fn golden() -> String {
+    golden_file("crates/pg-node-text", "node_text.txt")
+}
+
+/// `<crate>/tests/golden/<major>/<name>` for the build's major.
+pub fn golden_file(krate: &str, name: &str) -> String {
+    format!(
+        "{krate}/tests/golden/{}/{name}",
+        pg_grammar_tables::active::FEATURE
+    )
+}
 
 pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -25,7 +37,7 @@ pub struct Case {
 
 /// The golden file's header lines and cases.
 pub fn read() -> (Vec<String>, Vec<Case>) {
-    let text = std::fs::read_to_string(repo_root().join(GOLDEN)).expect("reading node_text.txt");
+    let text = std::fs::read_to_string(repo_root().join(golden())).expect("reading node_text.txt");
     let header = text
         .lines()
         .take_while(|l| l.starts_with('#'))
@@ -48,7 +60,7 @@ pub fn read() -> (Vec<String>, Vec<Case>) {
 /// The header lines and the `INPUT` lines alone, for rewriting the file:
 /// an `INPUT` line need not have its expected line yet.
 pub fn inputs() -> (Vec<String>, Vec<(usize, String, LexConfig)>) {
-    let text = std::fs::read_to_string(repo_root().join(GOLDEN)).expect("reading node_text.txt");
+    let text = std::fs::read_to_string(repo_root().join(golden())).expect("reading node_text.txt");
     let header = text
         .lines()
         .take_while(|l| l.starts_with('#'))

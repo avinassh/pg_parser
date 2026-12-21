@@ -3,7 +3,7 @@
 //! L4611, `parsePartitionStrategy`), ALTER TABLE (L2094), CREATE INDEX
 //! (L8195).
 //!
-//! Verified (`tests/golden/parse.txt`): `PARTITION BY FOO (a)` gives 22023
+//! Verified (`tests/golden/pg18/parse.txt`): `PARTITION BY FOO (a)` gives 22023
 //! "unrecognized partitioning strategy \"foo\"", cursor 42 (at `FOO`; the
 //! name is shown downcased).
 //!

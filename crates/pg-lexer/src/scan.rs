@@ -50,7 +50,7 @@ pub struct ScanFailure {
 /// [`Lexer`].
 ///
 /// ```
-/// use pg_grammar_tables::pg18::tok;
+/// use pg_grammar_tables::active::tok;
 /// use pg_lexer::{KeywordCategory, LexConfig, scan};
 ///
 /// let sql = "SELECT 'it''s' /* c */ FROM t";
@@ -86,7 +86,7 @@ pub struct ScanFailure {
 /// | pg_query.rs | here |
 /// |---|---|
 /// | `pg_query::scan(sql)?.tokens`, `pg_query::scan_tokens(sql)?` | `pg_lexer::scan(sql, LexConfig::default())?`, then [`Scan::tokens`] |
-/// | `token.token == Token::Sconst as i32`, `token.token() == Token::Sconst` | `token.code == tok::SCONST` (`pg_grammar_tables::pg18::tok`) |
+/// | `token.token == Token::Sconst as i32`, `token.token() == Token::Sconst` | `token.code == tok::SCONST` (`pg_grammar_tables::active::tok`) |
 /// | `Token::Ascii40` (a single byte) | `u16::from(b'(')` |
 /// | `token.start`, `token.end` (`i32`) | [`Token::start`], [`Token::end`] (`u32`) |
 /// | `&sql[token.start as usize..token.end as usize]` | [`Scan::text`] |
@@ -213,7 +213,7 @@ mod tests {
     use crate::keywords::KeywordCategory;
     use crate::{Filter, StrSpan};
     use pg_grammar_tables::TokenCode;
-    use pg_grammar_tables::pg18::tok;
+    use pg_grammar_tables::active::tok;
 
     fn codes(scan: &Scan<'_>) -> Vec<TokenCode> {
         scan.tokens().iter().map(|t| t.code).collect()
@@ -405,10 +405,23 @@ mod tests {
             ..LexConfig::default()
         };
         let out = scan("'a\\nb'", off).unwrap();
-        assert_eq!(out.str_value(&out.tokens()[0]), Some("a\nb"));
-        assert_eq!(out.notices().len(), 1);
+        // PostgreSQL 19's scanner has no `standard_conforming_strings`; a
+        // PG 19 build ignores the field (decision D?).
+        if cfg!(feature = "pg18") {
+            assert_eq!(out.str_value(&out.tokens()[0]), Some("a\nb"));
+            assert_eq!(out.notices().len(), 1);
+        } else {
+            assert_eq!(out.str_value(&out.tokens()[0]), Some("a\\nb"));
+            assert!(out.notices().is_empty());
+        }
         let out = ok("'a\\nb'");
         assert_eq!(out.str_value(&out.tokens()[0]), Some("a\\nb"));
+        let bq_off = LexConfig {
+            backslash_quote: crate::BackslashQuote::Off,
+            ..LexConfig::default()
+        };
+        assert!(scan("E'a\\'b'", bq_off).is_err());
+        assert!(scan("E'a\\'b'", LexConfig::default()).is_ok());
     }
 
     /// [`scan`] is [`Lexer`] run to the end: the same tokens, minus EOF.

@@ -251,6 +251,10 @@ pub fn make_func_call(
         agg_distinct: false,
         func_variadic: false,
         funcformat,
+        // PostgreSQL 19's FuncCall field, which makeFuncCall leaves at
+        // makeNode's zero (makefuncs.c L676-L692 at REL_19_0).
+        #[cfg(not(feature = "pg18"))]
+        ignore_nulls: 0,
         location,
     })
 }
@@ -338,13 +342,16 @@ pub fn make_json_key_value(cx: &mut Cx, key: Option<NodeId>, value: Option<NodeI
     cx.ast.alloc(JsonKeyValue { key, value }).node()
 }
 
-/// `makeJsonIsPredicate` (makefuncs.c L985-L1000).
+/// `makeJsonIsPredicate` (makefuncs.c L985-L1000). PostgreSQL 19 adds
+/// `Oid exprBaseType` before `location` (makefuncs.c L986-L1001 at
+/// REL_19_0), which gram.y passes as `InvalidOid`.
 pub fn make_json_is_predicate(
     cx: &mut Cx,
     expr: Option<NodeId>,
     format: Option<Id<JsonFormat>>,
     item_type: JsonValueType,
     unique_keys: bool,
+    #[cfg(not(feature = "pg18"))] expr_base_type: u32,
     location: Loc,
 ) -> NodeId {
     debug_assert!(expr.is_some(), "Assert(expr != NULL)");
@@ -354,6 +361,8 @@ pub fn make_json_is_predicate(
             format,
             item_type,
             unique_keys,
+            #[cfg(not(feature = "pg18"))]
+            expr_base_type,
             location,
         })
         .node()
@@ -612,6 +621,8 @@ mod tests {
                 agg_order: ListId::NIL,
                 agg_filter: None,
                 over: None,
+                #[cfg(not(feature = "pg18"))]
+                ignore_nulls: 0,
                 agg_within_group: false,
                 agg_star: false,
                 agg_distinct: false,
@@ -705,6 +716,8 @@ mod tests {
             Some(f),
             JsonValueType::JsTypeObject,
             true,
+            #[cfg(not(feature = "pg18"))]
+            7,
             Loc(4),
         );
         assert_eq!(
@@ -714,6 +727,8 @@ mod tests {
                 format: Some(f),
                 item_type: JsonValueType::JsTypeObject,
                 unique_keys: true,
+                #[cfg(not(feature = "pg18"))]
+                expr_base_type: 7,
                 location: Loc(4),
             }
         );

@@ -12,7 +12,7 @@ use crate::keywords;
 use crate::lexer::{Lexer, Literal};
 use crate::site::{scan_l, scansup_c};
 use crate::token::{Sink, StrSpan, Token, TokenValue};
-use pg_grammar_tables::pg18::tok;
+use pg_grammar_tables::active::tok;
 
 impl Lexer<'_> {
     /// `{identifier}` = `{ident_start}{ident_cont}*` (scan.l L1072-L1095).
@@ -209,7 +209,7 @@ mod tests {
         assert!(fold("ABC").1.is_empty());
     }
 
-    /// The 70-byte identifier of `tests/golden/base_yylex_core_cases.txt`,
+    /// The 70-byte identifier of `tests/golden/pg18/base_yylex_core_cases.txt`,
     /// whose line the oracle wrote, folded from upper case.
     #[test]
     fn long_identifiers_are_clipped_with_a_notice() {

@@ -24,7 +24,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::{Replay, Rng, Tracer};
-use pg_grammar_tables::active::{Pg18, tok};
+use pg_grammar_tables::Active;
+use pg_grammar_tables::active::tok;
 use pg_grammar_tables::{Grammar, RuleId, SymbolKind, TokenCode};
 use pg_parser::driver::{self, Stacks};
 
@@ -95,7 +96,7 @@ fn driver_matches_yacc_c() {
 fn run_rust(stacks: &mut Stacks, codes: &[TokenCode]) -> Outcome {
     let mut replay = Replay::codes(codes);
     let mut tracer = Tracer::default();
-    let result = driver::parse::<Pg18, _, _>(stacks, &mut replay, &mut tracer);
+    let result = driver::parse::<Active, _, _>(stacks, &mut replay, &mut tracer);
     let (verdict, error_token) = match result {
         Ok(()) => (0, -1),
         Err(e) => {
@@ -201,39 +202,39 @@ struct GrammarData {
 
 impl GrammarData {
     fn new() -> Self {
-        let ntokens = Pg18::YYNTOKENS;
-        let nsyms = ntokens + Pg18::YYNNTS;
+        let ntokens = Active::YYNTOKENS;
+        let nsyms = ntokens + Active::YYNNTS;
         let kind_of = |name: &str| {
             (0..nsyms)
-                .find(|&k| Pg18::symbol_name(k) == name)
+                .find(|&k| Active::symbol_name(k) == name)
                 .unwrap_or_else(|| panic!("no symbol {name}"))
         };
-        let mut rhs = vec![Vec::new(); usize::from(Pg18::YYNRULES) + 1];
-        let mut rules_of = vec![Vec::new(); usize::from(Pg18::YYNNTS)];
+        let mut rhs = vec![Vec::new(); usize::from(Active::YYNRULES) + 1];
+        let mut rules_of = vec![Vec::new(); usize::from(Active::YYNNTS)];
         let names: std::collections::HashMap<&str, SymbolKind> =
-            (0..nsyms).map(|k| (Pg18::symbol_name(k), k)).collect();
-        for rule in 2..=Pg18::YYNRULES {
-            let signature = Pg18::rule_signature(rule);
+            (0..nsyms).map(|k| (Active::symbol_name(k), k)).collect();
+        for rule in 2..=Active::YYNRULES {
+            let signature = Active::rule_signature(rule);
             let (lhs, right) = signature.split_once(": ").expect("signature");
-            assert_eq!(names[lhs], Pg18::r1(rule), "{signature}");
+            assert_eq!(names[lhs], Active::r1(rule), "{signature}");
             let symbols: Vec<SymbolKind> = if right == "%empty" {
                 Vec::new()
             } else {
                 right.split(' ').map(|n| names[n]).collect()
             };
-            assert_eq!(symbols.len(), usize::from(Pg18::r2(rule)), "{signature}");
-            rules_of[usize::from(Pg18::r1(rule) - ntokens)].push(rule);
+            assert_eq!(symbols.len(), usize::from(Active::r2(rule)), "{signature}");
+            rules_of[usize::from(Active::r1(rule) - ntokens)].push(rule);
             rhs[usize::from(rule)] = symbols;
         }
 
         // Derivation heights by fixpoint: a terminal is 0, a rule is one more
         // than its highest nonterminal.
-        let mut height = vec![u32::MAX; usize::from(Pg18::YYNNTS)];
-        let mut shortest = vec![0; usize::from(Pg18::YYNNTS)];
+        let mut height = vec![u32::MAX; usize::from(Active::YYNNTS)];
+        let mut shortest = vec![0; usize::from(Active::YYNNTS)];
         let mut changed = true;
         while changed {
             changed = false;
-            for rule in 2..=Pg18::YYNRULES {
+            for rule in 2..=Active::YYNRULES {
                 let h = rhs[usize::from(rule)]
                     .iter()
                     .filter(|&&s| s >= ntokens)
@@ -241,7 +242,7 @@ impl GrammarData {
                     .max()
                     .unwrap_or(0)
                     .saturating_add(1);
-                let lhs = usize::from(Pg18::r1(rule) - ntokens);
+                let lhs = usize::from(Active::r1(rule) - ntokens);
                 if h < height[lhs] {
                     height[lhs] = h;
                     shortest[lhs] = rule;
@@ -257,9 +258,9 @@ impl GrammarData {
 
         let mut code_of = vec![None; usize::from(ntokens)];
         let mut codes = Vec::new();
-        for code in 0..=Pg18::YYMAXUTOK {
-            let kind = Pg18::translate(code);
-            if kind != Pg18::YYUNDEF_KIND && code != tok::YYerror {
+        for code in 0..=Active::YYMAXUTOK {
+            let kind = Active::translate(code);
+            if kind != Active::YYUNDEF_KIND && code != tok::YYerror {
                 code_of[usize::from(kind)].get_or_insert(code);
                 codes.push(code);
             }
@@ -278,7 +279,7 @@ impl GrammarData {
     /// for `budget` expansions, then the shortest ones. Iterative, like
     /// everything that follows the input's shape (AGENT.md rule 5).
     fn derive(&self, rng: &mut Rng, budget: usize) -> Vec<TokenCode> {
-        let ntokens = Pg18::YYNTOKENS;
+        let ntokens = Active::YYNTOKENS;
         let mut out = Vec::new();
         let mut pending = vec![self.start];
         let mut expansions = 0;
@@ -303,7 +304,7 @@ impl GrammarData {
     fn random_terminal(&self, rng: &mut Rng) -> TokenCode {
         match rng.below(50) {
             // Codes that name nothing the grammar uses.
-            0 => [1, 2, 255, tok::YYUNDEF, Pg18::YYMAXUTOK + 1][rng.below(5)],
+            0 => [1, 2, 255, tok::YYUNDEF, Active::YYMAXUTOK + 1][rng.below(5)],
             _ => self.codes[rng.below(self.codes.len())],
         }
     }
@@ -361,7 +362,10 @@ fn build_c_parser() -> Option<TempDir> {
 
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let yacc = manifest.join("tests/yacc");
-    let gram_y = manifest.join("../../vendor/postgres/pg18/src/backend/parser/gram.y");
+    let gram_y = manifest.join(format!(
+        "../../vendor/postgres/{}/src/backend/parser/gram.y",
+        pg_grammar_tables::active::FEATURE
+    ));
     let mut name = String::new();
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

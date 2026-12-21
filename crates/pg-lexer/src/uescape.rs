@@ -196,7 +196,7 @@ mod tests {
         let ok = |body: &str, escape: u8| run(body, body, escape, 0).unwrap();
         assert_eq!(ok("plain", b'\\'), "plain");
         assert_eq!(ok("d\\0061t\\+000061", b'\\'), "data");
-        // tests/golden/base_yylex_filter_cases.txt: U&'d!0061t' UESCAPE '!'
+        // tests/golden/pg18/base_yylex_filter_cases.txt: U&'d!0061t' UESCAPE '!'
         assert_eq!(ok("d!0061t", b'!'), "dat");
         assert_eq!(ok("a\\\\b", b'\\'), "a\\b");
         assert_eq!(ok("a!!b\\0061", b'!'), "a!b\\0061");
@@ -206,7 +206,7 @@ mod tests {
         assert_eq!(ok("\\+10FFFF", b'\\'), "\u{10ffff}");
     }
 
-    /// Cursors from tests/golden/base_yylex_filter_cases.txt.
+    /// Cursors from tests/golden/pg18/base_yylex_filter_cases.txt.
     #[test]
     fn errors_and_their_positions() {
         let err = |source: &str, body: &str, start: u32| {
@@ -267,7 +267,7 @@ mod tests {
         );
     }
 
-    /// tests/golden/base_yylex_filter_cases.txt: U&'''é\z'. The drifted
+    /// tests/golden/pg18/base_yylex_filter_cases.txt: U&'''é\z'. The drifted
     /// position falls inside é, and computing the cursor fails instead.
     #[test]
     fn a_position_inside_a_character_reports_the_encoding_error() {

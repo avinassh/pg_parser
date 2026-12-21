@@ -54,4 +54,4 @@ TURSO_PG_NODE_TEXT_WRITE=1 cargo test -p pg-node-text --features oracle --test o
 Then check the change with `git diff`: only the new case should differ.
 An input the oracle rejects, or cannot print (54001 on a deep tree), makes
 the command fail; such inputs belong in the parser's golden file
-(`crates/pg-parser/tests/golden/parse.txt`) instead.
+(`crates/pg-parser/tests/golden/pg18/parse.txt`) instead.

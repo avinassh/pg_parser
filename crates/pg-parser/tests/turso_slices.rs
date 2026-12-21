@@ -20,7 +20,7 @@
 
 use pg_ast::view::{NodeRef, View};
 use pg_ast::{ColumnRef, Id, NodeId, RangeVar, RawStmt, walk};
-use pg_grammar_tables::pg18::tok;
+use pg_grammar_tables::active::tok;
 use pg_lexer::{KeywordCategory, LexConfig, Token};
 use pg_parser::{ParseOptions, ParseOutput};
 

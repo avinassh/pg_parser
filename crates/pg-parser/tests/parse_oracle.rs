@@ -363,14 +363,15 @@ impl Tally {
 fn golden_inputs() -> Vec<(String, String, LexConfig)> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let files = [
-        "crates/pg-lexer/tests/golden/core_yylex_cases.txt",
-        "crates/pg-lexer/tests/golden/base_yylex_core_cases.txt",
-        "crates/pg-lexer/tests/golden/base_yylex_filter_cases.txt",
-        "crates/pg-parser/tests/golden/parse.txt",
-        "crates/pg-node-text/tests/golden/node_text.txt",
-    ];
+        "crates/pg-lexer/tests/golden/{}/core_yylex_cases.txt",
+        "crates/pg-lexer/tests/golden/{}/base_yylex_core_cases.txt",
+        "crates/pg-lexer/tests/golden/{}/base_yylex_filter_cases.txt",
+        "crates/pg-parser/tests/golden/{}/parse.txt",
+        "crates/pg-node-text/tests/golden/{}/node_text.txt",
+    ]
+    .map(|f| f.replace("{}", pg_grammar_tables::active::FEATURE));
     let mut inputs = Vec::new();
-    for file in files {
+    for file in &files {
         let text = std::fs::read_to_string(root.join(file))
             .unwrap_or_else(|e| panic!("reading {file}: {e}"));
         for case in read_golden(&text).unwrap_or_else(|e| panic!("{file}: {e}")) {

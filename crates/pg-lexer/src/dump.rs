@@ -181,7 +181,7 @@ pub fn write_message(
 /// symbol name otherwise (`IDENT`, `Op`, `NOT_LA`, ...). `EOF` for 0.
 /// [`Grammar::token_name`] holds the spelling rules.
 pub fn token_name(code: TokenCode) -> Cow<'static, str> {
-    <pg_grammar_tables::active::Pg18 as Grammar>::token_name(code)
+    <pg_grammar_tables::Active as Grammar>::token_name(code)
 }
 
 /// Append `bytes` as a quoted, escaped string (the probe's `pstr`).
@@ -298,11 +298,14 @@ pub fn read_golden(text: &str) -> Result<Vec<GoldenCase>, String> {
 ///
 /// | Setting | Values |
 /// |---|---|
-/// | `standard_conforming_strings` | `on`, `off` |
+/// | `standard_conforming_strings` | `on`, `off` (PG 18); `on` (PG 19) |
 /// | `backslash_quote` | `on`, `off`, `safe_encoding` |
-/// | `escape_string_warning` | `on`, `off` |
+/// | `escape_string_warning` | `on`, `off` (PG 18 only) |
 ///
 /// These are the only settings the scanner reads (scan.l L1265-L1267).
+/// PostgreSQL 19's reads only `backslash_quote`, refuses to turn
+/// `standard_conforming_strings` off and has no `escape_string_warning`,
+/// so in a PG 19 build those are errors here (decision D?).
 pub fn read_input(s: &str) -> Result<(String, LexConfig), String> {
     let (input, mut rest) = read_quoted(s)?;
     let input = String::from_utf8(input).map_err(|e| format!("input is not UTF-8: {e}"))?;
@@ -328,8 +331,18 @@ pub fn read_input(s: &str) -> Result<(String, LexConfig), String> {
             _ => Err(bad_value()),
         };
         match name {
-            "standard_conforming_strings" => config.standard_conforming_strings = on_off()?,
-            "escape_string_warning" => config.escape_string_warning = on_off()?,
+            "standard_conforming_strings" => {
+                config.standard_conforming_strings = on_off()?;
+                // PostgreSQL 19's check_standard_conforming_strings
+                // (variable.c) refuses `off`.
+                if !config.standard_conforming_strings && cfg!(not(feature = "pg18")) {
+                    return Err("standard_conforming_strings cannot be off in PostgreSQL 19".into());
+                }
+            }
+            // PostgreSQL 19 has no such setting.
+            "escape_string_warning" if cfg!(feature = "pg18") => {
+                config.escape_string_warning = on_off()?
+            }
             "backslash_quote" => {
                 config.backslash_quote = match value {
                     "on" => BackslashQuote::On,
@@ -399,7 +412,13 @@ mod tests {
         use crate::diag::{error_at, scanner_yyerror};
         use crate::encoding::invalid_byte_sequence;
 
-        let cases = read_golden(include_str!("../tests/golden/base_yylex_core_cases.txt")).unwrap();
+        // The golden file of the build's major (tests/golden/<feature>/).
+        let path = format!(
+            "{}/tests/golden/{}/base_yylex_core_cases.txt",
+            env!("CARGO_MANIFEST_DIR"),
+            pg_grammar_tables::active::FEATURE
+        );
+        let cases = read_golden(&std::fs::read_to_string(path).unwrap()).unwrap();
         let expected = |input: &str| -> String {
             let case = cases.iter().find(|c| c.input == input).unwrap();
             let at = case.expected.find("ERROR ").unwrap();
@@ -454,6 +473,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "pg18")]
     fn read_input_settings() {
         assert_eq!(
             read_input(r#""a\x00b""#),
@@ -509,18 +529,62 @@ mod tests {
         }
     }
 
+    /// PostgreSQL 19's scanner has one setting, `backslash_quote`; an
+    /// `INPUT` line that turns `standard_conforming_strings` off or names
+    /// `escape_string_warning` describes no PG 19 session (decision D?).
+    #[test]
+    #[cfg(not(feature = "pg18"))]
+    fn read_input_settings() {
+        assert_eq!(
+            read_input(r#""a\x00b""#),
+            Ok(("a\0b".to_owned(), LexConfig::default()))
+        );
+        assert_eq!(
+            read_input(r#""" standard_conforming_strings=on"#),
+            Ok((String::new(), LexConfig::default()))
+        );
+        for bq in [
+            BackslashQuote::On,
+            BackslashQuote::Off,
+            BackslashQuote::SafeEncoding,
+        ] {
+            let config = LexConfig {
+                backslash_quote: bq,
+                ..LexConfig::default()
+            };
+            let mut line = String::new();
+            write_input(&mut line, "'a\\'\n", config);
+            assert_eq!(read_input(&line), Ok(("'a\\'\n".to_owned(), config)));
+        }
+        for bad in [
+            r#""" standard_conforming_strings=off"#,
+            r#""" escape_string_warning=off"#,
+            r#""" escape_string_warning=on"#,
+            r#""" backslash_quote=yes"#,
+        ] {
+            assert!(read_input(bad).is_err(), "{bad}");
+        }
+    }
+
     /// Messages follow the stream, after the error if there is one. The
     /// oracle wrote the same two lines for these inputs into
-    /// `tests/golden/core_yylex_cases.txt` and `base_yylex_core_cases.txt`.
+    /// `tests/golden/pg18/core_yylex_cases.txt` and `base_yylex_core_cases.txt`.
     #[test]
     fn dump_appends_messages() {
         let scs_off = LexConfig {
             standard_conforming_strings: false,
             ..LexConfig::default()
         };
+        #[cfg(feature = "pg18")]
         assert_eq!(
             dump(r"'a\nb'", DumpLevel::Core, scs_off),
             r#"SCONST@0..6 s="a\nb" EOF@6..6 WARNING 22P06 "nonstandard use of escape in a string literal" cursor=1 hint="Use the escape string syntax for escapes, e.g., E'\\r\\n'.""#
+        );
+        // PostgreSQL 19 has no such setting; a PG 19 build ignores it.
+        #[cfg(not(feature = "pg18"))]
+        assert_eq!(
+            dump(r"'a\nb'", DumpLevel::Core, scs_off),
+            dump(r"'a\nb'", DumpLevel::Core, LexConfig::default())
         );
         let long = "b".repeat(64);
         assert_eq!(

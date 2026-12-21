@@ -23,7 +23,7 @@ use crate::diag::PgResult;
 use crate::lexer::Lexer;
 use crate::site::scan_l;
 use crate::token::{StrSpan, Token, TokenValue};
-use pg_grammar_tables::pg18::tok;
+use pg_grammar_tables::active::tok;
 
 /// The number rules, in scan.l order: where two match the same length, the
 /// smaller one wins (flex's tie-break).

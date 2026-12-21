@@ -59,9 +59,9 @@
 //!
 //! | The difference | Where the input goes | Its expected result |
 //! |---|---|---|
-//! | at L0, L1 or L3, default settings | `crates/pg-parser/tests/golden/parse.txt` | `cargo run -p pg-difftest --features oracle -- golden --write crates/pg-parser/tests/golden/parse.txt` |
-//! | at L2 | `crates/pg-node-text/tests/golden/node_text.txt` | `TURSO_PG_NODE_TEXT_WRITE=1 cargo test -p pg-node-text --features oracle --test oracle_roundtrip golden_file` |
-//! | in the notices, or under other settings | `crates/pg-lexer/tests/golden/base_yylex_filter_cases.txt` | `golden --write` with that file: the oracle's tokens and notices |
+//! | at L0, L1 or L3, default settings | `crates/pg-parser/tests/golden/pg18/parse.txt` | `cargo run -p pg-difftest --features oracle -- golden --write crates/pg-parser/tests/golden/pg18/parse.txt` |
+//! | at L2 | `crates/pg-node-text/tests/golden/pg18/node_text.txt` | `TURSO_PG_NODE_TEXT_WRITE=1 cargo test -p pg-node-text --features oracle --test oracle_roundtrip golden_file` |
+//! | in the notices, or under other settings | `crates/pg-lexer/tests/golden/pg18/base_yylex_filter_cases.txt` | `golden --write` with that file: the oracle's tokens and notices |
 //! | in another parse mode | the inputs of `other_parse_modes_agree_with_postgresql`, `crates/pg-parser/tests/parse_oracle.rs` | none: the test asks the oracle |
 //!
 //! Whichever file holds it, `pg-parser`'s `tests/parse_oracle.rs` and
