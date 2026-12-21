@@ -14,7 +14,7 @@ pin	REL_18_7	f5c41f6681c910b3f69951bf6fb97c6d74605d25
 rules	3434
 reduced	3433
 not_reduced	stmt: CreateAssertionStmt
-sites	141
+sites	145
 hit	130
 site_not_hit	gram.y L19434	SplitColQualList: unexpected node type %d
 site_not_hit	gram.y L19479	processCASbits: %s constraints cannot be marked DEFERRABLE
@@ -24,6 +24,10 @@ site_not_hit	scan.l L1258	scanner_init: yylex_init() failed: %m
 site_not_hit	parser.c L336	hexval: invalid hexadecimal digit
 site_not_hit	mcxt.c L1163	MemoryContextAllocationFailure: out of memory
 site_not_hit	mcxt.c L1180	MemoryContextSizeFailure: invalid memory alloc request size %zu
+site_not_hit	psprintf.c L113	pvsnprintf: vsnprintf failed: %m with format string "%s"
+site_not_hit	psprintf.c L138	pvsnprintf: out of memory
+site_not_hit	stringinfo.c L351	enlargeStringInfo: invalid string enlargement request size: %d
+site_not_hit	stringinfo.c L360	enlargeStringInfo: string buffer exceeds maximum allowed length (%zu bytes)
 site_not_hit	define.c L152	defGetInt32: %s requires an integer value
 site_not_hit	define.c L161	defGetInt32: %s requires an integer value
 site_not_hit	namespace.c L3616	NameListToString: unexpected node type in name list: %d
