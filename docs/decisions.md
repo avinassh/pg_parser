@@ -2050,3 +2050,87 @@ raise the parser crates' optimization there
 (`[profile.release.package.pg-parser] codegen-units = 1`, and the same
 for `pg-lexer`, `pg-ast` and `pg-grammar-tables`; LTO is set per
 profile, not per package). That override was not measured.
+
+## D60. The `diff` fuzz target runs PostgreSQL in a pool worker, and its findings become golden cases
+
+**Decision.** `fuzz/fuzz_targets/diff.rs` runs `Parser::parse` in the
+fuzzer's process and the oracle's `raw_parser` in `pg-difftest
+oracle-worker`, the pool's worker (D22, D38). `PG_DIFFTEST_WORKER`
+names the worker, which is built first with `cargo build --release -p
+pg-difftest --features oracle`. The fuzz crate depends on pg-difftest
+without its `oracle` feature, so PostgreSQL is never linked into the
+fuzzer. For that, pg-difftest becomes a library (`src/lib.rs`) and a
+binary of three lines. The library exports `run` (the commands) and
+`fuzz` (`Diff`, `Comparison`); every other module stays private.
+
+- **Input.** The first byte picks the scanner settings and the parse
+  mode exactly as the `parse` target's first byte does, so the two
+  targets share corpora. The rest is decoded with
+  `String::from_utf8_lossy` and compared up to its first NUL (D6).
+- **Comparison.** `check`'s (D48), on one statement: `compare::outcome`,
+  then `known::explain` with `known-differences.tsv` (D49). Every level
+  fails, L1 included. A 54001 at L2 is not comparable, as in `check`.
+- **Outcomes.** An input on which both sides agree stays in the corpus.
+  If the worker dies, the input is not comparable: it is printed the
+  first 20 times and rejected from the corpus, and the next input
+  starts a new worker. A difference that no entry explains, or a panic
+  in our parser or in the comparison, is a finding. The target panics
+  with `check`'s text for the statement: the input as a golden `INPUT`
+  line with its settings, and its parse mode. libFuzzer saves the
+  input.
+- **Findings become golden cases.** `cargo fuzz tmin` minimises a
+  finding, and its `INPUT` line goes into the golden file for its kind.
+  The oracle writes the expected line, never a person (rule 2):
+  - `crates/pg-parser/tests/golden/parse.txt` for L0, L1 or L3 under the
+    default settings (`golden --write`);
+  - `crates/pg-node-text/tests/golden/node_text.txt` for L2
+    (`TURSO_PG_NODE_TEXT_WRITE=1`);
+  - `crates/pg-lexer/tests/golden/base_yylex_filter_cases.txt` for the
+    notices, or under other settings;
+  - the inputs of `other_parse_modes_agree_with_postgresql` for another
+    parse mode.
+
+  This is design.md's "minimised fuzz corpus" tier: every golden input
+  is an input of `check --golden` and of `tests/parse_oracle.rs`.
+
+**Why.** PostgreSQL longjmps out of its errors, keeps its state in
+process globals and can crash on deep input (D27). In the fuzzer's
+process, its crashes would be findings, and its state would carry from
+one input to the next. The pool already has a protocol, crash handling
+and a fresh worker after a crash, and `check` already says what equal
+means. Reusing both keeps one definition of a difference. The fuzz
+crate is outside the workspace and can only depend on a library; a
+library whose API is `run` and `fuzz` keeps the binary and the
+commands' docs as they were. L1 fails here, although `check` only
+counts it unless `--level` names it (until M4): its count is 0 on all
+527,404 statements, so a finding at L1 is a new difference, and cheap
+to keep. Text that is not
+UTF-8 is replaced, as in the other targets and in `lexcheck`:
+`Parser::parse` takes a `&str`, and a UTF-8 server validates what a
+client sends before parsing it (`pg_any_to_server`, mbutils.c
+L674-L698; UNVERIFIED by the oracle, which starts at `raw_parser`).
+Findings go into golden files rather than a corpus file of their own.
+Findings are few, a golden case is checked by every `cargo test`
+(parse.txt) or by the oracle job, and its expected line comes from the
+oracle.
+
+**Consequences.** Running the target takes two steps: building the
+worker, then fuzzing. It runs at 2,400-3,100 inputs per second under
+AddressSanitizer on an otherwise idle 4-CPU machine. Runs on nightly,
+under AddressSanitizer with the SQL dictionary, found nothing:
+
+| Run | Parser | Inputs | Time |
+|---|---|---|---|
+| 2026-12-20 | before M5 | 9.8 million | an hour |
+| 2026-12-21, seeded with the `parse` run's corpus | before M5 | 3.2 million | an hour |
+| 2026-12-21, after comparing all 96,113 inputs of the earlier corpora and seeds | M5's | 1.1 million | 20 minutes |
+
+On a copy with one error message changed on purpose, a seed panicked
+with the L1 difference, and `cargo fuzz tmin` shrank it to three bytes,
+which is the path from a difference to a test. CI runs the target for
+a minute in the `fuzz` job. `crates/pg-difftest/tests/fuzz.rs` checks
+the comparison against the oracle in `cargo test -p pg-difftest
+--features oracle`. A `#![no_main]` binary does not ignore SIGPIPE,
+and making it do so needs `unsafe`. So a `PG_DIFFTEST_WORKER` that
+exits without reading kills the fuzzer with status 141; the target
+names the program before it starts it.
