@@ -383,6 +383,26 @@ oracle:
 cargo run --release -p pg-difftest --features coverage -- coverage
 ```
 
+Check the oracle's level-L1 verdicts against a real server built from
+the same commit (decisions D22 and D56). The first run installs the
+oracle's build into the cache (`crates/pg-oracle/scripts/install-pg.sh`,
+a few seconds, once per pin); every run creates a throwaway cluster in
+`$TMPDIR`, starts `postgres` on a Unix socket only, sends each input as a
+Parse message, which never executes, and stops the server at the end.
+Where the oracle rejects, the server's error must be the same (SQLSTATE,
+message, detail, hint, cursor) and so must its notices, in order; where
+the oracle accepts, the server's raw parser must accept with the same
+notices. Without flags it sends `check`'s sets in the default parse mode
+and 15 multibyte inputs, 523,481 in about 40 s (release build, 4 CPUs);
+it takes `check`'s set flags and scripts, `--multibyte`, `--count N` and
+`--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
+A difference prints the input as an `INPUT` line, then both outcomes. As
+root, pass `--user NAME` ([Environment](#environment)):
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- server-check
+```
+
 Level L2 without actions (decision D35): the oracle parses the golden
 inputs, inputs for the other parse modes and the regression scripts. Each
 tree it prints is read back with `pg_node_text::read_list` and written
@@ -440,7 +460,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   Every golden file is its output. `pg-difftest` runs it in a pool of
   subprocesses, so that a crash inside PostgreSQL makes one statement "not
   comparable" (decisions D22 and D38); `lexcheck`, `baseline`,
-  `recognizer-check` and `sentences --check` all run on that pool.
+  `recognizer-check`, `sentences --check`, `check` and `server-check`
+  all run on that pool.
 - **The M1 splitter, corpus and baseline are done** (`pg-psql-split`,
   `pg-difftest corpus` and `baseline`, decisions D36 and D37). psql's own
   statement log of a regression run confirms the split. The corpus (51,936
@@ -470,6 +491,13 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   `parse` target on nightly, under AddressSanitizer with the SQL
   dictionary, found nothing in 12.5 million inputs. What M3 still owes is
   the `diff` fuzz target.
+- **M4's server check is done** (`pg-difftest server-check`, decisions
+  D22 and D56). A server built from the oracle's own tree gives the
+  oracle's error, cursor, detail, hint and notices for each of 523,480
+  inputs (`check`'s sets in the default parse mode and 15 multibyte
+  inputs), and its settings are the ones the oracle assumes. The one
+  input it cannot compare is the 2,500,000-term `exprLocation`
+  statement, on which both crash.
 - **The M6 view is done** (`pg_ast::view`, decisions D51-D53):
   `NodeRef`, `View` and `ListRef`, with an accessor per field named as
   pg_query.rs names it, so that turso's translator can be ported to it
@@ -493,8 +521,8 @@ Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when the view had landed (decisions
-D51-D55), on 2026-12-21. To recount, run the `grep` commands under
+Counts are a snapshot taken when `pg-difftest server-check` had landed
+(decision D56), on 2026-12-21. To recount, run the `grep` commands under
 [Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
@@ -503,7 +531,7 @@ D51-D55), on 2026-12-21. To recount, run the `grep` commands under
 | M1 | 0 | 0 | 0 | done: the driver, the oracle, the splitter, `corpus`, `baseline`, `recognizer-check`, the pool (with `lexcheck` on it) and CI's `recognizer-check` step |
 | M2 | 0 | 0 | 0 | done but for the speed comparison with flex, which M5's `bench` makes: the lexer, the filter, `gen-keywords`, `lexcheck`, `recognizer-check` on `pg_lexer::Filter`'s tokens, the `lex` target and its two-hour nightly run, CI's minute of fuzzing and the check of `pg-parser`'s hand-tokenized test streams |
 | M3 | 1 | 0 | 0 | the `diff` fuzz target; the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target and its two-hour nightly run, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps are done (D28, D29, D33-D35, D41, D42, D46-D50) |
-| M4 | 7 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, the table of `ereport` sites for the coverage gate (`pg-parser/src/coverage.rs`) and `pg-difftest coverage`'s counters for those sites and for keywords in each category position, `pg-difftest server-check` (decision D22) |
+| M4 | 6 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, the table of `ereport` sites for the coverage gate (`pg-parser/src/coverage.rs`) and `pg-difftest coverage`'s counters for those sites and for keywords in each category position; `pg-difftest server-check` is done (D22, D56) |
 | M5 | 5 | 1 | 0 | `pg-difftest bench`, token layout, filter |
 | M6 | 2 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55) and the deparse question (`turso_slices.rs`, D54); left: what turso reads besides the tree (`pg-ast/src/view.rs`: statements as views, a whole input's tokens), the license in `Cargo.toml`, and turso's own port behind a feature flag |
 | M7 | 1 | 0 | 0 | `cargo xtask bump-pin` |
@@ -648,15 +676,17 @@ crates/
                             golden/node_text.txt (from the oracle), depth.rs (256 KiB thread)
   pg-oracle/                vanilla PostgreSQL at the pin (done, D27): scripts/build-pg.sh, build.rs,
                             csrc/ (entry points, stubs for unreachable code), lib.rs (safe API);
-                            feature `oracle`; tests/ hold what the oracle confirmed
+                            feature `oracle`; tests/ hold what the oracle confirmed;
+                            scripts/install-pg.sh installs the build for server-check
   pg-psql-split/            psql-faithful statement splitter (done): scan.rs (psqlscan.l),
                             slash.rs (psqlscanslash.l), vars.rs, copy.rs (\copy), mainloop.rs
                             (MainLoop, SendQuery); checked against psql's own log
   pg-difftest/              golden, lexcheck, corpus, baseline, recognizer-check, sentences,
-                            check (L0-L3 by statement class, known-differences.tsv), coverage
-                            and the oracle pool (done); bench (M5); corpus/ and baselines/
-                            hold the checked-in summaries and coverage.txt, inputs/ the
-                            recognizer's chosen statements
+                            check (L0-L3 by statement class, known-differences.tsv), coverage,
+                            server-check (server_check/: protocol.rs, a protocol 3.0 client;
+                            server.rs, the throwaway server) and the oracle pool (done); bench
+                            (M5); corpus/ and baselines/ hold the checked-in summaries and
+                            coverage.txt, inputs/ the recognizer's chosen statements
   alloc-count/              dev-only counting global allocator for allocation tests
 xtask/                      generators (gen_*.rs, all done; gen_actions/ holds the action
                             translator: cparse.rs, env.rs, emit.rs, output.rs), c_header.rs (reads
@@ -711,7 +741,18 @@ sources were copied to `spike/bisonrust2/`.
   steps; `TURSO_PG_PARSER_PG_URL` points the fetch at a mirror.
   `pg-difftest corpus` reads the regression scripts from the source tree
   that this build leaves in the cache (`postgres/<tag>-<commit>/`), or
-  from `--tree DIR`.
+  from `--tree DIR`. `pg-difftest server-check` installs the build next
+  to it (`postgres/<tag>-<commit>/install/`, about 5 seconds and 36 MB,
+  once per pin; `crates/pg-oracle/scripts/install-pg.sh`).
+- **Running as root:** `initdb` and `postgres` refuse to run as root, so
+  `pg-difftest server-check` and its test need another user to run them
+  as. Create one once (`useradd -m pgcheck`), then pass `--user pgcheck`
+  to `server-check` and set `PG_DIFFTEST_SERVER_USER=pgcheck` for
+  `cargo test -p pg-difftest --features oracle`; without it, as root, the
+  `server_check` test prints a note and passes. The server then runs
+  through `setpriv` (util-linux), on a copy of the installation in a
+  directory under `$TMPDIR` that the user can reach. CI does not run as
+  root.
 - **Network:** vendoring fetches from `raw.githubusercontent.com`, and the
   oracle's first build fetches PostgreSQL from GitHub. Nothing else needs the
   network.
@@ -819,7 +860,11 @@ Settle these with evidence, then update the test or doc that cites them.
 14. **The pin.** At `REL_18_7`, `exprLocation` recurses without a stack check,
    so PostgreSQL can crash on deep input that reaches it; a later
    REL_18_STABLE commit (`0c7f4f62c144`) adds the check. The oracle shows
-   it: 2,500,000 levels overflow even its 64 MiB thread (decision D27). Stay,
+   it: 2,500,000 levels overflow even its 64 MiB thread (decision D27). A
+   server built at the pin, with an 8 MB stack, crashes from about
+   262,000 levels: its backend dies of SIGSEGV, and the postmaster ends
+   every other session while it restarts (`pg-difftest server-check`,
+   decision D56). Stay,
    and keep the known difference recorded in
    `crates/pg-difftest/known-differences.tsv` (a `crash` entry that
    `check` matches, and that goes stale, failing `check`, once the pin
