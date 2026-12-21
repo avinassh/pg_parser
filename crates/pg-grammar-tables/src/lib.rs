@@ -14,9 +14,11 @@
 //!
 //! | Item | Source | Status |
 //! |---|---|---|
-//! | [`Grammar`] | hand-written contract between the tables and the driver; `src/pg18.rs` implements it over the generated data | done |
-//! | `pg18::Pg18` tables, tokens, symbol names, rule signatures | `cargo xtask gen-grammar --pg 18` into `generated/pg18/` | done; equal to Bison's own C tables (`tests/pg18_tables.rs`) |
-//! | `generated/pg18/actions.manifest` | same run; consumed by `xtask gen-actions` and the action-hash test in `pg-parser` (M3) | done |
+//! | [`Grammar`] | hand-written contract between the tables and the driver; `grammar_impl!` (`src/wrapper.rs`) implements it over the generated data of each major | done |
+//! | `pg18::Pg18` tables, tokens, symbol names, rule signatures (feature `pg18`, the default) | `cargo xtask gen-grammar --pg 18` into `generated/pg18/` | done; equal to Bison's own C tables (`tests/tables.rs`) |
+//! | `pg19::Pg19`, the same for PostgreSQL 19 (feature `pg19`) | `cargo xtask gen-grammar --pg 19` into `generated/pg19/` | done (M7); the same test |
+//! | [`active`], [`Active`] | the module and grammar of the one major a build targets | done |
+//! | `generated/pgNN/actions.manifest` | same runs; consumed by `xtask gen-actions` and the action-hash test in `pg-parser` (M3) | done |
 //!
 //! Generated files are checked in, so an ordinary `cargo build` never needs
 //! Bison. CI regenerates them with the pinned Bison and fails on any diff
@@ -61,13 +63,41 @@
 pub mod grammar;
 pub use grammar::{Grammar, RuleId, StateId, SymbolKind, TokenCode};
 
+#[macro_use]
+mod wrapper;
+
 #[cfg(feature = "pg18")]
 pub mod pg18;
+#[cfg(feature = "pg19")]
+pub mod pg19;
 
-/// The grammar this build targets. Exactly one version is active per build
-/// (see `docs/decisions.md`, D4).
+// Exactly one major per build (decisions D4 and D?). Code that is the
+// same for every major names `active` and `Active`, never `pg18`.
+
+/// The major this build targets: its token codes (`active::tok`), its
+/// feature name (`active::FEATURE`, as `pins.tsv` spells it) and its
+/// number (`active::MAJOR`).
 #[cfg(feature = "pg18")]
 pub use pg18 as active;
+/// The grammar of the major this build targets.
+#[cfg(feature = "pg18")]
+pub use pg18::Pg18 as Active;
 
-#[cfg(not(any(feature = "pg18")))]
-compile_error!("enable exactly one PostgreSQL version feature of pg-grammar-tables (e.g. `pg18`)");
+/// The major this build targets: its token codes (`active::tok`), its
+/// feature name (`active::FEATURE`, as `pins.tsv` spells it) and its
+/// number (`active::MAJOR`).
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+pub use pg19 as active;
+/// The grammar of the major this build targets.
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+pub use pg19::Pg19 as Active;
+
+#[cfg(not(any(feature = "pg18", feature = "pg19")))]
+compile_error!(
+    "enable exactly one PostgreSQL version feature of pg-grammar-tables (`pg18` or `pg19`)"
+);
+#[cfg(all(feature = "pg18", feature = "pg19"))]
+compile_error!(
+    "the features `pg18` and `pg19` of pg-grammar-tables are both on; a build targets one \
+     major (turn off default features to choose `pg19`)"
+);
