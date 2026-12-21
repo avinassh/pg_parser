@@ -12,64 +12,15 @@
 # pair not seen.
 pin	REL_18_7	f5c41f6681c910b3f69951bf6fb97c6d74605d25
 rules	3434
-reduced	3430
+reduced	3433
 not_reduced	stmt: CreateAssertionStmt
-not_reduced	AlterExtensionContentsStmt: ALTER EXTENSION name add_drop OPERATOR operator_with_argtypes
-not_reduced	operator_with_argtypes_list: operator_with_argtypes_list ',' operator_with_argtypes
-not_reduced	table_ref: LATERAL_P json_table opt_alias_clause
 sites	141
-hit	83
-site_not_hit	gram.y L1548	CreateSchemaStmt: CREATE SCHEMA IF NOT EXISTS cannot include schema elements
-site_not_hit	gram.y L1866	zone_value: time zone interval must be HOUR or HOUR TO MINUTE
-site_not_hit	gram.y L3123	alter_identity_column_option: sequence option "%s" not supported here
-site_not_hit	gram.y L3162	PartitionBoundSpec: modulus for hash partition provided more than once
-site_not_hit	gram.y L3171	PartitionBoundSpec: remainder for hash partition provided more than once
-site_not_hit	gram.y L3186	PartitionBoundSpec: modulus for hash partition must be specified
-site_not_hit	gram.y L3191	PartitionBoundSpec: remainder for hash partition must be specified
-site_not_hit	gram.y L3400	CopyStmt: STDIN/STDOUT not allowed with PROGRAM
-site_not_hit	gram.y L3434	CopyStmt: STDIN/STDOUT not allowed with PROGRAM
-site_not_hit	gram.y L6047	CreateTrigStmt: CREATE OR REPLACE CONSTRAINT TRIGGER is not supported
-site_not_hit	gram.y L11327	ViewStmt: WITH CHECK OPTION not supported on recursive views
-site_not_hit	gram.y L11346	ViewStmt: WITH CHECK OPTION not supported on recursive views
-site_not_hit	gram.y L14201	xmltable_column_el: only one DEFAULT value is allowed
-site_not_hit	gram.y L14210	xmltable_column_el: only one PATH value per column is allowed
-site_not_hit	gram.y L14639	opt_float: precision for type float must be at least 1 bit
-site_not_hit	gram.y L14648	opt_float: precision for type float must be less than 54 bits
-site_not_hit	gram.y L15767	func_expr: cannot use DISTINCT with WITHIN GROUP
-site_not_hit	gram.y L15772	func_expr: cannot use VARIADIC with WITHIN GROUP
-site_not_hit	gram.y L16523	frame_extent: frame start cannot be UNBOUNDED FOLLOWING
-site_not_hit	gram.y L16528	frame_extent: frame end cannot be UNBOUNDED PRECEDING
-site_not_hit	gram.y L16534	frame_extent: frame starting from current row cannot have preceding rows
-site_not_hit	gram.y L16541	frame_extent: frame starting from following row cannot have preceding rows
-site_not_hit	gram.y L17404	AexprConst: type modifier cannot have parameter name
-site_not_hit	gram.y L17410	AexprConst: type modifier cannot have ORDER BY
-site_not_hit	gram.y L17471	RoleId: role name "%s" is reserved
-site_not_hit	gram.y L17478	RoleId: %s cannot be used as a role name here
-site_not_hit	gram.y L17485	RoleId: %s cannot be used as a role name here
-site_not_hit	gram.y L17492	RoleId: %s cannot be used as a role name here
-site_not_hit	gram.y L17517	RoleSpec: role name "%s" is reserved
+hit	129
 site_not_hit	gram.y L17582	PLpgSQL_Expr: WITH TIES cannot be specified without ORDER BY clause
-site_not_hit	gram.y L18905	check_qualified_name: syntax error
-site_not_hit	gram.y L18942	check_indirection: improper use of "*"
-site_not_hit	gram.y L19004	makeOrderedSetArgs: an ordered-set aggregate with a VARIADIC direct argument must have one VARIADIC aggregated argument of the same data type
-site_not_hit	gram.y L19052	insertSelectOptions: multiple OFFSET clauses not allowed
-site_not_hit	gram.y L19061	insertSelectOptions: multiple LIMIT clauses not allowed
-site_not_hit	gram.y L19097	insertSelectOptions: multiple WITH clauses not allowed
-site_not_hit	gram.y L19293	mergeTableFuncParameters: OUT and INOUT arguments aren't allowed in TABLE functions
-site_not_hit	gram.y L19353	makeRangeVarFromAnyName: improper qualified name (too many dotted names): %s
-site_not_hit	gram.y L19393	makeRangeVarFromQualifiedName: improper qualified name (too many dotted names): %s
-site_not_hit	gram.y L19427	SplitColQualList: multiple COLLATE clauses not allowed
 site_not_hit	gram.y L19434	SplitColQualList: unexpected node type %d
-site_not_hit	gram.y L19466	processCASbits: %s constraints cannot be marked DEFERRABLE
 site_not_hit	gram.y L19479	processCASbits: %s constraints cannot be marked DEFERRABLE
-site_not_hit	gram.y L19492	processCASbits: %s constraints cannot be marked NOT VALID
-site_not_hit	gram.y L19505	processCASbits: %s constraints cannot be marked NO INHERIT
 site_not_hit	scan.l L59	fprintf_to_ereport: %s
-site_not_hit	scan.l L503	<xb><<EOF>>: unterminated bit string literal
-site_not_hit	scan.l L517	<xh><<EOF>>: unterminated hexadecimal string literal
 site_not_hit	scan.l L629	<xqs><<EOF>>: unhandled previous state in xqs
-site_not_hit	scan.l L988	{operator}: operator too long
-site_not_hit	scan.l L1068	{real_junk}: trailing junk after numeric literal
 site_not_hit	scan.l L1258	scanner_init: yylex_init() failed: %m
 site_not_hit	parser.c L336	hexval: invalid hexadecimal digit
 site_not_hit	mcxt.c L1163	MemoryContextAllocationFailure: out of memory

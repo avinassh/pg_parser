@@ -1,11 +1,14 @@
 # Inputs for `pg-difftest recognizer-check --inputs`
-# (crates/pg-difftest/src/check.rs).
+# (crates/pg-difftest/src/check.rs), and the set `inputs` of `check`,
+# `coverage` and `server-check`.
 #
 # Statements chosen for the corners of gram.y and of the token stream the
-# filter hands it. They carry no expected result: the oracle's recognizer
-# (gram.y's automaton without actions, PostgreSQL REL_18_7) gives it at run
-# time, and Parser::recognize, fed the oracle's own tokens, must give the
-# same. The format is that of the golden files' INPUT lines
+# filter hands it, and for the error sites and rules that no other input
+# of `coverage` reaches. They carry no expected result: the oracle's
+# recognizer (gram.y's automaton without actions, PostgreSQL REL_18_7)
+# gives it at run time, and Parser::recognize, fed the oracle's own
+# tokens, must give the same; `check` compares Parser::parse with
+# raw_parser on them. The format is that of the golden files' INPUT lines
 # (crates/pg-lexer/tests/golden/README.md), settings included.
 
 # The filter's lookahead (parser.c base_yylex): NOT, NULLS, WITH, WITHOUT,
@@ -272,6 +275,16 @@ INPUT "SELECT 1.2e+"
 INPUT "SELECT $2147483648"
 INPUT "SELECT 99999999999999999999999999999"
 
+# Lexer errors that no other input of `pg-difftest coverage` raises: the
+# input ends inside a bit string (scan.l L503) or a hexadecimal one
+# (L517), an operator is 64 characters long, one more than NAMEDATALEN
+# allows (L988), and junk follows an exponent with a sign (L1068; without
+# the sign, `1e2abc` is integer_junk, the longest match listed first)
+INPUT "SELECT b'01"
+INPUT "SELECT x'1f"
+INPUT "SELECT 1 @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ 2"
+INPUT "SELECT 1e-2abc"
+
 # Settings that change the scanner
 INPUT "SELECT 'a\\'b'" standard_conforming_strings=off
 INPUT "SELECT 'a\\'b'" standard_conforming_strings=off backslash_quote=off
@@ -289,3 +302,55 @@ INPUT "SELECT é FROM t WHERE ü = 'ö' AND x = 1 ✓"
 INPUT "SELECT 1 ✓ 2"
 INPUT "SELECT '𝄞' || \"𝄞\""
 INPUT "SELECT xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx FROM t"
+
+# Errors that gram.y's actions and helper functions raise: a statement for
+# each call of ereport or parser_yyerror that no other input of
+# `pg-difftest coverage` reaches, in the order of the calls in gram.y
+# (L1548-L19505; baselines/coverage.txt lists the calls no input reaches)
+INPUT "CREATE SCHEMA IF NOT EXISTS s AUTHORIZATION u CREATE TABLE t (a int)"
+INPUT "SET TIME ZONE INTERVAL '1' DAY"
+INPUT "ALTER TABLE t ALTER COLUMN a SET RESTART"
+INPUT "CREATE TABLE p PARTITION OF t FOR VALUES WITH (modulus 2, modulus 3)"
+INPUT "CREATE TABLE p PARTITION OF t FOR VALUES WITH (remainder 1, remainder 2)"
+INPUT "CREATE TABLE p PARTITION OF t FOR VALUES WITH (remainder 1)"
+INPUT "CREATE TABLE p PARTITION OF t FOR VALUES WITH (modulus 2)"
+INPUT "COPY t FROM PROGRAM STDIN"
+INPUT "COPY (SELECT 1) TO PROGRAM STDOUT"
+INPUT "CREATE OR REPLACE CONSTRAINT TRIGGER tr AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION f()"
+INPUT "CREATE RECURSIVE VIEW v (a) AS SELECT 1 WITH CHECK OPTION"
+INPUT "CREATE OR REPLACE RECURSIVE VIEW v (a) AS SELECT 1 WITH LOCAL CHECK OPTION"
+INPUT "SELECT * FROM XMLTABLE('/a' PASSING '<a/>' COLUMNS x int DEFAULT 1 DEFAULT 2)"
+INPUT "SELECT * FROM XMLTABLE('/a' PASSING '<a/>' COLUMNS x int PATH 'b' PATH 'c')"
+INPUT "SELECT 1::float(0)"
+INPUT "SELECT 1::float(54)"
+INPUT "SELECT percentile_cont(DISTINCT 0.5) WITHIN GROUP (ORDER BY a) FROM t"
+INPUT "SELECT percentile_cont(VARIADIC ARRAY[0.5]) WITHIN GROUP (ORDER BY a) FROM t"
+INPUT "SELECT sum(a) OVER (ROWS BETWEEN UNBOUNDED FOLLOWING AND CURRENT ROW) FROM t"
+INPUT "SELECT sum(a) OVER (ROWS BETWEEN CURRENT ROW AND UNBOUNDED PRECEDING) FROM t"
+INPUT "SELECT sum(a) OVER (ROWS BETWEEN CURRENT ROW AND 1 PRECEDING) FROM t"
+INPUT "SELECT sum(a) OVER (ROWS BETWEEN 1 FOLLOWING AND CURRENT ROW) FROM t"
+INPUT "SELECT t(a => 1) 'x'"
+INPUT "SELECT t(1 ORDER BY 1) 'x'"
+INPUT "CREATE ROLE public"
+INPUT "CREATE ROLE session_user"
+INPUT "CREATE ROLE current_user"
+INPUT "CREATE ROLE current_role"
+INPUT "CREATE ROLE none"
+INPUT "SELECT * FROM a.*"
+INPUT "SELECT (a).*.b"
+INPUT "CREATE AGGREGATE a (VARIADIC \"any\" ORDER BY int) (sfunc = f, stype = int)"
+INPUT "(SELECT 1 OFFSET 1) OFFSET 2"
+INPUT "(SELECT 1 LIMIT 1) LIMIT 2"
+INPUT "WITH a AS (SELECT 1) (WITH b AS (SELECT 2) SELECT 3)"
+INPUT "CREATE FUNCTION f(OUT a int) RETURNS TABLE (b int) AS 'x' LANGUAGE sql"
+INPUT "CREATE TYPE a.b.c.d AS (x int)"
+INPUT "SELECT * FROM a.b.c.d"
+INPUT "CREATE TABLE t (a text COLLATE \"C\" COLLATE \"POSIX\")"
+INPUT "ALTER TABLE t ADD CHECK (a > 0) DEFERRABLE"
+INPUT "ALTER TABLE t ADD UNIQUE (a) NOT VALID"
+INPUT "ALTER TABLE t ADD UNIQUE (a) NO INHERIT"
+
+# The three rules that only these statements reduce (decision D50)
+INPUT "ALTER EXTENSION x ADD OPERATOR || (int, int)"
+INPUT "DROP OPERATOR || (int, int), || (int, int)"
+INPUT "SELECT FROM LATERAL JSON_TABLE($1, '$' COLUMNS (x int))"
