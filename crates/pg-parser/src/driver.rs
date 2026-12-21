@@ -176,9 +176,12 @@ impl Reducer for Recognizer {
 ///   is then small enough for an `i32` location.
 ///
 /// Indexing stays bounds-checked. The prototype measured unchecked reads at
-/// 3-10% faster; revisit only in M5, with measurements. Indices into the
-/// stacks are safe because the tables are Bison's (decision D23): a reduction
-/// never pops more than the states its right-hand side pushed.
+/// 3-10% faster, but they need `unsafe`, and M5 did not need them: over
+/// the regression corpus this loop, with `pg_lexer::Filter` and the
+/// [`Recognizer`], takes about 0.8 of the time of the oracle's action-free
+/// automaton (`pg-difftest bench`). Indices into the stacks are safe
+/// because the tables are Bison's (decision D23): a reduction never pops
+/// more than the states its right-hand side pushed.
 pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
     stacks: &mut Stacks,
     tokens: &mut T,

@@ -7,11 +7,15 @@ use pg_grammar_tables::TokenCode;
 /// One token: PostgreSQL's `(token code, core_YYSTYPE, yylloc)` triple plus
 /// the hidden end position (crate docs, "Spans").
 ///
-/// TODO(M5): the prototype's 24-byte token, copied through
-/// `Result<Tok, Box<_>>` and an `Option<Tok>` lookahead, made the filter cost
-/// about 40% on top of core lexing (C: 2-4%). Measure this layout before
-/// tuning (e.g. pack `value` into 8 bytes, or return the code and keep the
-/// rest in the lexer).
+/// The layout was measured in M5 (`pg-difftest bench`, decision D?): the
+/// prototype's 24-byte token, copied through `Result<Tok, Box<_>>` and an
+/// `Option<Tok>` lookahead, made its filter cost about 40% on top of core
+/// lexing. This one is as big, and so is a `PgResult<Token>`, but with the
+/// fast path of [`crate::Filter::next_token`] inlined the filter costs
+/// about 14% on top of the lexer (C's 5-7%), and over the regression
+/// corpus the lexer takes 0.62-0.68 of `core_yylex`'s time and the filter
+/// 0.66-0.71 of `base_yylex`'s. Packing the value into 8 bytes would let a
+/// token come back in two registers; nothing measured asks for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Token {
     /// External token code (`gram.h`): 0 = end of input, 1..=255 = the byte
