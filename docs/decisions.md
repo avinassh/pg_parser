@@ -497,6 +497,13 @@ at the pin; mcxt.c is not vendored). Confirmed with `pg-oracle` on
 bytes parse. The check needs about 4 GiB of memory and 15 seconds, so it is
 not in the test suite.
 
+The same error comes from scan.l's literal buffer when a literal's
+value reaches 2^29 bytes, and the port raises it there too
+(`pg_lexer::MAX_LITERAL_LEN`, `diag::literal_too_long`; confirmed with
+`pg-oracle` on 2026-12-21 for quoted, `E''`, bit, dollar-quoted and
+delimited values, each run about 3 GiB). It also comes from list.c for
+a list of 2^26 + 1 cells, which the port does not reproduce yet (D67).
+
 ## D26. Errors travel boxed on the hot paths
 
 **Decision.** Everything called per token or per reduction returns
@@ -944,6 +951,11 @@ only an `Iconst`).
 pg-ast gains in-place deletion of list cells or a `StrId` for a suffix of a
 stored string; with those, `SplitColQualList` and `doNegateFloat` can follow
 C literally.
+
+D65 replaces the `// gram.y L<line>` comments with site constants
+that every error and notice carries, and `coverage` compares them with
+PostgreSQL's. The two unreachable sites named above stay listed in
+`baselines/coverage.txt` (D67).
 
 ## D35. The node-text writer is table-driven, and a strict reader tests it without actions
 
@@ -1525,6 +1537,8 @@ actions set, 3 s for the depth set's); CI can run it on every push.
 and psql scripts pick sets; `--class`, `--limit`, `--failures FILE` and
 `--jobs` shape the run. Differences print as golden `INPUT` lines.
 
+D62 makes L1 fail by default too.
+
 ## D49. `known-differences.tsv` matches statements by text or glob; an entry that explains nothing fails
 
 **Decision.** Each line of `crates/pg-difftest/known-differences.tsv`
@@ -1612,6 +1626,11 @@ are not:
 
   The generator could also prefer, for each nonterminal, a derivation
   whose actions do not raise an error.
+
+The three statements are in `inputs/recognizer.txt` (D67): the
+default inputs reduce 3,433 of the 3,434 rules, and only `stmt:
+CreateAssertionStmt` stays listed. The other two counters are D65's
+sites and D66's keyword pairs, which the same record lists.
 
 ## D51. turso reads trees through a generated view
 
@@ -2263,3 +2282,310 @@ It scans in ten places (`scan` 9, `scan_tokens` 1).
   trims it.
 - **What M6 owes.** The view's last `TODO(M6)` goes. M6 still owes the
   license and turso's own port.
+
+## D62. `check` fails on a difference at L1 by default
+
+**Decision.** `pg-difftest check` fails on a difference at every level
+unless `--level` says otherwise: L0, L1, L2, L3 and the notices. L1
+compares the error when both sides reject: SQLSTATE, message, cursor,
+detail and hint. `--level L0,L2,L3,notices` gives D48's old default, in
+which differences at L1 are counted and printed but do not fail. This
+replaces the part of D48 that kept L1 out of the default.
+
+**Why.** D48 kept L1 out so that M3's gate would not wait for M4, and
+noted that the count was 0 anyway. It still is: 23,524 of the 529,763
+statements are rejected by both sides, and every error is equal. M4's
+exit criterion is L1 equality, and CI runs `check` without flags, so
+the gate holds only if the default fails on L1. The `diff` fuzz target
+already fails on it (D60).
+
+**Consequences.** CI's `check` step guards L1 from now on. A run that
+has to tolerate an L1 difference names the other levels, or explains it
+in `known-differences.tsv` (D49), which already takes `L1` entries.
+
+## D63. The SQLSTATE table is generated from errcodes.txt, with the C macros' names
+
+**Decision.** `cargo xtask gen-errors --pg 18` writes
+`crates/pg-lexer/src/generated/pg18/errcodes.rs` from the vendored
+`src/backend/utils/errcodes.txt`. Each code line becomes a `pub const
+ERRCODE_X: SqlState`, named as `generate-errcodes.pl` names the macro in
+`errcodes.h` and in file order, with the `Section:` lines as comments.
+`ERRCODES` lists every code with its macro name. The module is
+`pg_lexer::diag::errcodes`, and pg-parser's `errors` re-exports it for
+the actions. The hand-typed constants are gone: nine `SqlState`
+associated constants and twelve `ERRCODE_*` in pg-parser's errors.rs.
+gen-errors checks what the Perl script takes for granted: five-character
+codes, `ERRCODE_` names, each name once. gen-actions reads errcodes.txt
+through gen-errors' parser to check the codes the actions name, instead
+of scanning errors.rs. gen-keywords and gen-errors share the output
+folder, and `check-fresh` regenerates both before it compares it.
+
+**Why.** Rule 9 keeps PostgreSQL's names, and the C names every code by
+its macro. A generated table follows the pin and cannot drift, and a
+test compares it, name for name and in order, with the `errcodes.h`
+that PostgreSQL's own build generated in the oracle's tree
+(`generated_codes_equal_errcodes_h` in `crates/pg-lexer/src/diag.rs`;
+it skips without the tree, and fails without it when
+`TURSO_PG_PARSER_REQUIRE_ORACLE` is set).
+
+**Consequences.** 269 codes in 43 classes at the pin. Six SQLSTATEs
+have two names, as in `errcodes.h`. A new pin brings its own codes, and
+an action that names a code errcodes.txt no longer has fails to
+generate.
+
+## D64. Error text that is not UTF-8 is decoded, with U+FFFD for the byte
+
+**Decision.** `PgError`'s and `Notice`'s texts stay `String`. A byte of
+PostgreSQL's text that is not UTF-8 becomes U+FFFD, as
+`String::from_utf8_lossy` decodes it. pg-oracle's `Message` and
+`server-check`'s protocol client decode the same way, so `check`,
+`lexcheck` and `server-check` compare decoded texts.
+`pg_oracle::parse_error_bytes` gives the oracle's texts as bytes, for
+tests.
+
+**Why.** At the pin, one message can hold such a byte. After the first
+half of a surrogate pair, `<xeu>.` matches one byte (scan.l
+L690-L696), and `scanner_yyerror` quotes the input from `yylloc` to the
+end of that match (L1222-L1240):
+
+```text
+SELECT E'\ud83dé'
+PostgreSQL:  invalid Unicode surrogate pair at or near "\xc3"
+PgError:     invalid Unicode surrogate pair at or near "\u{fffd}"
+```
+
+The same happens in a '' string with `standard_conforming_strings`
+off. Every other text quotes whole characters: identifiers and
+literals are UTF-8 once lexed, `truncate_identifier` cuts at a
+character boundary, and every other match that ends an "at or near"
+text ends at one. To find the case, the oracle's text decoding was
+changed for one run to mark such text instead of decoding it. That run
+found it nowhere else: `lexcheck` on every set (4,099,416 inputs,
+16,531,200 runs), `check` on every set (527,404 statements), and 2,072
+inputs with é, €, ✓ and 😀 around and inside `lexcheck`'s 77 fragments
+under the seven settings. Bytes in every `PgError`
+would burden every user of the crates, turso included, for one message
+whose quoted byte no reader can use.
+
+**Consequences.** Decoded, a lone byte of a two-, three- or four-byte
+character all read as U+FFFD, so `crates/pg-oracle/tests/messages.rs`
+pins the bytes too (0xc3 for é, 0xe2 for €, 0xf0 for 😀), next to the
+decoded message. Four golden cases in `base_yylex_core_cases.txt`,
+written by the oracle, hold the decoded messages.
+
+## D65. Every error and notice names its site, a generated constant; `coverage` compares it with the oracle's
+
+**Decision.**
+
+- **The table.** `cargo xtask gen-errors --pg 18` also writes
+  `crates/pg-lexer/src/generated/pg18/sites.rs`: every call of
+  `ereport`, `elog`, `yyerror`, `parser_yyerror` and `scanner_yyerror`
+  in gram.y (95), scan.l (33) and parser.c (6), and in the functions of
+  other files whose errors the port raises: scansup.c's
+  `truncate_identifier` (1), mbutils.c's `report_invalid_encoding_int`
+  (1), mcxt.c's two allocation failures (2), define.c's `defGetInt32`
+  (2) and namespace.c's `NameListToString` (1). That is 141 at the pin.
+  A small C tokenizer (`xtask/src/gen_errors/sites.rs`) finds the
+  calls. It skips comments, literals and preprocessor lines, and counts
+  braces, so a macro definition, a prototype or `scanner_yyerror`'s own
+  definition is not a call. Each site records its kind, level, context
+  (the C function, the gram.y rule or the flex pattern with its start
+  conditions) and message format.
+- **Identity.** A site is the file's base name and the line of the
+  called name. That is what elog.c stores in `ErrorData.filename` and
+  `lineno`, and what a server sends as the F and L fields. For a call
+  that spans lines, GCC expands `__LINE__` to the line of the name, as
+  the oracle confirms (gram.y 19041 for `insertSelectOptions`' "multiple
+  ORDER BY clauses not allowed", whose `errmsg` is on 19043).
+- **Representation.** `pg_lexer::Site` is the site's index in `SITES`,
+  a `u16`. A module per file holds a constant per site
+  (`gram_y::L19041`), and `Site`'s constructor is private, so code can
+  name only a site that exists. `Site::find(file, line)` finds the site
+  the oracle reports. `Site::PORT` marks the port's own internal errors,
+  which have no C call (an action bug, the private-slot error, the
+  UTF-8 seal). A yyerror-style site reports through one of
+  `scanner_yyerror`'s two `ereport`s, and `Site::via(message)` gives
+  that one: scan.l L1228 for "at end of input", else L1236.
+- **Carried by the value.** `PgError` and `Notice` have a `site` field.
+  gen-actions writes the site as the first argument of `cx.error`,
+  `cx.notice` and `cx.parser_yyerror`. The hand ports, the epilogue's
+  helpers, the lexer, the filter and the backend helpers name theirs.
+  `tests/action_hashes.rs` fails when a site of gram.y is named nowhere
+  in the port (above the second `%%`: in the actions; below it: in
+  `src/runtime`). An error that replaces the one being raised carries
+  the replacement's site, as PostgreSQL reports it (22021 for an error
+  position inside a character, mbutils.c L1849; open question 4).
+- **The oracle reports its site.** `pg_oracle::Message` gains `filename`
+  and `lineno`, copied from `ErrorData`, and the pool carries them.
+- **The gate.** `pg-difftest coverage` asks the oracle about every
+  input whose parse raises an error or a notice. A site is hit when the
+  rendered message (SQLSTATE, text, detail, hint, cursor) equals
+  PostgreSQL's and `site.via(text)` equals the oracle's file and line.
+  An equal message from another site is WRONG SITE, which fails the
+  run. A different message hits nothing, and `check` fails on it.
+  `baselines/coverage.txt` lists the sites not hit, one `site_not_hit`
+  line each, by file and line with the context and message, and the run
+  fails when another site is not hit, as for rules (D50).
+- This replaces D34's `// gram.y L<line>` comments, and AGENT.md's
+  convention that asked for them.
+
+**Why.** How a site is known at run time was the choice. Four ways
+were weighed:
+
+| Way | Against it |
+|---|---|
+| D34's line comments | cannot be read at run time, and nothing checked that the line held a call |
+| a counter per site in pg-parser, under `coverage` | a call at every site; cannot tell whether the message equals PostgreSQL's; misses the lexer's sites |
+| the message text | the same text comes from several sites: "syntax error" from three calls (Bison's own through `base_yyerror`, `check_qualified_name` and `check_func_name`), "trailing junk after numeric literal" from four rules of scan.l, "STDIN/STDOUT not allowed with PROGRAM" from two COPY rules |
+| the site, carried by the error | chosen |
+
+The site carried by the error can be compared with PostgreSQL's
+exactly, since it is elog.c's own identity. It needs no global state,
+which suits a parser that runs on many threads. A test checks that
+every site is named in the port. Two bytes fit in `PgError`'s padding:
+it stays 88 bytes (D26), and `ParseFailure` stays under clippy's
+128-byte `result_large_err` limit (`a_site_costs_an_error_nothing` in
+`crates/pg-lexer/src/site.rs`). The table comes from the vendored C, not
+from a hand count, so a new pin brings its own sites, and a site that
+moves changes its constant's name, which fails the build where the port
+names the old one.
+
+**Consequences.**
+
+- The `coverage` feature turns on `oracle`.
+- `tests/runtime_oracle.rs` compares each helper's site with the
+  oracle's too.
+- `server-check` compares every field but the site, since the server
+  and the oracle are the same build.
+- `Cx::notice` and `errors::action_notice` take eight arguments, one
+  per part of the `ereport`.
+- 130 of 141 sites are hit on the default inputs. D67 lists the 11 that
+  are not, and why.
+
+## D66. Keywords are counted in each position of their category
+
+**Decision.** The third counter of design.md's gate counts pairs. A pair
+is a rule that reduces a keyword to its category (`unreserved_keyword:
+ABORT_P`) and a rule that then uses the category (`ColId:
+unreserved_keyword`). Under pg-parser's `coverage` feature,
+`pg_parser::coverage` keeps the rule each thread reduced last. A
+reduction of a rule that uses category C right after one of `C:
+KEYWORD` is a pair. Which rules are which is read from the tables
+(`r1`, `r2`, the rule signatures). That gives 2,290 pairs at the pin:
+
+| Category | Keywords | Rules that use it | Pairs |
+|---|---|---|---|
+| `unreserved_keyword` | 330 | ColId, type_function_name, NonReservedWord, ColLabel | 1,320 |
+| `col_name_keyword` | 63 | ColId, NonReservedWord, ColLabel | 189 |
+| `type_func_name_keyword` | 23 | type_function_name, NonReservedWord, ColLabel, function_with_argtypes | 92 |
+| `reserved_keyword` | 78 | ColLabel, def_arg, operator_def_arg | 234 |
+| `bare_label_keyword` | 455 | BareColLabel | 455 |
+
+`pg-difftest coverage` reports the pairs not seen, and
+`baselines/coverage.txt` lists them, one `pair_not_seen` line each. The
+run fails when a pair is not seen that the file does not list. A new
+input set, `keywords` (`--keywords`, read by default by `check`,
+`server-check` and `coverage`), has one statement per pair. For each
+rule that uses a category it has a template that puts a word where that
+rule reduces it, filled with each keyword of the category:
+
+```text
+ColId                   SELECT 1 FROM t AS {}
+type_function_name      SELECT 1::{}
+NonReservedWord         SET x = {}
+ColLabel                SELECT 1 AS {}
+BareColLabel            SELECT 1 {}
+def_arg                 CREATE TYPE t (x = {})
+operator_def_arg        ALTER OPERATOR = (int, int) SET (x = {})
+function_with_argtypes  DROP FUNCTION {}
+```
+
+**Why.** A rule reduced (`unreserved_keyword: ABORT_P`) says only that
+the keyword was seen somewhere. design.md asks for "every keyword lexed
+in each category position". Every rule that uses a category has it as
+its whole right side: ColId to BareColLabel (gram.y L17632-L17667),
+`def_arg` (L6540), `function_with_argtypes` (L8440) and
+`operator_def_arg` (L10365); the categories are listed at
+L17685-L18682. So after the goto on the category, the automaton is in a
+state whose items are all complete, and the next reduction is the rule
+that uses it. The counter
+therefore needs no stack. The regression scripts rarely use a keyword
+as a name: they see 1,132 of the 2,290 pairs. The input set is built
+from the tables and the keyword list, so it follows the pin, and a rule
+that uses a category but has no template fails the read.
+
+**Consequences.** All 2,290 pairs are seen on the default inputs. The
+2,290 statements are accepted by both sides, with no difference at any
+level in `check` or `server-check`. A new pin's keywords and category
+rules are counted without a code change, unless a new rule uses a
+category.
+
+## D67. M4's gate is met: L1 is equal, and every reachable site of gram.y, scan.l and parser.c is hit
+
+**Decision.** M4's exit criterion is met with the inputs below, on
+every input the checks run. The sites and the rule that no input
+reaches stay listed in `baselines/coverage.txt`, each for the reason
+given here. Two allocation limits of PostgreSQL stay open, each a
+`TODO(M4)`, because only inputs of more than 100 MB reach them.
+
+- `inputs/recognizer.txt` gains a statement for each site that no other
+  input reached: 42 for gram.y's actions and helpers, and 4 for scan.l
+  (`SELECT b'01` and `SELECT x'1f`, which end inside a literal, L503
+  and L517; a 64-character operator, L988; `SELECT 1e-2abc`, L1068).
+  It also gains D50's three statements, which reduce three of D50's
+  four rules.
+- `inputs/modes.txt` holds statements in `raw_parser`'s other parse
+  modes. Each line is a mode's name, as the sentences name it, and then
+  what follows `INPUT ` in recognizer.txt. `check` and `coverage` read
+  it as part of set `inputs`, after recognizer.txt. `recognizer-check`
+  and `server-check` do not, since the oracle's recognizer and a Parse
+  message take the default mode only. It reaches gram.y L17582
+  (PLpgSQL_Expr's "WITH TIES cannot be specified without ORDER BY
+  clause"), which only `RAW_PARSE_PLPGSQL_EXPR` reaches.
+- What no input reaches, and why:
+
+| Site or rule | Why no input reaches it |
+|---|---|
+| gram.y L19434, `SplitColQualList`'s `elog` | ColQualList holds only Constraints and CollateClauses |
+| gram.y L19479, `processCASbits`' second DEFERRABLE check | every call that passes `deferrable` passes `initdeferred` too (L2677-L6062), and a call that passes neither fails at L19466 first (D34) |
+| scan.l L59, `fprintf_to_ereport` | flex's fatal-error hook: its internal errors, such as running out of memory |
+| scan.l L629, xqs's "unhandled previous state" | only xb, xh, xq, xe and xus enter xqs, and the switch handles each |
+| scan.l L1258, `scanner_init` | `yylex_init` fails only when out of memory |
+| parser.c L336, `hexval` | every caller checks `isxdigit` first (parser.c L418-L428, L453-L467) |
+| define.c L152 and L161, `defGetInt32` | `hash_partbound_elem` always gives an Integer (gram.y L3166, L3175; D34) |
+| namespace.c L3616, `NameListToString` | its two callers pass only Strings: `any_name`, and a qualified name that `check_qualified_name` has checked (gram.y L19356, L19396) |
+| mcxt.c L1163, `MemoryContextAllocationFailure` | a full string heap (D33): more memory than a test should take |
+| mcxt.c L1180, `MemoryContextSizeFailure` | only inputs of 134 MB to 1 GB reach it, which take PostgreSQL 2 to 4 GiB: more than a test should take (see the limits below) |
+| rule `stmt: CreateAssertionStmt` | its action always raises "CREATE ASSERTION is not yet implemented" (D50) |
+
+- PostgreSQL's allocation limit (`MaxAllocSize`, 1 GiB - 1) reaches
+  the raw parser in three more ways than D25's input length. Each
+  fails with mcxt.c L1180's XX000 "invalid memory alloc request size
+  1073741824" or a formatting error, and each was looked at with the
+  oracle by hand or from the C:
+
+| Limit | PostgreSQL | The port |
+|---|---|---|
+| a literal value of 2^29 bytes: `addlit` and `addlitchar` grow `literalbuf` to 2^30 (scan.l L1310-L1338) | confirmed with the oracle's `core_yylex` for quoted, `E''`, bit, dollar-quoted and delimited values, unterminated ones too; 2^29 - 1 bytes pass | ported: `pg_lexer::MAX_LITERAL_LEN`, `diag::literal_too_long` |
+| a list of 2^26 + 1 cells: `enlarge_list` grows the cell array to 2^30 bytes (list.c L155-L229); `new_list` from 2^26 - 2 cells (L91-L145, UNVERIFIED) | confirmed with the oracle's `raw_parser`: `SELECT 1::int` followed by 2^26 + 1 `[]` fails, and with 2^26 it parses (134 MB, about 2 GiB) | not ported: a `TODO(M4)` at `pg_ast::ListPool::lappend`. Porting it means the list functions return `PgResult` and the action translator and the hand ports pass the error on |
+| a message longer than `MaxAllocSize - 2` bytes: `pvsnprintf` or `enlargeStringInfo` fails while elog.c builds it | UNVERIFIED: only "at or near" texts and `truncate_identifier`'s NOTICE quote that much input, so the input is within about 100 bytes of `MAX_INPUT_LEN` (about 5 GiB for the oracle) | not ported: a `TODO(M4)` at `pg_lexer::diag::scanner_yyerror` |
+
+**Why.** The criterion asks that coverage shows every `ereport` site of
+gram.y, scan.l and parser.c hit. Of their 134 sites, `coverage` hits
+128, with PostgreSQL's message and site. The other 6 cannot be reached
+from SQL at the pin, for the reasons above, read from the C. The record
+lists them, so a site the default inputs reach today stays reached, and
+a new pin's sites fail until they are hit or listed with a reason.
+Statements in other parse modes needed a file of their own: the
+`INPUT` line format carries scanner settings only (`pg_lexer::dump`),
+and two of recognizer.txt's readers can only parse in the default mode.
+
+**Consequences.** M4's gate is met; what is left of M4 is the list
+limit and the message limit above, two `TODO(M4)`s that no check
+reaches. `check` fails on L1 (D62) and finds no
+difference on 529,763 statements. `server-check` finds none on 525,824
+inputs. `coverage` hits 130 of 141 sites, reduces 3,433 of 3,434 rules
+and sees all 2,290 keyword pairs. The parser's side of open question 2
+is answered by a test. A new reachable site after a pin bump needs an
+input, in recognizer.txt or modes.txt, and the oracle gives its
+expected result.
