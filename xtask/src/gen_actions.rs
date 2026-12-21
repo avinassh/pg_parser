@@ -356,7 +356,15 @@ pub fn translate(
     rec: &Record,
 ) -> Result<emit::ActionCode, String> {
     let body = cparse::parse_action(&rec.text, &|n| env.is_type(n))?;
-    let sites = error_sites(&env.gram, rec)?;
+    let sites = error_sites(&env.gram, rec)?
+        .into_iter()
+        .map(|line| {
+            env.gram_sites
+                .get(&line)
+                .cloned()
+                .ok_or_else(|| format!("gram.y L{line} is not in the table of error sites"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     emit::Fx::new(env, members, rec.rhs.len())
         .with_error_sites(sites)
         .action(&body)
@@ -364,7 +372,9 @@ pub fn translate(
 
 /// The gram.y lines of the `ereport(` and `parser_yyerror(` calls in an
 /// action, in order: each error names its site, `gram_y::L<line>` of
-/// `pg_lexer::site`, as the runtime's do, for the coverage gate.
+/// `pg_lexer::site`, as the runtime's do, for the coverage gate. In a
+/// major newer than the oldest of `pins.tsv`, the constant is named by
+/// the oldest major's line ([`crate::gen_errors::gram_y_site_names`]).
 ///
 /// The manifest has the line of the rule (`yyrline`), not of the action,
 /// and the action's text with `$$`, `$n` and `@n` as placeholders. So the

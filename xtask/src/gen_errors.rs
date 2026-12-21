@@ -69,20 +69,65 @@ pub fn generate(
     let text = read_vendored(root, &pin.feature, ERRCODES_TXT)?;
     let shown = format!("vendor/postgres/{}/{ERRCODES_TXT}", pin.feature);
     let lines = parse_errcodes(&text).map_err(|e| format!("{shown}: {e}"))?;
-    let mut all = Vec::new();
-    for source in sites::SOURCES {
-        let text = read_vendored(root, &pin.feature, source.rel)?;
-        all.extend(sites::sites_of(source, &text)?);
-    }
+    let all = sites_of_major(root, &pin.feature)?;
+    let names = site_names(root, &pin.feature, &all)?;
     std::fs::create_dir_all(out).map_err(|e| format!("creating {}: {e}", out.display()))?;
     for (name, text) in [
         ("errcodes.rs", render_errcodes(pin, &shown, &lines)),
-        ("sites.rs", sites::render(pin, &all)?),
+        ("sites.rs", sites::render(pin, &all, &names)?),
     ] {
         let path = out.join(name);
         std::fs::write(&path, text).map_err(|e| format!("writing {}: {e}", path.display()))?;
     }
     Ok((lines, all))
+}
+
+/// Every error site of a major's vendored C, in the order of `SITES`.
+fn sites_of_major(root: &Path, feature: &str) -> Result<Vec<sites::Site>, String> {
+    let mut all = Vec::new();
+    for source in sites::SOURCES {
+        let text = read_vendored(root, feature, source.rel)?;
+        all.extend(sites::sites_of(source, &text)?);
+    }
+    Ok(all)
+}
+
+/// The constant names of a major's sites, `all` (decision D?): each
+/// site's line in the oldest major of `pins.tsv` ([`sites::names`]).
+fn site_names(root: &Path, feature: &str, all: &[sites::Site]) -> Result<Vec<String>, String> {
+    let pins = std::fs::read_to_string(root.join("pins.tsv"))
+        .map_err(|e| format!("reading pins.tsv: {e}"))?;
+    let oldest = crate::pin::parse(&pins)?
+        .into_iter()
+        .filter_map(|pin| {
+            let major: u32 = pin.feature.strip_prefix("pg")?.parse().ok()?;
+            Some((major, pin.feature))
+        })
+        .min()
+        .map(|(_, feature)| feature)
+        .ok_or("pins.tsv has no pin")?;
+    if oldest == feature {
+        return Ok(sites::names(all, None, feature));
+    }
+    let old = sites_of_major(root, &oldest)?;
+    Ok(sites::names(all, Some(&old), feature))
+}
+
+/// The constant of each error site in gram.y, by line, for the actions
+/// that `gen-actions` writes: `L19041` names the site on that line at the
+/// oldest major, and the same call at a newer one.
+pub fn gram_y_site_names(
+    root: &Path,
+    feature: &str,
+) -> Result<std::collections::HashMap<u32, String>, String> {
+    let all = sites_of_major(root, feature)?;
+    let names = site_names(root, feature, &all)?;
+    Ok(all
+        .iter()
+        .zip(names)
+        .filter(|(site, _)| site.file == "gram.y")
+        .map(|(site, name)| (site.line, name))
+        .collect())
 }
 
 /// A vendored file as text, after checking it against `SHA256SUMS`.
