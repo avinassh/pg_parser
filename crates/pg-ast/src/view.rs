@@ -767,6 +767,49 @@ mod tests {
     }
 
     #[test]
+    fn a_clone_builds_on_the_ids_of_the_original() {
+        let mut ast = Ast::new("SELECT DISTINCT t.a + 1 FROM s.t");
+        let select = select(&mut ast);
+        let view = View::new(&ast, select).unwrap();
+        let Some(Some(NodeRef::ResTarget(target))) = view.target_list().first() else {
+            panic!("no target");
+        };
+        let (target, sum) = (target.id(), target.val().unwrap().id());
+
+        // `(t.a + 1)::int`, built in a clone around the clone's copy of the
+        // sum, which keeps its id.
+        let mut clone = ast.clone();
+        let int = clone.strs_mut().push("int").unwrap();
+        let int = clone.alloc(PgString { sval: int }).node();
+        let names = clone.lists_mut().list_make(&[Some(int)]);
+        let type_name = clone.alloc(crate::TypeName {
+            names,
+            location: Loc(-1),
+            ..crate::TypeName::default()
+        });
+        let cast = clone.alloc(crate::TypeCast {
+            arg: Some(sum),
+            type_name: Some(type_name),
+            location: Loc(-1),
+        });
+        clone.get_mut(target).val = Some(cast.node());
+
+        let Some(NodeRef::TypeCast(cast)) = View::new(&clone, target).unwrap().val() else {
+            panic!("no cast in the clone");
+        };
+        assert!(matches!(cast.arg(), Some(NodeRef::AExpr(sum)) if sum.location() == 20));
+        let names = cast.type_name().unwrap().names();
+        assert!(matches!(names.first(), Some(Some(NodeRef::String(s))) if s.sval() == "int"));
+        // The original is as it was, and the clone has its strings too.
+        assert!(matches!(
+            View::new(&ast, target).unwrap().val(),
+            Some(NodeRef::AExpr(_))
+        ));
+        assert_eq!(clone.source(), ast.source());
+        assert!(crate::walk::equal_exact(&ast, sum, &clone, sum));
+    }
+
+    #[test]
     fn a_statement_s_text_is_its_span_of_the_source() {
         let source = "SELECT 1; SELECT 2 ;  -- c";
         let mut ast = Ast::new(source);

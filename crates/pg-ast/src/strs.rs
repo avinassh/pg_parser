@@ -94,7 +94,7 @@ impl Span {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Text {
     /// While parsing: bytes the lexer and the actions append to.
     Open(Vec<u8>),
@@ -197,7 +197,7 @@ impl std::error::Error for StrHeapFull {}
 /// copied twice. Actions add constants with [`StrHeap::intern`] and
 /// computed strings with [`StrHeap::push`] (module docs). `pg-ast`
 /// deliberately does not depend on `pg-lexer`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct StrHeap {
     text: Text,
     /// Length of the source copy at the start of `text`.
