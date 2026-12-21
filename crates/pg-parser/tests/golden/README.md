@@ -1,6 +1,8 @@
 # Parser golden file
 
-`parse.txt` holds inputs and PostgreSQL's verdict for each, one of:
+`parse.txt` holds inputs and PostgreSQL's verdict for each. Each major has
+its own, `pg18/parse.txt` (24 cases) and `pg19/parse.txt` (36), and a build
+reads its own major's (decisions D4 and D?). A verdict is one of:
 
 ```text
 OK stmts=[<stmt_location>:<stmt_len> ...]
@@ -15,15 +17,20 @@ line) is shared with the lexer goldens and parsed by
 
 ## Provenance
 
-Every expected line is what vanilla PostgreSQL at the pin in `/pins.tsv`
-(REL_18_7) gives from `raw_parser`, through `pg-oracle`.
-`pg-difftest golden` checks this, and CI's `oracle` job runs it:
+Every expected line is what vanilla PostgreSQL at the major's pin in
+`/pins.tsv` (REL_18_7, REL_19_0) gives from `raw_parser`, through
+`pg-oracle` built for that major. `pg-difftest golden` checks this, and
+CI's `oracle` job runs it:
 
 ```bash
 cargo run -p pg-difftest --features oracle -- golden
 ```
 
-History: the file was first generated on 2026-12-19 by
+```bash
+cargo run -p pg-difftest --no-default-features --features pg19,oracle -- golden
+```
+
+History of `pg18/parse.txt`: the file was first generated on 2026-12-19 by
 `spike/probe/lexdump.c -p` linked against libpg_query 18.6 (commit
 `c55d8c6`), that is PostgreSQL 18.6 plus pganalyze's patches, with cases
 chosen to avoid those patches. On 2026-12-20 every line was checked against
@@ -32,6 +39,15 @@ the C runtime: a character-based cursor after multibyte text (`SELECT é FROM`
 gives cursor 14), and the encoding error that replaces an error whose
 position falls inside a multibyte character (`SELECT U&'''é\z'`; elog.c
 reports the second error, see `crates/pg-oracle/tests/messages.rs`).
+
+`pg19/parse.txt` was written on 2026-12-21 by the oracle at REL_19_0. Its
+inputs are `pg18/`'s, then PostgreSQL 19's new statements (`REPACK`,
+`CLUSTER` beside it, `WAIT FOR LSN`, `IGNORE NULLS` and `RESPECT NULLS`,
+publications with `EXCEPT` and `ALL SEQUENCES`), the errors its grammar
+added (a publication that names `ALL TABLES` or `ALL SEQUENCES` twice,
+and the three `CREATE CONSTRAINT TRIGGER` refusals of `NOT VALID`, `NO
+INHERIT` and `NOT ENFORCED`), and two strings that read differently
+once `standard_conforming_strings` is gone (`'a\'` and `U&'\0061'`).
 
 Not covered by this format: the parse tree itself (level L2, compared as
 `nodeToStringWithLocations` text by `pg-difftest`), and NOTICEs/WARNINGs (for
