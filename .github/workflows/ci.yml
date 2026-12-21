@@ -80,7 +80,8 @@ jobs:
     # Vanilla PostgreSQL at the pin, built and linked by pg-oracle's build.rs
     # (decision D27): the oracle's own tests, then every golden file, the
     # corpus, the baseline, the recognizer, the sentences and M3's `check`
-    # against it (`pg-difftest`), and the tests of the crates that compare
+    # against it (`pg-difftest`), the oracle against a server built from the
+    # same tree (`server-check`), and the tests of the crates that compare
     # with it. The PostgreSQL build
     # is cached per pin and build script; a cold build takes about two
     # minutes.
@@ -160,6 +161,15 @@ jobs:
       # crates/pg-difftest/baselines/coverage.txt (decision D50). The
       # coverage feature rebuilds pg-parser with its counters.
       - run: cargo run --release -p pg-difftest --features coverage -- coverage
+      # Decision D22's server check (decision D56): a server installed from
+      # the oracle's build runs on a Unix socket in a temporary directory,
+      # and every input of `check`'s sets in the default parse mode, and 15
+      # multibyte ones, goes to it as a Parse message, which never
+      # executes. The oracle's errors, cursors, details, hints and notices
+      # must be the server's. 523,481 inputs in about 40 s on 4 CPUs. The
+      # `cargo test` step above has already run it on the golden, depth and
+      # multibyte inputs (tests/server_check.rs).
+      - run: cargo run --release -p pg-difftest --features oracle -- server-check
 
   fuzz:
     # One minute of the `lex` target under AddressSanitizer, from an empty
