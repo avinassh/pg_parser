@@ -267,6 +267,15 @@ gram.y site that SQL can reach (decision D34):
 cargo test -p pg-parser --features oracle --test runtime_oracle
 ```
 
+Run turso's ten `scan` sites, ported to `pg_lexer::scan`, and compare
+each of the 558 scans they make with the oracle's `core_yylex`: tokens,
+spans and values, then the error and the notices (decision D61).
+Without the feature the same tests run without the comparison:
+
+```bash
+cargo test -p pg-parser --features oracle --test turso_scan
+```
+
 Compare `Parser::parse` with the oracle's `raw_parser` at L0-L3 and in the
 notices: the golden inputs, the regression scripts (split at semicolons
 outside quotes, cruder than the corpus), statements for the rules the
@@ -564,9 +573,14 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   type, field and enum variant turso uses through it (97 node variants,
   380 fields, 161 enum variants; decision D55), and
   `tests/turso_slices.rs` shows that turso's three uses of deparse can
-  slice the source instead (decision D54). What M6 still owes is what
-  turso reads besides the tree (its statements as views, a whole input's
-  tokens), the license, and turso's own port behind a feature flag.
+  slice the source instead (decision D54). What turso reads besides the
+  tree is done too (decision D61). `ParseOutput::statements` gives the
+  statements as views, and `View<RawStmt>::text` each one's text.
+  `pg_lexer::scan` gives a whole input's tokens with their keyword
+  categories. `tests/turso_scan.rs` ports turso's ten `scan` sites to it
+  and, with the `oracle` feature, compares each scan with `core_yylex`.
+  What M6 still owes is the license and turso's own port behind a
+  feature flag.
 
 ### Tasks that can start now
 
@@ -576,16 +590,15 @@ These need nothing that is unbuilt:
 |---|---|---|---|
 | The SQLSTATE table from errcodes.txt, and "at or near" text that is not UTF-8 | M4 | `pg-lexer/src/diag.rs`, a generator in xtask | `check --level L1` and `server-check` without a difference |
 | The table of `ereport` sites, and coverage's counters for them and for keywords in each category position | M4 | `pg-parser/src/coverage.rs`, `pg-difftest/src/coverage.rs` | `pg-difftest coverage` failing on a site or position never reached |
-| Statements as views, and a whole input's tokens with their keyword categories | M6 | `pg-ast/src/view.rs`, `pg-parser/src/lib.rs`, pg-lexer | tests that port turso's `scan` sites |
 | PostgreSQL 19 behind a `pg19` feature, and `cargo xtask bump-pin` | M7 | `pins.tsv`, `xtask/src/main.rs`, every crate's features | every check passing against a PostgreSQL 19 oracle |
 
 Several of these can run in parallel; they touch different files.
 
 ### All work, by milestone
 
-Counts are a snapshot taken when the `diff` fuzz target had landed
-(decision D60), on 2026-12-21. To recount, run the `grep` commands under
-[Commands](#commands).
+Counts are a snapshot taken when turso's statements and tokens had
+landed (decision D61), on 2026-12-21. To recount, run the `grep`
+commands under [Commands](#commands).
 
 | Milestone | `TODO` | `unimplemented!` | Ignored tests | Where |
 |---|---|---|---|---|
@@ -595,7 +608,7 @@ Counts are a snapshot taken when the `diff` fuzz target had landed
 | M3 | 0 | 0 | 0 | done: the actions, `Parser::parse`, `gen-actions`, the fuzz `parse` target and its two-hour nightly run, the fuzz `diff` target and its runs, node types, walkers, `copy_subtree`, `max_depth`, `stmt_spans`, NULL list elements, the string heap's bound, the runtime helpers, the node-text writer, its reader and `first_difference`, the automaton-derived sentences, the corpus mutations, `pg-difftest check` and `coverage` and CI's `check` steps (D28, D29, D33-D35, D41, D42, D46-D50, D60) |
 | M4 | 6 | 0 | 0 | `pg-lexer/src/diag.rs` (the SQLSTATE table, error text that is not UTF-8), `pg-parser/src/errors.rs`, the table of `ereport` sites for the coverage gate (`pg-parser/src/coverage.rs`) and `pg-difftest coverage`'s counters for those sites and for keywords in each category position; `pg-difftest server-check` is done (D22, D56) |
 | M5 | 0 | 0 | 0 | done: `pg-difftest bench`, `pg_oracle::bench`, the CI workflow that runs it on demand, and the changes that put a reused `Parser` at 0.85-0.93 of `raw_parser`'s time (D57-D59) |
-| M6 | 2 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55) and the deparse question (`turso_slices.rs`, D54); left: what turso reads besides the tree (`pg-ast/src/view.rs`: statements as views, a whole input's tokens), the license in `Cargo.toml`, and turso's own port behind a feature flag |
+| M6 | 1 | 0 | 0 | the view is done (`pg_ast::view`, D51-D53), and so are the tests that pin turso's use (`pg-parser/tests/turso_compat.rs`, D55), the deparse question (`turso_slices.rs`, D54) and what turso reads besides the tree (`ParseOutput::statements`, `View<RawStmt>::text` and `pg_lexer::scan`, with turso's ten `scan` sites ported in `turso_scan.rs`; D61); left: the license in `Cargo.toml`, and turso's own port behind a feature flag |
 | M7 | 1 | 0 | 0 | `cargo xtask bump-pin` |
 
 What each milestone has to show, from `docs/design.md`:
@@ -701,7 +714,7 @@ crates/
     tests/pg18_tables.rs    the tables equal Bison's C output for gram.y (needs Bison 3.8.2)
   pg-lexer/                 lexer.rs (core_yylex), filter.rs (base_yylex), one module per scan.l
                             rule family, keywords.rs, diag.rs (PgError, Notice), dump.rs (golden
-                            format) (done)
+                            format), scan.rs (a whole input's tokens, for turso; D61) (done)
     generated/pg18/         keywords.rs from gen-keywords; README.md describes it
     tests/golden/           token-stream golden files, notices and settings included (from the
                             oracle; `pg-difftest golden`)
@@ -731,6 +744,9 @@ crates/
     tests/turso_compat.rs   every node type, field and enum variant turso uses, read through the
                             view (D55)
     tests/turso_slices.rs   turso's three deparse uses done by slicing the source (D54)
+    tests/turso_scan.rs     turso's ten scan sites ported to pg_lexer::scan, and its
+                            split_statements to ParseOutput::statements; with feature `oracle`,
+                            each scan against core_yylex (D61)
   pg-node-text/             nodeToStringWithLocations writer (write.rs, special.rs, token.rs),
                             strict reader (read.rs), first_difference (diff.rs) (done, D35)
     generated/pg18/         fields.rs (field access by position) from gen-node-text; README.md
@@ -940,11 +956,19 @@ Settle these with evidence, then update the test or doc that cites them.
    `crates/pg-difftest/known-differences.tsv` (a `crash` entry that
    `check` matches, and that goes stale, failing `check`, once the pin
    moves past the fix; decision D49), or move the pin (D21)?
-15. **libpg_query behaviour that turso relies on.** turso drops comment
-   tokens that only libpg_query's patched scanner produces. Does it rely on
-   other patches (`docs/research/postgres_parser_exactness.md` lists them),
-   such as `$n` accepted in more places? Vanilla PostgreSQL behaves
-   differently there (M6). One enum patch: turso names libpg_query's
+15. **libpg_query behaviour that turso relies on.** turso's ten `scan`
+   sites need none of libpg_query's scanner patches (decision D61). They
+   drop patch 04's comment tokens, or are misled by them: three read a
+   comment where they expect the next token. Patch 09's `$1abc`, which
+   libpg_query scans as `$1` and `abc` and PostgreSQL rejects, is in no
+   statement PostgreSQL accepts, outside quotes and comments.
+   `crates/pg-parser/tests/turso_scan.rs` shows each case.
+   Still open: whether turso's tests or users rely on statements that
+   patched libpg_query accepts and PostgreSQL rejects
+   (`docs/research/postgres_parser_exactness.md` lists the patches).
+   One example: pg_query 18.1.0 parses `SELECT $1abc` as `SELECT $1 AS
+   abc`, while PostgreSQL and this parser raise "trailing junk after
+   parameter" (M6). One enum patch: turso names libpg_query's
    `LimitOption::Default` (patch 05) once, to build the SELECT that its
    policy-condition deparse needs (`postgres/parser/policy_condition.rs`
    L149), which slicing removes (decision D54).
