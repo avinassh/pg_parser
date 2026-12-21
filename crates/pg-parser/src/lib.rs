@@ -287,53 +287,19 @@ impl Parser {
     /// output handed to [`Parser::recycle`], and on failure keeps its own
     /// for the next parse.
     pub fn parse(&mut self, sql: &str, opts: &ParseOptions) -> Result<ParseOutput, ParseFailure> {
-        let sql = sql.find('\0').map_or(sql, |i| &sql[..i]);
-        if sql.len() > pg_lexer::MAX_INPUT_LEN {
-            return Err(ParseFailure {
-                error: pg_lexer::diag::input_too_long(sql.len()),
-                notices: Vec::new(),
-            });
+        match run(&mut self.stacks, &mut self.cx, sql, opts) {
+            Ok(()) => Ok(ParseOutput {
+                // An empty arena takes its place until `recycle` brings one
+                // back.
+                ast: std::mem::replace(&mut self.cx.ast, Ast::new("")),
+                stmts: self.cx.parsetree,
+                notices: std::mem::take(&mut self.cx.notices),
+            }),
+            Err(error) => Err(ParseFailure {
+                error,
+                notices: std::mem::take(&mut self.cx.notices),
+            }),
         }
-        // Everything of the last parse is cleared, in place; `Cx::reset`
-        // leaves `parsetree = NIL`, which is all of `parser_init` (gram.y
-        // L19724-L19728).
-        self.cx.reset(sql);
-        let lexer = pg_lexer::Lexer::new(sql, opts.lex);
-        let mut tokens = match opts.mode.mode_token() {
-            Some(code) => pg_lexer::Filter::with_mode_token(lexer, code),
-            None => pg_lexer::Filter::new(lexer),
-        };
-        let result = driver::parse::<pg_grammar_tables::Active, _, _>(
-            &mut self.stacks,
-            &mut tokens,
-            &mut actions::ActionReducer { cx: &mut self.cx },
-        );
-        let error = match result {
-            Ok(()) => match self.cx.ast.seal() {
-                Ok(()) => {
-                    return Ok(ParseOutput {
-                        // An empty arena takes its place until `recycle`
-                        // brings one back.
-                        ast: std::mem::replace(&mut self.cx.ast, Ast::new("")),
-                        stmts: self.cx.parsetree,
-                        notices: std::mem::take(&mut self.cx.notices),
-                    });
-                }
-                // The lexer checks every string it makes (pg-lexer, crate
-                // docs, "Encoding"), so this is a bug, not bad input.
-                Err(_) => pg_lexer::diag::error_at(
-                    pg_lexer::Site::PORT,
-                    errors::ERRCODE_INTERNAL_ERROR,
-                    "the parse produced text that is not UTF-8",
-                    None,
-                ),
-            },
-            Err(e) => *e,
-        };
-        Err(ParseFailure {
-            error,
-            notices: std::mem::take(&mut self.cx.notices),
-        })
     }
 
     /// Give an output's allocations back for the next [`Parser::parse`]:
@@ -434,10 +400,69 @@ impl DoubleEndedIterator for Statements<'_> {
 impl ExactSizeIterator for Statements<'_> {}
 impl FusedIterator for Statements<'_> {}
 
+/// Everything of [`Parser::parse`] but building its result: the tree, or
+/// the notices before the error, are in `cx`. Inlined into both callers,
+/// so that each keeps the code `Parser::parse` had alone.
+#[inline(always)]
+fn run(
+    stacks: &mut driver::Stacks,
+    cx: &mut Cx,
+    sql: &str,
+    opts: &ParseOptions,
+) -> Result<(), PgError> {
+    let sql = sql.find('\0').map_or(sql, |i| &sql[..i]);
+    if sql.len() > pg_lexer::MAX_INPUT_LEN {
+        // Nothing is copied (decision D25), and no notice comes before
+        // the error; the list may hold a recycled output's.
+        cx.notices.clear();
+        return Err(pg_lexer::diag::input_too_long(sql.len()));
+    }
+    // Everything of the last parse is cleared, in place; `Cx::reset`
+    // leaves `parsetree = NIL`, which is all of `parser_init` (gram.y
+    // L19724-L19728).
+    cx.reset(sql);
+    let lexer = pg_lexer::Lexer::new(sql, opts.lex);
+    let mut tokens = match opts.mode.mode_token() {
+        Some(code) => pg_lexer::Filter::with_mode_token(lexer, code),
+        None => pg_lexer::Filter::new(lexer),
+    };
+    driver::parse::<pg_grammar_tables::Active, _, _>(
+        stacks,
+        &mut tokens,
+        &mut actions::ActionReducer { cx: &mut *cx },
+    )
+    .map_err(|e| *e)?;
+    // The lexer checks every string it makes (pg-lexer, crate docs,
+    // "Encoding"), so a failure here is a bug, not bad input.
+    cx.ast.seal().map_err(|_| {
+        pg_lexer::diag::error_at(
+            pg_lexer::Site::PORT,
+            errors::ERRCODE_INTERNAL_ERROR,
+            "the parse produced text that is not UTF-8",
+            None,
+        )
+    })
+}
+
 /// Parse with a fresh [`Parser`]. In loops, reuse one `Parser` and hand each
 /// output back with [`Parser::recycle`].
 pub fn parse(sql: &str, opts: &ParseOptions) -> Result<ParseOutput, ParseFailure> {
-    Parser::new().parse(sql, opts)
+    // `Parser::new().parse(sql, opts)`, but the stacks and the context are
+    // locals, and the arena moves out whole, with no empty one built to
+    // take its place (decision D?).
+    let mut stacks = driver::Stacks::default();
+    let mut cx = Cx::new(Ast::new(""));
+    match run(&mut stacks, &mut cx, sql, opts) {
+        Ok(()) => Ok(ParseOutput {
+            ast: cx.ast,
+            stmts: cx.parsetree,
+            notices: cx.notices,
+        }),
+        Err(error) => Err(ParseFailure {
+            error,
+            notices: cx.notices,
+        }),
+    }
 }
 
 #[cfg(test)]
