@@ -80,3 +80,8 @@ src/include/pg_config_manual.h
 src/include/utils/memutils.h
 src/backend/utils/mmgr/mcxt.c
 src/port/snprintf.c
+# errmsg(), errdetail() and errhint() (EVALUATE_MESSAGE), and the errors of
+# pvsnprintf() and enlargeStringInfo() that replace a text too long to build
+src/backend/utils/error/elog.c
+src/common/psprintf.c
+src/common/stringinfo.c
