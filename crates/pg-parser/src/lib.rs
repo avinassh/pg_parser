@@ -41,8 +41,11 @@
 //!   parser, and `pg-difftest recognizer-check` with PostgreSQL's
 //!   recognizer on the corpus.
 //! * **M2** the Rust lexer replaces the replayed tokens (done).
-//! * **M3** actions and the tree, class by class (L2/L3).
-//! * **M4** errors and notices (L1).
+//! * **M3** actions and the tree, class by class (L2/L3) (done).
+//! * **M4** errors and notices (L1) (done: `pg-difftest check` fails on
+//!   an L1 difference and finds none, and `pg-difftest coverage` hits
+//!   every error site of gram.y, scan.l and parser.c that SQL can
+//!   reach).
 //! * **M5** performance: no slower than `raw_parser` (done).
 //! * **M6** turso integration; **M7** PostgreSQL 19.
 //!

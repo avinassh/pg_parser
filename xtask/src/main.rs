@@ -6,7 +6,7 @@
 //! | `gen-keywords --pg 18` | M2 (done) | `crates/pg-lexer/src/generated/pg18/keywords.rs` from kwlist.h, with PostgreSQL's own perfect hash (`PerfectHash.pm` algorithm) |
 //! | `gen-ast --pg 18` | M3 (done) | `crates/pg-ast/generated/pg18/*`: the node types gram.y can construct, from the vendored node headers, gram.y and makefuncs.c (`c_header.rs` reads the headers as gen_node_support.pl does) |
 //! | `gen-node-text --pg 18` | M3 (done) | `crates/pg-node-text/generated/pg18/fields.rs`: field access by position (`get`, `make`) for pg-node-text's table-driven writer and reader, from gen-ast's model |
-//! | `gen-errors --pg 18` | M4 | `crates/pg-lexer/src/generated/pg18/errcodes.rs`: a constant per SQLSTATE of errcodes.txt, named as errcodes.h names it |
+//! | `gen-errors --pg 18` | M4 (done) | `crates/pg-lexer/src/generated/pg18/errcodes.rs`: a constant per SQLSTATE of errcodes.txt, named as errcodes.h names it; `sites.rs`: a constant per error site (`ereport`, `elog` or yyerror-style call) of gram.y, scan.l, parser.c and the helpers of other files the port reproduces, named by file and line, and `SITES`, the table of them |
 //! | `gen-actions --pg 18` | M3 (done) | `crates/pg-parser/src/actions/generated/pg18/*`: gram.y's actions translated to Rust from `actions.manifest` (`gen_actions.rs`), with the dispatcher, the registry, the slot accessors and the list of actions left to port by hand |
 //! | `check-fresh` | M0 (done) | nothing: checks `vendor/` against its SHA256SUMS, regenerates everything into a temp dir and fails on any diff (CI) |
 //! | `vendor --pg 18` | done | runs `scripts/vendor-pg.sh pg18` |

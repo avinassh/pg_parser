@@ -38,17 +38,28 @@ One JSON object per line, in corpus order:
 
 ## Coverage
 
-`coverage.txt` is not an oracle baseline: it records which of gram.y's
-rules `Parser::parse` does not reduce on the default inputs of
-`pg-difftest coverage` (the golden inputs, `inputs/recognizer.txt`, the
-regression corpus and the automaton's sentence for every rule), one
-`not_reduced` line per rule, by signature, under the pin and the counts.
+`coverage.txt` is not an oracle baseline: it records what `Parser::parse`
+does not cover on the default inputs of `pg-difftest coverage` (the golden
+inputs, `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in
+every position of its category, the regression corpus and the automaton's
+sentence for every rule), under the pin and the counts:
+
+- the rules of gram.y it does not reduce, one `not_reduced` line each, by
+  signature;
+- the error sites of the parser's C (`pg_lexer::site::SITES`) it does not
+  hit with PostgreSQL's message and site, one `site_not_hit` line each, by
+  file and line, with the site's context and message;
+- the keywords it does not see in a position of their category, one
+  `pair_not_seen` line each, by the rule that uses the category and the
+  keyword.
 
 ```bash
 cargo run --release -p pg-difftest --features coverage -- coverage
 ```
 
-fails if any rule that the file does not list is not reduced, so a rule
-that was reduced once stays reduced; `--write` rewrites the file, and the
-commit has to say why a rule joins the list.
+fails if any rule, site or keyword pair that the file does not list is not
+covered, so what was covered once stays covered; `--write` rewrites the
+file, and the commit has to say why a line joins the list. The `coverage`
+feature turns on the oracle too: it parses every input whose parse raises
+an error or a notice, to compare the message and its site.
 `crates/pg-difftest/src/coverage.rs` describes the command.
