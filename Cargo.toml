@@ -35,7 +35,8 @@ pg-parser = { path = "crates/pg-parser", default-features = false }
 pg-node-text = { path = "crates/pg-node-text", default-features = false }
 pg-oracle = { path = "crates/pg-oracle", default-features = false }
 pg-psql-split = { path = "crates/pg-psql-split" }
-# Dev-only: a counting global allocator for allocation-bound tests (D19).
+# A counting global allocator: for allocation-bound tests (D19), and for
+# pg-difftest's `count-allocations` feature (decision D?).
 alloc-count = { path = "crates/alloc-count" }
 # Third-party crates: add them here first, then reference with `{ workspace = true }`.
 # The skeleton has none, so `cargo check` works offline. Expected additions:
@@ -44,8 +45,9 @@ alloc-count = { path = "crates/alloc-count" }
 #   "Dependencies".
 
 [workspace.lints.rust]
-# The parser is safe Rust. Only pg-oracle (C FFI) and the dev-only alloc-count
-# (a GlobalAlloc impl) opt out, in their own Cargo.toml.
+# The parser is safe Rust. Only pg-oracle (C FFI) and alloc-count (a
+# GlobalAlloc impl, for tests and pg-difftest's `count-allocations` build) opt
+# out, in their own Cargo.toml.
 unsafe_code = "forbid"
 
 [workspace.lints.clippy]

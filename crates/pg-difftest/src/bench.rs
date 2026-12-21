@@ -87,6 +87,30 @@
 //! `--max-ratio` reads among them, are computed as before, from the
 //! engines' passes alone. `--only lex` runs no group.
 //!
+//! ## Allocations (built with the `count-allocations` feature)
+//!
+//! A binary built with `--features count-allocations` (which includes
+//! `oracle`) counts allocations instead of timing, so that counting never
+//! slows a timed pass (decision D?): its global allocator is
+//! `alloc_count::Counting`, and it takes no timings at all. For the whole
+//! set and each group it reports, per statement:
+//!
+//! * ours, at the global allocator: allocation, reallocation and free
+//!   calls and the bytes they ask for, for [`pg_parser::parse`] with the
+//!   output dropped, and for a reused [`Parser`] on its first pass over the
+//!   statements (a new parser that grows) and its second; and what the
+//!   output of [`pg_parser::parse`] holds when it returns;
+//! * PostgreSQL's, at the statement's memory context
+//!   ([`pg_oracle::bench_memory`]): the calls that reach the context's
+//!   alloc method (`palloc` and the like; not `repalloc` or `pfree`) and
+//!   the bytes they ask for, and the blocks AllocSet `malloc`'d for the
+//!   statement and still holds after it, with their bytes.
+//!
+//! The two are not the same measure: our arena asks the allocator for a
+//! few vectors, and PostgreSQL's parser asks its memory context for every
+//! node, which takes them from blocks it `malloc`s 8 KB and more at a time.
+//! The report prints them in separate tables.
+//!
 //! [`Lexer`]: pg_lexer::Lexer
 //! [`Filter`]: pg_lexer::Filter
 //! [`Lexer::new`]: pg_lexer::Lexer::new
@@ -134,15 +158,15 @@ pub fn run(args: &[String]) -> super::CmdResult {
     let started = Instant::now();
     let load_before = load_average();
     let setup = opts.clone();
-    let (set, groups, report) = pg_oracle::on_oracle_thread(move || {
+    let (set, groups, outcome) = pg_oracle::on_oracle_thread(move || {
         let set = Set::select(&statements)?;
         let groups = if setup.parse {
             Group::all(&set)?
         } else {
             Vec::new()
         };
-        let report = measure(&set, &groups, &setup)?;
-        Ok::<_, String>((set, groups, report))
+        let outcome = run_passes(&set, &groups, &setup)?;
+        Ok::<_, String>((set, groups, outcome))
     })?;
     let load_after = load_average();
 
@@ -155,6 +179,24 @@ pub fn run(args: &[String]) -> super::CmdResult {
         set.core_tokens,
         set.filtered_tokens,
     );
+    // One arm unless built with count-allocations.
+    #[cfg_attr(
+        not(feature = "count-allocations"),
+        allow(clippy::infallible_destructuring_match)
+    )]
+    let report = match outcome {
+        Outcome::Timed(report) => report,
+        #[cfg(feature = "count-allocations")]
+        Outcome::Counted(tallies) => {
+            println!(
+                "built with count-allocations: allocations counted, nothing timed, in {:.1?}; \
+                 load average {load_before} before, {load_after} after",
+                started.elapsed()
+            );
+            allocations::print(&tallies);
+            return Ok(());
+        }
+    };
     println!(
         "{} rounds after {} warm-up, in {:.1?}; {cpus} CPU(s) allowed{}; \
          load average {load_before} before, {load_after} after",
@@ -235,6 +277,11 @@ impl Options {
         }
         if !opts.parse && !opts.lex {
             return Err("bench: --only parse and --only lex leave nothing to time".into());
+        }
+        if cfg!(feature = "count-allocations") && opts.max_ratio.is_some() {
+            return Err("bench: --max-ratio needs timings, which a build with \
+                        count-allocations does not take"
+                .into());
         }
         Ok(opts)
     }
@@ -737,11 +784,31 @@ fn drain<T: TokenSource>(mut source: T, sink: &mut Sink<'_>) -> PgResult<u64> {
     }
 }
 
+/// What a run of `bench` found: timings, or, built with
+/// `count-allocations`, allocation counts instead.
+enum Outcome {
+    #[cfg_attr(feature = "count-allocations", allow(dead_code))]
+    Timed(Report),
+    #[cfg(feature = "count-allocations")]
+    Counted(Vec<allocations::Tally>),
+}
+
+#[cfg(not(feature = "count-allocations"))]
+fn run_passes(set: &Set, groups: &[Group], opts: &Options) -> Result<Outcome, String> {
+    measure(set, groups, opts).map(Outcome::Timed)
+}
+
+#[cfg(feature = "count-allocations")]
+fn run_passes(set: &Set, groups: &[Group], _opts: &Options) -> Result<Outcome, String> {
+    allocations::count(set, groups).map(Outcome::Counted)
+}
+
 /// The engines that time each group: the C parser and both of ours.
 const GROUP_ENGINES: [Engine; 3] = [Engine::CRawParser, Engine::RustReused, Engine::RustFresh];
 
 /// The timed rounds: every engine once per round, starting one engine
 /// later in each round, then each group's three engines, the same way.
+#[cfg_attr(feature = "count-allocations", allow(dead_code))]
 fn measure(set: &Set, groups: &[Group], opts: &Options) -> Result<Report, String> {
     let engines = opts.engines();
     let mut times = vec![Vec::with_capacity(opts.rounds); engines.len()];
@@ -939,6 +1006,170 @@ fn load_average() -> String {
         .ok()
         .map(|s| s.split_whitespace().take(3).collect::<Vec<_>>().join(" "))
         .unwrap_or_else(|| "unknown".into())
+}
+
+/// The passes of a build with `count-allocations` (module docs,
+/// "Allocations").
+#[cfg(feature = "count-allocations")]
+mod allocations {
+    use alloc_count::Counts;
+    use pg_oracle::StmtMemory;
+    use pg_parser::Parser;
+
+    use super::{Group, Set, Stmt};
+
+    /// Sums over one group's statements.
+    pub(super) struct Tally {
+        name: String,
+        stmts: u64,
+        /// `pg_parser::parse` with its output dropped.
+        fresh: Counts,
+        /// What the outputs of `pg_parser::parse` held when it returned.
+        fresh_held: i64,
+        /// A new `Parser`'s first pass over the statements, and its second.
+        first: Counts,
+        second: Counts,
+        /// How many statements allocate at all in the second pass.
+        second_stmts: u64,
+        /// raw_parser's memory context.
+        c: StmtMemory,
+    }
+
+    /// The whole set, then each group.
+    pub(super) fn count(set: &Set, groups: &[Group]) -> Result<Vec<Tally>, String> {
+        let mut tallies = vec![tally("all", &set.stmts, &set.batch)?];
+        for g in groups {
+            tallies.push(tally(&g.name, &g.stmts, &g.batch)?);
+        }
+        Ok(tallies)
+    }
+
+    fn tally(name: &str, stmts: &[Stmt], batch: &pg_oracle::BenchBatch) -> Result<Tally, String> {
+        let failed =
+            |s: &Stmt, f: pg_parser::ParseFailure| format!("{:?}: {}", s.text, f.error.message);
+        let mut t = Tally {
+            name: name.to_owned(),
+            stmts: stmts.len() as u64,
+            fresh: Counts::default(),
+            fresh_held: 0,
+            first: Counts::default(),
+            second: Counts::default(),
+            second_stmts: 0,
+            c: StmtMemory::default(),
+        };
+        for s in stmts {
+            let (out, parsed) = alloc_count::counting(|| pg_parser::parse(&s.text, &s.opts));
+            let out = out.map_err(|f| failed(s, f))?;
+            let ((), dropped) = alloc_count::counting(|| drop(out));
+            t.fresh_held += parsed.live_bytes();
+            t.fresh += parsed;
+            t.fresh += dropped;
+        }
+        let mut parser = Parser::new();
+        for second in [false, true] {
+            for s in stmts {
+                let (parsed, counts) = alloc_count::counting(|| {
+                    let out = parser.parse(&s.text, &s.opts)?;
+                    parser.recycle(out);
+                    Ok(())
+                });
+                parsed.map_err(|f| failed(s, f))?;
+                if second {
+                    t.second += counts;
+                    t.second_stmts += u64::from(counts.allocations() > 0);
+                } else {
+                    t.first += counts;
+                }
+            }
+        }
+        let memory = pg_oracle::bench_memory(batch).map_err(|e| {
+            format!(
+                "PostgreSQL rejects {:?}: {}",
+                stmts[e.statement].text, e.error.message
+            )
+        })?;
+        for m in memory {
+            t.c.palloc_calls += m.palloc_calls;
+            t.c.palloc_bytes += m.palloc_bytes;
+            t.c.blocks += m.blocks;
+            t.c.block_bytes += m.block_bytes;
+        }
+        Ok(t)
+    }
+
+    pub(super) fn print(tallies: &[Tally]) {
+        let per = |x: u64, t: &Tally| x as f64 / t.stmts as f64;
+        println!();
+        println!(
+            "Ours, per statement, at the global allocator: alloc and alloc_zeroed calls (allocs), \
+             realloc calls (reallocs), dealloc calls (frees), and the bytes asked for (each \
+             allocation's size, each reallocation's new size); held is what parse()'s output \
+             holds when it returns. fresh is pg_parser::parse with the output dropped; reused is \
+             one Parser over the group, its first pass and its second, with how many statements \
+             allocate at all in the second (a notice's text, an error's, and the work lists of \
+             copyObject and equal() are allocated each time)."
+        );
+        println!(
+            "{:<25} {:>7} | {:>7} {:>8} {:>7} {:>8} {:>8} | {:>7} {:>8} | {:>7} {:>8} {:>7}",
+            "", "stmts", "fresh", "", "", "", "", "reused", "1st", "reused", "2nd", ""
+        );
+        println!(
+            "{:<25} {:>7} | {:>7} {:>8} {:>7} {:>8} {:>8} | {:>7} {:>8} | {:>7} {:>8} {:>7}",
+            "",
+            "",
+            "allocs",
+            "reallocs",
+            "frees",
+            "bytes",
+            "held",
+            "allocs",
+            "bytes",
+            "allocs",
+            "bytes",
+            "stmts"
+        );
+        for t in tallies {
+            println!(
+                "{:<25} {:>7} | {:>7.2} {:>8.2} {:>7.2} {:>8.0} {:>8.0} | {:>7.3} {:>8.1} | {:>7.3} {:>8.1} {:>7}",
+                t.name,
+                t.stmts,
+                per(t.fresh.allocs, t),
+                per(t.fresh.reallocs, t),
+                per(t.fresh.frees, t),
+                per(t.fresh.bytes, t),
+                t.fresh_held as f64 / t.stmts as f64,
+                per(t.first.allocations(), t),
+                per(t.first.bytes, t),
+                per(t.second.allocations(), t),
+                per(t.second.bytes, t),
+                t.second_stmts,
+            );
+        }
+        println!();
+        println!(
+            "PostgreSQL's, per statement, at raw_parser's memory context, reset after each \
+             statement: the calls that reach its alloc method (palloc, palloc0, \
+             MemoryContextAlloc and the like; repalloc and pfree are not seen) and the bytes they \
+             ask for, and the blocks AllocSet malloc'd for the statement and holds after it, \
+             with their bytes. Not the same measure as ours: AllocSet serves pallocs from \
+             blocks of 8 KB and more."
+        );
+        println!(
+            "{:<25} {:>7} | {:>8} {:>8} | {:>7} {:>8}",
+            "", "stmts", "pallocs", "bytes", "blocks", "bytes"
+        );
+        for t in tallies {
+            println!(
+                "{:<25} {:>7} | {:>8.2} {:>8.0} | {:>7.3} {:>8.0}",
+                t.name,
+                t.stmts,
+                per(t.c.palloc_calls, t),
+                per(t.c.palloc_bytes, t),
+                per(t.c.blocks, t),
+                per(t.c.block_bytes, t),
+            );
+        }
+    }
 }
 
 #[cfg(test)]
