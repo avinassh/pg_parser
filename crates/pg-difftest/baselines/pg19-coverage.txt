@@ -1,0 +1,31 @@
+# The rules of gram.y that Parser::parse does not reduce, the error
+# sites of the parser's C (pg_lexer::site::SITES) that it does not hit
+# with PostgreSQL's message and site, and the keywords it does not see
+# in a position of their category, on the default inputs of
+# `pg-difftest coverage` (golden, inputs, keywords, corpus, sentences-rules).
+# Written by `cargo run --release -p pg-difftest --no-default-features --features pg19,coverage --
+# coverage --write`; do not edit. One line per rule, in gram.y's order,
+# by signature; then one per site, in the table's order, by file and
+# line, with its context and message; then one per keyword pair, by
+# the rule that uses the category, in gram.y's order, and the keyword.
+# `coverage` fails when any other rule is not reduced, site not hit or
+# pair not seen.
+pin	REL_19_0	5c839a2a08b9b87a349be97371fac6c5a2873b10
+rules	3476
+reduced	3475
+not_reduced	stmt: CreateAssertionStmt
+sites	142
+hit	131
+site_not_hit	gram.y L19740	SplitColQualList: unexpected node type %d
+site_not_hit	gram.y L19785	processCASbits: %s constraints cannot be marked DEFERRABLE
+site_not_hit	scan.l L59	fprintf_to_ereport: %s
+site_not_hit	scan.l L614	<xqs><<EOF>>: unhandled previous state in xqs
+site_not_hit	scan.l L1233	scanner_init: yylex_init() failed: %m
+site_not_hit	parser.c L336	hexval: invalid hexadecimal digit
+site_not_hit	mcxt.c L1207	MemoryContextAllocationFailure: out of memory
+site_not_hit	mcxt.c L1224	MemoryContextSizeFailure: invalid memory alloc request size %zu
+site_not_hit	define.c L151	defGetInt32: %s requires an integer value
+site_not_hit	define.c L160	defGetInt32: %s requires an integer value
+site_not_hit	namespace.c L3685	NameListToString: unexpected node type in name list: %d
+pairs	2313
+seen	2313
