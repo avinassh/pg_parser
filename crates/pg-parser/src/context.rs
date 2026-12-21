@@ -80,13 +80,26 @@ impl Cx {
     /// is reused this way stops allocating once its buffers have grown
     /// (decision D19), and nothing of its several hundred bytes moves.
     pub fn reset(&mut self, source: &str) {
-        self.ast.reset(source);
         // A new arena would grow each vector from a few entries. This room
         // holds 90% of the regression corpus's statements (per byte of
         // source at the 90th percentile: 0.28 nodes, 0.15 lists, 0.23 list
         // elements, 0.11 strings), for sources up to 4 KiB; longer ones
         // grow from there as before. A reused arena has it already.
         let n = source.len().min(4096);
+        // The text holds the source's copy and then what the lexer and the
+        // actions append: 43% of the corpus's statements append something,
+        // and n / 4 + 16 bytes hold it for 99% of them (decision D?). The
+        // room comes before `Ast::reset` copies the source, which would
+        // otherwise allocate the copy's length exactly.
+        let text = self.ast.strs_mut().buf_mut();
+        let room = source.len() + n / 4 + 16;
+        if text.capacity() == 0 {
+            *text = Vec::with_capacity(room);
+        } else {
+            text.clear();
+            text.reserve(room);
+        }
+        self.ast.reset(source);
         self.ast.reserve(ArenaRoom {
             nodes: n * 3 / 10 + 4,
             lists: n / 6 + 2,
