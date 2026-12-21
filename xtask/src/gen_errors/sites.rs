@@ -37,9 +37,11 @@ pub struct Source {
 /// lexer raises for a long identifier; `report_invalid_encoding_int`,
 /// which raises 22021 for every invalid byte sequence, from a literal or
 /// from an error position inside a character; mcxt.c's two allocation
-/// failures, for input over 1 GB (decision D25) and a full string heap
-/// (D33); and `defGetInt32` and `NameListToString`, which actions call
-/// and whose errors SQL cannot reach.
+/// failures, for input over 1 GB (decision D25), a full string heap
+/// (D33) and a list of 2^26 cells; `pvsnprintf` and `enlargeStringInfo`,
+/// whose errors replace a message, detail or hint too long for elog.c to
+/// build (decision D?); and `defGetInt32` and `NameListToString`, which
+/// actions call and whose errors SQL cannot reach.
 pub const SOURCES: &[Source] = &[
     Source {
         rel: "src/backend/parser/gram.y",
@@ -70,6 +72,16 @@ pub const SOURCES: &[Source] = &[
         rel: "src/backend/utils/mmgr/mcxt.c",
         name: "mcxt.c",
         functions: Some(&["MemoryContextAllocationFailure", "MemoryContextSizeFailure"]),
+    },
+    Source {
+        rel: "src/common/psprintf.c",
+        name: "psprintf.c",
+        functions: Some(&["pvsnprintf"]),
+    },
+    Source {
+        rel: "src/common/stringinfo.c",
+        name: "stringinfo.c",
+        functions: Some(&["enlargeStringInfo"]),
     },
     Source {
         rel: "src/backend/commands/define.c",
