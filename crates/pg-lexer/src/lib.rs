@@ -31,7 +31,7 @@
 //! | Golden-file format, with NOTICEs and settings: `dump::{dump, write_token, write_error, write_notice, write_message, token_name, write_quoted, read_quoted, read_golden, read_input, read_input_in_major, write_input}` | M2 | done, tested against the golden files |
 //! | [`LexConfig`] defaults | M2 | done |
 //! | [`scan()`], [`Scan`], [`ScanFailure`], [`Token::keyword`], [`Token::keyword_category`]: a whole input's tokens with their text and keyword category, for turso's `scan` sites (libpg_query's `pg_query_scan`) | M6 | done, unit-tested; pg-parser's `tests/turso_scan.rs` ports turso's ten sites and, with the `oracle` feature, compares each scan with `core_yylex` |
-//! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25) | M2 | done, unit-tested |
+//! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25), `memory_context_size_failure` (mcxt.c's error for a request over `MaxAllocSize`, which lists reach too; decision D?) | M2, M4 | done, unit-tested |
 //! | The literal limit: a value of 2^29 bytes fails as `literalbuf`'s growth does ([`MAX_LITERAL_LEN`], `diag::literal_too_long`) | M4 | done, unit-tested; the oracle's thresholds checked by hand (too big for the suite) |
 //! | A message too long for elog.c to format, from an input within about 100 bytes of [`MAX_INPUT_LEN`] | M4 | not done: the TODO at `diag::scanner_yyerror`, UNVERIFIED |
 //! | Encoding ([`encoding`]): `utf8_mblen`, `char_count`, `invalid_byte_sequence`, `verify_literal`, `mbcliplen`, `is_valid_codepoint`, `push_utf8` | M2 | done, unit-tested |

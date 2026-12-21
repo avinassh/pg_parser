@@ -160,35 +160,44 @@ pub fn errposition(source: &str, location: i32) -> Result<Option<u32>, PgError> 
     ))
 }
 
+/// `MemoryContextSizeFailure(context, size, flags)` (mcxt.c L1178-L1181):
+/// the error for a request of `size` bytes, more than `MaxAllocSize`, to
+/// `palloc`, `MemoryContextAlloc` or `repalloc`. They check the size in
+/// the same function, so each reports it from the same `elog` call:
+/// SQLSTATE XX000, "invalid memory alloc request size {size}", no cursor.
+/// The parser reaches it with too long an input ([`input_too_long`]), a
+/// literal ([`literal_too_long`]) or a list (`pg_ast::ListTooLong`).
+pub fn memory_context_size_failure(size: usize) -> PgError {
+    error_at(
+        mcxt_c::L1180,
+        ERRCODE_INTERNAL_ERROR,
+        format!("invalid memory alloc request size {size}"),
+        None,
+    )
+}
+
 /// The error for input longer than [`crate::MAX_INPUT_LEN`] bytes (decision
 /// D25): scan.l's `palloc(slen + 2)` (L1272) asks for more than
 /// `MaxAllocSize`, and mcxt.c raises
 /// `elog(ERROR, "invalid memory alloc request size %zu", size)`: SQLSTATE
-/// XX000, no cursor.
+/// XX000, no cursor ([`memory_context_size_failure`]).
 ///
 /// Confirmed against vanilla PostgreSQL with `pg-oracle` and a 1 GiB input
 /// (decision D25; `MemoryContextSizeFailure`, mcxt.c L1178-L1181 at the
 /// pin).
 pub fn input_too_long(len: usize) -> PgError {
-    error_at(
-        mcxt_c::L1180,
-        ERRCODE_INTERNAL_ERROR,
-        format!(
-            "invalid memory alloc request size {}",
-            len.saturating_add(2)
-        ),
-        None,
-    )
+    memory_context_size_failure(len.saturating_add(2))
 }
 
 /// The error for a literal value that reaches 2^29 bytes, one more than
 /// [`crate::MAX_LITERAL_LEN`]: growing `literalbuf` for it (scan.l
 /// L1310-L1338) asks `repalloc` for 2^30 bytes, and mcxt.c raises
 /// `elog(ERROR, "invalid memory alloc request size %zu", size)`: SQLSTATE
-/// XX000, no cursor. The size is always 2^30, because a value is never
-/// longer than its source, which is shorter than 2^30 bytes (D25). The
-/// scanner raises it while it adds to the value, before any later error
-/// in the same literal, "unterminated" ones included (decision D25).
+/// XX000, no cursor ([`memory_context_size_failure`]). The size is always
+/// 2^30, because a value is never longer than its source, which is
+/// shorter than 2^30 bytes (D25). The scanner raises it while it adds to
+/// the value, before any later error in the same literal, "unterminated"
+/// ones included (decision D25).
 ///
 /// Confirmed against vanilla PostgreSQL with `pg-oracle` (its
 /// `core_yylex`): quoted, `E''`, bit, dollar-quoted and delimited values
@@ -197,12 +206,7 @@ pub fn input_too_long(len: usize) -> PgError {
 /// (`b'` and 2^29 - 1 zeros fails: its value starts with `b`). Each run
 /// needs about 3 GiB of memory, so it is not in the test suite.
 pub fn literal_too_long() -> PgError {
-    error_at(
-        mcxt_c::L1180,
-        ERRCODE_INTERNAL_ERROR,
-        "invalid memory alloc request size 1073741824",
-        None,
-    )
+    memory_context_size_failure(1 << 30)
 }
 
 impl fmt::Display for PgError {
@@ -426,6 +430,11 @@ mod tests {
             err.message,
             format!("invalid memory alloc request size {}", usize::MAX)
         );
+        // A list's limit (pg_ast::ListTooLong) asks for 2^30, as a
+        // literal's does.
+        let err = memory_context_size_failure(1 << 30);
+        assert_eq!(err, literal_too_long());
+        assert_eq!(err.message, "invalid memory alloc request size 1073741824");
     }
 
     #[test]
