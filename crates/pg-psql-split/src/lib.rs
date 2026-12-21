@@ -47,7 +47,9 @@
 //! * `standard_conforming_strings` decides whether `\'` ends a string, so
 //!   `SET`/`RESET` of it (and of `escape_string_warning`, `backslash_quote`
 //!   and `client_encoding`, which the server's parser reads) are applied
-//!   after each statement that executes ([`Settings`]). Not modelled: the
+//!   after each statement that executes ([`Settings`]), as the server's
+//!   version allows ([`SplitOptions::server_version_num`]: PostgreSQL 19
+//!   refuses to turn the first off and has no second). Not modelled: the
 //!   rollback of a `SET` by `ROLLBACK`, `SET LOCAL`, and settings from
 //!   `ALTER ROLE`/`ALTER DATABASE`;
 //! * values only a real run knows (`\gset` results, `ROW_COUNT`,
@@ -187,7 +189,7 @@ pub struct Settings {
 }
 
 impl Default for Settings {
-    /// PostgreSQL 18's defaults, with a UTF-8 client.
+    /// PostgreSQL's defaults (18's and 19's), with a UTF-8 client.
     fn default() -> Self {
         Settings {
             standard_conforming_strings: true,
@@ -263,6 +265,14 @@ pub struct SplitOptions {
     /// The server's settings when the session starts, and again after
     /// each `\connect`.
     pub settings: Settings,
+    /// The server's `server_version_num`, which decides which settings it
+    /// has. From 190000 (PostgreSQL 19) it refuses
+    /// `standard_conforming_strings = off` (variable.c,
+    /// `check_standard_conforming_strings`) and has no
+    /// `escape_string_warning`, so a `SET` that turns either off fails and
+    /// leaves [`Settings`] as they were. The default, 0, is a server that
+    /// has both, as PostgreSQL 18 does.
+    pub server_version_num: u32,
 }
 
 /// The variables psql sets before it reads its first line: those of
