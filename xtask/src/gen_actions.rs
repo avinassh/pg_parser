@@ -444,17 +444,34 @@ pub fn generate(root: &Path, pin: &Pin, out: &Path) -> Result<Generated, String>
         }
     }
     // A hand port whose action changed under it is stale, not a fallback.
-    let current: BTreeSet<(&str, &str)> = records
+    // A port of another supported major's action is that major's: it sits
+    // behind that major's cfg and is not this one's to judge (decision D?).
+    let mut current: BTreeSet<(String, String)> = records
         .iter()
-        .map(|r| (r.signature.as_str(), r.sha256.as_str()))
+        .map(|r| (r.signature.clone(), r.sha256.clone()))
         .collect();
+    for other in crate::pin::parse(
+        &std::fs::read_to_string(root.join("pins.tsv"))
+            .map_err(|e| format!("reading pins.tsv: {e}"))?,
+    )? {
+        if other.feature == pin.feature {
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(manifest_path(root, &other.feature)) {
+            current.extend(
+                read_manifest(&text)?
+                    .into_iter()
+                    .map(|r| (r.signature, r.sha256)),
+            );
+        }
+    }
     let stale: Vec<String> = ports
         .iter()
-        .filter(|p| !current.contains(&(p.signature.as_str(), p.sha256.as_str())))
+        .filter(|p| !current.contains(&(p.signature.clone(), p.sha256.clone())))
         .map(|p| {
             format!(
-                "actions::hand::{}::{} ports `{}` with sha256 {}, which actions.manifest no \
-                 longer has",
+                "actions::hand::{}::{} ports `{}` with sha256 {}, which no major's \
+                 actions.manifest has",
                 p.module, p.function, p.signature, p.sha256
             )
         })

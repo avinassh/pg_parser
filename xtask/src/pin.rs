@@ -57,17 +57,31 @@ pub fn load(root: &Path, feature: &str) -> Result<Pin, String> {
 mod tests {
     use super::*;
 
+    /// Every pin is well formed and its vendored files are from it. The
+    /// tags themselves are not spelled out here, so that `bump-pin` needs
+    /// no test edited (decision D?).
     #[test]
-    fn repository_pin_is_well_formed() {
+    fn repository_pins_are_well_formed() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let pin = load(root, "pg18").unwrap();
-        assert_eq!(pin.tag, "REL_18_7");
-        let vendored = std::fs::read_to_string(root.join("vendor/postgres/pg18/PIN")).unwrap();
-        assert_eq!(
-            vendored.trim_end(),
-            format!("{}\t{}\t{}", pin.feature, pin.tag, pin.commit),
-            "vendor/postgres/pg18 is stale: run `cargo xtask vendor --pg 18`"
-        );
+        let pins = parse(&std::fs::read_to_string(root.join("pins.tsv")).unwrap()).unwrap();
+        assert!(pins.iter().any(|p| p.feature == "pg18"), "{pins:?}");
+        for pin in pins {
+            let major = pin.feature.trim_start_matches("pg");
+            assert!(
+                pin.tag.starts_with(&format!("REL_{major}_")),
+                "{pin:?}: the tag is not a release of {major}"
+            );
+            let vendored = std::fs::read_to_string(
+                root.join("vendor/postgres").join(&pin.feature).join("PIN"),
+            )
+            .unwrap();
+            assert_eq!(
+                vendored.trim_end(),
+                format!("{}\t{}\t{}", pin.feature, pin.tag, pin.commit),
+                "vendor/postgres/{} is stale: run `cargo xtask vendor --pg {major}`",
+                pin.feature
+            );
+        }
     }
 
     #[test]
