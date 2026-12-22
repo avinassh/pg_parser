@@ -218,9 +218,14 @@ impl Reducer for Recognizer {
 /// 3-10% faster, but they need `unsafe`, and M5 did not need them: over
 /// the regression corpus this loop, with `pg_lexer::Filter` and the
 /// [`Recognizer`], takes about 0.8 of the time of the oracle's action-free
-/// automaton (`pg-difftest bench`). Indices into the stacks are safe
-/// because the tables are Bison's (decision D23): a reduction never pops
-/// more than the states its right-hand side pushed.
+/// automaton (`pg-difftest bench`). The indices that come from the
+/// tables stay in bounds on every input. The tables are Bison's (decision
+/// D23), and `pg-grammar-tables/tests/safety.rs` checks those of the
+/// build's major (TODO.md item 32): every lookup stays inside its table
+/// and reads a state or a rule where the driver expects one, a reduction
+/// never pops more than the states its right-hand side pushed, the state
+/// below them has a goto on the rule's left-hand side, and no run of
+/// reductions goes on without a shift.
 pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
     stacks: &mut Stacks,
     tokens: &mut T,

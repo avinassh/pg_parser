@@ -20,6 +20,13 @@
 //! | [`active`], [`Active`] | the module and grammar of the one major a build targets | done |
 //! | `generated/pgNN/actions.manifest` | same runs; consumed by `xtask gen-actions` and the action-hash test in `pg-parser` (M3) | done |
 //!
+//! `tests/safety.rs` checks the build's major's tables for the LR driver
+//! of `pg-parser`, on every input: its lookups stay inside the tables, a
+//! reduction never pops more than its right-hand side pushed, the goto it
+//! needs exists, and no run of reductions goes on without a shift (the
+//! safety check of the validator of Jourdan, Pottier and Leroy, and a check
+//! that the driver ends; TODO.md item 32).
+//!
 //! Generated files are checked in, so an ordinary `cargo build` never needs
 //! Bison. CI regenerates them with the pinned Bison and fails on any diff
 //! (`cargo xtask check-fresh`). **Never edit a generated file**; change the
