@@ -343,7 +343,7 @@ impl<'a> Generator<'a> {
         }
         if set == Set::Errors {
             let states: Vec<StateId> = (0..self.a.nstates()).collect();
-            (out.sentences, out.errors) = self.error_sentences(&states, &self.lookaheads());
+            (out.sentences, out.errors) = self.error_sentences(&states, &self.lookaheads(false));
             return out;
         }
         let mut covered = vec![false; usize::from(self.a.nrules()) + 1];
@@ -1327,16 +1327,21 @@ impl<'a> Generator<'a> {
 
     /// What each state can decide on, for the text the renderer writes:
     /// an input starts with any token that has a text, `$end` or a mode
-    /// token, and the filter decides what can follow what.
-    fn lookaheads(&self) -> Lookaheads {
+    /// token, and the filter decides what can follow what. With `actions`,
+    /// as `Parser::parse` goes, which stops at an action that always
+    /// raises.
+    fn lookaheads(&self, actions: bool) -> Lookaheads {
         let a = self.a;
         let written = |t: SymbolKind| t == 0 || self.r.text(t).is_some();
         let start: Vec<SymbolKind> = (0..a.ntokens())
             .filter(|&t| written(t) || self.r.mode(&[t]).0 != Mode::Default)
             .collect();
-        Lookaheads::compute(a, &start, |prev, next| {
-            written(next) && self.r.can_follow(prev, next)
-        })
+        Lookaheads::compute(
+            a,
+            &start,
+            |prev, next| written(next) && self.r.can_follow(prev, next),
+            actions,
+        )
     }
 
     /// The cheapest path to `state` written out, and the replay that has
@@ -1584,7 +1589,7 @@ mod tests {
             found[0]
         };
         let k = |name: &str| a.symbol(name).unwrap();
-        let la = g.lookaheads();
+        let la = g.lookaheads(false);
         let mv = state(
             "CreateMatViewStmt: CREATE OptNoLog MATERIALIZED VIEW create_mv_target AS \
              SelectStmt opt_with_data",
