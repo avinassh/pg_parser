@@ -2,7 +2,8 @@
 //! `src/sentences.rs`) against the oracle: each lexes to the tokens it was
 //! written for, the oracle's automaton gives the verdict the tables give,
 //! and our driver agrees with both, on the oracle's tokens and on ours.
-//! Then the same for corpus statements with one keyword swapped.
+//! Then the same for corpus statements with one keyword swapped, and with
+//! a fragment of another statement spliced in.
 //!
 //! `cargo test -p pg-difftest --features oracle`
 
@@ -42,6 +43,36 @@ fn corpus_mutants_agree_with_the_oracle() {
     let count = 4 * pg_lexer::keywords::all().len();
     for line in [
         format!("sentences (mutations): {count} statements"),
+        format!("lexed as intended: {count} (dropped: 0; not comparable: 0)"),
+        format!("on pg_lexer's tokens, our driver agrees with the oracle for {count} of {count}"),
+    ] {
+        assert!(stdout.contains(&line), "{line:?} in\n{stdout}");
+    }
+}
+
+/// `--set splices`, with the default seed and count: corpus statements
+/// with a node of their derivation replaced by another statement's
+/// fragment for the same nonterminal, each kept only if it lexes to the
+/// tokens of both, all through the same steps.
+#[test]
+fn corpus_splices_agree_with_the_oracle() {
+    let out = Command::new(env!("CARGO_BIN_EXE_pg-difftest"))
+        .args(["sentences", "--set", "splices", "--check"])
+        .output()
+        .expect("run pg-difftest");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let count: usize = stdout
+        .strip_prefix("sentences (splices): ")
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .expect("the count of statements");
+    assert!(count > 4_000, "{stdout}");
+    for line in [
         format!("lexed as intended: {count} (dropped: 0; not comparable: 0)"),
         format!("on pg_lexer's tokens, our driver agrees with the oracle for {count} of {count}"),
     ] {

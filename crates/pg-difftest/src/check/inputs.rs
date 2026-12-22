@@ -235,6 +235,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
             Set::Actions => "sentences-actions",
             Set::Depth => "sentences-depth",
             Set::Mutations => "sentences-mutations",
+            Set::Splices => "sentences-splices",
             Set::Errors => "sentences-errors",
             Set::Contexts => "sentences-contexts",
         };

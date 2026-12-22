@@ -68,6 +68,15 @@ pub struct Fragment {
     pub end: u32,
 }
 
+impl Fragment {
+    pub(crate) fn span(self) -> Span {
+        Span {
+            start: self.start as usize,
+            end: self.end as usize,
+        }
+    }
+}
+
 /// The fragments of a set of statements, by nonterminal.
 pub struct Fragments {
     /// The statements, in the order added.
@@ -162,6 +171,11 @@ impl Fragments {
         index(symbol)
             .and_then(|i| self.by_symbol.get(i))
             .map_or(&[], Vec::as_slice)
+    }
+
+    /// Statement `i`, in the order added.
+    pub(crate) fn source(&self, i: u32) -> &str {
+        self.sources.get(i as usize).map_or("", String::as_str)
     }
 
     /// A fragment's text.

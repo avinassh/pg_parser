@@ -1,9 +1,9 @@
 //! `sentences`: generate test statements from the automaton itself, and
-//! from the corpus with keywords swapped.
+//! from the corpus with keywords swapped or fragments spliced.
 //!
 //! ```text
 //! cargo run -p pg-difftest -- sentences
-//!     [--set rules|actions|depth|mutations|errors|contexts]
+//!     [--set rules|actions|depth|mutations|splices|errors|contexts]
 //!     [--seed N] [--count N] [--out FILE|-] [--check] [--jobs N]
 //! ```
 //!
@@ -23,6 +23,7 @@
 //! | `generate` | plans for each target, kept only if the replay and the lookahead filter agree; for contexts, `Parser::parse` too, and repairs |
 //! | `render` | tokens to SQL text: kwlist.h spellings, canonical literals, other spellings (`U&"x"`, `UESCAPE`, `!=`), and the filter's rewrites |
 //! | `mutate` | corpus statements with one keyword swapped for one of the same or another category |
+//! | `splices` | corpus statements with one node of their derivation replaced by another statement's fragment for the same nonterminal ([`crate::splice`]) |
 //! | `validate` | the oracle's lexer, recognizer and `raw_parser`, and our driver on the oracle's tokens and on `pg_lexer`'s |
 //!
 //! ## Sets
@@ -59,6 +60,20 @@
 //!   ([`crate::corpus`]). For PG 18 with the defaults: 1,976 statements
 //!   from 51,558 sources, every keyword in the corpus replaced at least
 //!   once; the oracle's automaton accepts 442 of them.
+//! * `splices`: statements of the regression corpus with the text of one
+//!   node of their derivation replaced by a fragment of another statement
+//!   for the same nonterminal (TODO.md item 31, decision D92; [`crate::splice`]
+//!   says what fragments and sites are, the `splices` module how the set
+//!   is made). An empty node, an optional clause left out, can take a
+//!   clause, and a node can be emptied. A seeded generator picks them:
+//!   `--seed` (default 0) and `--count` (default eight for each
+//!   nonterminal that has a site and two fragments, every one of them in
+//!   turn before any twice). For PG 18 with the defaults: from 50,194
+//!   sources of up to 256 bytes, 536,586 fragments of up to 256 bytes,
+//!   588 nonterminals, 4,645 statements (3,569 with a node's text
+//!   replaced, 1,017 with an empty node filled, 59 with a node emptied);
+//!   the oracle's automaton accepts every one, and `raw_parser`'s actions
+//!   reject 46. PG 19: 4,711 from 53,308 sources, 595 nonterminals.
 //! * `errors`: statements the automaton rejects, for each state and
 //!   token. For each state but the final one, the cheapest path to it
 //!   written out, then each token (or the end of the input) that the
@@ -146,18 +161,28 @@
 //! default     accept    mutation 35688:9 verbose>current_schema "explain (current_schema, costs off)\nselect * from testrngfunc();"
 //! ```
 //!
+//! For `splices` the SQL is quoted too, and the target is `splice
+//! N:B-E symbol<M:B-E`: statement N's bytes B to E, a node of nonterminal
+//! `symbol`, replaced by statement M's bytes B to E:
+//!
+//! ```text
+//! default     accept    splice 42177:18-18 opt_restart_seqs<46795:20-36 "TRUNCATE mcv_lists RESTART IDENTITY;"
+//! default     accept    splice 907:16-19 all_Op<32805:16-19            "CREATE OPERATOR <<< ( leftarg = int4, rightarg = int4, procedure = int4pl );"
+//! ```
+//!
 //! Other commands can take the same records, the SQL unquoted, in memory
-//! from [`corpus`] (and [`mutations`], for another seed or count).
+//! from [`corpus`] (and [`mutations`] and [`splices`], for another seed
+//! or count).
 //!
 //! ## Generated, not checked in
 //!
 //! The sentences are a pure function of the generated tables, kwlist.h and
-//! this code (the mutations also of the corpus, the seed and the count),
-//! and are quick to derive (`rules`: 0.2 s in a release build, 3 s in a
-//! debug one; `actions` and `depth`: about 5 s in a release build;
-//! `mutations`: 0.5 s, most of it splitting the corpus; `errors`: 0.8 s in
-//! a release build, 7 s in a debug one; `contexts`: 3.2 s in a release
-//! build, with the analysis), so they are
+//! this code (the mutations and the splices also of the corpus, the seed
+//! and the count), and are quick to derive (`rules`: 0.2 s in a release
+//! build, 3 s in a debug one; `actions` and `depth`: about 5 s in a release
+//! build; `mutations`: 0.5 s, most of it splitting the corpus; `splices`:
+//! 1 s; `errors`: 0.8 s in a release build, 7 s in a debug one;
+//! `contexts`: 3.2 s in a release build, with the analysis), so they are
 //! generated when needed rather than checked in.
 //! Nothing then has to be kept fresh: `cargo xtask check-fresh` already
 //! guards the tables, and a checked-in copy could only be regenerated with
@@ -178,7 +203,8 @@
 //! (SQLSTATE, message, detail, hint or cursor); errors that actions raise
 //! for accepted sentences are counted and listed, not failures. For
 //! `mutations`, a table then shows how many mutants the oracle's automaton
-//! accepts for each pair of categories.
+//! accepts for each pair of categories, and for `splices`, a line how
+//! many splices of each kind it accepts.
 
 pub(crate) mod automaton;
 mod derive;
@@ -186,6 +212,7 @@ mod generate;
 mod mutate;
 mod reach;
 mod render;
+mod splices;
 mod validate;
 
 use std::fmt::Write as _;
@@ -235,12 +262,15 @@ impl Mode {
 }
 
 /// The generated corpus, for other commands (`check`, M3).
-/// [`Set::Mutations`] reads the regression corpus from the oracle's
-/// source tree ([`crate::corpus::regress`]) and uses the default seed and
-/// count; [`mutations`] takes others.
+/// [`Set::Mutations`] and [`Set::Splices`] read the regression corpus
+/// from the oracle's source tree ([`crate::corpus::regress`]) and use the
+/// default seed and count; [`mutations`] and [`splices`] take others.
 pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
     if set == Set::Mutations {
         return mutations(mutate::SEED, mutate::default_count());
+    }
+    if set == Set::Splices {
+        return splices(splices::SEED, None);
     }
     let a = Automaton::gram_y()?;
     let g = Generator::new(&a)?;
@@ -253,6 +283,15 @@ pub fn mutations(seed: u64, count: usize) -> Result<Vec<Record>, String> {
     let a = Automaton::gram_y()?;
     let statements = crate::corpus::regress()?.statements;
     let m = mutate::generate(&a, &statements, seed, count)?;
+    Ok(to_records(&a, &m.sentences))
+}
+
+/// Splices of the regression corpus, made with `seed`: `count` of them,
+/// or the default count (`--set splices --seed N --count N`).
+pub fn splices(seed: u64, count: Option<usize>) -> Result<Vec<Record>, String> {
+    let a = Automaton::gram_y()?;
+    let statements = crate::corpus::regress()?.statements;
+    let m = splices::generate(&a, &statements, seed, count)?;
     Ok(to_records(&a, &m.sentences))
 }
 
@@ -284,12 +323,13 @@ pub fn run(args: &[String]) -> super::CmdResult {
                     Some("actions") => Set::Actions,
                     Some("depth") => Set::Depth,
                     Some("mutations") => Set::Mutations,
+                    Some("splices") => Set::Splices,
                     Some("errors") => Set::Errors,
                     Some("contexts") => Set::Contexts,
                     other => {
                         return Err(format!(
                             "sentences: --set takes rules, actions, depth, mutations, \
-                             errors or contexts, not {other:?}"
+                             splices, errors or contexts, not {other:?}"
                         ));
                     }
                 }
@@ -325,8 +365,9 @@ pub fn run(args: &[String]) -> super::CmdResult {
             other => return Err(format!("sentences: unknown argument {other:?}")),
         }
     }
-    if set != Set::Mutations && (seed.is_some() || count.is_some()) {
-        return Err("sentences: --seed and --count go with --set mutations".into());
+    let from_corpus = matches!(set, Set::Mutations | Set::Splices);
+    if !from_corpus && (seed.is_some() || count.is_some()) {
+        return Err("sentences: --seed and --count go with --set mutations or splices".into());
     }
 
     let started = Instant::now();
@@ -344,6 +385,22 @@ pub fn run(args: &[String]) -> super::CmdResult {
         let title = format!(
             "--set mutations --seed {seed} --count {count}: {} statements of the \
              {} corpus\n# ({} {}), each with one keyword swapped for another",
+            m.sentences.len(),
+            corpus.name,
+            corpus.tag,
+            corpus.commit
+        );
+        (m.sentences, title)
+    } else if set == Set::Splices {
+        let seed = seed.unwrap_or(splices::SEED);
+        let corpus = crate::corpus::regress()?;
+        let m = splices::generate(&a, &corpus.statements, seed, count)?;
+        splices::summarize(&m, &mut summary);
+        let title = format!(
+            "--set splices --seed {seed} --count {}: {} statements of the {} corpus\n# \
+             ({} {}), each with one node's text replaced by another statement's for the \
+             same nonterminal",
+            m.count,
             m.sentences.len(),
             corpus.name,
             corpus.tag,
@@ -370,7 +427,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
     let _ = writeln!(summary, "generated in {:.2?}", started.elapsed());
 
     if let Some(path) = &out {
-        let text = records(&a, &title, set == Set::Mutations, sentences);
+        let text = records(&a, &title, from_corpus, sentences);
         if path == "-" {
             std::io::stdout()
                 .write_all(text.as_bytes())
@@ -399,6 +456,9 @@ pub fn run(args: &[String]) -> super::CmdResult {
     let failed = describe(&a, set, sentences, &report, &mut text);
     if set == Set::Mutations {
         mutate::results(sentences, &report, &mut text);
+    }
+    if set == Set::Splices {
+        splices::results(sentences, &report, &mut text);
     }
     let _ = writeln!(text, "checked in {:.2?}", started.elapsed());
     if out.as_deref() == Some("-") {
@@ -737,6 +797,16 @@ fn target_text(a: &Automaton, target: Target) -> String {
             "mutation {statement}:{at} {}>{}",
             mutate::keyword_name(from),
             mutate::keyword_name(to)
+        ),
+        Target::Splice {
+            statement,
+            start,
+            end,
+            symbol,
+            from: (m, b, e),
+        } => format!(
+            "splice {statement}:{start}-{end} {}<{m}:{b}-{e}",
+            a.name(symbol)
         ),
     }
 }
