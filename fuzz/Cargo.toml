@@ -5,7 +5,8 @@
 # nightly under AddressSanitizer without a finding (65.9 and 12.5 million
 # inputs, 2026-12-20), and CI's fuzz job runs them for a minute each.
 # `diff` compares the parser with PostgreSQL in a worker process
-# (fuzz_targets/diff.rs says how to run it).
+# (fuzz_targets/diff.rs says how to run it), and `walk` does so on
+# statements that walks of gram.y's tables write (fuzz_targets/walk.rs).
 [package]
 name = "turso-pg-parser-fuzz"
 version = "0.0.0"
@@ -34,9 +35,10 @@ libfuzzer-sys = "0.4"
 pg-lexer = { path = "../crates/pg-lexer", default-features = false }
 pg-parser = { path = "../crates/pg-parser", default-features = false }
 pg-node-text = { path = "../crates/pg-node-text", default-features = false }
-# For `diff`: its comparison and the oracle pool's protocol. Without its
-# `oracle` feature, PostgreSQL is not linked into the fuzzer: `diff` talks
-# to `pg-difftest oracle-worker`, built with the feature, in another
+# For `diff` and `walk`: the comparison, the oracle pool's protocol and,
+# for `walk`, the walker over gram.y's tables. Without its `oracle`
+# feature, PostgreSQL is not linked into the fuzzer: both talk to
+# `pg-difftest oracle-worker`, built with the feature, in another
 # process.
 pg-difftest = { path = "../crates/pg-difftest", default-features = false }
 
@@ -57,6 +59,13 @@ bench = false
 [[bin]]
 name = "diff"
 path = "fuzz_targets/diff.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "walk"
+path = "fuzz_targets/walk.rs"
 test = false
 doc = false
 bench = false

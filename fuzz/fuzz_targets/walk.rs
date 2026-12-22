@@ -1,0 +1,182 @@
+//! Differential fuzzing on statements that gram.y's tables accept (TODO.md
+//! item 6, decision D93). The input's bytes choose a walk of the tables:
+//! the parse mode, then one token at a time among those that the tables
+//! shift next, and a spelling for each (`pg_difftest::walk` says how).
+//! The statement that the walk writes goes to our `Parser::parse` and to
+//! the oracle's `raw_parser`, compared as the `diff` target compares its
+//! input (`pg_difftest::fuzz::Diff`, decision D60): at levels L0-L3 and in
+//! the notices, with `crates/pg-difftest/known-differences/<major>.tsv`
+//! explaining what it lists.
+//!
+//! The `parse` and `diff` targets mutate text, and most of what they try
+//! fails in its first few tokens. Every input of this one is a statement
+//! that the tables accept, in one of the six parse modes, so it reaches
+//! the actions, and the trees and errors they make, with statements that a
+//! mutation of bytes seldom writes. The other targets stay: this one
+//! writes no statement that the tables reject, and uses the default
+//! scanner settings only.
+//!
+//! ```text
+//! cargo build --release -p pg-difftest --features oracle
+//! PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest \
+//!     cargo +nightly fuzz run walk -- -max_total_time=60
+//! ```
+//!
+//! No dictionary: the bytes are choices, not text. For the same reason the
+//! corpus is the target's own (`fuzz/corpus/walk`), not the other
+//! targets'.
+//!
+//! The oracle's automaton accepts every walk, since it is Bison's for the
+//! same gram.y. So when `raw_parser` rejects one, one of PostgreSQL's
+//! actions rejected it: `check_func_name` raises "syntax error" for a name
+//! with a subscript, `insertSelectOptions` "multiple LIMIT clauses not
+//! allowed", and so on. The target counts these errors by message (its
+//! text up to the first quote or colon), and prints the counts after
+//! 1,024 walks, then at each power of two.
+//!
+//! A difference panics as in the `diff` target, with the walk's statement
+//! as a golden `INPUT` line and its parse mode, and libFuzzer saves the
+//! bytes in `fuzz/artifacts/walk/`. `pg-difftest reduce --walk FILE`
+//! reads them, and `fuzz/fuzz_targets/diff.rs` says how a reduced finding
+//! becomes a test. A walker error also panics: it means the walker chose
+//! a token that the tables do not shift, or found no completion, a bug of
+//! `pg_difftest::walk`.
+#![no_main]
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Mutex, OnceLock, PoisonError};
+
+use libfuzzer_sys::{Corpus, fuzz_target};
+use pg_difftest::fuzz::{Comparison, Diff};
+use pg_difftest::walk::Walker;
+use pg_lexer::LexConfig;
+
+/// The environment variable that names the worker binary.
+const WORKER: &str = "PG_DIFFTEST_WORKER";
+
+/// How many inputs the oracle died on are printed; the rest are counted.
+const SHOWN: usize = 20;
+
+/// How many messages a summary lists.
+const LISTED: usize = 12;
+
+/// The oracle's worker, and the counts; `init` starts it.
+static STATE: Mutex<Option<State>> = Mutex::new(None);
+
+/// gram.y's tables, their yields and the spellings; `init` builds them.
+static WALKER: OnceLock<Walker> = OnceLock::new();
+
+struct State {
+    diff: Diff,
+    /// The walks compared.
+    walks: u64,
+    /// `raw_parser`'s errors, by [`kind`].
+    rejected: BTreeMap<String, u64>,
+}
+
+fuzz_target!(init: init(), |data: &[u8]| -> Corpus {
+    let walker = WALKER.get().expect("init builds the walker or exits");
+    let walk = match walker.walk(data) {
+        Ok(walk) => walk,
+        Err(e) => panic!("walk: the walker failed, a bug of pg_difftest::walk: {e}"),
+    };
+    let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
+    let state = state.as_mut().expect("init starts the worker or exits");
+    match state.diff.compare(&walk.sql, walk.mode, LexConfig::default()) {
+        Comparison::Agree => {}
+        Comparison::NotComparable(why) => {
+            if state.diff.crashes() <= SHOWN {
+                eprintln!("walk: NOT COMPARABLE ({why}) in mode {:?}: {:?}", walk.mode, walk.sql);
+            }
+            return Corpus::Reject;
+        }
+        Comparison::Differs(report) => {
+            panic!(
+                "walk: a difference from PostgreSQL {} (pg-difftest reduce --walk reads this \
+                 input; fuzz/fuzz_targets/diff.rs says how to keep it as a test)\n{report}",
+                state.diff.pin()
+            )
+        }
+    }
+    state.walks += 1;
+    if let Some(error) = state.diff.rejected() {
+        *state.rejected.entry(kind(error).to_owned()).or_default() += 1;
+    }
+    if state.walks >= 1024 && state.walks.is_power_of_two() {
+        state.summarize();
+    }
+    Corpus::Keep
+});
+
+impl State {
+    /// How many walks `raw_parser` accepted, and its errors by kind, the
+    /// most common first.
+    fn summarize(&self) {
+        let rejected: u64 = self.rejected.values().sum();
+        eprintln!(
+            "walk: {} walks; raw_parser accepted {}, and its actions rejected {rejected}",
+            self.walks,
+            self.walks - rejected
+        );
+        let mut kinds: Vec<(&String, &u64)> = self.rejected.iter().collect();
+        kinds.sort_by_key(|&(message, n)| (std::cmp::Reverse(*n), message));
+        for (message, n) in kinds.iter().take(LISTED) {
+            eprintln!("walk:   {n} x {message}");
+        }
+        if kinds.len() > LISTED {
+            let rest: u64 = kinds[LISTED..].iter().map(|(_, n)| **n).sum();
+            eprintln!(
+                "walk:   ... {} more messages, {rest} walks",
+                kinds.len() - LISTED
+            );
+        }
+    }
+}
+
+/// An error, SQLSTATE and message, up to the message's first quote or
+/// colon: `42601 syntax error at or near` for every token it names.
+fn kind(error: &str) -> &str {
+    error.split(['"', ':']).next().unwrap_or(error).trim_end()
+}
+
+/// Start the worker that `PG_DIFFTEST_WORKER` names, and build the walker,
+/// or exit saying how.
+fn init() {
+    let Some(worker) = std::env::var_os(WORKER) else {
+        eprintln!(
+            "walk: {WORKER} must name pg-difftest built with the oracle, for example\n  \
+             cargo build --release -p pg-difftest --features oracle\n  \
+             {WORKER}=$PWD/target/release/pg-difftest cargo +nightly fuzz run walk"
+        );
+        std::process::exit(2);
+    };
+    let worker = Path::new(&worker);
+    // As in the `diff` target: say what runs before the worker can answer,
+    // so that SIGPIPE, which a `#![no_main]` binary does not ignore, cannot
+    // be the first thing to go wrong.
+    eprintln!("walk: starting {} oracle-worker", worker.display());
+    match Diff::new(worker) {
+        Ok(diff) => {
+            eprintln!("walk: comparing with PostgreSQL {}", diff.pin());
+            *STATE.lock().unwrap_or_else(PoisonError::into_inner) = Some(State {
+                diff,
+                walks: 0,
+                rejected: BTreeMap::new(),
+            });
+        }
+        Err(e) => {
+            eprintln!("walk: {e}");
+            std::process::exit(2);
+        }
+    }
+    match Walker::new() {
+        Ok(walker) => {
+            let _ = WALKER.set(walker);
+        }
+        Err(e) => {
+            eprintln!("walk: gram.y's tables: {e}");
+            std::process::exit(2);
+        }
+    }
+}
