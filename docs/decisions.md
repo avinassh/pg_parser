@@ -3900,3 +3900,175 @@ parser's remaining allocations come from, per text:
   pin bump finds it.
 - Item 23's second bullet, the corpus's statements cut short and edited
   by one token, is prompt 23a's (TODO-PROMPTS.md).
+
+## D88. No input makes the parser panic: lints, a scan of the compiled code, and a budget for the arena
+
+**Decision.**
+
+- Rule 6 holds three ways (TODO.md item 10):
+  - The four parser crates deny clippy's lints for panics outside
+    tests, in each `lib.rs`:
+
+    ```rust
+    #![cfg_attr(not(test), deny(clippy::expect_used, clippy::indexing_slicing,
+        clippy::panic, clippy::todo, clippy::unimplemented,
+        clippy::unreachable, clippy::unwrap_used))]
+    ```
+  - `cargo xtask panics` lists every call in the compiled code that can
+    panic, the standard library's own included. It fails unless each
+    matches a reason in `xtask/panics.tsv`, and each reason a call.
+  - The parser keeps its arena below the sizes at which node ids and
+    the list pool's positions, which are `u32`s, would run out.
+- A place that can panic is made total where input can reach it: `get`
+  instead of an index, checked or saturating arithmetic, a clamp. Where
+  only a bug of ours could take the branch, the code stays total and adds
+  a `debug_assert!`, so that the tests still see the bug (`walk::copy`'s
+  drains, `Rhs::slot`). A place stays for one of three reasons, which its
+  `#[allow(lint, reason = "...")]` gives:
+  - a precondition of the API, documented under `# Panics`, that only
+    the caller's bug breaks, as an index past a slice's end is: an id
+    from another arena (`Ast::node`, `get`, `get_mut`), a `KeywordId`
+    that `keywords::lookup` did not give (`keywords::keyword`), an index
+    outside the tables (`Grammar`'s accessors), and a constant past
+    `StrHeap::intern`'s reserve of 64 KiB;
+  - an invariant that a test or the construction proves: the driver's
+    stacks and table lookups (`pg-grammar-tables/tests/safety.rs`,
+    TODO.md item 32), `NodeTag::meta`'s table, which gen-ast writes in
+    tag order, and the constants `intern` stores, which gen-actions
+    checks fit its reserve;
+  - capacity, as a `Vec` panics past its own: the `u32` ids and
+    positions, which the budget below keeps out of the parser's reach.
+
+  The allowances are `#[allow]`, not `#[expect]`: a test build does not
+  deny the lints, so an `#[expect]` would go unfulfilled there and fail
+  `-D warnings`.
+- The scan (`xtask/src/panics.rs`, x86-64 Linux, with binutils and
+  `llvm-addr2line`):
+  - builds `crates/pg-parser/examples/panic_probe.rs` in release with
+    line tables, in `target/panics/`. The probe calls what turso calls:
+    `pg_parser::parse` and a reused `Parser`, the statements and their
+    text, the view and `descendants`, `max_depth`, a clone of the arena
+    with nodes and lists added, `pg_lexer::scan` and the keyword lookups;
+  - follows the calls in `objdump -d`'s output to the standard
+    library's panic entry points (class `panic`), its allocation
+    failures (`alloc`) and formatting (`fmt`);
+  - places each such call by its innermost inlined frame in the four
+    crates (`llvm-addr2line -i`), or, where LLVM merged the panics of
+    several inlined calls into one call at line 0, by the
+    `core::panic::Location` that the call is given;
+  - matches each (file, function, class) with a line of
+    `xtask/panics.tsv`: file, function, class and reason, tab-separated,
+    `*` for any file or function.
+
+  CI's `panics` job runs it for both majors, on the newest stable Rust.
+- The budget (`Budget`, `pg-parser/src/context.rs`). After every action,
+  the reducer fails the parse with 53200 "out of memory" if fewer than
+  2^29 node ids or list cells are left: the arena may hold at most
+  `Ast::MAX_NODES` - 2^29 nodes, and the pool `ListPool::MAX_CELLS` -
+  2^29 cells, spare room and moved lists' cells included
+  (`ListPool::cell_count`). `Cx::copy_object`, gram.y's one
+  `copyObject`, checks the copy's size (`Ast::copy_size`) against the
+  budget before it copies.
+
+**Why.**
+
+- The lints see the source. They do not see the standard library's own
+  checks, such as the range that `copy_within` checks, nor whether the
+  compiler removed a check. The scan reads what the compiler kept. With
+  the lints on, its first runs found such checks in the list pool's
+  growth (`copy_within`, `extend_from_within`), in `walk::copy`
+  (`Vec::drain`), in a message of pg-lexer's encoding check
+  (`[T]::join`), and, inlined, in generated actions. Each became total.
+  What stays:
+
+  | | PostgreSQL 18 | PostgreSQL 19 |
+  |---|---|---|
+  | calls that can panic | 5,229 | 5,357 |
+  | places (file, function, class) | 164 | 163 |
+  | class `panic` | 11 | 11 |
+  | class `alloc` | 130 | 129 |
+  | class `fmt` | 23 | 23 |
+
+  The `alloc` and `fmt` places share two lines of the list, one for each
+  class, for every crate. A failed allocation aborts the process, as in
+  all Rust code, and a capacity overflow needs a vector of more than
+  `isize::MAX` bytes. Formatting into a `String` fails only when a
+  `Display` impl returns an error, and neither the standard library's
+  nor ours does. The 11 `panic` places have a line each: the three
+  documented preconditions of `ast.rs`, `intern` and the derived `Clone`
+  of its map (hashbrown's capacity overflow), the driver's stacks and the
+  three table lookups of `wrapper.rs`, and the two capacities,
+  `ids.rs`'s `from_index` and `list.rs`'s `to_u32`.
+- GNU addr2line 2.42 gives no line for some of rustc's code, so the
+  scan uses LLVM's (Ubuntu's `llvm` package; `LLVM_ADDR2LINE` names
+  another).
+- Input reaches the `u32`s. Nodes and list cells per byte of input
+  built to be dense, in a release build:
+
+  | input | nodes per byte | cells per byte |
+  |---|---|---|
+  | `create function f() returns table (c t(a+a+…)) as ''` | 4.00 | 2.00 |
+  | `create function f() returns table (c t(a,a,…)) as ''` | 2.00 | 2.81 |
+  | `create recursive view v(a,a,…) as select 1` | 2.00 | 2.47 |
+  | `select json_array(a,a,…)` | 2.00 | 1.81 |
+  | `select a+a+…` | 2.00 | 1.00 |
+
+  The first makes 8n + 15 nodes from 2n + 48 bytes, because
+  `TableFuncTypeName` copies the column's type (gram.y L19315). At D25's
+  limit of 2^30 - 3 bytes, that is 2^32 - 193 nodes, 192 ids short of
+  the end, and nothing shows that no input makes more. Strings stay
+  below one per two bytes, within D33's bound.
+- 2^29 is more than one action makes outside a copy:
+  - most actions make a few nodes and lists;
+  - a list operation makes at most 2^27 cells;
+  - an action that walks a list makes at most three nodes and five
+    cells for each element (`makeRecursiveViewSelect`, gram.y
+    L19673-L19719), and fewer elsewhere: one node in `set_clause`'s
+    loop, two in `preprocess_pubobj_list`'s, fewer than four cells in
+    `extractArgTypes`, `SplitColQualList` and PostgreSQL 19's
+    `list_concat` loop. A list holds at most 2^26 elements (D79), and
+    5 · 2^26 < 2^29.
+
+  So an action that starts within the budget cannot reach 2^32 - 1. The
+  side vectors of big nodes hold at most one entry per node.
+- One check after each action, in the reducer, is six instructions in
+  one place. A check at each allocation would make fallible the 890
+  calls of `alloc` in the actions and the runtime helpers.
+- At the budget, the nodes alone take 126 GiB (36 bytes each) and the
+  cells 14 GiB. On a machine with less memory, an allocation fails
+  first and aborts the process, as in all Rust code: the `alloc` line of
+  the list. PostgreSQL's palloc fails there with 53200 "out of memory"
+  instead. Allocation that fails with an error (`try_reserve` on every
+  vector) is not done. C has no such budget: it allocates until memory
+  runs out. No oracle run comes near either limit, so where PostgreSQL
+  fails on such input is UNVERIFIED, as for D33's bound.
+
+**Consequences.**
+
+- Speed, against `1d134fa`, the commit before item 10. Instructions per
+  statement over the regression corpus, from callgrind as in D84, and
+  the ratio of time to `raw_parser`'s from three `bench --only parse`
+  runs of each build, run in turn on one CPU of an idle machine:
+
+  | | before | after |
+  |---|---|---|
+  | reused `Parser`, instructions | 12,917 | 13,468 (+4.3%) |
+  | `pg_parser::parse`, instructions | 14,347 | 14,746 (+2.8%) |
+  | automaton, lexer, filter, instructions | | +0.3%, +0.6%, +0.6% |
+  | reused `Parser`, time | 0.92 | 0.94-0.96 |
+  | `pg_parser::parse`, time | 1.04 | 1.05-1.06 |
+
+  The budget check is 2.7 of the reused parser's 4.3 points of
+  instructions, and about 0.01 of its time ratio. About one more point
+  is the bench loop's own code: since the inlining changed, it copies
+  the parse's output twice per statement, in four calls of `memcpy`,
+  instead of once. The rest is the accessors that became total and the
+  inlining they changed. A reused parser stays under `raw_parser`'s
+  time.
+- A new toolchain can change what the scan finds: inlining moves calls
+  from one function to another, and a function of the standard library
+  can start to panic. Each new place is made total or given a line.
+- A new public entry point goes into `panic_probe`, or the scan does not
+  see it.
+- `Ast::alloc`, which turso calls 11 times, still panics past
+  `MAX_NODES`, as documented. Trees that code builds stay far smaller.
