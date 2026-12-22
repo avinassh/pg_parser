@@ -222,19 +222,23 @@ jobs:
       # oracle's lexer, recognizer and raw_parser and through our driver
       # on the oracle's tokens and on pg_lexer's; then 1,976 corpus
       # statements (1,996 in 19) with one keyword swapped across the keyword
-      # categories (decision D46). About 30 s in all. The `cargo test` step above has
-      # already checked the rules and mutations sets in a debug build
-      # (tests/sentences.rs); these steps print their tables.
+      # categories (decision D46); then, for each state, its path and each
+      # token that the tables reject after it, one per sequence of
+      # reductions and state that rejects, 5,682 statements (5,739 in 19;
+      # decision D87). About 30 s in all. The `cargo test` step above has
+      # already checked the rules, mutations and errors sets in a debug
+      # build (tests/sentences.rs); these steps print their tables.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set actions --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set depth --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set mutations --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set errors --check
       # Milestones M3's and M4's gate: Parser::parse against raw_parser at
       # L0-L3 and in the notices, class by class, on the golden inputs,
       # inputs/recognizer.txt and inputs/modes.txt, every keyword in every
       # position of its category, the stack limits, the regression corpus
-      # (held to its baseline, decision D37) and the four sets of
-      # sentences: 529,763 statements for PostgreSQL 18 and 541,911 for 19,
+      # (held to its baseline, decision D37) and the five sets of
+      # sentences: 535,445 statements for PostgreSQL 18 and 547,650 for 19,
       # in about 20-30 s (decisions D47-D49). A difference at any level
       # fails, L1 included (decision D62); the major's
       # known-differences/<major>.tsv explains what it lists (decision
@@ -253,7 +257,7 @@ jobs:
       # and every input of `check`'s sets in the default parse mode, and 15
       # multibyte ones, goes to it as a Parse message, which never
       # executes. The oracle's errors, cursors, details, hints and notices
-      # must be the server's. 525,824 inputs for PostgreSQL 18 and 537,927
+      # must be the server's. 531,423 inputs for PostgreSQL 18 and 543,583
       # for 19, in about a minute on 4 CPUs. The
       # `cargo test` step above has already run it on the golden, depth and
       # multibyte inputs (tests/server_check.rs).
