@@ -34,7 +34,7 @@
 //!   or a terminal an item could shift where the row reduces by default),
 //!   plus each state's default reduction; then `rules` for whatever those
 //!   missed. Explicit error entries (`%nonassoc`) give sentences the
-//!   automaton rejects. For PG 18: 477,428 targets and 470,062
+//!   automaton rejects. For PG 18: 477,428 targets and 470,063
 //!   statements. 846 targets no text can reach, because the lookahead
 //!   filter decided the token before them (`Miss::Unlexable`: anything
 //!   but `BETWEEN`, `IN`, ... after `NOT_LA`), and 16 only rejected
