@@ -600,6 +600,7 @@ fn next_steps(pin: &Pin, cmd: &str) -> String {
         format!("cargo run --release -p pg-difftest{oracle} -- sentences --set actions --check"),
         format!("cargo run --release -p pg-difftest{oracle} -- sentences --set depth --check"),
         format!("cargo run --release -p pg-difftest{oracle} -- sentences --set mutations --check"),
+        format!("cargo run --release -p pg-difftest{oracle} -- sentences --set errors --check"),
         format!("cargo run --release -p pg-difftest{oracle} -- check"),
         format!("cargo run --release -p pg-difftest{oracle} -- server-check"),
     ];
@@ -661,6 +662,8 @@ mod tests {
              sentences --check",
             "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \
              sentences --set mutations --check",
+            "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \
+             sentences --set errors --check",
         ] {
             assert!(steps.contains(&format!("  {line}\n")), "{line}\n{steps}");
         }
