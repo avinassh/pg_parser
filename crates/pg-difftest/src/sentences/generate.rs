@@ -154,6 +154,9 @@ pub enum Target {
         symbol: SymbolKind,
         from: (u32, u32, u32),
     },
+    /// Walk `index` of seed `seed`: a statement that the walk's bytes chose
+    /// in gram.y's tables (`super::walks`, [`crate::walk`]).
+    Walk { seed: u64, index: u32 },
 }
 
 /// One generated statement.
@@ -206,6 +209,10 @@ pub enum Set {
     /// (with the child's right-hand side at a triple's position), then the
     /// cheapest completion; triples first, then items, then gotos.
     Contexts,
+    /// Statements that seeded walks of the tables write, a token at a
+    /// time among those the tables shift next. `super::walks` makes them;
+    /// the [`Generator`] has none.
+    Walks,
 }
 
 impl Set {
@@ -219,6 +226,7 @@ impl Set {
             Set::Splices => "splices",
             Set::Errors => "errors",
             Set::Contexts => "contexts",
+            Set::Walks => "walks",
         }
     }
 }
@@ -489,10 +497,11 @@ impl<'a> Generator<'a> {
 
     /// Generates the set, deterministically, in target order. Nothing for
     /// [`Set::Mutations`] and [`Set::Splices`], which `super::mutate` and
-    /// `super::splices` make from the corpus.
+    /// `super::splices` make from the corpus, nor for [`Set::Walks`],
+    /// which `super::walks` makes.
     pub fn generate(&self, set: Set) -> Generated {
         let mut out = Generated::default();
-        if matches!(set, Set::Mutations | Set::Splices) {
+        if matches!(set, Set::Mutations | Set::Splices | Set::Walks) {
             return out;
         }
         if set == Set::Depth {
