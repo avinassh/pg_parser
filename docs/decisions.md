@@ -4235,4 +4235,12 @@ parser's remaining allocations come from, per text:
   other frames, and other C libraries have another `malloc`: they are
   not measured. WebAssembly, whose stack is small, waits for item 16's
   row.
-- The `stack` job takes about eight minutes, beside the oracle job.
+- The `stack` job takes about eight minutes, beside the oracle job, as
+  long as an aborted worker costs nothing. Each size too small for an
+  input aborts one: on `check`'s sets, about 3,900 of 13,000 workers in a
+  release build and 13,500 of 25,000 in a debug one. ubuntu-24.04 pipes
+  core dumps to systemd-coredump, which starts a service for each, about
+  0.1 s, and the job's first runs took 28 and 33 minutes. So the job has
+  the kernel write core dumps as files (`kernel.core_pattern=core`),
+  which a limit of 0 (`ulimit -c 0`) then skips, and `stack` says when
+  the kernel pipes them to a program.

@@ -70,6 +70,15 @@
 //! parse mode). Without flags, every set of `check` is measured; the
 //! `depth` set needs the oracle, which finds the stack limits.
 //!
+//! Each size too small for an input aborts a worker: on `check`'s sets,
+//! about 3,900 of 13,000 workers in a release build and 13,500 of 25,000
+//! in a debug one. Where the kernel pipes core dumps to a program
+//! (`/proc/sys/kernel/core_pattern` starts with `|`, as for
+//! systemd-coredump or apport), that program runs for each, which can make
+//! the run ten times longer, and the command says so when it starts. With
+//! a file name for the pattern instead, as CI's `stack` job sets it, a
+//! limit of 0 on core files (`ulimit -c 0`) skips the dump.
+//!
 //! The measure depends on the compiler, its version and the profile, on
 //! the target, and on its C library, whose `malloc` ends the deepest
 //! paths: decision D89 gives the numbers, for the toolchain and the runner
@@ -275,6 +284,13 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             "release"
         },
     );
+    if let Some(program) = core_handler() {
+        println!(
+            "stack: the kernel pipes core dumps to {program}, which runs for each worker that \
+             a size too small aborts, thousands in a run, and can make it ten times longer; \
+             `sudo sysctl -w kernel.core_pattern=core` and `ulimit -c 0` avoid it"
+        );
+    }
     println!(
         "{:<8} {:<22} {:>9} {:>8}  deepest input",
         "engine", "set", "inputs", "bytes"
@@ -355,6 +371,14 @@ pub fn run(args: &[String]) -> crate::CmdResult {
 }
 
 /// The inputs of the selected sets, then the files of each fuzz corpus.
+/// The program to which the kernel pipes core dumps, if it pipes them
+/// (module docs).
+fn core_handler() -> Option<String> {
+    let pattern = std::fs::read_to_string("/proc/sys/kernel/core_pattern").ok()?;
+    let command = pattern.trim().strip_prefix('|')?;
+    command.split_whitespace().next().map(str::to_string)
+}
+
 fn read_cases(selection: &Selection, fuzz: &[PathBuf]) -> Result<Vec<Case>, String> {
     let mut cases = Vec::new();
     if !selection.is_empty() {
