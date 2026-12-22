@@ -4552,3 +4552,125 @@ parser's remaining allocations come from, per text:
 - `reduce` cannot reduce a text on which the oracle's process dies,
   such as the `exprLocation` statement among the known differences:
   every candidate needs the oracle's answer.
+
+## D92. Splices: a node of a statement's derivation replaced by another statement's fragment for the same nonterminal
+
+**Decision.**
+
+- A *fragment* is the text that a node of a statement's derivation
+  covers, from its first token to its last, and its nonterminal is the
+  node's (TODO.md item 31). The derivation is the reducer's (D91): the LR
+  driver on `pg_lexer`'s filtered tokens, with a reducer that runs no
+  action. A *splice* puts a fragment of one statement in place of a node
+  of the same nonterminal in another, as text, with a space where two
+  tokens would otherwise run together (D91's rule for cuts):
+
+  ```text
+  statement   SELECT a FROM t WHERE b = 1
+  its node    a_expr "b = 1"
+  a fragment  a_expr "x IS DISTINCT FROM y", of another statement
+  the splice  SELECT a FROM t WHERE x IS DISTINCT FROM y
+  ```
+
+  A node that derived nothing, an optional clause left out, is a
+  fragment and a place for one, a *site*: a splice there puts a clause
+  in, and the empty fragment takes one out. A node is no site when only
+  white space and semicolons lie outside it, since a splice there gives
+  another statement of the pool.
+- `pg_difftest::splice::Fragments` holds the fragments by nonterminal,
+  each text once for each nonterminal that derives it, up to 256 bytes.
+  The regression corpus's pool takes the statements that the tables
+  accept under the default settings: in 18, 51,558 statements, 2,213,006
+  nodes and 570,373 fragments of up to 256 bytes (586,974 of any
+  length), in 0.7 s in a release build.
+- `sentences --set splices` is a seeded set of splices of the corpus
+  (`--seed`, default 0, and `--count`):
+  - Its sources are the corpus statements under the default settings,
+    of up to 256 bytes, that `pg_lexer` lexes and the tables accept:
+    50,194 of 51,936 in 18, 53,308 of 55,130 in 19. Each node of a
+    source gives its nonterminal a fragment, and is a site unless it
+    covers the source.
+  - The nonterminals that have a site and two fragments, 588 in 18 and
+    595 in 19, are shuffled and spliced into in turn, eight times each
+    by default, so that each is spliced into before any is twice: 4,704
+    splices are tried in 18.
+  - A splice takes a random site of its nonterminal and a random
+    fragment of it whose text is another. It is kept if no splice
+    before it has its text, if `pg_lexer::Lexer` lexes it to the
+    source's tokens before the site, then the fragment's, then the
+    source's after it, and if the filter accepts it. Otherwise another
+    site and fragment are tried, eight times at most.
+  - In 18: 4,645 splices (3,569 replace a node's text, 1,017 fill an
+    empty node and 59 empty one), and 59 not made. In 19: 4,711 (3,608,
+    1,032 and 71), and 49 not made. The oracle's automaton accepts every
+    one; `raw_parser`'s actions reject 46 in 18 and 52 in 19.
+  - A record names both statements, `splice N:B-E symbol<M:B-E`, and
+    quotes its SQL as the mutations' records do (D46).
+- `check --sentences splices` checks the set, and `--sentences all`
+  takes it in, so the default runs of `check`, `server-check` and
+  `stack` do.
+- The `diff` fuzz target has a mutator of its own (libfuzzer-sys's
+  `fuzz_mutator!`). Half of its calls splice: they derive the input as
+  far as the tables get, in its parse mode under its scanner settings,
+  and put a fragment of the corpus's pool for the same nonterminal, with
+  another text, in place of one node. The other half, and a call whose
+  splice is not made or would be longer than `-max_len`, run libFuzzer's
+  own mutations (`fuzzer_mutate`). The target builds the pool when it
+  starts, from the corpus in the oracle's source tree, and exits if it
+  cannot.
+
+**Why.**
+
+- Splicing fragments of real code has the best record in grammar-based
+  fuzzing: LangFuzz found 105 severe vulnerabilities in Mozilla's
+  JavaScript engine with it (Holler, Herzig and Zeller, USENIX Security
+  2012), and Superion splices the trees of any grammar (Wang et al.,
+  ICSE 2019). A mutation (D46) changes one token. A splice changes a
+  phrase, where the grammar takes a phrase of that kind, so it reaches
+  combinations of clauses that no regression test writes.
+- In a context-free grammar a splice is a sentence again. In gram.y,
+  precedence, the lookahead filter and the actions' checks make some
+  splices errors, and the oracle judges each, so such an error is no
+  false alarm. The tables accept all 4,645 of 18's splices. The actions
+  reject 46, with 25 different errors, such as "WITH TIES cannot be
+  specified without ORDER BY clause" and "only one PATH value per column
+  is allowed".
+- The token check keeps a record true: a splice whose text lexes to
+  other tokens is not the splice that the record names. A fragment `'x'`
+  put before a newline and a quote runs into the string after it
+  (scan.l's `quotecontinue`). No splice of the default set fails the
+  check in 18: the 1,282 tries thrown away gave the site's own text or
+  a text that an earlier splice had made.
+- The mutator was measured against libFuzzer's mutations alone: ten
+  minutes of each variant, side by side on 4 CPUs, from the same corpus
+  of 1,625 inputs (4,794 edges), with `-seed=1`, the SQL dictionary and
+  `-max_len=4096`, in PostgreSQL 18:
+
+  | Variant | Runs | Edges | Features | Inputs added |
+  |---|---|---|---|---|
+  | libFuzzer's mutations | 1,443,032 | 6,506 | 23,560 | 5,928 |
+  | the same, `-len_control=0` | 1,076,375 | 6,653 | 23,795 | 5,498 |
+  | the splice mutator | 778,086 | 34,439 | 77,526 | 12,686 |
+  | the mutator and a crossover | 534,441 | 32,439 | 82,402 | 15,057 |
+
+  libFuzzer turns `-len_control` off by default when a target has its
+  own mutator (FuzzerDriver.cpp), so the second row runs its mutations
+  with it off as well. The crossover spliced a node of another input of
+  the corpus into the input, as Superion's does; it gave fewer edges and
+  more features in fewer runs, no clear gain, so it was left out.
+- An hour of the mutator, from `fuzz/corpus/diff` and the corpus that
+  the ten-minute run of the splice mutator left (7,506 inputs, 34,439
+  edges), ran 4,147,062 inputs and reached 37,687 edges and 103,605
+  features. It found no difference, no panic and no input that the
+  oracle could not answer.
+
+**Consequences.**
+
+- `check` runs 567,786 statements in 18 (580,149 in 19), 26,691 of them
+  rejected by both sides (26,982), and `server-check` sends 563,205
+  (575,518). `stack` measures the same most as before (D89).
+- The set is a function of the corpus, the tables, the seed and the
+  count: a corpus bump or a pin bump changes it, and another `--seed`
+  gives other splices.
+- The `diff` target needs the oracle's source tree in the cache, which
+  the worker's build leaves there; CI's fuzz job has it.
