@@ -123,6 +123,62 @@ jobs:
       - run: cargo test -p pg-parser --test driver_vs_yacc
       - run: cargo test -p pg-parser --no-default-features --features pg19 --test driver_vs_yacc
 
+  instructions:
+    # Instructions per statement of the reused Parser and of the fresh
+    # parse(), counted by callgrind on the release `pg-difftest bench` binary
+    # (decision D84; scripts/instructions.sh), against the baseline checked in
+    # for the row's major, crates/pg-difftest/baselines/<major>-instructions.tsv.
+    # The job fails when either count is more than THRESHOLD percent above its
+    # baseline, or when the statement count differs (the baseline is stale).
+    # Counts do not move with the machine's load, so this runs on every push,
+    # where the timing bench runs on demand (bench.yml).
+    #
+    # Rust and Valgrind are pinned to the versions the baselines were measured
+    # with (each baseline names them): a compiler's code generation or
+    # Valgrind's instrumentation moves the counts, so a new stable release
+    # would move them with no change of ours. Rust is 1.97.0, the toolchain
+    # the baselines were first measured with; Valgrind is Ubuntu 24.04's
+    # 3.22.0 package. THRESHOLD is 2 percent: the counts of the same commit
+    # on this runner repeat to within the decimal shown, so 2 percent leaves
+    # room for a real change to any dependency of the build and fails a
+    # change to the parser's code path well before it would show in time.
+    name: instructions (${{ matrix.major }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            build: "--features oracle"
+          - major: pg19
+            build: "--no-default-features --features pg19,oracle"
+    env:
+      THRESHOLD: "2"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - run: sudo apt-get update && sudo apt-get install -y bison flex valgrind=1:3.22.0-0ubuntu3
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - run: valgrind --version | grep -qx 'valgrind-3.22.0'
+      # The oracle job's cache, so that the two share the PostgreSQL build.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      - run: cargo build --release -p pg-difftest ${{ matrix.build }}
+      # `shell: bash` sets pipefail, so the step fails when the count does.
+      - shell: bash
+        env:
+          BASELINE: crates/pg-difftest/baselines/${{ matrix.major }}-instructions.tsv
+        run: scripts/instructions.sh --baseline "$BASELINE" --threshold "$THRESHOLD" | tee instructions.tsv
+      - if: always()
+        run: |
+          {
+            echo '```text'
+            cat instructions.tsv 2>/dev/null || echo "(no counts)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   oracle:
     # Vanilla PostgreSQL at each major's pin, one row per major, built and
     # linked by pg-oracle's build.rs (decision D27): the oracle's own
