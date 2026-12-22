@@ -1,0 +1,144 @@
+--- a/src/backend/parser/parser.c
++++ b/src/backend/parser/parser.c
+@@ -21,14 +21,20 @@
+ 
+ #include "postgres.h"
+ 
++#include <fcntl.h>
++#include <unistd.h>
++
+ #include "gramparse.h"
+ #include "mb/pg_wchar.h"
++#include "miscadmin.h"
+ #include "parser/parser.h"
+ #include "parser/scansup.h"
++#include "utils/guc.h"
+ 
+ static bool check_uescapechar(unsigned char escape);
+ static char *str_udeescape(const char *str, char escape,
+ 						   int position, core_yyscan_t yyscanner);
++static void collect_input(const char *str, RawParseMode mode);
+ 
+ 
+ /*
+@@ -45,6 +51,8 @@
+ 	base_yy_extra_type yyextra;
+ 	int			yyresult;
+ 
++	collect_input(str, mode);
++
+ 	/* initialize the flex scanner */
+ 	yyscanner = scanner_init(str, &yyextra.core_yy_extra,
+ 							 &ScanKeywords, ScanKeywordTokens);
+@@ -525,3 +533,111 @@
+ 								 yyscanner)));
+ 	return NULL;				/* keep compiler quiet */
+ }
++
++
++/*
++ * Not PostgreSQL's: turso-pg-parser's collecting build (its TODO.md, item
++ * 2), which crates/pg-oracle/scripts/collect-pg.sh makes from a copy of
++ * the oracle's tree.
++ *
++ * When the environment variable TURSO_PG_PARSER_COLLECT names a directory,
++ * every process writes each input of raw_parser to a file of its own
++ * there, <pid>.raw, or <pid>-<n>.raw when an earlier process had the same
++ * pid: a header line of tab-separated fields, then the input's bytes and a
++ * newline.
++ *
++ *	T1  mode  standard_conforming_strings  backslash_quote
++ *	escape_string_warning  encoding  backend type  application_name  length
++ *
++ * mode is the RawParseMode and the settings are the scanner's, as numbers;
++ * PostgreSQL 19's scanner has neither standard_conforming_strings nor
++ * escape_string_warning, which then read 1, as they are on.  Only write(2)
++ * runs, and errno is kept, so that the parse and everything after it are
++ * vanilla's: no palloc, no ereport, nothing that could fail the query.  A
++ * process that cannot open or write its file stops collecting.
++ */
++static bool
++collect_write(int fd, const char *buf, size_t len)
++{
++	while (len > 0)
++	{
++		ssize_t		n = write(fd, buf, len);
++
++		if (n < 0 && errno == EINTR)
++			continue;
++		if (n <= 0)
++			return false;
++		buf += n;
++		len -= n;
++	}
++	return true;
++}
++
++static void
++collect_input(const char *str, RawParseMode mode)
++{
++	static int	fd = -1;
++	static pid_t fd_pid = 0;
++	int			save_errno = errno;
++	size_t		len = strlen(str);
++	int			scs = 1;
++	int			esw = 1;
++	char		header[512];
++	int			n;
++
++	/* the first call in this process: a child may have inherited fd */
++	if (fd_pid != getpid())
++	{
++		const char *dir = getenv("TURSO_PG_PARSER_COLLECT");
++
++		fd_pid = getpid();
++		fd = -1;
++		if (dir != NULL && dir[0] != '\0')
++		{
++			char		path[MAXPGPATH];
++			int			i;
++
++			/*
++			 * Never a file that an earlier process with this pid wrote: the
++			 * tests run more processes than there are pids, and a record
++			 * that a process left cut short, as it died, has to stay at the
++			 * end of its file.
++			 */
++			for (i = 0; fd < 0 && i < 100000; i++)
++			{
++				if (i == 0)
++					snprintf(path, sizeof(path), "%s/%d.raw", dir,
++							 (int) fd_pid);
++				else
++					snprintf(path, sizeof(path), "%s/%d-%d.raw", dir,
++							 (int) fd_pid, i);
++				fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
++				if (fd < 0 && errno != EEXIST)
++					break;
++			}
++		}
++	}
++	if (fd >= 0)
++	{
++#if PG_VERSION_NUM < 190000
++		scs = standard_conforming_strings ? 1 : 0;
++		esw = escape_string_warning ? 1 : 0;
++#endif
++		n = snprintf(header, sizeof(header),
++					 "T1\t%d\t%d\t%d\t%d\t%.40s\t%.60s\t%.100s\t%zu\n",
++					 (int) mode, scs, backslash_quote, esw,
++					 GetDatabaseEncodingName(),
++					 GetBackendTypeDesc(MyBackendType),
++					 application_name ? application_name : "",
++					 len);
++		if (n <= 0 || n >= (int) sizeof(header) ||
++			!collect_write(fd, header, n) ||
++			!collect_write(fd, str, len) ||
++			!collect_write(fd, "\n", 1))
++		{
++			close(fd);
++			fd = -1;
++		}
++	}
++	errno = save_errno;
++}
