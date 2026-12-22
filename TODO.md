@@ -36,6 +36,9 @@ automaton, which, as far as the survey found, nobody has done for a
 Bison grammar of this size: run each once by hand first, and keep it
 in CI only if what it finds is worth the minutes.
 
+[TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of these items, whole or in
+part, to agent sessions, with a prompt for each session.
+
 | # | Item | Size | Status |
 |---|---|---|---|
 | 1 | PostgreSQL's other test SQL | S | open |
