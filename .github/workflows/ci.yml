@@ -329,10 +329,19 @@ jobs:
         with:
           path: ~/.cache/turso-pg-parser/postgres
           key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      # Each size too small for an input aborts a worker, thousands in a
+      # run. ubuntu-24.04 pipes core dumps to systemd-coredump, which
+      # starts a service for each: the job took half an hour. Written as a
+      # file instead, a core dump is skipped under `ulimit -c 0`.
+      - run: cat /proc/sys/kernel/core_pattern && sudo sysctl -w kernel.core_pattern=core
       # About 30 s, then about four minutes in the debug build, which
       # parses the deep inputs again and again, ten times slower.
-      - run: cargo +1.100.1 run --release -p pg-difftest ${{ matrix.oracle }} -- stack
-      - run: cargo +1.100.1 run -p pg-difftest ${{ matrix.oracle }} -- stack
+      - run: |
+          ulimit -c 0
+          cargo +1.100.1 run --release -p pg-difftest ${{ matrix.oracle }} -- stack
+      - run: |
+          ulimit -c 0
+          cargo +1.100.1 run -p pg-difftest ${{ matrix.oracle }} -- stack
       # The largest frames of the four parser crates, in a release build.
       - run: cargo +1.100.1 xtask stack-sizes --pg ${{ matrix.pg }}
 

@@ -201,7 +201,12 @@ release build, 128 KiB in a debug one. The numbers belong to the
 compiler, so CI's job pins Rust 1.100.1; another toolchain gives other
 numbers. It takes `check`'s set flags, `--fuzz DIR` adds a fuzz corpus,
 and `--engine parse|reused|scan` and `--budget BYTES` narrow the run.
-About 30 s in a release build, and four minutes in a debug one:
+About 30 s in a release build, and four minutes in a debug one. Each
+size too small for an input aborts a worker, thousands in a run, so
+where the kernel pipes core dumps to a program that runs for each, such
+as systemd-coredump, it takes ten times as long, and the command says
+so; `sudo sysctl -w kernel.core_pattern=core` and `ulimit -c 0` avoid it,
+as CI's job does:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- stack
