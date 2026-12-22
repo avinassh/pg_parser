@@ -5,7 +5,12 @@
 //! "Shortest" counts tokens, with a tie-breaker: each terminal has a cost
 //! (see [`Yields::compute`]), and the generator makes a keyword cost a
 //! little more than any other token, so that a name is `x` rather than
-//! `current_role` and an expression `x` rather than `default`.
+//! `current_role` and an expression `x` rather than `default`. A rule
+//! whose action always raises ([`Automaton::raises`]) costs [`RAISES`]
+//! more, so that a yield goes through one only where its nonterminal has
+//! no other way: `oper_argtypes` is `( x , x )`, not `( x )`, which
+//! raises "missing argument" and would end every statement that names an
+//! operator with its argument types.
 //!
 //! ```text
 //! yield(A)    min over rules A: X1..Xn of yield(X1) .. yield(Xn)
@@ -41,6 +46,10 @@ use pg_parser::driver::YYMAXDEPTH;
 
 use super::automaton::{Act, Automaton, Item};
 
+/// What a rule whose action always raises costs on top of its symbols:
+/// more than any yield of gram.y without one.
+pub const RAISES: u32 = 1 << 16;
+
 /// The cheapest terminal yield of each nonterminal.
 pub struct Yields {
     ntokens: u16,
@@ -55,7 +64,8 @@ pub struct Yields {
 
 impl Yields {
     /// Knuth's algorithm (module docs), where a yield costs the sum of
-    /// `costs[t]` over its terminals `t`; `$end` costs nothing whatever
+    /// `costs[t]` over its terminals `t`, and [`RAISES`] for each rule in
+    /// it whose action always raises; `$end` costs nothing whatever
     /// `costs` says. Ties go to the rule that became ready first, then to
     /// the lower rule number.
     pub fn compute(a: &Automaton, costs: &[u32]) -> Result<Yields, String> {
@@ -80,6 +90,9 @@ impl Yields {
                     pending[r] += 1;
                     occurs[usize::from(x - ntokens)].push(rule);
                 }
+            }
+            if a.raises(rule) {
+                partial[r] = partial[r].saturating_add(RAISES);
             }
             if pending[r] == 0 {
                 heap.push(Reverse((partial[r], rule)));
