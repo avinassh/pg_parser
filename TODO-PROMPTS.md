@@ -602,7 +602,10 @@ Steps:
    before you commit them.
 3. Findings: a folder fuzz/findings/<target>/ for minimized inputs that
    once failed. It starts with only a README that says how an input
-   gets there (`cargo fuzz tmin`).
+   gets there: `pg-difftest reduce --artifact` for a difference that
+   `diff` finds (decision D91), its `INPUT` line written back in the
+   target's format, a first byte for the line's settings and mode and
+   then its text; `cargo fuzz tmin` for what `lex` and `parse` find.
 4. A test in pg-difftest that replays every input of fuzz/seeds and
    fuzz/findings through the functions of step 1, for both majors. It
    replays the diff target's inputs only with the oracle feature.

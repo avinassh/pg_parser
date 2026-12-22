@@ -73,7 +73,7 @@ part, to agent sessions, with a prompt for each session.
 | 30 | Comments and multibyte text | S | open |
 | 31 | Fragments of statements spliced together | M | open |
 | 32 | A safety check of the tables | S/M | done |
-| 33 | A reducer for findings | S/M | open |
+| 33 | A reducer for findings | S/M | open; the reducer is built (D91) and waits for a finding |
 | 34 | The automaton's changes at a pin bump | S/M | open |
 
 ## More SQL to compare with PostgreSQL
@@ -404,6 +404,22 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Where:** `crates/pg-difftest`, on the oracle pool.
 - **Done when:** it reduces the findings of items 5, 6 and 31 to golden
   cases, as `INPUT` lines.
+- **Status:** the reducer is built (decision D91); no finding exists yet
+  to reduce. `pg-difftest reduce` reads a finding from an `INPUT` line,
+  an input of the `diff` fuzz target or a line of `check --failures`,
+  and keeps every difference that it shows, each with a mark that says
+  what differs. The marks are which side accepts, which parts of an
+  error differ, or the node and field where the trees first differ.
+  The passes, in order:
+  - cut the text along the derivation that gram.y's tables make;
+  - put the shortest text of a fragment's nonterminal, or a nested
+    fragment of the same nonterminal, in place of the fragment;
+  - cut runs of tokens, shorten spellings and white space, and cut runs
+    of characters.
+
+  Its tests put a fault into the oracle. With that fault, a 1,265-byte
+  SELECT becomes `SELECT E'\''` in 112 tests, about 10 ms through a
+  worker process. None of items 5, 6 and 31 is built yet.
 
 ## Project rules checked by tools
 
