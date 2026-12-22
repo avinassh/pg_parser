@@ -20,7 +20,7 @@
 //! | `automaton` | the rules, rows and gotos read from the generated tables, and each state's LR(0) items, reconstructed and checked against them |
 //! | `derive` | shortest yields (a fixpoint), shortest paths from state 0, completions to accept, the lookaheads each state can decide on (another fixpoint), and an exact replay of the tables, which can record the contexts of each reduction |
 //! | `reach` | which contexts of rules (items, goto edges, triples) some input can reach, in the tables and in `Parser::parse` |
-//! | `generate` | plans for each target, kept only if the replay and the lookahead filter agree |
+//! | `generate` | plans for each target, kept only if the replay and the lookahead filter agree; for contexts, `Parser::parse` too, and repairs |
 //! | `render` | tokens to SQL text: kwlist.h spellings, canonical literals, other spellings (`U&"x"`, `UESCAPE`, `!=`), and the filter's rewrites |
 //! | `mutate` | corpus statements with one keyword swapped for one of the same or another category |
 //! | `validate` | the oracle's lexer, recognizer and `raw_parser`, and our driver on the oracle's tokens and on `pg_lexer`'s |
@@ -84,7 +84,18 @@
 //!   D90): the triples of a rule, a position of a nonterminal in it and a
 //!   rule of that nonterminal, then the items of each state's kernel, then
 //!   the goto edges. The `reach` module says which can be reached, and
-//!   `generate`'s docs how a sentence is made ("Contexts").
+//!   `generate`'s docs how a sentence is made ("Contexts"): what counts is
+//!   what `Parser::parse` reaches before an action raises an error, as
+//!   `pg-difftest coverage` counts it. For PG 18: of the 22,429 triples,
+//!   15,493 items and 16,541 goto edges it can reach, 27,691 statements
+//!   (19,199 made for triples, 626 for items and 7,866 for goto edges)
+//!   reach all but 10 triples. For each of those, an action reads a word
+//!   that a sentence writes as `x`: a role option, a policy's `AS`, a hash
+//!   partition's bound and a JSON encoding (`inputs/recognizer.txt` and
+//!   the corpus reach them). On 263 statements, `Parser::parse` stops at
+//!   an action short of the target; beside 253 of them is a repaired one
+//!   that reaches it. 10 targets only rejected sentences reach, `WITH_LA`
+//!   before `ORDINALITY`, as for `rules`.
 //!
 //! The parse modes are covered by parsing in the mode rather than writing
 //! its token: a sentence that starts with `MODE_TYPE_NAME` is the rest of
@@ -145,7 +156,8 @@
 //! and are quick to derive (`rules`: 0.2 s in a release build, 3 s in a
 //! debug one; `actions` and `depth`: about 5 s in a release build;
 //! `mutations`: 0.5 s, most of it splitting the corpus; `errors`: 0.8 s in
-//! a release build, 7 s in a debug one), so they are
+//! a release build, 7 s in a debug one; `contexts`: 3.2 s in a release
+//! build, with the analysis), so they are
 //! generated when needed rather than checked in.
 //! Nothing then has to be kept fresh: `cargo xtask check-fresh` already
 //! guards the tables, and a checked-in copy could only be regenerated with
@@ -467,6 +479,15 @@ fn summarize(g: &Generator<'_>, set: Set, generated: &generate::Generated, out: 
             "plans dropped because the lookahead filter would rewrite them: {}; \
              targets that needed a node written another way: {}",
             generated.filtered, generated.perturbed
+        );
+    }
+    if set == Set::Contexts {
+        let _ = writeln!(
+            out,
+            "sentences the automaton accepts on which Parser::parse stops short of the \
+             target, at an action of PostgreSQL's that raises an error: {}; beside {} of \
+             them, a repaired one that reaches it",
+            generated.raised, generated.repaired
         );
     }
     let mut by_reason: std::collections::BTreeMap<Miss, Vec<Target>> = Default::default();
