@@ -69,7 +69,7 @@ part, to agent sessions, with a prompt for each session.
 | 26 | Coverage of fields and enum values | S/M | open |
 | 27 | Our tree code on every tree | S | open |
 | 28 | Guards against a run that checks nothing | S | open |
-| 29 | Coverage of rules in context | M | open |
+| 29 | Coverage of rules in context | M | done |
 | 30 | Comments and multibyte text | S | open |
 | 31 | Fragments of statements spliced together | M | open |
 | 32 | A safety check of the tables | S/M | done |
@@ -645,6 +645,24 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   `pg-difftest coverage` and `sentences`.
 - **Done when:** the coverage record holds the three counts for both
   majors, and each gap has a statement or a reason.
+- **Done:** decision D90. `pg_parser::coverage` counts the items, goto
+  edges and triples of each reduction under the `coverage` feature,
+  and `pg-difftest coverage` compares them with an analysis of the
+  tables that says which some input can reach
+  (`crates/pg-difftest/src/sentences/reach.rs`). The analysis follows
+  `Parser::parse`, which stops at the nine actions of gram.y that always
+  raise an error (`ActionInfo::raises`). `sentences --set contexts`
+  gives a statement for each target that no earlier statement reaches,
+  27,691 for PostgreSQL 18 and 27,783 for 19, and repairs one that an
+  action stops short of its target. With the set among its inputs,
+  `coverage` reaches every target that `Parser::parse` can reach, in
+  both majors: in 18, 15,493 items, 16,541 goto edges and 22,429
+  triples, of 17,316, 16,600 and 26,078. It reached 9,390, 6,856 and
+  9,412 before. Four statements in `inputs/recognizer.txt` reach the
+  four triples that only a name an action reads can reach. D90 gives
+  the reasons for the targets that no input can reach. `check`,
+  `server-check` and `stack` run the set too, with no difference from
+  PostgreSQL, and CI runs `sentences --set contexts --check`.
 
 ## Speed and resources
 
