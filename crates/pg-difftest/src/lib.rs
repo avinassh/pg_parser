@@ -55,6 +55,7 @@ mod paths;
 mod pool;
 mod sentences;
 mod server_check;
+mod stack;
 
 use std::process::ExitCode;
 
