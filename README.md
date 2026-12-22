@@ -158,7 +158,7 @@ Some later steps need more tools:
 | `crates/pg-node-text` | Writes the AST in `nodeToStringWithLocations` format and reads it back, for L2 comparison (test-only) |
 | `crates/pg-oracle` | Vanilla PostgreSQL's parser and lexer behind a C FFI (dev-only; the `oracle` feature) |
 | `crates/pg-psql-split` | Splits psql scripts into statements the way psql does, for the test corpus |
-| `crates/pg-difftest` | The differential test runner: corpus, baselines, L0-L3 checks, coverage, benchmark |
+| `crates/pg-difftest` | The differential test runner: corpus, baselines, L0-L3 checks, coverage, benchmark, a reducer for findings |
 | `xtask` | `cargo xtask ...`: code generators, freshness check, vendoring, `bump-pin` and `add-major` |
 | `fuzz` | cargo-fuzz targets (nightly; outside the workspace) |
 | `vendor/postgres` | The subset of PostgreSQL sources the generators and ports read, at the pinned commit |

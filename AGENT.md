@@ -245,7 +245,7 @@ input (decision D60). The oracle runs in a worker process, the
 `pg-difftest` binary built with the oracle, which `PG_DIFFTEST_WORKER`
 names. A difference at any level, L1 included, that the major's
 `known-differences/<major>.tsv` does not explain is a finding, and
-`fuzz/fuzz_targets/diff.rs` says how to minimise it and keep it as a
+`fuzz/fuzz_targets/diff.rs` says how to reduce it and keep it as a
 golden case. For PostgreSQL 19, the targets take `--no-default-features
 --features pg19` (`cargo +nightly fuzz run parse --no-default-features
 --features pg19 -- ...`), and the worker is built with
@@ -257,6 +257,29 @@ cargo build --release -p pg-difftest --features oracle
 
 ```bash
 PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
+```
+
+Make a finding small before it becomes a golden case (decision D91). A
+finding is a difference from PostgreSQL, from the `diff` target or
+`check`, or a panic in our parser. `pg-difftest reduce` reads it from
+one of three places:
+
+- an `INPUT` line (`--input FILE`, `-` for standard input);
+- the `diff` target's input (`--artifact FILE`);
+- a line of `check --failures` (`--failures FILE --line N`).
+
+It cuts the text along gram.y's derivation, then by tokens, spellings,
+white space and characters. Each candidate is tested against the oracle
+in a worker process, as `check` tests a statement. It keeps every
+difference the finding shows, each with what differs (`--level` keeps
+some), and prints the smallest text it reaches as an `INPUT` line
+(`--out FILE` writes that line). A panic that a fuzz target found with
+its debug assertions shows only in a debug build, so for one, leave out
+`--release`. The `lex` and `parse` targets' own assertions are outside
+what it sees; `cargo fuzz tmin` minimises their findings:
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- reduce --artifact fuzz/artifacts/diff/<file>
 ```
 
 List the ignored tests, grouped by test binary: acceptance tests still
@@ -955,8 +978,9 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 9, 10, 29 and 32 are done,
-and so is the first half of item 23. Item 22 waits for a deparser; the
-others need nothing that is unbuilt.
+and so is the first half of item 23. Item 33's reducer is built
+(`pg-difftest reduce`) and waits for a finding to reduce. Item 22 waits
+for a deparser; the others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
@@ -1188,7 +1212,9 @@ crates/
                             throwaway server), bench (same-run ratios against the C parser and
                             scanners, by class, by size and on deep expressions; allocation
                             counts with `count-allocations`), stack (the most native stack each
-                            entry point uses, by bisection in worker processes; D89), the
+                            entry point uses, by bisection in worker processes; D89), reduce
+                            (a finding made small along gram.y's derivation, keeping what
+                            differs; reduce/: tree.rs, passes.rs, marks.rs; D91), the
                             oracle pool, and fuzz.rs, the `diff` fuzz target's comparison
                             (done); corpus/ and baselines/ hold
                             each major's checked-in summaries and coverage record
