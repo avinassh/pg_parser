@@ -72,8 +72,11 @@ for feature in pg18 pg19; do
   read -r tag commit < <(pin_of "$feature")
   major=${feature#pg}
   title="upstream: PostgreSQL $major has a release tag past its pin ($tag)"
-  tags=$(gh api --paginate "repos/$UPSTREAM_REPO/tags" --jq '.[].name' \
-    | grep -E "^REL_${major}_[0-9]+\$" \
+  # gh's own failure must fail the run: an empty list here would read as "no
+  # tag past the pin" and close the open issue. grep's no-match is not a failure
+  # here, so it is allowed to empty the list.
+  all_tags=$(gh api --paginate "repos/$UPSTREAM_REPO/tags" --jq '.[].name')
+  tags=$(grep -E "^REL_${major}_[0-9]+\$" <<<"$all_tags" \
     | awk -F_ -v p="${tag##*_}" '$3 + 0 > p + 0 { print }' || true)
   if [ -n "$tags" ]; then
     body=$(mktemp)
@@ -108,10 +111,10 @@ branch_case() {
   } > "$body"
   while read -r file; do
     [ -n "$file" ] || continue
-    line=$(gh api --method GET "repos/$UPSTREAM_REPO/commits" \
-      -f sha="$branch" -f path="$file" -f since="$since" -f per_page=100 \
-      --jq ".[] | select(.sha != \"$base\") | \"\(.sha[0:12]) \(.commit.committer.date[0:10]) \(.commit.message | split(\"\n\")[0]) (\`$file\`)\"" \
-      || true)
+    # A failed call fails the run: a missing answer must not read as "no commits".
+    listing=$(gh api --method GET "repos/$UPSTREAM_REPO/commits" \
+      -f sha="$branch" -f path="$file" -f since="$since" -f per_page=100)
+    line=$(jq -r ".[] | select(.sha != \"$base\") | \"\(.sha[0:12]) \(.commit.committer.date[0:10]) \(.commit.message | split(\"\n\")[0]) (\`$file\`)\"" <<<"$listing")
     if [ -n "$line" ]; then
       hits=$((hits + $(wc -l <<<"$line")))
       sed 's/^/- /' <<<"$line" >> "$body"
@@ -135,8 +138,9 @@ cat "$report"
 
 # Writes the issues: opens or updates each open case, and closes the open issue
 # of any case that no longer holds.
+# A failed listing fails the run: without it, an open issue would be opened again.
 open_issues=$(gh issue list --repo "$ISSUE_REPO" --state open --limit 500 \
-  --json number,title --jq '.[] | "\(.number)\t\(.title)"' || true)
+  --json number,title --jq '.[] | "\(.number)\t\(.title)"')
 issue_number_of() {
   awk -F'\t' -v t="$1" '$2 == t { print $1; exit }' <<<"$open_issues"
 }
