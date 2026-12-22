@@ -42,7 +42,7 @@ part, to agent sessions, with a prompt for each session.
 | # | Item | Size | Status |
 |---|---|---|---|
 | 1 | PostgreSQL's other test SQL | S | open |
-| 2 | Everything PostgreSQL parses during its own tests | M | open |
+| 2 | Everything PostgreSQL parses during its own tests | M | done; the suites of client drivers and ORMs are left for later |
 | 3 | Several statements in one string | S | open |
 | 4 | SQL from outside PostgreSQL | S/M | open |
 | 5 | Nightly fuzzing in CI | S | open |
@@ -134,6 +134,24 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   and a `pg-difftest` set that reads the collected inputs.
 - **Done when:** the set passes `check` for both majors, and its inputs
   in the default parse mode pass `server-check`.
+- **Done:** decision D95. `crates/pg-oracle/scripts/collect-pg.sh`
+  builds a copy of the oracle's tree whose `raw_parser` writes down
+  each input with its parse mode, the scanner's settings, the
+  database's encoding and the process it came from (`collect.patch`),
+  and runs through it `make check-world` (with CI's flags, the TAP
+  tests and PL/Perl and PL/Python too), the regression tests again on a
+  server of it, a pg_dump of their database and its restore. `check
+  --collected DIR` and `server-check --collected DIR` read the
+  distinct inputs, and CI's `collected` job runs both for each major,
+  with the collection cached. For PostgreSQL 18, 460,351 records give
+  102,835 distinct inputs: 101,214 in the default mode, 273 type names
+  and 1,348 PL/pgSQL expressions and assignments. 63,989 of them are
+  not statements of the regression corpus (71,966 of 19's 113,265).
+  Neither command finds a difference on either major. Inputs from
+  databases in another encoding are left out, since the oracle reads
+  UTF8 only: 612 distinct inputs for 18 that no UTF8 database parsed.
+  The suites of client drivers and ORMs would run against the same
+  installation, and are left for later, with item 4's queries of ORMs.
 
 ### 3. Several statements in one string (S)
 

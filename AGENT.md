@@ -673,6 +673,38 @@ root, pass `--user NAME` ([Environment](#environment)):
 cargo run --release -p pg-difftest --features oracle -- server-check
 ```
 
+Compare every input that PostgreSQL's own tests give `raw_parser`
+(TODO.md item 2, decision D95). `crates/pg-oracle/scripts/collect-pg.sh`
+builds a copy of the oracle's tree whose `raw_parser` writes down each
+input, with its parse mode and the scanner's settings
+(`scripts/collect.patch`), and runs PostgreSQL's tests through it:
+`make check-world` (the regression, isolation, PL, contrib,
+src/test/modules and ecpg suites, and the TAP tests when configured
+with `--enable-tap-tests`), then the regression tests again on a server
+of it, a pg_dump of their database and its restore. Its last line is
+the collection's directory, `postgres/<tag>-<commit>-collect/collected`
+in the cache, with `info`, which says how each step ended. Extra flags
+for `configure` go in `TURSO_PG_PARSER_COLLECT_CONFIGURE`; CI gives
+`--with-perl --with-python --enable-tap-tests`
+([Environment](#environment)). About six minutes on 4 CPUs with those,
+once per pin and flags, and 1.1 GB of disk:
+
+```bash
+TURSO_PG_PARSER_COLLECT_CONFIGURE="--with-perl --with-python --enable-tap-tests" bash crates/pg-oracle/scripts/collect-pg.sh REL_18_7 f5c41f6681c910b3f69951bf6fb97c6d74605d25
+```
+
+`check --collected DIR` then compares `Parser::parse` with the oracle on
+each distinct input, in its parse mode and under its settings, and
+`server-check --collected DIR` the oracle with a server on those in the
+default mode (102,835 inputs and 101,214 for PostgreSQL 18, 113,265 and
+111,606 for 19, in seconds). A difference's label says where the input
+was first seen and how many times the tests parsed it, as in
+`pg_regress/plpgsql (client backend) (x3)`:
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- check --collected ~/.cache/turso-pg-parser/postgres/REL_18_7-f5c41f6681c910b3f69951bf6fb97c6d74605d25-collect/collected
+```
+
 Level L2 without actions (decision D35): the oracle parses the golden
 inputs, inputs for the other parse modes and the regression scripts. Each
 tree it prints is read back with `pg_node_text::read_list` and written
@@ -1050,8 +1082,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 [TODO.md](TODO.md) lists verification work to build: 34 numbered items,
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
-ranked by value for cost, highest first. Items 9, 10, 29, 31, 32 and
-34 are done, and so is the first half of item 23. Item 33's reducer is built
+ranked by value for cost, highest first. Items 2, 9, 10, 29, 31, 32
+and 34 are done, and so is the first half of item 23. Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's nightly
 workflow. Item 22 waits
@@ -1275,7 +1307,10 @@ crates/
                             scripts/build-pg.sh, build.rs, csrc/ (entry points, the timing
                             loops, stubs for unreachable code), lib.rs (safe API);
                             feature `oracle`; tests/ hold what the oracle confirmed;
-                            scripts/install-pg.sh installs the build for server-check
+                            scripts/install-pg.sh installs the build for server-check;
+                            scripts/collect-pg.sh and collect.patch make a copy of it that
+                            writes down every input of raw_parser while PostgreSQL's tests
+                            run (D95)
   pg-psql-split/            psql-faithful statement splitter (done): scan.rs (psqlscan.l),
                             slash.rs (psqlscanslash.l), vars.rs, copy.rs (\copy), mainloop.rs
                             (MainLoop, SendQuery); checked against psql's own log
@@ -1293,8 +1328,10 @@ crates/
                             oracle pool, fuzz.rs, the comparison of the `diff` and `walk` fuzz
                             targets, splice.rs, fragments of statements by nonterminal, which
                             the `splices` set and the `diff` target's mutator splice (D92),
-                            and walk.rs, walks of the tables that the `walks` set and the
-                            `walk` target take (D93) (done); corpus/ and baselines/ hold
+                            walk.rs, walks of the tables that the `walks` set and the
+                            `walk` target take (D93), and collected.rs, the inputs that
+                            collect-pg.sh collected, for `check --collected` (D95) (done);
+                            corpus/ and baselines/ hold
                             each major's checked-in summaries and coverage record
                             (pg18-regress.tsv, pg18-coverage.txt, ...), known-differences/ each
                             major's known differences (pg18.tsv, pg19.tsv), and inputs/ the
@@ -1385,7 +1422,17 @@ sources were copied to `spike/bisonrust2/`.
   `server_check` test prints a note and passes. The server then runs
   through `setpriv` (util-linux), on a copy of the installation in a
   directory under `$TMPDIR` that the user can reach. CI does not run as
-  root.
+  root. `collect-pg.sh` refuses root too: run it as that user, with a
+  cache of the user's, where it builds the oracle's tree as well, as in
+  `setpriv --reuid=pgcheck --regid=pgcheck --init-groups env
+  HOME=/home/pgcheck TURSO_PG_PARSER_CACHE=/home/pgcheck/.cache/turso-pg-parser
+  bash crates/pg-oracle/scripts/collect-pg.sh <tag> <commit>`, then give
+  `check --collected` the directory it prints.
+- **The collection's flags** (`collect-pg.sh`, decision D95):
+  `--with-perl` and `--with-python` need Perl's and Python's libraries
+  and headers, and `--enable-tap-tests` Perl's IPC::Run (on Ubuntu,
+  `sudo apt-get install -y libperl-dev python3-dev libipc-run-perl`).
+  Without them it runs the other suites.
 - **Network:** vendoring fetches from `raw.githubusercontent.com`, and the
   oracle's first build fetches PostgreSQL from GitHub. Nothing else needs the
   network.
