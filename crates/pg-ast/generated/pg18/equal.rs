@@ -178,8 +178,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && (!exact || p.location == q.location)
         }
         (Node::XmlExpr(i), Node::XmlExpr(j)) => {
-            let p = &a.big().xml_expr[*i as usize];
-            let q = &b.big().xml_expr[*j as usize];
+            let Some(p) = a.big().xml_expr.get(*i as usize) else { return false; };
+            let Some(q) = b.big().xml_expr.get(*j as usize) else { return false; };
             if !(p.op == q.op
                 && str_eq(a, p.name, b, q.name)
                 && p.xmloption == q.xmloption
@@ -262,8 +262,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && p.cursor_param == q.cursor_param
         }
         (Node::JoinExpr(i), Node::JoinExpr(j)) => {
-            let p = &a.big().join_expr[*i as usize];
-            let q = &b.big().join_expr[*j as usize];
+            let Some(p) = a.big().join_expr.get(*i as usize) else { return false; };
+            let Some(q) = b.big().join_expr.get(*j as usize) else { return false; };
             if !(p.jointype == q.jointype
                 && p.is_natural == q.is_natural
                 && p.rtindex == q.rtindex) {
@@ -297,8 +297,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::Query(i), Node::Query(j)) => {
-            let p = &a.big().query[*i as usize];
-            let q = &b.big().query[*j as usize];
+            let Some(p) = a.big().query.get(*i as usize) else { return false; };
+            let Some(q) = b.big().query.get(*j as usize) else { return false; };
             if !(p.command_type == q.command_type
                 && p.query_source == q.query_source
                 && (!exact || p.query_id == q.query_id)
@@ -543,8 +543,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::ColumnDef(i), Node::ColumnDef(j)) => {
-            let p = &a.big().column_def[*i as usize];
-            let q = &b.big().column_def[*j as usize];
+            let Some(p) = a.big().column_def.get(*i as usize) else { return false; };
+            let Some(q) = b.big().column_def.get(*j as usize) else { return false; };
             if !(str_eq(a, p.colname, b, q.colname)
                 && str_eq(a, p.compression, b, q.compression)
                 && p.inhcount == q.inhcount
@@ -701,8 +701,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::CtecycleClause(i), Node::CtecycleClause(j)) => {
-            let p = &a.big().cte_cycle_clause[*i as usize];
-            let q = &b.big().cte_cycle_clause[*j as usize];
+            let Some(p) = a.big().cte_cycle_clause.get(*i as usize) else { return false; };
+            let Some(q) = b.big().cte_cycle_clause.get(*j as usize) else { return false; };
             if !(str_eq(a, p.cycle_mark_column, b, q.cycle_mark_column)
                 && str_eq(a, p.cycle_path_column, b, q.cycle_path_column)
                 && (!exact || p.location == q.location)
@@ -718,8 +718,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::CommonTableExpr(i), Node::CommonTableExpr(j)) => {
-            let p = &a.big().common_table_expr[*i as usize];
-            let q = &b.big().common_table_expr[*j as usize];
+            let Some(p) = a.big().common_table_expr.get(*i as usize) else { return false; };
+            let Some(q) = b.big().common_table_expr.get(*j as usize) else { return false; };
             if !(str_eq(a, p.ctename, b, q.ctename)
                 && p.ctematerialized == q.ctematerialized
                 && (!exact || p.location == q.location)
@@ -778,8 +778,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::JsonFuncExpr(i), Node::JsonFuncExpr(j)) => {
-            let p = &a.big().json_func_expr[*i as usize];
-            let q = &b.big().json_func_expr[*j as usize];
+            let Some(p) = a.big().json_func_expr.get(*i as usize) else { return false; };
+            let Some(q) = b.big().json_func_expr.get(*j as usize) else { return false; };
             if !(p.op == q.op
                 && str_eq(a, p.column_name, b, q.column_name)
                 && p.wrapper == q.wrapper
@@ -818,8 +818,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::JsonTableColumn(i), Node::JsonTableColumn(j)) => {
-            let p = &a.big().json_table_column[*i as usize];
-            let q = &b.big().json_table_column[*j as usize];
+            let Some(p) = a.big().json_table_column.get(*i as usize) else { return false; };
+            let Some(q) = b.big().json_table_column.get(*j as usize) else { return false; };
             if !(p.coltype == q.coltype
                 && str_eq(a, p.name, b, q.name)
                 && p.wrapper == q.wrapper
@@ -972,8 +972,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::SelectStmt(i), Node::SelectStmt(j)) => {
-            let p = &a.big().select_stmt[*i as usize];
-            let q = &b.big().select_stmt[*j as usize];
+            let Some(p) = a.big().select_stmt.get(*i as usize) else { return false; };
+            let Some(q) = b.big().select_stmt.get(*j as usize) else { return false; };
             if !(p.group_distinct == q.group_distinct
                 && p.limit_option == q.limit_option
                 && p.op == q.op
@@ -1149,8 +1149,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             str_eq(a, p.name, b, q.name)
         }
         (Node::CreateStmt(i), Node::CreateStmt(j)) => {
-            let p = &a.big().create_stmt[*i as usize];
-            let q = &b.big().create_stmt[*j as usize];
+            let Some(p) = a.big().create_stmt.get(*i as usize) else { return false; };
+            let Some(q) = b.big().create_stmt.get(*j as usize) else { return false; };
             if !(p.oncommit == q.oncommit
                 && str_eq(a, p.tablespacename, b, q.tablespacename)
                 && str_eq(a, p.access_method, b, q.access_method)
@@ -1169,8 +1169,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::Constraint(i), Node::Constraint(j)) => {
-            let p = &a.big().constraint[*i as usize];
-            let q = &b.big().constraint[*j as usize];
+            let Some(p) = a.big().constraint.get(*i as usize) else { return false; };
+            let Some(q) = b.big().constraint.get(*j as usize) else { return false; };
             if !(p.contype == q.contype
                 && str_eq(a, p.conname, b, q.conname)
                 && p.deferrable == q.deferrable
@@ -1302,8 +1302,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::CreateForeignTableStmt(i), Node::CreateForeignTableStmt(j)) => {
-            let p = &a.big().create_foreign_table_stmt[*i as usize];
-            let q = &b.big().create_foreign_table_stmt[*j as usize];
+            let Some(p) = a.big().create_foreign_table_stmt.get(*i as usize) else { return false; };
+            let Some(q) = b.big().create_foreign_table_stmt.get(*j as usize) else { return false; };
             if !(p.base_stmt.oncommit == q.base_stmt.oncommit
                 && str_eq(a, p.base_stmt.tablespacename, b, q.base_stmt.tablespacename)
                 && str_eq(a, p.base_stmt.access_method, b, q.base_stmt.access_method)
@@ -1390,8 +1390,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::CreateTrigStmt(i), Node::CreateTrigStmt(j)) => {
-            let p = &a.big().create_trig_stmt[*i as usize];
-            let q = &b.big().create_trig_stmt[*j as usize];
+            let Some(p) = a.big().create_trig_stmt.get(*i as usize) else { return false; };
+            let Some(q) = b.big().create_trig_stmt.get(*j as usize) else { return false; };
             if !(p.replace == q.replace
                 && p.isconstraint == q.isconstraint
                 && str_eq(a, p.trigname, b, q.trigname)
@@ -1590,16 +1590,16 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             str_eq(a, p.portalname, b, q.portalname)
         }
         (Node::FetchStmt(i), Node::FetchStmt(j)) => {
-            let p = &a.big().fetch_stmt[*i as usize];
-            let q = &b.big().fetch_stmt[*j as usize];
+            let Some(p) = a.big().fetch_stmt.get(*i as usize) else { return false; };
+            let Some(q) = b.big().fetch_stmt.get(*j as usize) else { return false; };
             p.direction == q.direction
                 && p.how_many == q.how_many
                 && str_eq(a, p.portalname, b, q.portalname)
                 && p.ismove == q.ismove
         }
         (Node::IndexStmt(i), Node::IndexStmt(j)) => {
-            let p = &a.big().index_stmt[*i as usize];
-            let q = &b.big().index_stmt[*j as usize];
+            let Some(p) = a.big().index_stmt.get(*i as usize) else { return false; };
+            let Some(q) = b.big().index_stmt.get(*j as usize) else { return false; };
             if !(str_eq(a, p.idxname, b, q.idxname)
                 && str_eq(a, p.access_method, b, q.access_method)
                 && str_eq(a, p.table_space, b, q.table_space)

@@ -73,7 +73,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             f(Child::List(n.args));
         }
         Node::XmlExpr(i) => {
-            let n = &big.xml_expr[*i as usize];
+            let Some(n) = big.xml_expr.get(*i as usize) else { return; };
             f(Child::List(n.named_args));
             f(Child::List(n.arg_names));
             f(Child::List(n.args));
@@ -100,7 +100,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             if let Some(c) = n.arg { f(Child::Node(c)); }
         }
         Node::JoinExpr(i) => {
-            let n = &big.join_expr[*i as usize];
+            let Some(n) = big.join_expr.get(*i as usize) else { return; };
             if let Some(c) = n.larg { f(Child::Node(c)); }
             if let Some(c) = n.rarg { f(Child::Node(c)); }
             f(Child::List(n.using_clause));
@@ -113,7 +113,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             if let Some(c) = n.quals { f(Child::Node(c)); }
         }
         Node::OnConflictExpr(i) => {
-            let n = &big.on_conflict_expr[*i as usize];
+            let Some(n) = big.on_conflict_expr.get(*i as usize) else { return; };
             f(Child::List(n.arbiter_elems));
             if let Some(c) = n.arbiter_where { f(Child::Node(c)); }
             f(Child::List(n.on_conflict_set));
@@ -121,7 +121,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             f(Child::List(n.excl_rel_tlist));
         }
         Node::Query(i) => {
-            let n = &big.query[*i as usize];
+            let Some(n) = big.query.get(*i as usize) else { return; };
             if let Some(c) = n.utility_stmt { f(Child::Node(c)); }
             f(Child::List(n.cte_list));
             f(Child::List(n.rtable));
@@ -167,7 +167,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             f(Child::List(n.collname));
         }
         Node::FuncCall(i) => {
-            let n = &big.func_call[*i as usize];
+            let Some(n) = big.func_call.get(*i as usize) else { return; };
             f(Child::List(n.funcname));
             f(Child::List(n.args));
             f(Child::List(n.agg_order));
@@ -230,7 +230,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             if let Some(c) = n.repeatable { f(Child::Node(c)); }
         }
         Node::ColumnDef(i) => {
-            let n = &big.column_def[*i as usize];
+            let Some(n) = big.column_def.get(*i as usize) else { return; };
             if let Some(c) = n.type_name { f(Child::Node(c.node())); }
             if let Some(c) = n.raw_default { f(Child::Node(c)); }
             if let Some(c) = n.cooked_default { f(Child::Node(c)); }
@@ -243,7 +243,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             if let Some(c) = n.relation { f(Child::Node(c.node())); }
         }
         Node::IndexElem(i) => {
-            let n = &big.index_elem[*i as usize];
+            let Some(n) = big.index_elem.get(*i as usize) else { return; };
             if let Some(c) = n.expr { f(Child::Node(c)); }
             f(Child::List(n.collation));
             f(Child::List(n.opclass));
@@ -295,13 +295,13 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             f(Child::List(n.search_col_list));
         }
         Node::CtecycleClause(i) => {
-            let n = &big.cte_cycle_clause[*i as usize];
+            let Some(n) = big.cte_cycle_clause.get(*i as usize) else { return; };
             f(Child::List(n.cycle_col_list));
             if let Some(c) = n.cycle_mark_value { f(Child::Node(c)); }
             if let Some(c) = n.cycle_mark_default { f(Child::Node(c)); }
         }
         Node::CommonTableExpr(i) => {
-            let n = &big.common_table_expr[*i as usize];
+            let Some(n) = big.common_table_expr.get(*i as usize) else { return; };
             f(Child::List(n.aliascolnames));
             if let Some(c) = n.ctequery { f(Child::Node(c)); }
             if let Some(c) = n.search_clause { f(Child::Node(c.node())); }
@@ -328,7 +328,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             if let Some(c) = n.val { f(Child::Node(c.node())); }
         }
         Node::JsonFuncExpr(i) => {
-            let n = &big.json_func_expr[*i as usize];
+            let Some(n) = big.json_func_expr.get(*i as usize) else { return; };
             if let Some(c) = n.context_item { f(Child::Node(c.node())); }
             if let Some(c) = n.pathspec { f(Child::Node(c)); }
             f(Child::List(n.passing));
@@ -348,7 +348,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             if let Some(c) = n.alias { f(Child::Node(c.node())); }
         }
         Node::JsonTableColumn(i) => {
-            let n = &big.json_table_column[*i as usize];
+            let Some(n) = big.json_table_column.get(*i as usize) else { return; };
             if let Some(c) = n.type_name { f(Child::Node(c.node())); }
             if let Some(c) = n.pathspec { f(Child::Node(c.node())); }
             if let Some(c) = n.format { f(Child::Node(c.node())); }
@@ -434,7 +434,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             if let Some(c) = n.with_clause { f(Child::Node(c.node())); }
         }
         Node::SelectStmt(i) => {
-            let n = &big.select_stmt[*i as usize];
+            let Some(n) = big.select_stmt.get(*i as usize) else { return; };
             f(Child::List(n.distinct_clause));
             if let Some(c) = n.into_clause { f(Child::Node(c.node())); }
             f(Child::List(n.target_list));
@@ -513,7 +513,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             f(Child::List(n.args));
         }
         Node::CreateStmt(i) => {
-            let n = &big.create_stmt[*i as usize];
+            let Some(n) = big.create_stmt.get(*i as usize) else { return; };
             if let Some(c) = n.relation { f(Child::Node(c.node())); }
             f(Child::List(n.table_elts));
             f(Child::List(n.inh_relations));
@@ -525,7 +525,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             f(Child::List(n.options));
         }
         Node::Constraint(i) => {
-            let n = &big.constraint[*i as usize];
+            let Some(n) = big.constraint.get(*i as usize) else { return; };
             if let Some(c) = n.raw_expr { f(Child::Node(c)); }
             f(Child::List(n.keys));
             f(Child::List(n.including));
@@ -572,7 +572,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             f(Child::List(n.options));
         }
         Node::CreateForeignTableStmt(i) => {
-            let n = &big.create_foreign_table_stmt[*i as usize];
+            let Some(n) = big.create_foreign_table_stmt.get(*i as usize) else { return; };
             if let Some(c) = n.base_stmt.relation { f(Child::Node(c.node())); }
             f(Child::List(n.base_stmt.table_elts));
             f(Child::List(n.base_stmt.inh_relations));
@@ -615,7 +615,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             f(Child::List(n.handler_name));
         }
         Node::CreateTrigStmt(i) => {
-            let n = &big.create_trig_stmt[*i as usize];
+            let Some(n) = big.create_trig_stmt.get(*i as usize) else { return; };
             if let Some(c) = n.relation { f(Child::Node(c.node())); }
             f(Child::List(n.funcname));
             f(Child::List(n.args));
@@ -701,7 +701,7 @@ pub(crate) fn children_of(node: &Node, big: &BigNodes, f: &mut dyn FnMut(Child))
             if let Some(c) = n.query { f(Child::Node(c)); }
         }
         Node::IndexStmt(i) => {
-            let n = &big.index_stmt[*i as usize];
+            let Some(n) = big.index_stmt.get(*i as usize) else { return; };
             if let Some(c) = n.relation { f(Child::Node(c.node())); }
             f(Child::List(n.index_params));
             f(Child::List(n.index_including_params));
@@ -994,7 +994,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::MinMaxExpr(n)
         }
         Node::XmlExpr(i) => {
-            let mut n = big.xml_expr[i as usize];
+            let Some(mut n) = big.xml_expr.get(i as usize).copied() else { return *node; };
             n.named_args = map.list(n.named_args);
             n.arg_names = map.list(n.arg_names);
             n.args = map.list(n.args);
@@ -1028,7 +1028,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::BooleanTest(n)
         }
         Node::JoinExpr(i) => {
-            let mut n = big.join_expr[i as usize];
+            let Some(mut n) = big.join_expr.get(i as usize).copied() else { return *node; };
             n.larg = n.larg.map(|c| map.node(c));
             n.rarg = n.rarg.map(|c| map.node(c));
             n.using_clause = map.list(n.using_clause);
@@ -1043,7 +1043,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::FromExpr(n)
         }
         Node::OnConflictExpr(i) => {
-            let mut n = big.on_conflict_expr[i as usize];
+            let Some(mut n) = big.on_conflict_expr.get(i as usize).copied() else { return *node; };
             n.arbiter_elems = map.list(n.arbiter_elems);
             n.arbiter_where = n.arbiter_where.map(|c| map.node(c));
             n.on_conflict_set = map.list(n.on_conflict_set);
@@ -1052,7 +1052,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::OnConflictExpr(push(&mut big.on_conflict_expr, n))
         }
         Node::Query(i) => {
-            let mut n = big.query[i as usize];
+            let Some(mut n) = big.query.get(i as usize).copied() else { return *node; };
             n.utility_stmt = n.utility_stmt.map(|c| map.node(c));
             n.cte_list = map.list(n.cte_list);
             n.rtable = map.list(n.rtable);
@@ -1104,7 +1104,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::CollateClause(n)
         }
         Node::FuncCall(i) => {
-            let mut n = big.func_call[i as usize];
+            let Some(mut n) = big.func_call.get(i as usize).copied() else { return *node; };
             n.funcname = map.list(n.funcname);
             n.args = map.list(n.args);
             n.agg_order = map.list(n.agg_order);
@@ -1180,7 +1180,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::RangeTableSample(n)
         }
         Node::ColumnDef(i) => {
-            let mut n = big.column_def[i as usize];
+            let Some(mut n) = big.column_def.get(i as usize).copied() else { return *node; };
             n.type_name = n.type_name.map(|c| Id::new_unchecked(map.node(c.node())));
             n.raw_default = n.raw_default.map(|c| map.node(c));
             n.cooked_default = n.cooked_default.map(|c| map.node(c));
@@ -1195,7 +1195,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::TableLikeClause(n)
         }
         Node::IndexElem(i) => {
-            let mut n = big.index_elem[i as usize];
+            let Some(mut n) = big.index_elem.get(i as usize).copied() else { return *node; };
             n.expr = n.expr.map(|c| map.node(c));
             n.collation = map.list(n.collation);
             n.opclass = map.list(n.opclass);
@@ -1260,14 +1260,14 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::CtesearchClause(n)
         }
         Node::CtecycleClause(i) => {
-            let mut n = big.cte_cycle_clause[i as usize];
+            let Some(mut n) = big.cte_cycle_clause.get(i as usize).copied() else { return *node; };
             n.cycle_col_list = map.list(n.cycle_col_list);
             n.cycle_mark_value = n.cycle_mark_value.map(|c| map.node(c));
             n.cycle_mark_default = n.cycle_mark_default.map(|c| map.node(c));
             Node::CtecycleClause(push(&mut big.cte_cycle_clause, n))
         }
         Node::CommonTableExpr(i) => {
-            let mut n = big.common_table_expr[i as usize];
+            let Some(mut n) = big.common_table_expr.get(i as usize).copied() else { return *node; };
             n.aliascolnames = map.list(n.aliascolnames);
             n.ctequery = n.ctequery.map(|c| map.node(c));
             n.search_clause = n.search_clause.map(|c| Id::new_unchecked(map.node(c.node())));
@@ -1299,7 +1299,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::JsonArgument(n)
         }
         Node::JsonFuncExpr(i) => {
-            let mut n = big.json_func_expr[i as usize];
+            let Some(mut n) = big.json_func_expr.get(i as usize).copied() else { return *node; };
             n.context_item = n.context_item.map(|c| Id::new_unchecked(map.node(c.node())));
             n.pathspec = n.pathspec.map(|c| map.node(c));
             n.passing = map.list(n.passing);
@@ -1322,7 +1322,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::JsonTable(n)
         }
         Node::JsonTableColumn(i) => {
-            let mut n = big.json_table_column[i as usize];
+            let Some(mut n) = big.json_table_column.get(i as usize).copied() else { return *node; };
             n.type_name = n.type_name.map(|c| Id::new_unchecked(map.node(c.node())));
             n.pathspec = n.pathspec.map(|c| Id::new_unchecked(map.node(c.node())));
             n.format = n.format.map(|c| Id::new_unchecked(map.node(c.node())));
@@ -1424,7 +1424,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::MergeStmt(n)
         }
         Node::SelectStmt(i) => {
-            let mut n = big.select_stmt[i as usize];
+            let Some(mut n) = big.select_stmt.get(i as usize).copied() else { return *node; };
             n.distinct_clause = map.list(n.distinct_clause);
             n.into_clause = n.into_clause.map(|c| Id::new_unchecked(map.node(c.node())));
             n.target_list = map.list(n.target_list);
@@ -1518,7 +1518,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::VariableSetStmt(n)
         }
         Node::CreateStmt(i) => {
-            let mut n = big.create_stmt[i as usize];
+            let Some(mut n) = big.create_stmt.get(i as usize).copied() else { return *node; };
             n.relation = n.relation.map(|c| Id::new_unchecked(map.node(c.node())));
             n.table_elts = map.list(n.table_elts);
             n.inh_relations = map.list(n.inh_relations);
@@ -1531,7 +1531,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::CreateStmt(push(&mut big.create_stmt, n))
         }
         Node::Constraint(i) => {
-            let mut n = big.constraint[i as usize];
+            let Some(mut n) = big.constraint.get(i as usize).copied() else { return *node; };
             n.raw_expr = n.raw_expr.map(|c| map.node(c));
             n.keys = map.list(n.keys);
             n.including = map.list(n.including);
@@ -1589,7 +1589,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::AlterForeignServerStmt(n)
         }
         Node::CreateForeignTableStmt(i) => {
-            let mut n = big.create_foreign_table_stmt[i as usize];
+            let Some(mut n) = big.create_foreign_table_stmt.get(i as usize).copied() else { return *node; };
             n.base_stmt.relation = n.base_stmt.relation.map(|c| Id::new_unchecked(map.node(c.node())));
             n.base_stmt.table_elts = map.list(n.base_stmt.table_elts);
             n.base_stmt.inh_relations = map.list(n.base_stmt.inh_relations);
@@ -1640,7 +1640,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::CreateAmStmt(n)
         }
         Node::CreateTrigStmt(i) => {
-            let mut n = big.create_trig_stmt[i as usize];
+            let Some(mut n) = big.create_trig_stmt.get(i as usize).copied() else { return *node; };
             n.relation = n.relation.map(|c| Id::new_unchecked(map.node(c.node())));
             n.funcname = map.list(n.funcname);
             n.args = map.list(n.args);
@@ -1746,7 +1746,7 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::DeclareCursorStmt(n)
         }
         Node::IndexStmt(i) => {
-            let mut n = big.index_stmt[i as usize];
+            let Some(mut n) = big.index_stmt.get(i as usize).copied() else { return *node; };
             n.relation = n.relation.map(|c| Id::new_unchecked(map.node(c.node())));
             n.index_params = map.list(n.index_params);
             n.index_including_params = map.list(n.index_including_params);
@@ -2018,16 +2018,18 @@ pub(crate) fn copy_node(node: &Node, big: &mut BigNodes, map: &mut dyn ChildMap)
             Node::WaitStmt(n)
         }
         Node::FetchStmt(i) => {
-            let n = big.fetch_stmt[i as usize];
+            let Some(n) = big.fetch_stmt.get(i as usize).copied() else { return *node; };
             Node::FetchStmt(push(&mut big.fetch_stmt, n))
         }
         other => other,
     }
 }
 
-/// Store `n` at the end of `v` and return its index.
+/// Store `n` at the end of `v` and return its index. No type has more
+/// nodes than the arena, which `NodeId::from_index` stops below 2^32 - 1,
+/// so the index fits.
 fn push<T>(v: &mut Vec<T>, n: T) -> u32 {
-    let index = u32::try_from(v.len()).expect("too many nodes");
+    let index = u32::try_from(v.len()).unwrap_or(u32::MAX);
     v.push(n);
     index
 }
