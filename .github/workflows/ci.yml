@@ -1,7 +1,8 @@
 # The four checks every change must pass (AGENT.md, "Definition of done"),
 # plus a build with the oldest supported Rust, the generated files'
-# freshness, the comparisons with the oracle and a minute of fuzzing per
-# target. The bench runs on demand instead (bench.yml).
+# freshness, a scan of the compiled parser for calls that can panic, the
+# comparisons with the oracle and a minute of fuzzing per target. The bench
+# runs on demand instead (bench.yml).
 #
 # Every job that builds the crates runs once per PostgreSQL major, a row
 # of its matrix each: the default feature, PostgreSQL 18, then each other
@@ -122,6 +123,28 @@ jobs:
       - run: cargo test -p pg-grammar-tables --no-default-features --features pg19
       - run: cargo test -p pg-parser --test driver_vs_yacc
       - run: cargo test -p pg-parser --no-default-features --features pg19 --test driver_vs_yacc
+
+  panics:
+    # Every call in the four parser crates' compiled code that can panic must
+    # match a reason in xtask/panics.tsv, and every entry a call (TODO.md item
+    # 10, decision D88). The scan reads a release build of pg-parser's
+    # panic_probe example with binutils' objdump and readelf, and with
+    # llvm-addr2line, from Ubuntu's llvm package.
+    name: panics (${{ matrix.major }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            pg: "18"
+          - major: pg19
+            pg: "19"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y llvm
+      - run: cargo xtask panics --pg ${{ matrix.pg }}
 
   oracle:
     # Vanilla PostgreSQL at each major's pin, one row per major, built and
