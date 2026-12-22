@@ -771,295 +771,295 @@ impl Rhs<'_> {
     /// `$k` as `accesspriv`.
     #[inline]
     pub fn accesspriv(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_accesspriv()
+        self.slot(k).as_accesspriv()
     }
 
     /// `$k` as `aind`.
     #[inline]
     pub fn aind(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_aind()
+        self.slot(k).as_aind()
     }
 
     /// `$k` as `alias`.
     #[inline]
     pub fn alias(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_alias()
+        self.slot(k).as_alias()
     }
 
     /// `$k` as `boolean`.
     #[inline]
     pub fn boolean(&self, k: usize) -> bool {
-        self.values[k - 1].as_boolean()
+        self.slot(k).as_boolean()
     }
 
     /// `$k` as `chr`.
     #[inline]
     pub fn chr(&self, k: usize) -> u8 {
-        self.values[k - 1].as_chr()
+        self.slot(k).as_chr()
     }
 
     /// `$k` as `dbehavior`.
     #[inline]
     pub fn dbehavior(&self, k: usize) -> DropBehavior {
-        self.values[k - 1].as_dbehavior()
+        self.slot(k).as_dbehavior()
     }
 
     /// `$k` as `defelt`.
     #[inline]
     pub fn defelt(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_defelt()
+        self.slot(k).as_defelt()
     }
 
     /// `$k` as `fun_param`.
     #[inline]
     pub fn fun_param(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_fun_param()
+        self.slot(k).as_fun_param()
     }
 
     /// `$k` as `fun_param_mode`.
     #[inline]
     pub fn fun_param_mode(&self, k: usize) -> FunctionParameterMode {
-        self.values[k - 1].as_fun_param_mode()
+        self.slot(k).as_fun_param_mode()
     }
 
     /// `$k` as `groupclause`.
     #[inline]
     pub fn groupclause(&self, k: usize) -> Option<PrivId<GroupClause>> {
-        self.values[k - 1].as_groupclause()
+        self.slot(k).as_groupclause()
     }
 
     /// `$k` as `ielem`.
     #[inline]
     pub fn ielem(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_ielem()
+        self.slot(k).as_ielem()
     }
 
     /// `$k` as `importqual`.
     #[inline]
     pub fn importqual(&self, k: usize) -> Option<PrivId<ImportQual>> {
-        self.values[k - 1].as_importqual()
+        self.slot(k).as_importqual()
     }
 
     /// `$k` as `infer`.
     #[inline]
     pub fn infer(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_infer()
+        self.slot(k).as_infer()
     }
 
     /// `$k` as `into`.
     #[inline]
     pub fn into_(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_into_()
+        self.slot(k).as_into_()
     }
 
     /// `$k` as `istmt`.
     #[inline]
     pub fn istmt(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_istmt()
+        self.slot(k).as_istmt()
     }
 
     /// `$k` as `ival`.
     #[inline]
     pub fn ival(&self, k: usize) -> i32 {
-        self.values[k - 1].as_ival()
+        self.slot(k).as_ival()
     }
 
     /// `$k` as `jexpr`.
     #[inline]
     pub fn jexpr(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_jexpr()
+        self.slot(k).as_jexpr()
     }
 
     /// `$k` as `jtype`.
     #[inline]
     pub fn jtype(&self, k: usize) -> JoinType {
-        self.values[k - 1].as_jtype()
+        self.slot(k).as_jtype()
     }
 
     /// `$k` as `keyaction`.
     #[inline]
     pub fn keyaction(&self, k: usize) -> Option<PrivId<KeyAction>> {
-        self.values[k - 1].as_keyaction()
+        self.slot(k).as_keyaction()
     }
 
     /// `$k` as `keyactions`.
     #[inline]
     pub fn keyactions(&self, k: usize) -> Option<PrivId<KeyActions>> {
-        self.values[k - 1].as_keyactions()
+        self.slot(k).as_keyactions()
     }
 
     /// `$k` as `keyword`.
     #[inline]
     pub fn keyword(&self, k: usize) -> KeywordId {
-        self.values[k - 1].as_keyword()
+        self.slot(k).as_keyword()
     }
 
     /// `$k` as `list`.
     #[inline]
     pub fn list(&self, k: usize) -> ListId {
-        self.values[k - 1].as_list()
+        self.slot(k).as_list()
     }
 
     /// `$k` as `mergematch`.
     #[inline]
     pub fn mergematch(&self, k: usize) -> MergeMatchKind {
-        self.values[k - 1].as_mergematch()
+        self.slot(k).as_mergematch()
     }
 
     /// `$k` as `mergewhen`.
     #[inline]
     pub fn mergewhen(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_mergewhen()
+        self.slot(k).as_mergewhen()
     }
 
     /// `$k` as `node`.
     #[inline]
     pub fn node(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_node()
+        self.slot(k).as_node()
     }
 
     /// `$k` as `objtype`.
     #[inline]
     pub fn objtype(&self, k: usize) -> ObjectType {
-        self.values[k - 1].as_objtype()
+        self.slot(k).as_objtype()
     }
 
     /// `$k` as `objwithargs`.
     #[inline]
     pub fn objwithargs(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_objwithargs()
+        self.slot(k).as_objwithargs()
     }
 
     /// `$k` as `oncommit`.
     #[inline]
     pub fn oncommit(&self, k: usize) -> OnCommitAction {
-        self.values[k - 1].as_oncommit()
+        self.slot(k).as_oncommit()
     }
 
     /// `$k` as `onconflict`.
     #[inline]
     pub fn onconflict(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_onconflict()
+        self.slot(k).as_onconflict()
     }
 
     /// `$k` as `partboundspec`.
     #[inline]
     pub fn partboundspec(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_partboundspec()
+        self.slot(k).as_partboundspec()
     }
 
     /// `$k` as `partelem`.
     #[inline]
     pub fn partelem(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_partelem()
+        self.slot(k).as_partelem()
     }
 
     /// `$k` as `partspec`.
     #[inline]
     pub fn partspec(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_partspec()
+        self.slot(k).as_partspec()
     }
 
     /// `$k` as `privtarget`.
     #[inline]
     pub fn privtarget(&self, k: usize) -> Option<PrivId<PrivTarget>> {
-        self.values[k - 1].as_privtarget()
+        self.slot(k).as_privtarget()
     }
 
     /// `$k` as `publicationallobjectspec`.
     #[inline]
     pub fn publicationallobjectspec(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_publicationallobjectspec()
+        self.slot(k).as_publicationallobjectspec()
     }
 
     /// `$k` as `publicationobjectspec`.
     #[inline]
     pub fn publicationobjectspec(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_publicationobjectspec()
+        self.slot(k).as_publicationobjectspec()
     }
 
     /// `$k` as `range`.
     #[inline]
     pub fn range(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_range()
+        self.slot(k).as_range()
     }
 
     /// `$k` as `retclause`.
     #[inline]
     pub fn retclause(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_retclause()
+        self.slot(k).as_retclause()
     }
 
     /// `$k` as `retoptionkind`.
     #[inline]
     pub fn retoptionkind(&self, k: usize) -> ReturningOptionKind {
-        self.values[k - 1].as_retoptionkind()
+        self.slot(k).as_retoptionkind()
     }
 
     /// `$k` as `rolespec`.
     #[inline]
     pub fn rolespec(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_rolespec()
+        self.slot(k).as_rolespec()
     }
 
     /// `$k` as `selectlimit`.
     #[inline]
     pub fn selectlimit(&self, k: usize) -> Option<PrivId<SelectLimit>> {
-        self.values[k - 1].as_selectlimit()
+        self.slot(k).as_selectlimit()
     }
 
     /// `$k` as `selem`.
     #[inline]
     pub fn selem(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_selem()
+        self.slot(k).as_selem()
     }
 
     /// `$k` as `setquantifier`.
     #[inline]
     pub fn setquantifier(&self, k: usize) -> SetQuantifier {
-        self.values[k - 1].as_setquantifier()
+        self.slot(k).as_setquantifier()
     }
 
     /// `$k` as `sortby`.
     #[inline]
     pub fn sortby(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_sortby()
+        self.slot(k).as_sortby()
     }
 
     /// `$k` as `str`.
     #[inline]
     pub fn str(&self, k: usize) -> Option<StrId> {
-        self.values[k - 1].as_str()
+        self.slot(k).as_str()
     }
 
     /// `$k` as `target`.
     #[inline]
     pub fn target(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_target()
+        self.slot(k).as_target()
     }
 
     /// `$k` as `typnam`.
     #[inline]
     pub fn typnam(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_typnam()
+        self.slot(k).as_typnam()
     }
 
     /// `$k` as `vsetstmt`.
     #[inline]
     pub fn vsetstmt(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_vsetstmt()
+        self.slot(k).as_vsetstmt()
     }
 
     /// `$k` as `windef`.
     #[inline]
     pub fn windef(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_windef()
+        self.slot(k).as_windef()
     }
 
     /// `$k` as `with`.
     #[inline]
     pub fn with(&self, k: usize) -> Option<NodeId> {
-        self.values[k - 1].as_with()
+        self.slot(k).as_with()
     }
 
 }
