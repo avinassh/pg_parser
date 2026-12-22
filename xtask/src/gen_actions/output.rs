@@ -486,7 +486,7 @@ fn render_slots(
         let _ = writeln!(
             t,
             "    /// `$k` as `{}`.\n    #[inline]\n    pub fn {a}(&self, k: usize) -> {} {{\n        \
-             self.values[k - 1].as_{a}()\n    }}\n",
+             self.slot(k).as_{a}()\n    }}\n",
             m.name, enc.rust
         );
     }
