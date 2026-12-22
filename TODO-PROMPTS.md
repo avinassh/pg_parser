@@ -24,7 +24,7 @@ budget, or waits for other work:
   - item 23: `sentences --set errors` (done: decision D87);
   - item 24: the `cost` target;
   - item 26: an input or a reason for each gap;
-  - item 28: its check of item 6's target, which waits for item 6.
+  - item 28: its check of item 6's target, `walk` (decision D93).
 
 ## How to use a prompt
 
