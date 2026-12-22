@@ -146,7 +146,7 @@ AGENT.md, which CLAUDE.md loads.
     it reads and how long it takes;
   - a new input set in the default run of `check` or `server-check`
     changes the counts that AGENT.md and README.md give for them, such
-    as `check`'s 535,445 statements for PostgreSQL 18: update them;
+    as `check`'s 563,141 statements for PostgreSQL 18: update them;
   - a choice that later work must respect becomes a decision at the end
     of `docs/decisions.md`, with the next free number on main. If
     another branch takes that number first, renumber yours before it
