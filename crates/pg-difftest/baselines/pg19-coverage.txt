@@ -16,20 +16,20 @@ reduced	3475
 not_reduced	stmt: CreateAssertionStmt
 sites	146
 hit	131
-site_not_hit	gram.y L19740	SplitColQualList: unexpected node type %d
-site_not_hit	gram.y L19785	processCASbits: %s constraints cannot be marked DEFERRABLE
-site_not_hit	scan.l L59	fprintf_to_ereport: %s
-site_not_hit	scan.l L614	<xqs><<EOF>>: unhandled previous state in xqs
-site_not_hit	scan.l L1233	scanner_init: yylex_init() failed: %m
-site_not_hit	parser.c L336	hexval: invalid hexadecimal digit
-site_not_hit	mcxt.c L1207	MemoryContextAllocationFailure: out of memory
-site_not_hit	mcxt.c L1224	MemoryContextSizeFailure: invalid memory alloc request size %zu
-site_not_hit	psprintf.c L113	pvsnprintf: vsnprintf failed: %m with format string "%s"
-site_not_hit	psprintf.c L138	pvsnprintf: out of memory
-site_not_hit	stringinfo.c L351	enlargeStringInfo: invalid string enlargement request size: %d
-site_not_hit	stringinfo.c L360	enlargeStringInfo: string buffer exceeds maximum allowed length (%zu bytes)
-site_not_hit	define.c L151	defGetInt32: %s requires an integer value
-site_not_hit	define.c L160	defGetInt32: %s requires an integer value
-site_not_hit	namespace.c L3685	NameListToString: unexpected node type in name list: %d
+site_not_hit	gram.y L19740 at REL_19_0	SplitColQualList: unexpected node type %d
+site_not_hit	gram.y L19785 at REL_19_0	processCASbits: %s constraints cannot be marked DEFERRABLE
+site_not_hit	scan.l L59 at REL_19_0	fprintf_to_ereport: %s
+site_not_hit	scan.l L614 at REL_19_0	<xqs><<EOF>>: unhandled previous state in xqs
+site_not_hit	scan.l L1233 at REL_19_0	scanner_init: yylex_init() failed: %m
+site_not_hit	parser.c L336 at REL_19_0	hexval: invalid hexadecimal digit
+site_not_hit	mcxt.c L1207 at REL_19_0	MemoryContextAllocationFailure: out of memory
+site_not_hit	mcxt.c L1224 at REL_19_0	MemoryContextSizeFailure: invalid memory alloc request size %zu
+site_not_hit	psprintf.c L113 at REL_19_0	pvsnprintf: vsnprintf failed: %m with format string "%s"
+site_not_hit	psprintf.c L138 at REL_19_0	pvsnprintf: out of memory
+site_not_hit	stringinfo.c L351 at REL_19_0	enlargeStringInfo: invalid string enlargement request size: %d
+site_not_hit	stringinfo.c L360 at REL_19_0	enlargeStringInfo: string buffer exceeds maximum allowed length (%zu bytes)
+site_not_hit	define.c L151 at REL_19_0	defGetInt32: %s requires an integer value
+site_not_hit	define.c L160 at REL_19_0	defGetInt32: %s requires an integer value
+site_not_hit	namespace.c L3685 at REL_19_0	NameListToString: unexpected node type in name list: %d
 pairs	2313
 seen	2313
