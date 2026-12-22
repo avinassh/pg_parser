@@ -132,6 +132,22 @@
 //! `NULL` or `false`, and **locations 0, not -1** (`palloc0`). Actions set
 //! `location = -1` explicitly where gram.y does. Do not "fix" `Loc::default()`.
 
+// Rule 6: no panic on any input. Outside tests the constructs that can
+// panic are refused, and each one that stays says why it cannot (decision
+// D88); `cargo xtask panics` checks the compiled code as well.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
+
 mod ast;
 mod ids;
 mod list;
