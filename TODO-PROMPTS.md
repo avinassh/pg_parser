@@ -134,8 +134,10 @@ AGENT.md, which CLAUDE.md loads.
   - leave it for your report. If your item cannot be done until the
     finding is fixed, stop there.
 - Every new loop over a tree uses an explicit stack, never recursion
-  (rule 5). Library code returns errors and never panics (rule 6). No
-  `unsafe` (rule 7). Add no dependency unless your prompt names it, and
+  (rule 5). Library code returns errors and never panics (rule 6): in
+  the four parser crates, clippy refuses indexing, `unwrap` and the like
+  outside tests, and `cargo xtask panics` checks the compiled code
+  (decision D88). No `unsafe` (rule 7). Add no dependency unless your prompt names it, and
   then as rule 8 says.
 - If the network refuses a host that you need (a 403 from a proxy),
   stop and report it. Do not work around it.

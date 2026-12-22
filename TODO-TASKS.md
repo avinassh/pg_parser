@@ -99,7 +99,7 @@ Paths in turso are relative to its repository's root.
   new parser per statement takes 1.01-1.05 of `raw_parser`'s time and
   makes 6.7 allocations per statement. A reused parser takes 0.85-0.93,
   and allocates for 13 of the 51,595 statements (decisions D83 and
-  D85). In turso's profile, a reused parser took 0.96-0.97 before D85's
+  D85). Decision D88's checks added about 2% and 3%. In turso's profile, a reused parser took 0.96-0.97 before D85's
   changes, and nobody has measured it since (D59).
 - **Where:** turso's `postgres/parser/pg_parser/lib.rs`, or
   `crates/pg-parser/src/lib.rs`. The numbers go in
@@ -164,10 +164,10 @@ Paths in turso are relative to its repository's root.
   and `pg-ast` cost in turso's dev and release profiles, with
   `cargo build --timings` and, on nightly, `-Z self-profile`. Then try
   these cuts, and keep the ones that pay:
-  - decision D24's two: slot reads that cannot panic
-    (`values.get(k - 1)` instead of indexing, about 3,900 bounds
-    checks), and one `get_mut` for consecutive field writes to a node
-    (about 1,500 of 3,400);
+  - decision D24's two: slot reads that cannot panic, which decision
+    D88 made for its own reason (`Rhs::slot` reads `values.get(k - 1)`
+    instead of indexing; measure what that changed), and one `get_mut`
+    for consecutive field writes to a node (about 1,500 of 3,400);
   - what the profile shows in the code that `gen-ast` and `gen-actions`
     write.
 - **Why:** with the feature, the largest units of turso's build are

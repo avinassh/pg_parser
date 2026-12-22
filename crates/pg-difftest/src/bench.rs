@@ -115,8 +115,9 @@
 //!
 //! Instruction counts do not move with the machine's load, so they show
 //! what a change does to one engine. They are not the gate's measure,
-//! which is time: a reused [`Parser`] runs about 1.07 times as many
-//! instructions as `raw_parser` in 0.9 of its time. valgrind's callgrind
+//! which is time: a reused [`Parser`] runs about 1.11 times as many
+//! instructions as `raw_parser` in 0.95 of its time (1.07 in 0.9 before
+//! decision D88's checks). valgrind's callgrind
 //! counts them in the release binary, one round, collecting only inside
 //! each pass and writing a file after each (decision D84), in about two
 //! minutes:
