@@ -16,6 +16,7 @@
 //! | `coverage` | M3/M4 | the rules of gram.y that `Parser::parse` reduces (one action arm runs per reduction), the error sites of the parser's C (`pg_lexer::site`) it hits with the oracle's message and site, and the keywords it sees in each position of their category; fails if a rule, a site or a keyword pair that `baselines/<major>-coverage.txt` does not list is not covered, or a message names the wrong site |
 //! | `bench` | M5 | same-run ratio against the C parser (`raw_parser`) and scanners (`core_yylex`, `base_yylex`), timed inside C, in one process with the order rotated each round: median and p25-p75 of the ratio and of the time per statement, for a reused and a fresh `Parser`, over the corpus and, from the same rounds, by statement class, by size and on deep expressions; built with `count-allocations`, allocation counts instead, ours and PostgreSQL's, and no timing |
 //! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, notices, depth limits) with a real server built from the same commit, through Parse messages that never execute; `--user NAME` when run as root |
+//! | `stack` | TODO.md item 9 | the most native stack that `pg_parser::parse`, a reused `Parser` and `pg_lexer::scan`, with the reads of their output, use below their caller, on each of `check`'s input sets and on fuzz corpora (`--fuzz DIR`): the smallest thread stack on which every input runs, by bisection in worker processes; fails above the build's budget (decision D89) |
 //!
 //! Every command is written. Commands that run the oracle need the
 //! `oracle` feature: `cargo run -p pg-difftest --features oracle --
@@ -30,7 +31,10 @@
 //! run (decision D22). Each worker is this same binary, started with the
 //! hidden command `oracle-worker`. `baseline`, `recognizer-check`,
 //! `lexcheck`, `sentences --check`, `check`, `coverage` and
-//! `server-check` run on the pool. `server-check` also starts a throwaway
+//! `server-check` run on the pool. `stack` runs its own workers, this
+//! binary with the hidden command `stack-worker`: a worker that
+//! overflows its thread's stack aborts, which tells the size it needed
+//! (`src/stack.rs`). `server-check` also starts a throwaway
 //! PostgreSQL server, built from the oracle's source tree, and talks to it
 //! over a Unix socket (`src/server_check.rs`).
 //!
@@ -79,7 +83,9 @@ pub fn run(args: &[String]) -> ExitCode {
         "coverage" => coverage::run(rest),
         "bench" => bench::run(rest),
         "server-check" => server_check::run(rest),
+        "stack" => stack::run(rest),
         pool::WORKER_COMMAND => pool::worker(rest),
+        stack::WORKER_COMMAND => stack::worker(rest),
         "help" | "--help" | "-h" => {
             println!("{}", USAGE);
             Ok(())
@@ -95,5 +101,5 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|server-check> [args]
+const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|server-check|stack> [args]
 see crates/pg-difftest/src/lib.rs for what each command does";
