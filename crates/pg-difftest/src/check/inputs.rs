@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use pg_oracle::Gucs;
-use pg_parser::{ParseOptions, RawParseMode};
+use pg_parser::ParseOptions;
 
 use super::{Item, depth_items, golden_items, input_items, lex_config, path_arg, statement_items};
 use crate::corpus::{self, Corpus};
@@ -69,20 +69,9 @@ impl Input {
     /// the scanner settings the oracle gets.
     pub fn parse_options(&self) -> ParseOptions {
         ParseOptions {
-            mode: parser_mode(self.mode),
+            mode: self.mode.parse_mode(),
             lex: lex_config(self.gucs),
         }
-    }
-}
-
-fn parser_mode(mode: Mode) -> RawParseMode {
-    match mode {
-        Mode::Default => RawParseMode::Default,
-        Mode::TypeName => RawParseMode::TypeName,
-        Mode::PlpgsqlExpr => RawParseMode::PlpgsqlExpr,
-        Mode::PlpgsqlAssign1 => RawParseMode::PlpgsqlAssign1,
-        Mode::PlpgsqlAssign2 => RawParseMode::PlpgsqlAssign2,
-        Mode::PlpgsqlAssign3 => RawParseMode::PlpgsqlAssign3,
     }
 }
 
@@ -430,7 +419,7 @@ mod tests {
     #[test]
     fn every_mode_maps_to_the_parser_mode_of_the_same_name() {
         for mode in Mode::ALL {
-            let name = format!("{:?}", parser_mode(mode));
+            let name = format!("{:?}", mode.parse_mode());
             assert_eq!(name, format!("{mode:?}"));
             assert_eq!(format!("{:?}", mode.oracle()), name);
         }
