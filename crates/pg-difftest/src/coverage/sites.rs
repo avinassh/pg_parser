@@ -123,9 +123,15 @@ impl Seen {
     }
 }
 
-/// `scan.l L742`, the key of a site in the record.
+/// `scan.l L742`, the key of a site in the record. A pg19 build's sites are
+/// on PostgreSQL 19's lines, so its record names each with the tag, as a
+/// citation names it (AGENT.md rule 9; `xtask check-cites`).
 pub fn key(site: Site) -> String {
-    site.to_string()
+    if cfg!(all(feature = "pg19", not(feature = "pg18"))) {
+        format!("{site} at REL_19_0")
+    } else {
+        site.to_string()
+    }
 }
 
 /// `<xq,xe,xus><<EOF>>: unterminated quoted string`: what the record
@@ -234,7 +240,7 @@ mod tests {
         assert_eq!(key(scan_l::L742), "scan.l L742");
         // The same call, on its line in PostgreSQL 19 (decision D74).
         #[cfg(not(feature = "pg18"))]
-        assert_eq!(key(scan_l::L742), "scan.l L717");
+        assert_eq!(key(scan_l::L742), "scan.l L717 at REL_19_0");
         assert_eq!(
             describe(scan_l::L742),
             "<xq,xe,xus><<EOF>>: unterminated quoted string"
