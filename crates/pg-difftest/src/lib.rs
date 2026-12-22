@@ -16,6 +16,7 @@
 //! | `coverage` | M3/M4, TODO.md item 29 | the rules of gram.y that `Parser::parse` reduces (one action arm runs per reduction), the error sites of the parser's C (`pg_lexer::site`) it hits with the oracle's message and site, the keywords it sees in each position of their category, and the contexts of rules it reaches (items, goto edges, the rule that built each nonterminal) against an analysis of what can be reached; fails if a rule, a site, a keyword pair or a context that `baselines/<major>-coverage.txt` does not list is not covered, a message names the wrong site, or an input reaches a context that the analysis calls unreachable |
 //! | `bench` | M5 | same-run ratio against the C parser (`raw_parser`) and scanners (`core_yylex`, `base_yylex`), timed inside C, in one process with the order rotated each round: median and p25-p75 of the ratio and of the time per statement, for a reused and a fresh `Parser`, over the corpus and, from the same rounds, by statement class, by size and on deep expressions; built with `count-allocations`, allocation counts instead, ours and PostgreSQL's, and no timing |
 //! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, notices, depth limits) with a real server built from the same commit, through Parse messages that never execute; `--user NAME` when run as root |
+//! | `reduce` | TODO.md item 33 | make a finding, a text on which `Parser::parse` and the oracle differ (or our parser panics), smaller while its difference stays, by its derivation by gram.y's tables (hierarchical delta debugging, with the shortest text of each nonterminal and nested fragments of the same nonterminal put in place of fragments), then by tokens, spellings, white space and characters; from an `INPUT` line, a fuzz target's input or a line of `check --failures` |
 //! | `stack` | TODO.md item 9 | the most native stack that `pg_parser::parse`, a reused `Parser` and `pg_lexer::scan`, with the reads of their output, use below their caller, on each of `check`'s input sets and on fuzz corpora (`--fuzz DIR`): the smallest thread stack on which every input runs, by bisection in worker processes; fails above the build's budget (decision D89) |
 //!
 //! Every command is written. Commands that run the oracle need the
@@ -30,7 +31,7 @@
 //! reported as "not comparable" for that statement instead of ending the
 //! run (decision D22). Each worker is this same binary, started with the
 //! hidden command `oracle-worker`. `baseline`, `recognizer-check`,
-//! `lexcheck`, `sentences --check`, `check`, `coverage` and
+//! `lexcheck`, `sentences --check`, `check`, `coverage`, `reduce` and
 //! `server-check` run on the pool. `stack` runs its own workers, this
 //! binary with the hidden command `stack-worker`: a worker that
 //! overflows its thread's stack aborts, which tells the size it needed
@@ -57,6 +58,7 @@ mod json;
 mod lexcheck;
 mod paths;
 mod pool;
+mod reduce;
 mod sentences;
 mod server_check;
 mod stack;
@@ -83,6 +85,7 @@ pub fn run(args: &[String]) -> ExitCode {
         "coverage" => coverage::run(rest),
         "bench" => bench::run(rest),
         "server-check" => server_check::run(rest),
+        "reduce" => reduce::run(rest),
         "stack" => stack::run(rest),
         pool::WORKER_COMMAND => pool::worker(rest),
         stack::WORKER_COMMAND => stack::worker(rest),
@@ -101,5 +104,5 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|server-check|stack> [args]
+const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|server-check|reduce|stack> [args]
 see crates/pg-difftest/src/lib.rs for what each command does";
