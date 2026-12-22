@@ -141,10 +141,11 @@ jobs:
     # would move them with no change of ours. Rust is 1.97.0; Valgrind is
     # Ubuntu 24.04's 3.22.0 package.
     #
-    # THRESHOLD is 1 percent. Three pushes measured both majors on this runner
-    # and matched the local measurement to the decimal shown (0.0 percent), so
-    # there is no run-to-run noise to allow for. The 1 percent is for drift in
-    # the runner's image or the toolchain, which the pins cannot catch.
+    # THRESHOLD is 1 percent. Pushes measured both majors on this runner, and
+    # the counts agreed with this machine's to within a tenth of an instruction
+    # per statement (under 0.001 percent), so there is no run-to-run noise to
+    # allow for. The 1 percent is for drift in the runner's image or the
+    # toolchain, which the pins cannot catch.
     name: instructions (${{ matrix.major }})
     runs-on: ubuntu-24.04
     strategy:
