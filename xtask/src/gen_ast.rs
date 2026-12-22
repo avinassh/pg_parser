@@ -1458,10 +1458,19 @@ fn render_node_enum(m: &Model) -> String {
 fn bind(n: &NodeModel, big: &str, mutable: bool) -> (String, String) {
     if n.big {
         let pat = format!("Node::{}(i)", n.variant);
+        // The arena made the index, so the `else` is never taken: a node
+        // with a dangling index (none exists) would have no children and
+        // copy as itself.
         let get = if mutable {
-            format!("let mut n = {big}.{}[i as usize];", n.big_vec())
+            format!(
+                "let Some(mut n) = {big}.{}.get(i as usize).copied() else {{ return *node; }};",
+                n.big_vec()
+            )
         } else {
-            format!("let n = &{big}.{}[*i as usize];", n.big_vec())
+            format!(
+                "let Some(n) = {big}.{}.get(*i as usize) else {{ return; }};",
+                n.big_vec()
+            )
         };
         (pat, get)
     } else if mutable {
@@ -1585,16 +1594,18 @@ fn render_children(m: &Model) -> String {
     {
         let _ = writeln!(
             out,
-            "        Node::{v}(i) => {{\n            let n = big.{b}[i as usize];\n            Node::{v}(push(&mut big.{b}, n))\n        }}",
+            "        Node::{v}(i) => {{\n            let Some(n) = big.{b}.get(i as usize).copied() else {{ return *node; }};\n            Node::{v}(push(&mut big.{b}, n))\n        }}",
             v = n.variant,
             b = n.big_vec()
         );
     }
     out.push_str("        other => other,\n    }\n}\n\n");
     out.push_str(
-        "/// Store `n` at the end of `v` and return its index.\n\
+        "/// Store `n` at the end of `v` and return its index. No type has more\n\
+         /// nodes than the arena, which `NodeId::from_index` stops below 2^32 - 1,\n\
+         /// so the index fits.\n\
          fn push<T>(v: &mut Vec<T>, n: T) -> u32 {\n\
-         \x20   let index = u32::try_from(v.len()).expect(\"too many nodes\");\n\
+         \x20   let index = u32::try_from(v.len()).unwrap_or(u32::MAX);\n\
          \x20   v.push(n);\n\
          \x20   index\n\
          }\n",
@@ -1635,9 +1646,15 @@ fn render_equal(m: &Model) -> String {
         let (px, gx, py, gy) = if n.big {
             (
                 format!("Node::{}(i)", n.variant),
-                format!("let p = &a.big().{}[*i as usize];", n.big_vec()),
+                format!(
+                    "let Some(p) = a.big().{}.get(*i as usize) else {{ return false; }};",
+                    n.big_vec()
+                ),
                 format!("Node::{}(j)", n.variant),
-                format!("let q = &b.big().{}[*j as usize];", n.big_vec()),
+                format!(
+                    "let Some(q) = b.big().{}.get(*j as usize) else {{ return false; }};",
+                    n.big_vec()
+                ),
             )
         } else {
             (
