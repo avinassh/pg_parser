@@ -18,6 +18,7 @@
 //! |---|---|
 //! | `automaton` | the rules, rows and gotos read from the generated tables, and each state's LR(0) items, reconstructed and checked against them |
 //! | `derive` | shortest yields (a fixpoint), shortest paths from state 0, completions to accept, the lookaheads each state can decide on (another fixpoint), and an exact replay of the tables, which can record the contexts of each reduction |
+//! | `reach` | which contexts of rules (items, goto edges, triples) some input can reach, in the tables and in `Parser::parse` |
 //! | `generate` | plans for each target, kept only if the replay and the lookahead filter agree |
 //! | `render` | tokens to SQL text: kwlist.h spellings, canonical literals, other spellings (`U&"x"`, `UESCAPE`, `!=`), and the filter's rewrites |
 //! | `mutate` | corpus statements with one keyword swapped for one of the same or another category |
@@ -161,6 +162,7 @@ mod automaton;
 mod derive;
 mod generate;
 mod mutate;
+mod reach;
 mod render;
 mod validate;
 

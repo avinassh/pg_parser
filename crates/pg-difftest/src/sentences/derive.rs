@@ -419,6 +419,12 @@ impl First {
         First { ntokens, sets }
     }
 
+    /// The terminals that `nt`'s yields can start with, as a set of
+    /// [`Lookaheads::words`] words.
+    pub fn set(&self, nt: SymbolKind) -> &[u64] {
+        &self.sets[usize::from(nt - self.ntokens)]
+    }
+
     /// Whether `t` can come first in what `symbols` derive, followed by
     /// something that `follow` says can start with `t`.
     pub fn starts(&self, y: &Yields, symbols: &[SymbolKind], t: SymbolKind, follow: bool) -> bool {
@@ -837,6 +843,18 @@ impl Lookaheads {
         Lookaheads { words, bits }
     }
 
+    /// How many words a set of terminals takes.
+    pub fn words(&self) -> usize {
+        self.words
+    }
+
+    /// The lookaheads `state` can decide on, as a set of [`Self::words`]
+    /// words.
+    pub fn set(&self, state: StateId) -> &[u64] {
+        let at = usize::from(state) * self.words;
+        &self.bits[at..at + self.words]
+    }
+
     /// Whether `state` can decide on `t`.
     pub fn contains(&self, state: StateId, t: SymbolKind) -> bool {
         let at = usize::from(state) * self.words;
@@ -853,7 +871,7 @@ impl Lookaheads {
 }
 
 /// Adds `t` to a set of terminals.
-fn insert(set: &mut [u64], t: SymbolKind) {
+pub(super) fn insert(set: &mut [u64], t: SymbolKind) {
     if let Some(word) = set.get_mut(usize::from(t) / 64) {
         *word |= 1 << (t % 64);
     }
@@ -1128,7 +1146,7 @@ impl<'a> Machine<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeSet;
 
     use super::super::automaton::tests::{shared, toy};

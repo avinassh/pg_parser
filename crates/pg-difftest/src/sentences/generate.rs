@@ -53,6 +53,7 @@ use super::derive::{
     First, Lookaheads, Machine, Paths, StartYields, Step, Yields, complete, complete_via,
     prefix_for,
 };
+use super::reach::Reach;
 use super::render::{Mode, Renderer, Variant};
 
 /// What a sentence was made for.
@@ -1323,6 +1324,14 @@ impl<'a> Generator<'a> {
                 run.sentences.push(s);
             }
         }
+    }
+
+    /// Which contexts of the rules the text the renderer writes can reach
+    /// (decision D90): with `actions`, in `Parser::parse`, which stops at an
+    /// action that always raises; without, in the tables.
+    pub fn reach(&self, actions: bool) -> Reach {
+        let first = self.first.get_or_init(|| First::compute(self.a, &self.y));
+        Reach::compute(self.a, &self.y, first, &self.lookaheads(actions), actions)
     }
 
     /// What each state can decide on, for the text the renderer writes:
