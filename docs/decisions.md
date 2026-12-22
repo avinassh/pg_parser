@@ -1432,7 +1432,7 @@ seed and the count.
 
 **Why.** The automaton-derived sentences put each keyword only where a
 rule names it. A keyword's category decides where it may stand for a
-name (gram.y L17632-L17660), so swapping keywords across categories
+name, gram.y L17632-L17660, so swapping keywords across categories
 tests exactly the positions where reserved-ness matters, in realistic
 statements: `select left from t` fails at `from` (oracle: cursor 13)
 because a type_func_name keyword may not be a column. Accepted sources
@@ -3287,7 +3287,7 @@ section 2).
 
   Neither error has a cursor: it is raised inside `errmsg` (or
   `errdetail`, `errhint`), before the `errposition` that follows. And
-  `errstart` (elog.c L423-L443) drops the report it interrupts, so a
+  In `errstart`, elog.c L423-L443 drops the report it interrupts, so a
   NOTICE whose text fails ends the parse with that error, and the NOTICE
   is never sent.
 - It is applied wherever a text can get that long, which takes a text
