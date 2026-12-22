@@ -143,6 +143,17 @@ pub enum Target {
         from: KeywordId,
         to: KeywordId,
     },
+    /// Statement `statement` of the regression corpus, with its bytes
+    /// `start..end`, a node of nonterminal `symbol`, replaced by the bytes
+    /// `from.1..from.2` of statement `from.0`, a node of the same
+    /// nonterminal (`super::splices`).
+    Splice {
+        statement: u32,
+        start: u32,
+        end: u32,
+        symbol: SymbolKind,
+        from: (u32, u32, u32),
+    },
 }
 
 /// One generated statement.
@@ -177,6 +188,11 @@ pub enum Set {
     /// another. `super::mutate` makes them from the corpus; the
     /// [`Generator`] has none.
     Mutations,
+    /// Statements of the regression corpus with the text of one node of
+    /// their derivation replaced by a fragment of another statement for the
+    /// same nonterminal. `super::splices` makes them from the corpus; the
+    /// [`Generator`] has none.
+    Splices,
     /// For each state and each token, the cheapest path to the state, then
     /// the token, where the tables reject the token after the reductions it
     /// causes; one sentence for each sequence of reductions and the state
@@ -200,6 +216,7 @@ impl Set {
             Set::Actions => "actions",
             Set::Depth => "depth",
             Set::Mutations => "mutations",
+            Set::Splices => "splices",
             Set::Errors => "errors",
             Set::Contexts => "contexts",
         }
@@ -471,10 +488,11 @@ impl<'a> Generator<'a> {
     }
 
     /// Generates the set, deterministically, in target order. Nothing for
-    /// [`Set::Mutations`], which `super::mutate` makes from the corpus.
+    /// [`Set::Mutations`] and [`Set::Splices`], which `super::mutate` and
+    /// `super::splices` make from the corpus.
     pub fn generate(&self, set: Set) -> Generated {
         let mut out = Generated::default();
-        if set == Set::Mutations {
+        if matches!(set, Set::Mutations | Set::Splices) {
             return out;
         }
         if set == Set::Depth {

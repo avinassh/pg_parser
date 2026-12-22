@@ -399,13 +399,13 @@ fn lex_all(source: &mut dyn TokenSource) -> Option<Vec<Token>> {
 
 /// `pg_lexer::Lexer`'s tokens under the default settings; `None` on an
 /// error.
-fn core_tokens(sql: &str) -> Option<Vec<Token>> {
+pub(super) fn core_tokens(sql: &str) -> Option<Vec<Token>> {
     lex_all(&mut Lexer::new(sql, LexConfig::default()))
 }
 
 /// The grammar's tokens for `sql`, as `pg_lexer::Filter` gives them;
 /// `None` on an error or for a character the grammar has no token for.
-fn filtered_kinds(sql: &str) -> Option<Vec<SymbolKind>> {
+pub(super) fn filtered_kinds(sql: &str) -> Option<Vec<SymbolKind>> {
     let tokens = lex_all(&mut Filter::new(Lexer::new(sql, LexConfig::default())))?;
     tokens
         .iter()
