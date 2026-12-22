@@ -4674,3 +4674,185 @@ parser's remaining allocations come from, per text:
   gives other splices.
 - The `diff` target needs the oracle's source tree in the cache, which
   the worker's build leaves there; CI's fuzz job has it.
+
+## D93. Walks of gram.y's tables: statements written a token at a time among those that the tables shift next
+
+**Decision.**
+
+- A *walk* (TODO.md item 6) starts in state 0, after the token of its
+  parse mode if it has one, and takes one token at a time, each one of
+  those that the tables shift next on the stack that the walk has built.
+  `pg_difftest::walk::Walker` computes that set exactly, for every token
+  at once. Before a token, `Machine::feed` (D41) reduces until the top
+  state shifts it, rejects it or accepts; the walker runs the same
+  reductions on groups of tokens that reduce alike, each group on its
+  own copy of the stack's top:
+
+  ```text
+  shiftable(stack):
+    work = [(stack, every token that has a spelling)]
+    while work holds (s, group):
+      if top(s) reduces by its default rule without a lookahead:
+        reduce s; go on with the same group
+      else for each token of the group, by top(s)'s row:
+        shift   -> a candidate (not when the push would reach YYMAXDEPTH,
+                   nor a shift into the accepting state)
+        error   -> dropped
+        reduce  -> into the group of its rule
+      each rule's group, on s reduced by that rule, joins work
+  ```
+
+  So the tables never reject a token that a walk takes, and the test
+  `the_shiftable_tokens_are_those_that_feed_shifts` checks the set
+  against `feed`, token by token. Two adjacent tokens must also be ones
+  that the filter gives in that order (`Renderer::can_follow`): `NOT_LA`
+  only before its triggers, a plain `NOT` never before one.
+- Bytes make the choices, as wasm-smith's bytes make a module that is
+  always valid:
+
+  ```text
+  byte 0      the parse mode: below 224 the default one, else one of the
+              five others ((byte - 224) % 5)
+  bytes 1..9  the swarm seed, a little-endian u64
+  each step   one byte that picks a token among the candidates; two when
+              there are more than 256, none when there is only one. Then,
+              for a token with several spellings, one byte: below 128 the
+              canonical one, else one of the others
+  the end     where the bytes run out, at 4,096 tokens, or within 64
+              states of YYMAXDEPTH
+  ```
+
+  wasm-smith's properties hold: every input gives a statement that the
+  tables accept in its parse mode, and that `pg_lexer` lexes and filters
+  to the walk's tokens; the same bytes give the same statement; more
+  bytes extend the walk; a changed spelling byte changes one token's
+  text, and a changed choice byte the walk from that token on.
+- *Swarm testing* (Groce et al., ISSTA 2012): the top two bits of the
+  swarm seed leave out none, a quarter, half or three quarters of the
+  tokens, each by a hash of the seed and the token. A step chooses among
+  the candidates that the swarm keeps, or among all of them when it
+  keeps none.
+- Spellings: each token is written as `sentences` writes it (D41), with
+  a space between two, but a spelling byte can pick another for 9
+  tokens: quoted and Unicode identifiers, the 32 names that gram.y's
+  actions compare a name with (`strcmp` and `pg_strcasecmp`:
+  `superuser`, `permissive`, `utf8`, ...), so that their branches run,
+  integers in hex, octal, binary and with underscores, integers too large
+  for `int4` (`FCONST`), escape, dollar-quoted and Unicode strings, bit
+  and hex strings, other parameters and operators, and `!=` for `<>`.
+  Each lexes to its token alone, and a Unicode literal without its own
+  `UESCAPE` is never followed by the keyword, which the filter would join
+  to it (parser.c L253-L309). Tests check both, and the names against
+  the vendored gram.y.
+- The end: the cheapest completion of the walk's stack (D41's
+  `derive::complete`) ends the statement. The completion writes each
+  symbol's cheapest yield, and the filter decides some words by the
+  token after them (`WITH` or `WITH_LA`, `NOT` or `NOT_LA`, parser.c
+  L194-L309), so the walk and its completion can lex to other tokens.
+  The walker checks the filter on the whole statement and replays the
+  completion; where either fails, it tries the cheapest completion
+  through each kernel item of the top state (`derive::complete_via`),
+  then gives back the last token and tries again, 16 times at most,
+  and then writes the mode's cheapest statement.
+- The `walk` fuzz target (`fuzz/fuzz_targets/walk.rs`) compares each
+  walk's statement with PostgreSQL as the `diff` target does (D60): at
+  L0-L3 and in the notices, under the default scanner settings, through
+  the same worker. It has no dictionary, since its bytes are choices,
+  and its own corpus, `fuzz/corpus/walk`. A difference that the known
+  differences do not explain panics, so libFuzzer saves the input, and
+  `pg-difftest reduce --walk FILE` reads it (D91): the statement that its
+  bytes walk to, in the parse mode they pick. An error of the walker
+  panics too: it is a bug of the walker, not of the parser.
+- The target counts the statements that `raw_parser` rejects by the
+  message's kind, its text up to the first quote or colon, and prints
+  the counts at 1,024 walks and each power of two after. TODO.md asked
+  for counts by state and lookahead, as Lrama's random sentences report
+  those that precedence rejects. Lrama derives from the rules, so the
+  tables can reject a sentence; a walk follows the tables, precedence
+  included, so the oracle's automaton accepts every walk, and no state
+  or lookahead rejects one. Only actions do, and the message names the
+  check.
+- `sentences --set walks` is a seeded set of walks (`--seed`, default
+  0, and `--count`, default 2,048). Walk `i` of seed `s` reads its
+  bytes from SplitMix64 (`rng.rs`) seeded with `s + i * 2^32`: byte 0 is
+  0, the default parse mode, then 8 bytes of swarm seed and 1 to 128
+  choice bytes. The states of two walks of a run differ by a multiple of
+  2^32 and the generator adds an odd constant at each draw, so no two
+  walks share a stretch of its output. A walk whose text an earlier one
+  wrote is not kept. A record names the walk, `walk s:i`, which
+  `--seed s --count i+1` writes again. The set takes the default parse
+  mode only: in the others, the oracle has no recognizer to tell the
+  tables' "syntax error" from an action's (the `validate` module), and
+  actions raise "syntax error" for a name through `check_qualified_name`
+  and `check_func_name` (gram.y L18892-L18925). The fuzz target compares
+  with `raw_parser` alone, so it walks in every mode.
+- `check --sentences walks` checks the set, and `--sentences all` takes
+  it in, so the default runs of `check`, `server-check` and `stack` do.
+  CI runs `sentences --set walks --check` and a minute of the target in
+  its `fuzz` job.
+
+**Why.**
+
+- Byte-level fuzzing makes mostly syntax errors near the start of the
+  input, and the derived sets (D41, D87, D90) reach each rule, action
+  and context once, each in its cheapest setting. A walk combines rules
+  at random, deep into long statements, and the oracle judges each one.
+- Exact candidates keep every byte useful: no step is spent on a token
+  that the tables reject, and no walk ends in a statement that they
+  reject. The completion writes few of the tokens, and gives back
+  fewer:
+
+  | | PostgreSQL 18 | PostgreSQL 19 |
+  |---|---|---|
+  | statements, of 2,048 walks | 2,047 | 2,045 |
+  | tokens per walk, chosen | 64.3 | 64.1 |
+  | tokens per walk, by the completion | 5.8 | 6.0 |
+  | walks that gave a token back | 12 | 11 |
+  | walks ended through a kernel item | 0 | 0 |
+  | rules reduced | 2,342 of 3,434 | 2,303 of 3,476 |
+  | `raw_parser` accepts | 1,455 | 1,460 |
+  | its actions reject | 592 | 585 |
+
+  In 18 the swarms left out no tokens in 515 walks, a quarter in 472,
+  half in 538 and three quarters in 522. Of the 12 walks that gave a
+  token back, 11 gave back a `with` and one a `not`, and none needed a
+  completion through a kernel item. The set takes 1.2 s to make in a
+  release build and 15 s in a debug one.
+- The oracle's automaton accepts every walk in both majors, and our
+  driver agrees with it on the oracle's tokens and on `pg_lexer`'s. Of
+  the 592 statements that actions reject in 18, at least 423 get "syntax
+  error" from `check_qualified_name` or `check_func_name`: the grammar
+  takes subscripts and `*` in `qualified_name` and `func_name`, and
+  these refuse them ("It's easiest to let the grammar production for
+  qualified_name allow subscripts and '*', which we then must reject
+  here", gram.y L18892-L18925). The others are checks such as "WITH TIES
+  cannot be specified without ORDER BY clause" (21) and "UNIQUE
+  predicate is not yet implemented" (34), 94 messages in all. `check`
+  finds no difference on any walk in either major.
+- An hour of the target, on nightly under AddressSanitizer, from the
+  2,075 inputs that shorter runs had left in `fuzz/corpus/walk`, ran
+  675,934 walks, 187 a second, and reached 35,860 edges and 153,666
+  features (8,212 inputs). It found no difference, no panic and no
+  input that the oracle could not answer. Of the first 524,288 walks,
+  `raw_parser` accepted 432,783, and actions rejected the others with
+  60 messages: "syntax error" most (60,089), which in a statement that
+  the tables accept only `check_qualified_name` and `check_func_name`
+  raise (gram.y L18905 and L18922), then "improper qualified name (too
+  many dotted names)" (10,946) and "WITH TIES cannot be specified
+  without ORDER BY clause" (5,673).
+
+**Consequences.**
+
+- `check` runs 569,833 statements in 18 (582,194 in 19), 27,283 of them
+  rejected by both sides (27,567), and `server-check` sends 565,252
+  (577,563). `stack` measures the same most as before (D89).
+- The set is a function of the tables, the spellings, the seed and the
+  count: a pin bump changes it, and another `--seed` gives other walks.
+- A walk input means a statement only to the walker that read it: a
+  change to the tables, the spellings or the byte format gives the same
+  bytes another statement. A finding is kept as the statement that
+  `reduce --walk` prints, not as its bytes, and a kept corpus of the
+  target (TODO.md item 25) keeps its coverage but not its statements.
+- TODO.md item 5's workflow is to run the target for an hour and the
+  set with a new seed each day. A recognizer with parse modes would let
+  the set take every mode.
