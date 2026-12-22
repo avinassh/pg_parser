@@ -8,6 +8,7 @@
 //! | `depth` | `--depth` | `recognizer-check`'s depth inputs (the stack limit of eleven kinds of nesting, found with the oracle, and a 1,000,000-term `+` chain), then the statement on which the oracle crashes in `exprLocation` (`known-differences/<major>.tsv`) |
 //! | `corpus` | `--corpus`, `--corpus-file FILE` | the regression corpus, each statement under the settings psql sent it with |
 //! | `scripts` | `SCRIPT...` | psql scripts, split as the corpus splits them |
+//! | `collected` | `--collected DIR` | every distinct input that PostgreSQL's own tests gave `raw_parser`, each in its parse mode and under its settings, from a directory that `crates/pg-oracle/scripts/collect-pg.sh` wrote for the build's pin ([`collected`](crate::collected); TODO.md item 2) |
 //! | `sentences-rules`, `sentences-actions`, `sentences-depth` | `--sentences rules\|actions\|depth` | the statements derived from gram.y's automaton (decision D41), accepted and rejected, each in its parse mode |
 //! | `sentences-mutations` | `--sentences mutations` | statements of the regression corpus with one keyword swapped for another (`sentences --set mutations`, with its default seed and count), under the default settings |
 //! | `sentences-splices` | `--sentences splices` | statements of the regression corpus with one node's text replaced by a fragment of another statement for the same nonterminal (`sentences --set splices`, with its default seed and count; TODO.md item 31), under the default settings |
@@ -16,7 +17,8 @@
 //! | `sentences-walks` | `--sentences walks` | statements that seeded walks of gram.y's tables write, a token at a time among those the tables shift next (`sentences --set walks`, with its default seed and count; TODO.md item 6), under the default settings |
 //!
 //! `--sentences all` names the eight sets of sentences. Every statement but
-//! the sentences and `inputs/modes.txt`'s is parsed in the default mode.
+//! the sentences, `inputs/modes.txt`'s and the collected inputs is parsed
+//! in the default mode.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -25,6 +27,7 @@ use pg_oracle::Gucs;
 use pg_parser::ParseOptions;
 
 use super::{Item, depth_items, golden_items, input_items, lex_config, path_arg, statement_items};
+use crate::collected::{self, Collection};
 use crate::corpus::{self, Corpus};
 use crate::paths;
 use crate::pool::Oracle;
@@ -33,13 +36,14 @@ use crate::sentences::{self, Mode, Set};
 mod keywords;
 
 /// The sets, in the order they are read and reported.
-pub const SETS: [&str; 14] = [
+pub const SETS: [&str; 15] = [
     "golden",
     "inputs",
     "keywords",
     "depth",
     "corpus",
     "scripts",
+    "collected",
     "sentences-rules",
     "sentences-actions",
     "sentences-depth",
@@ -94,6 +98,9 @@ pub struct Inputs {
     /// The regression corpus, when `--corpus` selected it. Its statements
     /// are the first inputs of set `corpus`, in order.
     pub regress: Option<Corpus>,
+    /// The collection that `--collected` read, without its inputs, which
+    /// are set `collected`.
+    pub collection: Option<Collection>,
 }
 
 /// Which sets to read.
@@ -105,6 +112,7 @@ pub struct Selection {
     pub depth: bool,
     pub corpus: bool,
     pub corpus_file: Option<PathBuf>,
+    pub collected: Option<PathBuf>,
     pub sentences: Vec<Set>,
     pub scripts: Vec<PathBuf>,
 }
@@ -124,6 +132,7 @@ impl Selection {
             "--depth" => self.depth = true,
             "--corpus" => self.corpus = true,
             "--corpus-file" => self.corpus_file = Some(path_arg(args, arg)?),
+            "--collected" => self.collected = Some(path_arg(args, arg)?),
             "--sentences" => {
                 let sets: &[Set] = match args.next().map(String::as_str) {
                     Some("rules") => &[Set::Rules],
@@ -234,6 +243,23 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
         .collect();
     list.extend(moded);
     list.extend(items.map(in_default_mode));
+    let mut collection = None;
+    if let Some(dir) = &selection.collected {
+        let mut read = collected::read(dir)?;
+        list.extend(
+            std::mem::take(&mut read.inputs)
+                .into_iter()
+                .map(|input| Input {
+                    set: "collected",
+                    label: format!("{} (x{})", input.label, input.count),
+                    sql: input.sql,
+                    gucs: input.gucs,
+                    mode: input.mode,
+                }),
+        );
+        collection = Some(read);
+        lap("collected", &mut times);
+    }
     for set in SENTENCES {
         if !selection.sentences.contains(&set) {
             continue;
@@ -263,6 +289,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
         list,
         read: times,
         regress,
+        collection,
     })
 }
 
@@ -370,6 +397,10 @@ mod tests {
         let s = take(&["--corpus-file", "c.jsonl"]).expect("a file");
         assert_eq!(s.corpus_file, Some(PathBuf::from("c.jsonl")));
         assert!(!s.is_empty());
+        let s = take(&["--collected", "dir"]).expect("a directory");
+        assert_eq!(s.collected, Some(PathBuf::from("dir")));
+        assert!(!s.is_empty());
+        assert!(take(&["--collected"]).is_err());
         let s = Selection {
             scripts: vec![PathBuf::from("x.sql")],
             ..Selection::default()
