@@ -1138,7 +1138,7 @@ pub fn parser_init(cx: &mut Cx) {
     cx.parsetree = ListId::NIL;
 }
 
-/// The end of `makeColumnRef` (gram.y L18770-L18772): `fields` is
+/// The end of `makeColumnRef`, gram.y L18770-L18772: `fields` is
 /// `colname` in front of `indirection`, in place (`lcons`).
 fn finish_column_ref(
     cx: &mut Cx,
@@ -1286,7 +1286,7 @@ fn unexpected_node_type(cx: &Cx, site: Site, message: &str, n: Option<NodeId>) -
     )
 }
 
-/// The `withClause` part of `insertSelectOptions` (gram.y L19094-L19102).
+/// The `withClause` part of `insertSelectOptions`, gram.y L19094-L19102.
 fn insert_with_clause(
     cx: &mut Cx,
     stmt: Id<SelectStmt>,
