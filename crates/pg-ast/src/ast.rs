@@ -173,6 +173,16 @@ impl Ast {
     /// The stored entry behind an untyped id. For a type kept in a side
     /// vector it holds only an index, so read fields with [`Ast::get`] or
     /// [`Ast::try_get`] instead.
+    ///
+    /// # Panics
+    /// If this arena has no node `id`: an id from another arena, or from
+    /// before a [`Ast::reset`]. The parser passes only its own ids, and the
+    /// view reads through a check instead, so no input reaches this.
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "documented: an id from another arena is the caller's bug, as an index \
+                  past a slice is (decision D88)"
+    )]
     pub fn node(&self, id: NodeId) -> &Node {
         &self.nodes[id.index()]
     }
@@ -185,24 +195,47 @@ impl Ast {
     }
 
     /// `nodeTag(node)`.
+    ///
+    /// # Panics
+    /// As [`Ast::node`].
     pub fn tag(&self, id: NodeId) -> NodeTag {
         self.node(id).tag()
     }
 
-    /// Typed access. Cannot fail: an `Id<T>` is only made for a `T`.
+    /// Typed access. An `Id<T>` is only made for a `T` of its arena.
+    ///
+    /// # Panics
+    /// If `id` is from another arena, or from before a [`Ast::reset`]
+    /// (as [`Ast::node`]).
+    #[allow(
+        clippy::indexing_slicing,
+        clippy::expect_used,
+        reason = "documented: an id from another arena is the caller's bug, as an index \
+                  past a slice is (decision D88)"
+    )]
     pub fn get<T: NodeKind>(&self, id: Id<T>) -> &T {
         T::get(&self.nodes[id.node().index()], &self.big).expect("an Id<T> always names a T")
     }
 
     /// Typed mutable access.
+    ///
+    /// # Panics
+    /// As [`Ast::get`].
+    #[allow(
+        clippy::indexing_slicing,
+        clippy::expect_used,
+        reason = "documented: an id from another arena is the caller's bug, as an index \
+                  past a slice is (decision D88)"
+    )]
     pub fn get_mut<T: NodeKind>(&mut self, id: Id<T>) -> &mut T {
         T::get_mut(&mut self.nodes[id.node().index()], &mut self.big)
             .expect("an Id<T> always names a T")
     }
 
-    /// `IsA(node, T)` plus the downcast, on an untyped id.
+    /// `IsA(node, T)` plus the downcast, on an untyped id; `None` also if
+    /// this arena has no node `id`.
     pub fn try_get<T: NodeKind>(&self, id: NodeId) -> Option<&T> {
-        T::get(&self.nodes[id.index()], &self.big)
+        T::get(self.try_node(id)?, &self.big)
     }
 
     /// `castNode(T, node)` / `IsA` + cast: `Some` if `id` is a `T`.
@@ -210,8 +243,10 @@ impl Ast {
     /// C's `castNode` raises an internal error on mismatch; gram.y only uses
     /// it where the grammar guarantees the type, so callers in actions
     /// should treat `None` as a bug (`expect` with the rule signature).
+    /// An id that names no node of this arena gives `None` too.
     pub fn cast<T: NodeKind>(&self, id: NodeId) -> Option<Id<T>> {
-        (self.tag(id) == T::TAG).then(|| Id::new_unchecked(id))
+        let node = self.try_node(id)?;
+        (node.tag() == T::TAG).then(|| Id::new_unchecked(id))
     }
 
     /// `copyObject(node)`: a deep copy of the subtree at `id`, with new

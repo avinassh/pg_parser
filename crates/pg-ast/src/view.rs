@@ -387,7 +387,9 @@ impl<'a> Iterator for Descendants<'a> {
                     stack.extend(items.iter().flatten());
                 }
             });
-            self.stack[start..].reverse();
+            if let Some(children) = self.stack.get_mut(start..) {
+                children.reverse();
+            }
             return Some(node);
         }
         None

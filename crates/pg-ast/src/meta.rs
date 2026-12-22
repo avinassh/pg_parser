@@ -140,6 +140,11 @@ pub struct EnumeratorMeta {
 
 impl NodeTag {
     /// What the headers say about this node type.
+    #[allow(
+        clippy::indexing_slicing,
+        reason = "every tag indexes NODES: gen-ast writes both in tag order, and \
+                  node_tests.rs checks NODES[t as usize].tag == t for every tag"
+    )]
     pub fn meta(self) -> &'static NodeMeta {
         &crate::NODES[self as usize]
     }

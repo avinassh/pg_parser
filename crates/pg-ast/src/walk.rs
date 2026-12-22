@@ -258,7 +258,11 @@ pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> Result<NodeId, ListTooLong> {
             }
             Step::List(l) => {
                 let items = ast.lists().items(l);
-                let start = nodes.len() - items.iter().flatten().count();
+                // Each element's copy is on the stack: saturating keeps
+                // `drain` from panicking where only a bug could need it.
+                let n = items.iter().flatten().count();
+                debug_assert!(n <= nodes.len(), "each element pushed its copy");
+                let start = nodes.len().saturating_sub(n);
                 let mut copies = nodes.drain(start..);
                 elems.clear();
                 elems.extend(items.iter().map(|e| e.and_then(|_| copies.next())));
@@ -268,8 +272,12 @@ pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> Result<NodeId, ListTooLong> {
             }
             Step::Exit(id, n_nodes, n_lists) => {
                 let node = *ast.node(id);
-                let node_start = nodes.len() - n_nodes;
-                let list_start = lists.len() - n_lists;
+                debug_assert!(
+                    n_nodes <= nodes.len() && n_lists <= lists.len(),
+                    "each child pushed its copy"
+                );
+                let node_start = nodes.len().saturating_sub(n_nodes);
+                let list_start = lists.len().saturating_sub(n_lists);
                 let mut copies = Copies {
                     nodes: nodes.drain(node_start..),
                     lists: lists.drain(list_start..),
