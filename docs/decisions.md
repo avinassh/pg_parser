@@ -4417,3 +4417,138 @@ parser's remaining allocations come from, per text:
 - `check` runs 563,141 statements in PostgreSQL 18 (575,438 in 19), and
   `server-check` sends 558,560 (570,807), the set's in the default parse
   mode among them.
+
+## D91. `pg-difftest reduce`: a finding made small along gram.y's derivation, keeping what differs
+
+**Decision.**
+
+- `pg-difftest reduce` makes a finding smaller while its differences
+  stay (TODO.md item 33). A finding is a text, its scanner settings and
+  its parse mode, read from one of three places:
+  - an `INPUT` line (`--input FILE`), the first whole one, with the
+    `mode` line that `check` prints after it;
+  - an input of the `diff` fuzz target (`--artifact FILE`), whose first
+    byte is read as the target reads it. That code moved from the target
+    to `pg_difftest::fuzz::settings`, so both read the byte one way;
+  - a line of `check --failures` (`--failures FILE --line N`), which has
+    the whole text where `check`'s report cuts it at 2,000 characters.
+
+  `--mode` sets the parse mode. The reduction changes the text and the
+  settings, and keeps the mode.
+- A candidate is judged as `check` judges a statement:
+  - the oracle's `raw_parser`, in a worker process of the pool, and
+    `Parser::parse`, compared at L0-L3 and in the notices
+    (`compare::outcome`);
+  - the major's known differences explain what they list, unless
+    `--known` is given, which reads none.
+
+  Each difference, and a panic in our parser, has a mark that says what
+  differs:
+
+  | Difference | Mark |
+  |---|---|
+  | a panic in our parser | the file, line and column of the panic |
+  | L0 | which side accepts |
+  | L1 | which of the SQLSTATE, message, cursor, detail and hint differ |
+  | L2 | the node and field where the trees first differ, without list indices: `{A_CONST :location` |
+  | L3, notices | none: that the level differs |
+
+  A candidate keeps the finding when the oracle answers for it and it has
+  every mark of the finding, or every mark of the levels that `--level`
+  names. It can have more marks.
+- The passes run until a round of them changes nothing:
+  - **settings**: back to PostgreSQL's defaults, all at once, then one at
+    a time. This pass runs once, first.
+  - **tree**: hierarchical delta debugging (Misherghi and Su, ICSE 2006)
+    over the derivation. The LR driver runs on `pg_lexer`'s tokens with
+    a reducer that runs no action and records each reduction. Where the
+    tables or the lexer reject the text, the derivation ends with the
+    stack's pieces, then the tokens after them, then the text that the
+    lexer could not read. The pass goes top down, level by level. For
+    each node, it cuts runs of the node's children, the longest first.
+    Then it tries the shortest text of the node's nonterminal in the
+    node's place. Then it tries the nearest node of the same
+    nonterminal below it, which is Perses's replacement of a node by a
+    compatible descendant (Sun et al., ICSE 2018).
+  - **tokens**: runs of the core scanner's tokens cut.
+  - **spelling**: each identifier, constant, parameter and operator
+    spelled as the shortest of its kind (`x`, `1`, `'s'`, `$1`, ...).
+  - **white space**: the tokens joined by one space, with none after an
+    opening bracket, a dot or `::`, none before a closing bracket, a
+    comma, a semicolon, a dot or `::`, and none before the bracket of a
+    call.
+  - **characters**: runs of characters cut, the longest first, as
+    `cargo fuzz tmin` cuts bytes.
+
+  Last, the keywords are written in capitals, if the finding stays so.
+- Rules that every pass follows:
+  - A cut leaves a space where the text on its two sides would
+    otherwise run into one token.
+  - A candidate is always shorter than the text it comes from, except
+    in the settings pass.
+  - A candidate that failed is not tested again.
+- The shortest text of a nonterminal is D41's cheapest yield,
+  recomputed with each terminal costing the bytes of its text and a
+  space, not one token each.
+- The output is the reduced finding as `check` prints a difference,
+  then its `INPUT` line, with a `mode` line when the mode is not the
+  default. `--out FILE` writes that line in the form that `--input`
+  reads. `reduce` never writes an expected result.
+- `reduce` replaces `cargo fuzz tmin` in D60's path from a finding of
+  the `diff` target to a golden case. The table in
+  `fuzz/fuzz_targets/diff.rs` still says which golden file takes the
+  `INPUT` line. The `lex` and `parse` targets assert things of their own
+  that `reduce` does not see, such as spans in bounds, so `tmin` stays
+  for their findings.
+
+**Why.**
+
+- `tmin` cuts bytes. It keeps any panic of the target, not this
+  difference, and its results read badly as tests. A reducer that
+  follows the grammar mostly tries candidates that still parse, and gets
+  further. It was measured with the fault that its tests put into the
+  oracle: `backslash_quote` is off whatever the input says, so the
+  oracle rejects `\'` in an `E''` string, which our parser accepts.
+  With that fault, through a worker process:
+  - a 1,265-byte SELECT of type_sanity.sql reduces to `SELECT E'\''` in
+    112 tests, in about 10 ms;
+  - select.sql's 87 statements with that one among them (5,244 bytes)
+    reduce to the same in 162 tests, in 35 ms.
+
+  One test costs about 60 µs.
+- Marks keep a reduction on one bug. Without them, a text that drifts
+  to another difference still shows "a difference", and the result
+  shows another bug than the finding (C-Reduce's test-case slippage).
+  One run simulated a location bug: it shifted a location in the
+  oracle's node text when a function call came before a cast. The
+  reduction kept the mark "L2 at `{COLUMNREF :location`" and gave
+  `SELECT x(), b::x` in 173 tests. That is the fault's exact condition,
+  not the call around the cast that the fault was meant to simulate.
+  The same holds on a text that the tables reject: with an error cursor
+  moved by one where the text contains `BY`, 1,283 bytes went to `BY`
+  in 44 tests.
+- The derivation comes from our tables, which are PostgreSQL's (D23),
+  and runs on `pg_lexer`'s tokens, which equal PostgreSQL's (D32). A
+  node is one reduction, so its children are what the rule popped. A
+  run of two children, `',' target_el`, drops one element of a list
+  with its comma.
+- Costed by tokens, as D41 costs them, the cheapest yield of `a_expr`
+  is `$1` and that of `AexprConst` is `1.5`, where `x` and `1` are
+  shorter. With those yields, a reduction stopped at `SELECT ''` where
+  `SELECT 1` keeps the difference too.
+- A test reads only the outcome, so a pass that cuts wrongly costs time
+  and never gives a wrong result. Every candidate goes through the same
+  comparison as `check`'s.
+
+**Consequences.**
+
+- A difference that the `diff` target, `check`, or later item 6's
+  generator or item 31's mutator finds goes through `reduce` before it
+  becomes a golden case. Item 33 stays open until `reduce` has reduced a
+  real finding: none has been found yet.
+- The fuzz targets build with debug assertions and overflow checks, so
+  a panic that one of them found shows only in a build that has them.
+  For such a panic, run `reduce` from a debug build.
+- `reduce` cannot reduce a text on which the oracle's process dies,
+  such as the `exprLocation` statement among the known differences:
+  every candidate needs the oracle's answer.
