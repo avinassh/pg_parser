@@ -15,6 +15,10 @@ name: CI
 on:
   push:
   pull_request:
+  # Weekly, on main, so that a failure that nothing pushed shows up (TODO.md item
+  # 21): the report-scheduled-failure job then opens an issue.
+  schedule:
+    - cron: "41 5 * * 1"
 
 permissions:
   contents: read
@@ -379,3 +383,30 @@ jobs:
       - run: cargo +nightly fuzz run diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
+
+  report-scheduled-failure:
+    # Runs only when a scheduled run of this workflow fails: it opens one issue
+    # for the weekly failure, or comments on the open one (TODO.md item 21). The
+    # job needs issues: write, which the workflow does not grant to the others.
+    needs: [fmt, clippy, test, doc, msrv, check-fresh, panics, oracle, stack, fuzz]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open the issue, or comment on the open one
+        run: |
+          title="CI failed on main in its weekly run"
+          number=$(gh issue list --state open --limit 500 --json number,title \
+            --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "The weekly run failed again: $RUN_URL"
+          else
+            gh issue create --title "$title" \
+              --body "The weekly run of CI on main failed: $RUN_URL"
+          fi
