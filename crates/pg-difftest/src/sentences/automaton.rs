@@ -29,10 +29,22 @@
 //! (explicit or default) has its completed item, and every transition into
 //! a state gives the same kernel. A state no transition reaches keeps an
 //! empty kernel; gram.y has none (`tests::gram_y_facts`).
+//!
+//! ## Actions that always raise
+//!
+//! One thing comes from the actions rather than the tables: nine of
+//! gram.y's actions raise an error on every path (`CREATE ASSERTION`,
+//! `MATCH PARTIAL`, `LIMIT #,#`), so no parse goes on after a reduction by
+//! their rule. [`Automaton::gram_y`] marks them, from `pg_parser`'s
+//! registry of actions, and [`Automaton::raises`] says which they are.
+//! The tables still reduce them, and only what is about the parser's
+//! actions looks at the mark: the cheapest yields leave such a rule out
+//! where its nonterminal has another (`super::derive::Yields`), and
+//! `super::reach` stops after it (decision D90).
 
 use std::collections::VecDeque;
 
-use pg_grammar_tables::{Grammar, RuleId, StateId, SymbolKind, TokenCode};
+use pg_grammar_tables::{Active, Grammar, RuleId, StateId, SymbolKind, TokenCode};
 
 /// One entry of a state's action row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -104,9 +116,31 @@ pub struct Automaton {
     /// of its derivations, itself included (the reflexive, transitive
     /// left-corner relation), as a bit set over nonterminal indices.
     left_corners: Vec<Vec<u64>>,
+    /// By rule: the action raises on every path (module docs).
+    raises: Vec<bool>,
 }
 
 impl Automaton {
+    /// The automaton of the build's gram.y, with the rules whose action
+    /// always raises marked (module docs).
+    pub fn gram_y() -> Result<Automaton, String> {
+        let mut a = Automaton::from_grammar::<Active>()?;
+        for action in pg_parser::actions::registry::table() {
+            if action.raises {
+                let rule = action.rule;
+                if rule > a.nrules() || a.signature(rule) != action.signature {
+                    return Err(format!(
+                        "the registry of actions names rule {rule} {:?}, which the tables \
+                         do not have",
+                        action.signature
+                    ));
+                }
+                a.raises[usize::from(rule)] = true;
+            }
+        }
+        Ok(a)
+    }
+
     /// The automaton of grammar `G`, from its generated tables.
     pub fn from_grammar<G: Grammar>() -> Result<Automaton, String> {
         let ntokens = G::YYNTOKENS;
@@ -282,7 +316,9 @@ impl Automaton {
             gotos: vec![Vec::new(); nstates],
             kernels: vec![Vec::new(); nstates],
             left_corners,
+            raises: Vec::new(),
         };
+        automaton.raises = vec![false; usize::from(automaton.nrules()) + 1];
         automaton.reconstruct_items(spec.goto)?;
         automaton.check_items()?;
         Ok(automaton)
@@ -461,6 +497,19 @@ impl Automaton {
     /// The rules of nonterminal `nt`.
     pub fn rules_of(&self, nt: SymbolKind) -> &[RuleId] {
         &self.rules_of[usize::from(nt - self.ntokens)]
+    }
+
+    /// Whether `rule`'s action raises on every path (module docs); never
+    /// for an automaton that [`Automaton::gram_y`] did not build.
+    pub fn raises(&self, rule: RuleId) -> bool {
+        self.raises.get(usize::from(rule)).copied().unwrap_or(false)
+    }
+
+    /// Marks `rule` as one whose action always raises, as a test's toy
+    /// grammar needs.
+    #[cfg(test)]
+    pub(crate) fn mark_raises(&mut self, rule: RuleId) {
+        self.raises[usize::from(rule)] = true;
     }
 
     /// `"lhs: a b c"`, as in the rule signatures.
@@ -895,5 +944,30 @@ pub(crate) mod tests {
             .map(|s| a.row(s).iter().filter(|e| e.1 == Act::Error).count())
             .sum();
         assert_eq!(errors, 181);
+    }
+
+    #[test]
+    fn nine_actions_of_gram_y_always_raise() {
+        let a = crate::sentences::fixture::gram_y();
+        let raising: Vec<String> = (1..=a.nrules())
+            .filter(|&r| a.raises(r))
+            .map(|r| a.signature(r))
+            .collect();
+        assert_eq!(
+            raising,
+            [
+                "AlterOptRoleElem: UNENCRYPTED PASSWORD Sconst",
+                "set_rest_more: CATALOG_P Sconst",
+                "key_match: MATCH PARTIAL",
+                "create_extension_opt_item: FROM NonReservedWord_or_Sconst",
+                "CreateAssertionStmt: CREATE ASSERTION any_name CHECK '(' a_expr ')' \
+                 ConstraintAttributeSpec",
+                "AlterEnumStmt: ALTER TYPE_P any_name DROP VALUE_P Sconst",
+                "oper_argtypes: '(' Typename ')'",
+                "limit_clause: LIMIT select_limit_value ',' select_offset_value",
+                "a_expr: UNIQUE opt_unique_null_treatment select_with_parens",
+            ]
+        );
+        assert!(!toy().raises(1));
     }
 }

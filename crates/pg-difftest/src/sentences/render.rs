@@ -86,6 +86,19 @@ impl Mode {
         }
     }
 
+    /// The mode as `Parser::parse` takes it.
+    pub fn parse_mode(self) -> pg_parser::RawParseMode {
+        use pg_parser::RawParseMode;
+        match self {
+            Mode::Default => RawParseMode::Default,
+            Mode::TypeName => RawParseMode::TypeName,
+            Mode::PlpgsqlExpr => RawParseMode::PlpgsqlExpr,
+            Mode::PlpgsqlAssign1 => RawParseMode::PlpgsqlAssign1,
+            Mode::PlpgsqlAssign2 => RawParseMode::PlpgsqlAssign2,
+            Mode::PlpgsqlAssign3 => RawParseMode::PlpgsqlAssign3,
+        }
+    }
+
     /// The gram.y token `raw_parser` injects for the mode.
     fn token_name(self) -> Option<&'static str> {
         match self {

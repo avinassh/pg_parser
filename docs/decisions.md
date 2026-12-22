@@ -4244,3 +4244,311 @@ parser's remaining allocations come from, per text:
   the kernel write core dumps as files (`kernel.core_pattern=core`),
   which a limit of 0 (`ulimit -c 0`) then skips, and `stack` says when
   the kernel pipes them to a program.
+
+## D90. Rules in context: the items, goto edges and triples that `Parser::parse` reaches, against an analysis of what it can reach
+
+**Decision.**
+
+- `pg-difftest coverage` counts three more things from each reduction
+  (TODO.md item 29). A reduction by `A: X1 .. Xn` pops the states
+  s1 .. sn that X1 .. Xn entered, from above s0, and takes the goto of
+  s0 on `A`:
+
+  ```text
+  item    (si, A: X1 .. Xi . Xi+1 .. Xn)  for i in 1..=n: a kernel item of
+                                          each state the rule went through
+  goto    (s0, A)                         the goto edge the reduction takes
+  triple  (A: X1 .. Xn, i, B)             for each nonterminal Xi+1, the
+                                          rule B that built it (from 0)
+  ```
+
+  `pg_parser::coverage` keeps a bitmap of each, under the `coverage`
+  feature, beside its counts of rules: the driver calls
+  `coverage::shifted` after each shift and `coverage::reduced` before
+  each action, and a shadow of the stack, per thread, holds the rule
+  that built each entry, 0 for a token. A reduction whose action raises
+  an error is counted, as its rule is (D50).
+- The targets are the kernel items of every state (`$accept`'s rule left
+  out), every goto edge, and every triple of a rule, the position of a
+  nonterminal in it and a rule of that nonterminal. The items with the
+  dot first are counted, and are not targets.
+- Not every target can happen, so `coverage` holds what its inputs reach
+  against an analysis of the tables (`sentences/reach.rs`). For each
+  state and nonterminal, it works out the lookaheads on which the
+  nonterminal can be reduced with the state below, a fixpoint that
+  starts from D87's `Lookaheads`, and from those whether some input can
+  reach each target. It over-approximates: each of its conditions holds
+  in every parse. `coverage` fails if an input reaches a target that the
+  analysis calls unreachable, since the analysis is then wrong, and
+  lists each target that it calls reachable and no input reached.
+- The analysis follows `Parser::parse`, which stops at the first action
+  that raises an error, where the tables go on. Nine of gram.y's actions
+  raise on every path (`CREATE ASSERTION`, `MATCH PARTIAL`, `LIMIT #,#`,
+  `UNIQUE ( select )` and five more; the test
+  `nine_actions_of_gram_y_always_raise` lists them). `gen-actions` marks
+  them in the registry, `ActionInfo::raises`, where its translation of
+  the C diverges on every path. A reduction by one counts its own
+  contexts and leads to nothing: no lookahead goes on from it, and no
+  triple has its rule as the child. Other actions raise only for some
+  input (`OVERLAPS` takes rows of two), and the analysis assumes that
+  an input can avoid that.
+- D41's cheapest yields add 2^16 to the cost of a rule whose action
+  always raises, so that a yield goes through one only where its
+  nonterminal has no other way: `oper_argtypes` is `( x , x )`, not
+  `( x )`, which raises "missing argument". This changes the sentences
+  of every set.
+- `sentences --set contexts` makes a sentence for each target that the
+  analysis calls reachable and no sentence before it reached: the
+  triples first, then the items, then the goto edges. A plan goes
+  through the target, from D41's path to a state where the rule stands
+  at that position, then the rest of the rule and a completion; else
+  the plan written another way, or with a lookahead chosen on which the
+  state that completes the rule reduces it. A sentence reaches what
+  `Parser::parse` reaches: a reducer around its actions counts the
+  reductions that it makes, the one that raises included, and the
+  tables' replay gives the contexts of that many. A sentence that stops
+  short of its target stays, for its error, and a repaired one joins
+  it. A best-first search writes one node of the sentence's derivation
+  by another rule of its symbol, near the token that the error points
+  at, and parses again, at most 2,000 times for a target (the
+  `generate` module docs, "Contexts"): `row ( ) overlaps row ( )`
+  becomes `( $1 , $1 ) overlaps ( $1 , $1 )`.
+- The set is one of `check`'s, `server-check`'s and `stack`'s
+  (`sentences-contexts`), in `--sentences all`, and one of `coverage`'s
+  default inputs. CI runs `sentences --set contexts --check` for both
+  majors.
+- Four statements in `inputs/recognizer.txt` reach the four triples of
+  PostgreSQL 18 that no sentence and no other input reached. A sentence
+  writes every name as `x`, and these actions read the name: a hash
+  partition's bound names `modulus` and `remainder` (in `CREATE TABLE IF
+  NOT EXISTS ... PARTITION OF`, and in `CREATE FOREIGN TABLE ...
+  PARTITION OF` with and without `IF NOT EXISTS`), and a JSON encoding
+  is `UTF8`, `UTF16` or `UTF32` (in a `JSON_TABLE` column's `FORMAT JSON
+  ENCODING`).
+- The record, `baselines/<major>-coverage.txt`, gains, for each kind,
+  the number of targets, of those that `Parser::parse` can reach and of
+  those reached, then a line for each target that it can reach and no
+  input reached: an item and the kernel of its state, a nonterminal and
+  the kernel of the state below it, or a rule's signature, a position
+  and the signature of the child. A state goes by its kernel, since any
+  change to gram.y renumbers states. `coverage` fails on a target not
+  reached that the record does not list. At both pins the list is
+  empty.
+
+**Why.**
+
+- Reducing every rule left most contexts untested. The numbers for
+  PostgreSQL 18:
+
+  | | items | goto edges | triples |
+  |---|---|---|---|
+  | targets | 17,316 | 16,600 | 26,078 |
+  | the tables can reach | 15,494 | 16,541 | 22,646 |
+  | `Parser::parse` can reach | 15,493 | 16,541 | 22,429 |
+  | reached by `coverage`'s inputs before the set (57,439 statements) | 9,390 | 6,856 | 9,412 |
+  | reached by every other input set but `check`'s `depth` (535,382 statements) | 12,342 | 11,924 | 14,096 |
+  | reached by `coverage`'s inputs, the set's 27,691 statements included | 15,493 | 16,541 | 22,429 |
+
+  In PostgreSQL 19 there are 17,426, 16,675 and 26,203 targets; the
+  tables can reach 15,604, 16,610 and 22,766, `Parser::parse` 15,603,
+  16,610 and 22,549, and `coverage`'s inputs (88,497 statements, 27,783
+  of them the set's) reach every one. The other input sets, with the
+  actions set's statement for each decision of the tables, reach 63% of
+  the triples: a decision is made in a state, and a triple is about the
+  rule that built a nonterminal, wherever it stands.
+- Everything that the analysis calls reachable is reached, in both
+  majors, so on gram.y the over-approximation finds no target that no
+  input reaches. What it calls unreachable: 1,822 kernel items in either
+  major, such as `a_expr: a_expr . '+' a_expr` in the state after
+  `a_expr '+' a_expr`, whose `+` precedence took (no input puts a `+`
+  right of another), 59 goto edges in 18 (65 in 19) and 3,432 triples
+  (3,437). One item and 217 triples are reachable in the tables and not
+  in `Parser::parse`: the item `stmt: CreateAssertionStmt .`, 215
+  triples whose child's action always raises, and the 2 whose child is
+  `stmt: CreateAssertionStmt`.
+- An action often branches on the rule that built its argument, and
+  raises errors that the tables cannot see. The tables accept `select
+  row ( ) overlaps row ( )`; its action does not, since `OVERLAPS` takes
+  rows of two. Counted on the tables, as the recognizer runs them, a
+  target reached only in such a sentence would be counted and never
+  tested past the error. So what counts is what `Parser::parse`
+  reaches, and the set repairs a sentence where an action stops it. Of
+  the 27,691 sentences of 18, `Parser::parse` stops 263 short of their
+  target, and the search repairs 253 of them. The other 10 targets need
+  a name that an action reads: two role options, a policy's `AS`, five
+  hash partition bounds and two JSON encodings; the corpus and the four
+  statements above reach them. 19 has the same 263, 253 and 10. Another
+  10 targets in each major are reached only by sentences that the
+  tables reject, as in `rules`: `WITH` before `ORDINALITY` is a
+  `WITH_LA`, and the tables reduce the statement around it before the
+  error.
+- A reduction is counted before its action runs, as rules are: the
+  action ran, and its error is tested at L1. So `CREATE ASSERTION`
+  reaches its own items, and `coverage` can tell which raising action an
+  input reached.
+- Only kernel items are targets. A state's closure holds the item with
+  the dot first of every rule that can start there (state 0's holds
+  every statement's), so those items would count each rule again in
+  each state where its nonterminal can start, which the goto edges
+  already count by nonterminal.
+- The set adds 27,691 statements to `check` in 18 (27,783 in 19), and
+  3.5 s to its run in a release build, 3.2 s of them to make the set
+  (31 s in a debug build). It found no difference from
+  PostgreSQL, at any level, in either major, nor did `server-check`,
+  `recognizer-check` or `stack` on it; `stack` measures the same most
+  as before (D89). The yields' cost for a raising rule moved 4,163 more
+  of 18's actions set past the actions, to a tree compared at L2
+  (`raw_parser` accepts 453,068 of 470,063, from 448,905), 8 of the
+  rules set and 2 of the depth set.
+- The bitmaps take about 15 MB in a build with the `coverage` feature
+  (18's 6,502 states by 11,810 positions of rules for the items, 11,810
+  by 3,436 for the triples), and nothing in other builds, where the
+  driver does not call them. The analysis takes about a second.
+
+**Consequences.**
+
+- A new pin or major: run `coverage --write`. A target that joins the
+  list needs a statement, or a reason here why no input can reach it.
+- The analysis must stay an over-approximation: a change that makes it
+  call a reached target unreachable fails `coverage`.
+- A new action that always raises is marked by `gen-actions`, or by a
+  hand port's registry entry; the test that lists the nine changes with
+  it, and so do the targets that `Parser::parse` can reach.
+- `check` runs 563,141 statements in PostgreSQL 18 (575,438 in 19), and
+  `server-check` sends 558,560 (570,807), the set's in the default parse
+  mode among them.
+
+## D91. `pg-difftest reduce`: a finding made small along gram.y's derivation, keeping what differs
+
+**Decision.**
+
+- `pg-difftest reduce` makes a finding smaller while its differences
+  stay (TODO.md item 33). A finding is a text, its scanner settings and
+  its parse mode, read from one of three places:
+  - an `INPUT` line (`--input FILE`), the first whole one, with the
+    `mode` line that `check` prints after it;
+  - an input of the `diff` fuzz target (`--artifact FILE`), whose first
+    byte is read as the target reads it. That code moved from the target
+    to `pg_difftest::fuzz::settings`, so both read the byte one way;
+  - a line of `check --failures` (`--failures FILE --line N`), which has
+    the whole text where `check`'s report cuts it at 2,000 characters.
+
+  `--mode` sets the parse mode. The reduction changes the text and the
+  settings, and keeps the mode.
+- A candidate is judged as `check` judges a statement:
+  - the oracle's `raw_parser`, in a worker process of the pool, and
+    `Parser::parse`, compared at L0-L3 and in the notices
+    (`compare::outcome`);
+  - the major's known differences explain what they list, unless
+    `--known` is given, which reads none.
+
+  Each difference, and a panic in our parser, has a mark that says what
+  differs:
+
+  | Difference | Mark |
+  |---|---|
+  | a panic in our parser | the file, line and column of the panic |
+  | L0 | which side accepts |
+  | L1 | which of the SQLSTATE, message, cursor, detail and hint differ |
+  | L2 | the node and field where the trees first differ, without list indices: `{A_CONST :location` |
+  | L3, notices | none: that the level differs |
+
+  A candidate keeps the finding when the oracle answers for it and it has
+  every mark of the finding, or every mark of the levels that `--level`
+  names. It can have more marks.
+- The passes run until a round of them changes nothing:
+  - **settings**: back to PostgreSQL's defaults, all at once, then one at
+    a time. This pass runs once, first.
+  - **tree**: hierarchical delta debugging (Misherghi and Su, ICSE 2006)
+    over the derivation. The LR driver runs on `pg_lexer`'s tokens with
+    a reducer that runs no action and records each reduction. Where the
+    tables or the lexer reject the text, the derivation ends with the
+    stack's pieces, then the tokens after them, then the text that the
+    lexer could not read. The pass goes top down, level by level. For
+    each node, it cuts runs of the node's children, the longest first.
+    Then it tries the shortest text of the node's nonterminal in the
+    node's place. Then it tries the nearest node of the same
+    nonterminal below it, which is Perses's replacement of a node by a
+    compatible descendant (Sun et al., ICSE 2018).
+  - **tokens**: runs of the core scanner's tokens cut.
+  - **spelling**: each identifier, constant, parameter and operator
+    spelled as the shortest of its kind (`x`, `1`, `'s'`, `$1`, ...).
+  - **white space**: the tokens joined by one space, with none after an
+    opening bracket, a dot or `::`, none before a closing bracket, a
+    comma, a semicolon, a dot or `::`, and none before the bracket of a
+    call.
+  - **characters**: runs of characters cut, the longest first, as
+    `cargo fuzz tmin` cuts bytes.
+
+  Last, the keywords are written in capitals, if the finding stays so.
+- Rules that every pass follows:
+  - A cut leaves a space where the text on its two sides would
+    otherwise run into one token.
+  - A candidate is always shorter than the text it comes from, except
+    in the settings pass.
+  - A candidate that failed is not tested again.
+- The shortest text of a nonterminal is D41's cheapest yield,
+  recomputed with each terminal costing the bytes of its text and a
+  space, not one token each.
+- The output is the reduced finding as `check` prints a difference,
+  then its `INPUT` line, with a `mode` line when the mode is not the
+  default. `--out FILE` writes that line in the form that `--input`
+  reads. `reduce` never writes an expected result.
+- `reduce` replaces `cargo fuzz tmin` in D60's path from a finding of
+  the `diff` target to a golden case. The table in
+  `fuzz/fuzz_targets/diff.rs` still says which golden file takes the
+  `INPUT` line. The `lex` and `parse` targets assert things of their own
+  that `reduce` does not see, such as spans in bounds, so `tmin` stays
+  for their findings.
+
+**Why.**
+
+- `tmin` cuts bytes. It keeps any panic of the target, not this
+  difference, and its results read badly as tests. A reducer that
+  follows the grammar mostly tries candidates that still parse, and gets
+  further. It was measured with the fault that its tests put into the
+  oracle: `backslash_quote` is off whatever the input says, so the
+  oracle rejects `\'` in an `E''` string, which our parser accepts.
+  With that fault, through a worker process:
+  - a 1,265-byte SELECT of type_sanity.sql reduces to `SELECT E'\''` in
+    112 tests, in about 10 ms;
+  - select.sql's 87 statements with that one among them (5,244 bytes)
+    reduce to the same in 162 tests, in 35 ms.
+
+  One test costs about 60 µs.
+- Marks keep a reduction on one bug. Without them, a text that drifts
+  to another difference still shows "a difference", and the result
+  shows another bug than the finding (C-Reduce's test-case slippage).
+  One run simulated a location bug: it shifted a location in the
+  oracle's node text when a function call came before a cast. The
+  reduction kept the mark "L2 at `{COLUMNREF :location`" and gave
+  `SELECT x(), b::x` in 173 tests. That is the fault's exact condition,
+  not the call around the cast that the fault was meant to simulate.
+  The same holds on a text that the tables reject: with an error cursor
+  moved by one where the text contains `BY`, 1,283 bytes went to `BY`
+  in 44 tests.
+- The derivation comes from our tables, which are PostgreSQL's (D23),
+  and runs on `pg_lexer`'s tokens, which equal PostgreSQL's (D32). A
+  node is one reduction, so its children are what the rule popped. A
+  run of two children, `',' target_el`, drops one element of a list
+  with its comma.
+- Costed by tokens, as D41 costs them, the cheapest yield of `a_expr`
+  is `$1` and that of `AexprConst` is `1.5`, where `x` and `1` are
+  shorter. With those yields, a reduction stopped at `SELECT ''` where
+  `SELECT 1` keeps the difference too.
+- A test reads only the outcome, so a pass that cuts wrongly costs time
+  and never gives a wrong result. Every candidate goes through the same
+  comparison as `check`'s.
+
+**Consequences.**
+
+- A difference that the `diff` target, `check`, or later item 6's
+  generator or item 31's mutator finds goes through `reduce` before it
+  becomes a golden case. Item 33 stays open until `reduce` has reduced a
+  real finding: none has been found yet.
+- The fuzz targets build with debug assertions and overflow checks, so
+  a panic that one of them found shows only in a build that has them.
+  For such a panic, run `reduce` from a debug build.
+- `reduce` cannot reduce a text on which the oracle's process dies,
+  such as the `exprLocation` statement among the known differences:
+  every candidate needs the oracle's answer.

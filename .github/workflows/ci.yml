@@ -253,30 +253,38 @@ jobs:
       # categories (decision D46); then, for each state, its path and each
       # token that the tables reject after it, one per sequence of
       # reductions and state that rejects, 5,682 statements (5,739 in 19;
-      # decision D87). About 30 s in all. The `cargo test` step above has
-      # already checked the rules, mutations and errors sets in a debug
-      # build (tests/sentences.rs); these steps print their tables.
+      # decision D87); then a statement for each item, goto edge and pair
+      # of a rule and the rule that built a nonterminal of it that
+      # Parser::parse can reach and no statement before it did, 27,691
+      # (27,783 in 19; decision D90). About 35 s in all. The `cargo test`
+      # step above has already checked the rules, mutations and errors
+      # sets in a debug build (tests/sentences.rs); these steps print
+      # their tables.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set actions --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set depth --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set mutations --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set errors --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set contexts --check
       # Milestones M3's and M4's gate: Parser::parse against raw_parser at
       # L0-L3 and in the notices, class by class, on the golden inputs,
       # inputs/recognizer.txt and inputs/modes.txt, every keyword in every
       # position of its category, the stack limits, the regression corpus
-      # (held to its baseline, decision D37) and the five sets of
-      # sentences: 535,445 statements for PostgreSQL 18 and 547,650 for 19,
-      # in about 20-30 s (decisions D47-D49). A difference at any level
+      # (held to its baseline, decision D37) and the six sets of
+      # sentences: 563,141 statements for PostgreSQL 18 and 575,438 for 19,
+      # in about 30 s (decisions D47-D49). A difference at any level
       # fails, L1 included (decision D62); the major's
       # known-differences/<major>.tsv explains what it lists (decision
       # D69), and an entry that explains nothing fails.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
       # The rules of gram.y that Parser::parse reduces, the error sites of
-      # the parser's C that it hits with PostgreSQL's message and site, and
-      # the keywords it sees in each position of their category, against
-      # the major's record, crates/pg-difftest/baselines/<major>-coverage.txt
-      # (decisions D50, D65, D66 and D69). The coverage feature rebuilds pg-parser with its counters and
+      # the parser's C that it hits with PostgreSQL's message and site, the
+      # keywords it sees in each position of their category, and the
+      # items, goto edges and triples it reaches, against the major's
+      # record, crates/pg-difftest/baselines/<major>-coverage.txt
+      # (decisions D50, D65, D66, D69 and D90). An input that reaches a
+      # context that the analysis of the tables calls unreachable fails.
+      # The coverage feature rebuilds pg-parser with its counters and
       # links the oracle, which parses each input whose parse raises an
       # error or a notice.
       - run: cargo run --release -p pg-difftest ${{ matrix.coverage }} -- coverage
@@ -285,7 +293,7 @@ jobs:
       # and every input of `check`'s sets in the default parse mode, and 15
       # multibyte ones, goes to it as a Parse message, which never
       # executes. The oracle's errors, cursors, details, hints and notices
-      # must be the server's. 531,423 inputs for PostgreSQL 18 and 543,583
+      # must be the server's. 558,560 inputs for PostgreSQL 18 and 570,807
       # for 19, in about a minute on 4 CPUs. The
       # `cargo test` step above has already run it on the golden, depth and
       # multibyte inputs (tests/server_check.rs).
@@ -338,7 +346,7 @@ jobs:
       # starts a service for each: the job took half an hour. Written as a
       # file instead, a core dump is skipped under `ulimit -c 0`.
       - run: cat /proc/sys/kernel/core_pattern && sudo sysctl -w kernel.core_pattern=core
-      # About 30 s, then about four minutes in the debug build, which
+      # About 30 s, then about five minutes in the debug build, which
       # parses the deep inputs again and again, ten times slower.
       - run: |
           ulimit -c 0
