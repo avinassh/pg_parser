@@ -124,6 +124,9 @@ jobs:
       - run: cargo test -p pg-grammar-tables --no-default-features --features pg19
       - run: cargo test -p pg-parser --test driver_vs_yacc
       - run: cargo test -p pg-parser --no-default-features --features pg19 --test driver_vs_yacc
+      # the automaton's reader against Bison's reports, and pg18's gram.y
+      # against itself (decision D94)
+      - run: cargo test -p xtask automaton
 
   panics:
     # Every call in the four parser crates' compiled code that can panic must
