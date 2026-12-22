@@ -253,10 +253,13 @@ jobs:
       # and state that rejects, 5,682 statements (5,739 in 19; decision D87);
       # then a statement for each item, goto edge and pair of a rule and the
       # rule that built a nonterminal of it that Parser::parse can reach and
-      # no statement before it did, 27,691 (27,783 in 19; decision D90). About
-      # 36 s in all. The `cargo test` step above has already checked the
-      # rules, mutations, splices and errors sets in a debug build
-      # (tests/sentences.rs); these steps print their tables.
+      # no statement before it did, 27,691 (27,783 in 19; decision D90);
+      # then the statements that 2,048 seeded walks of the tables write, a
+      # token at a time among those the tables shift next, 2,047 (2,045 in
+      # 19; decision D93). About 37 s in all. The `cargo test` step above has
+      # already checked the rules, mutations, splices and errors sets and
+      # 256 walks in a debug build (tests/sentences.rs); these steps print
+      # their tables.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set actions --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set depth --check
@@ -264,12 +267,13 @@ jobs:
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set splices --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set errors --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set contexts --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set walks --check
       # Milestones M3's and M4's gate: Parser::parse against raw_parser at
       # L0-L3 and in the notices, class by class, on the golden inputs,
       # inputs/recognizer.txt and inputs/modes.txt, every keyword in every
       # position of its category, the stack limits, the regression corpus
-      # (held to its baseline, decision D37) and the seven sets of
-      # sentences: 567,786 statements for PostgreSQL 18 and 580,149 for 19,
+      # (held to its baseline, decision D37) and the eight sets of
+      # sentences: 569,833 statements for PostgreSQL 18 and 582,194 for 19,
       # in about 30 s (decisions D47-D49). A difference at any level
       # fails, L1 included (decision D62); the major's
       # known-differences/<major>.tsv explains what it lists (decision
@@ -291,7 +295,7 @@ jobs:
       # and every input of `check`'s sets in the default parse mode, and 15
       # multibyte ones, goes to it as a Parse message, which never
       # executes. The oracle's errors, cursors, details, hints and notices
-      # must be the server's. 563,205 inputs for PostgreSQL 18 and 575,518
+      # must be the server's. 565,252 inputs for PostgreSQL 18 and 577,563
       # for 19, in about a minute on 4 CPUs. The
       # `cargo test` step above has already run it on the golden, depth and
       # multibyte inputs (tests/server_check.rs).
@@ -360,7 +364,9 @@ jobs:
     # corpus. The lexer and the parser give tokens, a tree or one error on
     # any input, never a panic, with spans in bounds and in order
     # (fuzz/fuzz_targets/lex.rs, parse.rs); and the parser agrees with
-    # PostgreSQL at L0-L3 and in the notices (diff.rs, decision D60).
+    # PostgreSQL at L0-L3 and in the notices, on fuzzed text (diff.rs,
+    # decision D60) and on statements that walks of gram.y's tables write
+    # (walk.rs, decision D93).
     # That finds regressions, not deep bugs; long runs are done by hand
     # (AGENT.md, "Environment"). It fuzzes PostgreSQL 18, the default
     # major, only (decision D75).
@@ -389,5 +395,13 @@ jobs:
           key: pg-oracle-pg18-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
       - run: cargo build --release -p pg-difftest --features oracle
       - run: cargo +nightly fuzz run diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
+        env:
+          PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
+      # The same comparison on statements that the tables accept: the
+      # input's bytes choose a walk of gram.y's tables, a token at a time
+      # among those they shift next, and a spelling for each
+      # (fuzz/fuzz_targets/walk.rs). The bytes are choices, not text, so
+      # it takes no dictionary.
+      - run: cargo +nightly fuzz run walk -- -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
