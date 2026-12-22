@@ -71,7 +71,7 @@ part, to agent sessions, with a prompt for each session.
 | 28 | Guards against a run that checks nothing | S | open |
 | 29 | Coverage of rules in context | M | done |
 | 30 | Comments and multibyte text | S | open |
-| 31 | Fragments of statements spliced together | M | open |
+| 31 | Fragments of statements spliced together | M | done |
 | 32 | A safety check of the tables | S/M | done |
 | 33 | A reducer for findings | S/M | open; the reducer is built (D91) and waits for a finding |
 | 34 | The automaton's changes at a pin bump | S/M | open |
@@ -389,6 +389,22 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Done when:** an hour of the mutator finds no difference, or each
   difference that it finds is fixed, and the set passes `check` for both
   majors.
+- **Done:** decision D92. `pg_difftest::splice::Fragments` holds the
+  text that each node of a statement's derivation covers, by
+  nonterminal: 570,373 fragments of up to 256 bytes from the 51,558
+  corpus statements that the tables accept in 18. `sentences --set
+  splices` puts a fragment in place of a node of another statement, from
+  a seed, and keeps a splice only if it lexes to the tokens of both: an
+  optional clause filled, a clause taken out or a phrase replaced, 4,645
+  statements for PostgreSQL 18 and 4,711 for 19. The oracle's automaton
+  accepts all of them, and its actions reject 46 and 52. `check
+  --sentences splices` finds no difference in either major, and the
+  default runs of `check`, `server-check` and `stack` take the set in;
+  CI runs `sentences --set splices --check`. The `diff` target's
+  mutator splices half of the time: in ten minutes from the same corpus
+  it reached 34,439 edges, and libFuzzer's own mutations 6,506.
+  An hour more, from the corpus that run left, took it to 37,687 edges
+  in 4.1 million inputs, with no difference from PostgreSQL.
 
 ### 33. A reducer for findings (S/M)
 
