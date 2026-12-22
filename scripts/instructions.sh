@@ -49,14 +49,17 @@ if [ -z "$statements" ]; then
   exit 1
 fi
 
-# The summary of a pass is its total instruction count.
-pass_total() {
-  local file="$work/cg.$1"
-  if [ ! -f "$file" ]; then
-    echo "instructions: callgrind wrote no pass $1" >&2
+# Both passes must exist: a missing one must fail here, not divide by nothing.
+for pass in 3 4; do
+  if [ ! -f "$work/cg.$pass" ]; then
+    echo "instructions: callgrind wrote no pass $pass" >&2
     exit 1
   fi
-  awk '/^summary:/ { print $2; exit }' "$file"
+done
+
+# The summary of a pass is its total instruction count.
+pass_total() {
+  awk '/^summary:/ { print $2; exit }' "$work/cg.$1"
 }
 
 reused=$(awk -v t="$(pass_total 3)" -v n="$statements" 'BEGIN { printf "%.1f", t / n }')
