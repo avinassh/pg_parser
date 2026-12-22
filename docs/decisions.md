@@ -5008,3 +5008,171 @@ parser's remaining allocations come from, per text:
   tables.
 - A statement in the states file's set shows a change of the tables;
   the full sets still check everything else.
+
+## D95. Everything PostgreSQL's own tests parse: a copy of the oracle's tree that writes down each input of `raw_parser`, and a set of the distinct ones
+
+**Decision.**
+
+- `crates/pg-oracle/scripts/collect.patch` adds one call to the top of
+  `raw_parser` (parser.c), before the scanner starts:
+  `collect_input(str, mode)`. When the environment variable
+  `TURSO_PG_PARSER_COLLECT` names a directory, it writes the input to a
+  file of the process's own there, `<pid>.raw`, or `<pid>-<n>.raw` when
+  an earlier process had the same pid, after a header line of
+  tab-separated fields:
+
+  ```text
+  T1  mode  standard_conforming_strings  backslash_quote  escape_string_warning
+      encoding  backend type  application_name  length
+  the input's bytes, then a newline
+  ```
+
+  The mode is the `RawParseMode` (0 to 5), the three settings are the
+  scanner's, the encoding is the database's (`GetDatabaseEncodingName`),
+  and the backend type (`GetBackendTypeDesc`) and `application_name` say
+  where the input came from: pg_regress names each test
+  (`pg_regress/plpgsql`), the TAP tests their script (`002_pg_dump.pl`),
+  and initdb's standalone backend has no name. PostgreSQL 19 has neither
+  `standard_conforming_strings` nor `escape_string_warning`, so the patch
+  writes 1, on, for both. A process opens its file at its first input,
+  with `O_EXCL`, trying the next name while one exists; a child that
+  `fork` gave its parent's descriptor opens its own; a failed write
+  closes the file; and `errno` is kept. Nothing else changes, so every
+  test runs as on vanilla PostgreSQL. The patch applies to both pins as
+  it is.
+- `crates/pg-oracle/scripts/collect-pg.sh <tag> <commit>` makes a second
+  tree beside the oracle's, `<tag>-<commit>-collect`, from the same
+  commit (`git archive` of build-pg.sh's clone), applies the patch,
+  configures it as build-pg.sh configures the oracle's, plus
+  `TURSO_PG_PARSER_COLLECT_CONFIGURE` (CI gives `--with-perl
+  --with-python --enable-tap-tests`), and installs it. Then, in the
+  C.UTF-8 locale and with `TURSO_PG_PARSER_COLLECT` set, it runs:
+  1. `make -k check-world ENCODING=UTF8`: the regression, isolation,
+     PL/pgSQL, PL/Perl, PL/Python, contrib, src/test/modules and ecpg
+     suites, and the TAP tests, each on its own temporary servers;
+  2. on a server of the installation: the regression tests again (`make
+     installcheck`); pg_dump of the database `regression` that they
+     leave, restored with psql into a new database; and `pg_dumpall
+     --globals-only`, restored over itself.
+
+  It writes `collected/info`, with the pin, the flags, each step's exit
+  status and the suites, tests and failures that pg_regress and prove
+  report, and then `.done`, with the checksums of the script and the
+  patch and the flags: a collection without that stamp is made again
+  from scratch. A step that fails is reported, not fatal; it only
+  changes which inputs arrive.
+- `pg_difftest::collected::read` reads a collection of the build's pin
+  (its `info` must name it), and keeps each distinct input once: its
+  text, parse mode and settings, with the least of the labels of the
+  processes that parsed it (`pg_regress/plpgsql (client backend)`) and
+  how many times they did. It leaves out, and counts, the records of
+  databases whose encoding is not UTF8, text that is not UTF-8 and a
+  last record cut short. A record cut short anywhere else, and a
+  PostgreSQL 19 record with either setting off, are errors.
+- `check --collected DIR` adds the set `collected`: each input in its
+  parse mode and under its settings, compared at L0-L3 and in the
+  notices as every set is, and labelled with where it was first seen and
+  how many times the tests parsed it (`... (x12)`). `server-check
+  --collected DIR` sends those in the default parse mode, under their
+  settings. Neither command reads the set unless asked: a collection is
+  minutes of PostgreSQL's tests, and lives outside the repository.
+- CI's `collected` job, a row per major, restores the oracle's tree from
+  the oracle job's cache without saving it, caches the collection alone
+  (not the tree) by the pins, build-pg.sh, collect-pg.sh and the patch,
+  prints `info`, and runs both commands.
+
+**Why.**
+
+- Much of what PostgreSQL's tests parse is written in no file that the
+  regression corpus (D36) reads: the suites of contrib, the procedural
+  languages, src/test/modules, isolation and ecpg, and the TAP tests;
+  SQL that the tests build as they run (PL/pgSQL's `EXECUTE`,
+  `format()`, the bodies of SQL functions); psql's `\d` queries;
+  pg_dump's own queries and the dump that it writes; initdb's setup; and
+  every input of the five parse modes besides the default, PL/pgSQL's
+  expressions and assignments and the type names that `regtype` and
+  PL/pgSQL's declarations parse. A hook in `raw_parser` sees each input
+  as the parser does, with its mode and the settings in force;
+  `log_statement` logs only what clients send, and only in the default
+  mode.
+- With CI's flags, on 4 CPUs, every suite passed, and neither command
+  found a difference:
+
+  ```text
+                          PostgreSQL 18        PostgreSQL 19
+  pg_regress suites       88 (728 tests)       96 (766 tests)
+  TAP suites              55 (259 scripts)     63 (288 scripts)
+  installcheck            235 tests            243 tests
+  time, once the oracle's
+    tree is built         340 s                380 s
+  records                 460,351              563,278
+  processes that parsed   11,605               13,329
+  distinct inputs         102,835              113,265
+    in the default mode   101,214              111,606
+    type names            273                  276
+    PL/pgSQL expressions  857                  882
+    PL/pgSQL assignments  491                  501
+    not in the corpus     63,989               71,966
+  check                   4.4 s                4.2 s
+  server-check            12.0 s               11.8 s
+  ```
+
+  "Not in the corpus" counts the inputs in the default mode that are no
+  statement of the regression corpus, and every input in another mode.
+  By the least label, PostgreSQL 18's come from pg_regress's suites
+  (72,610, 33,884 of them not in the corpus), the TAP scripts (21,418),
+  psql restoring the dump (4,136), the isolation tests (1,729),
+  pg_dump's own queries (816), initdb (734), ecpg's programs (440), and
+  logical replication's workers, background workers and postgres_fdw's
+  connections (952). The directory takes 1.1 GB of disk, of which the
+  records are 85 MB (103 MB for 19). With `--with-python` alone,
+  without the TAP tests and PL/Perl, PostgreSQL 18 gives 73,275 distinct
+  inputs in 178 s.
+
+- `ENCODING=UTF8` makes UTF8 the test databases of the suites that ask
+  for no locale (`test_extensions`). pg_regress gives `--no-locale` to
+  initdb and the encoding only to `CREATE DATABASE`, so initdb's own
+  setup in those clusters stays SQL_ASCII, as do the clusters that TAP
+  tests make with `--no-locale` or `--encoding` (pgbench's, pg_upgrade's,
+  the connection strings'). The oracle reads UTF8 only, and the scanner
+  reads text otherwise in another encoding (Unicode escapes above U+007F,
+  the length of a multibyte character), so those records are left out
+  rather than compared in an encoding that PostgreSQL did not parse them
+  in. For PostgreSQL 18 they are 14,170 records and 2,449 distinct
+  inputs, of which a UTF8 database parsed all but 612 (0.6% of the
+  set); for 19, 12,746 records, 2,266 inputs and 610.
+- A file for each process, never one that an earlier process with the
+  same pid wrote: pids come round again within a run (`pid_max` was
+  32,768 on the machine that collected), and in the runs above 977
+  processes that parsed (1,235 for 19) had the pid of an earlier one
+  that had. In a shared file, a process would write its records after
+  one that the earlier process left cut short, if it died while it
+  wrote, where no reader could tell where the next record starts. At
+  the end of its own file, the reader leaves such a record out, and
+  the files count the processes.
+- The tree is a copy, so that the oracle's stays vanilla: it is what
+  pg-oracle links, what `server-check` installs and what CI caches as
+  the oracle (rules 1 and 3 of AGENT.md). The copy's patch only writes;
+  every expected result still comes from the vanilla oracle and server.
+- The least label, not the first: suites run in parallel, so which
+  process parses an input first changes from run to run, and the least
+  label does not. The inputs are ordered by mode, text and settings for
+  the same reason.
+
+**Consequences.**
+
+- The set is not reproducible to the input: tests interpolate OIDs,
+  LSNs, process ids and times into the SQL that they build, so two runs
+  of the same pin differ by about a hundred inputs (three of PostgreSQL
+  18 gave 102,797, 102,891 and 102,835). The counts here are a
+  snapshot, and nothing of the set is checked in.
+- The set changes with PostgreSQL's tests at every pin bump, and the
+  cache key with the pins: CI collects again after each bump.
+- A difference in a collected input is a finding like any other:
+  `pg-difftest reduce` makes it small, and it becomes a golden case
+  whose expected result comes from the oracle.
+- The test suites of client drivers and ORMs, which TODO.md item 2
+  leaves for later, would run against this installation with
+  `TURSO_PG_PARSER_COLLECT` set (item 4 lists the ORMs' queries too).
+- As root, the script runs as another user, with a cache of that
+  user's, where build-pg.sh builds the oracle's tree as well.
