@@ -193,6 +193,12 @@ pub mod registry {
         /// Line of the action in the pinned gram.y.
         pub gram_line: u32,
         pub source: ActionSource,
+        /// The action raises an error on every path: its C reaches
+        /// `ereport(ERROR)` or `parser_yyerror` whatever its input, as the
+        /// translator reads it, so no parse goes on after a reduction by
+        /// the rule (`CREATE ASSERTION`, `MATCH PARTIAL`). `false` for a
+        /// hand port and for a rule without an action.
+        pub raises: bool,
     }
 
     /// Every rule with an action, in rule order.
@@ -215,6 +221,7 @@ pub mod registry {
                 c_hash: "",
                 gram_line: Active::rule_line(rule),
                 source: ActionSource::Default,
+                raises: false,
             },
         }
     }
