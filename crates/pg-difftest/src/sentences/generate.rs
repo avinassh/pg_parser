@@ -61,13 +61,49 @@
 //! Plans that fail are written another way as above, then with one symbol
 //! written to start with another token, then, for an item, with the
 //! lookahead chosen on which the state that completes the rule reduces it.
+//!
+//! The tables accept sentences that `Parser::parse` stops short of: an
+//! action raises an error, and the parse ends there. In the tables,
+//! `row ( ) overlaps row ( )` goes through the contexts of `a_expr: row
+//! OVERLAPS row`, but its action takes rows of two. `pg_parser::coverage`
+//! counts a reduction before its action runs, and `Parser::parse`, with a
+//! reducer that counts reductions, says how many it made, the one that
+//! raised included. Only their contexts count. When the target is not
+//! among them, the sentence stays in the set, and a repaired one joins
+//! it: the derivation of the sentence, with one node written by another
+//! rule of its symbol, then parsed again:
+//!
+//! ```text
+//! nodes    those over the token the error points at, those that end right
+//!          before it (an error raised with it as the lookahead) or are
+//!          empty there, and those inside the deepest node over it; the
+//!          deepest first, eight of them
+//! rules    every other rule of the symbol, the cheapest first, but one
+//!          whose action always raises
+//! then     the tables must still go through the target; if Parser::parse
+//!          now reaches it, done; if its error moved right, go on from
+//!          there; if it stayed, write inside what was written, at most
+//!          twice more in a row
+//! ```
+//!
+//! The search goes best first, by the rewrites in a row that left the
+//! error in place, then by cost, and stops after 2,000 parses for a
+//! target. `row ( ) overlaps row ( )` becomes `( $1 , $1 ) overlaps ( $1 ,
+//! $1 )`; a `JSON_TABLE` path `$1` becomes `1.5`, then `'s'` inside it,
+//! since a path must be a string constant; a partitioning strategy `x`
+//! becomes an unreserved keyword, then `range`.
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashSet};
 
-use pg_grammar_tables::{RuleId, StateId, SymbolKind};
-use pg_lexer::KeywordId;
-use pg_parser::driver::YYMAXDEPTH;
+use pg_ast::Ast;
+use pg_grammar_tables::{Active, RuleId, StateId, SymbolKind};
+use pg_lexer::{Filter, KeywordId, LexConfig, Lexer, PgResult, Sink, Token};
+use pg_parser::actions::ActionReducer;
+use pg_parser::context::Cx;
+use pg_parser::driver::{self, Reducer, Stacks, YYMAXDEPTH};
+use pg_parser::slot::Slot;
 
 use super::automaton::{Act, Automaton};
 use super::derive::{
@@ -184,6 +220,11 @@ pub enum Miss {
     /// Only a sentence the automaton rejects reduces the rule or makes the
     /// decision; that sentence is in the set.
     OnlyRejected,
+    /// The automaton accepts a sentence that does it, but an action of
+    /// PostgreSQL's raises an error before `Parser::parse` gets there, and
+    /// no repair does (`Generator::repair`); the sentence is in the set.
+    /// Only [`Set::Contexts`] asks `Parser::parse`.
+    Raises,
     /// No text gives the state this lookahead: the state is entered by a
     /// token the filter chose by looking at the next one, and the
     /// lookahead contradicts that choice (after `NOT_LA`, only `BETWEEN`,
@@ -201,6 +242,13 @@ pub struct Generated {
     pub filtered: usize,
     /// Targets that needed a node written another way.
     pub perturbed: usize,
+    /// Sentences of [`Set::Contexts`] that the automaton accepts and on
+    /// which an action of PostgreSQL's raises an error before
+    /// `Parser::parse` reaches the target.
+    pub raised: usize,
+    /// Of those, the ones beside which a repaired sentence went in, on
+    /// which it reaches the target.
+    pub repaired: usize,
     /// What [`Set::Errors`] tried and kept.
     pub errors: ErrorCounts,
 }
@@ -245,6 +293,17 @@ const WITNESSES: usize = 8;
 /// How many lookaheads `Generator::item_plans` tries, the cheapest first.
 const LOOKAHEADS: usize = 16;
 
+/// How many sentences `Generator::repair` may give `Parser::parse` for one
+/// target.
+const REPAIR_PARSES: usize = 2_000;
+
+/// How many of the nodes over an error `Generator::repair` writes another
+/// way, the deepest first.
+const REPAIR_NODES: usize = 8;
+
+/// How many rewrites in a row may leave the error where it was.
+const REPAIR_STALLS: u8 = 2;
+
 /// One nonterminal of a written-out plan: the rule that wrote it, and the
 /// tokens it wrote (`tokens[start..end]`).
 struct Node {
@@ -272,6 +331,43 @@ struct Rewrite {
     node: usize,
     /// The terminal the node must start with, or the rule to write it by.
     with: u16,
+}
+
+/// How far `Parser::parse` gets with a sentence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Parsed {
+    /// The reductions it makes: all of the tables' if it accepts, else
+    /// those before its error, the one whose action raises it included.
+    reductions: usize,
+    /// The token its error points at, if it raises one with a position.
+    at: Option<usize>,
+}
+
+/// The driver's reducer for `Parser::parse`, counting the reductions:
+/// `pg_parser::coverage` counts the contexts of each before its action
+/// runs.
+struct Counting<'a> {
+    actions: ActionReducer<'a>,
+    reductions: usize,
+}
+
+impl Reducer for Counting<'_> {
+    fn sink(&mut self) -> Sink<'_> {
+        self.actions.sink()
+    }
+
+    fn fetched(&mut self, token: &Token) {
+        self.actions.fetched(token);
+    }
+
+    fn shift(&mut self, token: &Token) -> Slot {
+        self.actions.shift(token)
+    }
+
+    fn reduce(&mut self, rule: u16, values: &[Slot], locs: &[i32], loc: i32) -> PgResult<Slot> {
+        self.reductions += 1;
+        self.actions.reduce(rule, values, locs, loc)
+    }
 }
 
 /// What a check said about a token string.
@@ -1375,7 +1471,11 @@ impl<'a> Generator<'a> {
 
     /// [`Set::Contexts`]: a sentence for each context that `reach` calls
     /// reachable and no sentence before it reaches, in target order:
-    /// triples, then items, then gotos.
+    /// triples, then items, then gotos. A sentence reaches the contexts of
+    /// the reductions that `Parser::parse` makes, as `pg_parser::coverage`
+    /// counts them: up to the first whose action raises an error, which
+    /// ends the parse, that one included. A sentence that stops short of
+    /// its target stays, for the error, and a repaired one joins it.
     fn context_sentences(&self, reach: &Reach, out: &mut Generated) {
         let mut covered: HashSet<Context> = HashSet::new();
         let targets = reach.targets();
@@ -1387,12 +1487,31 @@ impl<'a> Generator<'a> {
                 continue;
             }
             let outcome = self.for_context(target, reach.how(&target), out);
-            let (sentence, miss) = match outcome {
+            let (sentence, mut miss) = match outcome {
                 Ok(s) => (Some(s), None),
                 Err((miss, rejected)) => (rejected, Some(miss)),
             };
             if let Some(s) = sentence {
-                covered.extend(self.reached(&s.tokens));
+                // What `Parser::parse` reaches counts, as `coverage` counts
+                // it: an action may raise an error first.
+                let parsed = self.parsed(&s.tokens);
+                let reached = self.reached(&s.tokens, parsed);
+                let raised = s.accept && !reached.contains(&target);
+                covered.extend(reached);
+                if raised {
+                    out.raised += 1;
+                    let repaired = self.repair(target, &s.tokens, parsed).and_then(|tokens| {
+                        self.sentence(Target::Context(target), tokens, true, None)
+                    });
+                    match repaired {
+                        Some(r) => {
+                            out.repaired += 1;
+                            covered.extend(self.reached(&r.tokens, self.parsed(&r.tokens)));
+                            out.sentences.push(r);
+                        }
+                        None => miss = Some(Miss::Raises),
+                    }
+                }
                 out.sentences.push(s);
             }
             if let Some(miss) = miss {
@@ -1401,12 +1520,236 @@ impl<'a> Generator<'a> {
         }
     }
 
-    /// The contexts that the tables reach in `tokens`, as the replay
-    /// records them: none after a rule whose action always raises.
-    fn reached(&self, tokens: &[SymbolKind]) -> Vec<Context> {
+    /// The contexts that `Parser::parse` reaches in `tokens`: those of the
+    /// reductions it makes ([`Parsed`]), as the tables' replay records
+    /// them.
+    fn reached(&self, tokens: &[SymbolKind], parsed: Parsed) -> Vec<Context> {
         let mut m = Machine::tracing(self.a);
         m.run(tokens);
-        m.contexts.unwrap_or_default()
+        m.contexts_of(parsed.reductions).to_vec()
+    }
+
+    /// How far `Parser::parse` gets with `tokens`, written as the renderer
+    /// writes them: `run` in pg-parser's lib.rs, with a reducer that
+    /// counts.
+    fn parsed(&self, tokens: &[SymbolKind]) -> Parsed {
+        let Some(sql) = self.r.render(tokens, None) else {
+            return Parsed {
+                reductions: 0,
+                at: None,
+            };
+        };
+        let (mode, body) = self.r.mode(tokens);
+        let mut cx = Cx::new(Ast::new(""));
+        cx.reset(&sql);
+        let lexer = Lexer::new(&sql, LexConfig::default());
+        let mut filter = match mode.parse_mode().mode_token() {
+            Some(code) => Filter::with_mode_token(lexer, code),
+            None => Filter::new(lexer),
+        };
+        let mut counting = Counting {
+            actions: ActionReducer { cx: &mut cx },
+            reductions: 0,
+        };
+        let result =
+            driver::parse::<Active, _, _>(&mut Stacks::default(), &mut filter, &mut counting);
+        let reductions = counting.reductions;
+        let Err(error) = result else {
+            return Parsed {
+                reductions,
+                at: None,
+            };
+        };
+        // The error's position is a byte of the text, in which the
+        // renderer writes the tokens one space apart.
+        let offset = tokens.len() - body.len();
+        let at = error.position.and_then(|position| {
+            let position = usize::try_from(position).ok()?;
+            let mut start = 0;
+            let mut at = None;
+            for (i, &t) in body.iter().enumerate() {
+                if start > position {
+                    break;
+                }
+                at = Some(offset + i);
+                start += self.r.text(t)?.len() + 1;
+            }
+            at
+        });
+        Parsed { reductions, at }
+    }
+
+    /// How the tables parse `tokens`, as a derivation, its nodes in
+    /// preorder; `None` if they reject them.
+    fn derivation(&self, tokens: &[SymbolKind]) -> Option<Expansion> {
+        /// An entry of the replay's stack: a token, by its index, or a
+        /// node built so far.
+        enum Entry {
+            Token(usize),
+            Node(usize),
+        }
+        // The nodes in the order they are reduced, each with its children.
+        let mut built: Vec<(Node, Vec<usize>)> = Vec::new();
+        let mut stack: Vec<Entry> = Vec::new();
+        let mut m = Machine::new(self.a);
+        for (i, t) in tokens.iter().copied().chain([0]).enumerate() {
+            let done = m.reductions.len();
+            let step = m.feed(t);
+            for &rule in m.reductions.get(done..).unwrap_or_default() {
+                let below = stack.len().checked_sub(self.a.rhs(rule).len())?;
+                let children = stack.split_off(below);
+                let span = |e: &Entry| match *e {
+                    Entry::Token(k) => (k, k + 1),
+                    Entry::Node(n) => (built[n].0.start, built[n].0.end),
+                };
+                // An empty rule's node starts and ends at the lookahead.
+                let start = children.first().map_or(i, |e| span(e).0);
+                let end = children.last().map_or(i, |e| span(e).1);
+                let kids = children
+                    .iter()
+                    .filter_map(|e| match *e {
+                        Entry::Node(n) => Some(n),
+                        Entry::Token(_) => None,
+                    })
+                    .collect();
+                let node = Node {
+                    symbol: self.a.lhs(rule),
+                    rule,
+                    start,
+                    end,
+                    depth: 0,
+                };
+                built.push((node, kids));
+                stack.push(Entry::Node(built.len() - 1));
+            }
+            match step {
+                Step::Shifted => stack.push(Entry::Token(i)),
+                Step::Accepted => break,
+                Step::Rejected => return None,
+            }
+        }
+        let mut nodes = Vec::with_capacity(built.len());
+        let mut work: Vec<(usize, u32)> = stack
+            .iter()
+            .rev()
+            .filter_map(|e| match *e {
+                Entry::Node(n) => Some((n, 0)),
+                Entry::Token(_) => None,
+            })
+            .collect();
+        while let Some((n, depth)) = work.pop() {
+            let (node, kids) = &built[n];
+            nodes.push(Node {
+                symbol: node.symbol,
+                rule: node.rule,
+                start: node.start,
+                end: node.end,
+                depth,
+            });
+            work.extend(kids.iter().rev().map(|&k| (k, depth + 1)));
+        }
+        Some(Expansion {
+            tokens: tokens.to_vec(),
+            nodes,
+        })
+    }
+
+    /// The ways to write a node of `e` otherwise, to get past an error at
+    /// token `at`, the deepest node first ([`REPAIR_NODES`] of them): the
+    /// nodes over the token, those that end right before it (an error at
+    /// the lookahead, as `parser_yyerror` raises it) or are empty there,
+    /// and those inside the deepest node over it; with `focus`, only those
+    /// inside that span of tokens. Each by every other rule of its symbol,
+    /// the cheapest first, but one whose action always raises.
+    fn repairs(
+        &self,
+        e: &Expansion,
+        at: usize,
+        focus: Option<(usize, usize)>,
+    ) -> Vec<(usize, RuleId)> {
+        // The deepest node over the token, and the end of its subtree in
+        // the preorder.
+        let deepest = (0..e.nodes.len())
+            .filter(|&n| e.nodes[n].start <= at && at < e.nodes[n].end)
+            .max_by_key(|&n| e.nodes[n].depth);
+        let subtree = deepest.map(|d| {
+            let below = |k: &usize| e.nodes[*k].depth <= e.nodes[d].depth;
+            d + 1..(d + 1..e.nodes.len()).find(below).unwrap_or(e.nodes.len())
+        });
+        let inside = |n: usize| subtree.as_ref().is_some_and(|r| r.contains(&n));
+        let mut over: Vec<usize> = (0..e.nodes.len())
+            .filter(|&n| {
+                let node = &e.nodes[n];
+                let near = (node.start <= at && at <= node.end) || inside(n);
+                near && focus.is_none_or(|(start, end)| start <= node.start && node.end <= end)
+            })
+            .collect();
+        over.sort_by_key(|&n| Reverse(e.nodes[n].depth));
+        over.truncate(REPAIR_NODES);
+        let mut out = Vec::new();
+        for n in over {
+            let node = &e.nodes[n];
+            let mut rules: Vec<RuleId> = self
+                .a
+                .rules_of(node.symbol)
+                .iter()
+                .copied()
+                .filter(|&r| r != node.rule && !self.a.raises(r))
+                .collect();
+            rules.sort_by_key(|&r| (self.y.cost_of(self.a.rhs(r)), r));
+            out.extend(rules.into_iter().map(|r| (n, r)));
+        }
+        out
+    }
+
+    /// A sentence on which `Parser::parse` reaches `target`, from `tokens`,
+    /// on which the tables reach it but an action raises an error before
+    /// the parse does (`parsed`; module docs).
+    fn repair(
+        &self,
+        target: Context,
+        tokens: &[SymbolKind],
+        parsed: Parsed,
+    ) -> Option<Vec<SymbolKind>> {
+        let mut budget = REPAIR_PARSES;
+        let mut tried: HashSet<Vec<SymbolKind>> = HashSet::new();
+        // Sentences to go on from, the fewest rewrites that left the error
+        // in place first, then the cheapest: the tokens, the token the
+        // error points at, and the tokens that the last of those rewrites
+        // wrote, to write again inside.
+        let mut work = BinaryHeap::new();
+        let mut seq = 0usize;
+        work.push((Reverse((0u8, 0u32, seq)), tokens.to_vec(), parsed.at?, None));
+        while let Some((Reverse((stalls, _, _)), tokens, at, focus)) = work.pop() {
+            let Some(e) = self.derivation(&tokens) else {
+                continue;
+            };
+            for (n, rule) in self.repairs(&e, at, focus) {
+                let node = &e.nodes[n];
+                let mut next = tokens[..node.start].to_vec();
+                self.y.push_all(self.a.rhs(rule), &mut next);
+                let wrote = (node.start, next.len());
+                next.extend_from_slice(&tokens[node.end..]);
+                if !tried.insert(next.clone()) || self.check_context(target, &next) != Check::Good {
+                    continue;
+                }
+                budget = budget.checked_sub(1)?;
+                let parsed = self.parsed(&next);
+                if self.reached(&next, parsed).contains(&target) {
+                    return Some(next);
+                }
+                let stalls = match parsed.at {
+                    Some(to) if to > at => 0,
+                    Some(to) if to == at && stalls < REPAIR_STALLS => stalls + 1,
+                    _ => continue,
+                };
+                seq += 1;
+                let cost = self.y.cost_of(&next);
+                let focus = (stalls > 0).then_some(wrote);
+                work.push((Reverse((stalls, cost, seq)), next, parsed.at?, focus));
+            }
+        }
+        None
     }
 
     /// A sentence the tables accept whose reductions go through `target`,
