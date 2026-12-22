@@ -83,11 +83,17 @@ mod tests {
 
     #[test]
     fn slot_is_one_word() {
-        // The tag doubles it in debug builds only.
+        // The bits are a u64 on every target, so a release slot is 8 bytes
+        // whatever the word size. A debug build adds the tag, which takes one
+        // alignment unit of that u64: 8 bytes on 64-bit targets, 4 on i686,
+        // where a u64 is aligned to 4 (16 and 12 bytes in all).
         #[cfg(not(debug_assertions))]
-        assert_eq!(std::mem::size_of::<Slot>(), 8);
+        assert_eq!(std::mem::size_of::<Slot>(), std::mem::size_of::<u64>());
         #[cfg(debug_assertions)]
-        assert_eq!(std::mem::size_of::<Slot>(), 16);
+        assert_eq!(
+            std::mem::size_of::<Slot>(),
+            std::mem::size_of::<u64>() + std::mem::align_of::<u64>()
+        );
     }
 
     #[test]

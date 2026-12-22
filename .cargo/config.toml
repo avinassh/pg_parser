@@ -1,3 +1,9 @@
 [alias]
 # `cargo xtask <command>`: code generation and maintenance (xtask/src/main.rs).
 xtask = "run --quiet --package xtask --"
+
+# wasm32-wasip1 has no threads, so the tests that check the native stack
+# (decision D21) run on the test's own thread. This sets that thread's stack
+# to the 256 KiB they check, at link time.
+[target.wasm32-wasip1]
+rustflags = ["-C", "link-args=-zstack-size=262144"]
