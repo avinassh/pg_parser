@@ -942,13 +942,19 @@ fn require_oracle(command: &str) -> Result<(), String> {
     }
 }
 
-fn path_arg(args: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<PathBuf, String> {
+pub(crate) fn path_arg(
+    args: &mut std::slice::Iter<'_, String>,
+    flag: &str,
+) -> Result<PathBuf, String> {
     args.next()
         .map(PathBuf::from)
         .ok_or_else(|| format!("{flag} needs a file"))
 }
 
-fn number_arg(args: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<usize, String> {
+pub(crate) fn number_arg(
+    args: &mut std::slice::Iter<'_, String>,
+    flag: &str,
+) -> Result<usize, String> {
     args.next()
         .and_then(|n| n.parse().ok())
         .ok_or_else(|| format!("{flag} needs a number"))
