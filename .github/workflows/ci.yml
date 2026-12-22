@@ -304,6 +304,58 @@ jobs:
       # multibyte inputs (tests/server_check.rs).
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
 
+  collected:
+    # Every input that PostgreSQL's own tests give raw_parser, in each
+    # parse mode, one row per major (TODO.md item 2, decision D95).
+    # collect-pg.sh builds a copy of the oracle's tree whose raw_parser
+    # writes each input down, runs `make check-world` through it (the
+    # regression, isolation, PL/pgSQL, PL/Perl, PL/Python, contrib,
+    # src/test/modules, ecpg and TAP suites), then the regression tests, a
+    # pg_dump and its restore on a server of it. `check` then compares
+    # Parser::parse with the vanilla oracle on each distinct input, about
+    # 103,000 for PostgreSQL 18, and `server-check` the oracle with a
+    # vanilla server on those in the default parse mode. The collection is
+    # cached per major, pin, scripts and patch; a cold one takes about six
+    # minutes. The oracle's build comes from the oracle job's cache, which
+    # this job only reads.
+    name: collected (${{ matrix.major }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            oracle: "--features oracle"
+          - major: pg19
+            oracle: "--no-default-features --features pg19,oracle"
+    env:
+      TURSO_PG_PARSER_COLLECT_CONFIGURE: "--with-perl --with-python --enable-tap-tests"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bison flex libperl-dev python3-dev libipc-run-perl
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      # Only the collection and its stamp: the tree that made it is about
+      # 950 MB.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/turso-pg-parser/postgres/*-collect/collected
+            ~/.cache/turso-pg-parser/postgres/*-collect/.done
+          key: pg-collected-${{ matrix.major }}-${{ runner.os }}-perl-python-tap-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh', 'crates/pg-oracle/scripts/collect-pg.sh', 'crates/pg-oracle/scripts/collect.patch') }}
+      - name: collect-pg.sh
+        run: |
+          read -r _ tag commit < <(grep "^${{ matrix.major }}"$'\t' pins.tsv)
+          collected="$(bash crates/pg-oracle/scripts/collect-pg.sh "$tag" "$commit" | tail -n 1)"
+          cat "$collected/info"
+          echo "COLLECTED=$collected" >> "$GITHUB_ENV"
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED"
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check --collected "$COLLECTED"
+
   stack:
     # The most native stack that pg_parser::parse, a reused Parser and
     # pg_lexer::scan, with the reads of their output, use below their
