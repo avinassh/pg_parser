@@ -48,3 +48,35 @@ fn corpus_mutants_agree_with_the_oracle() {
         assert!(stdout.contains(&line), "{line:?} in\n{stdout}");
     }
 }
+
+/// `--set errors`: a path to each state, then a token the tables reject
+/// after the reductions it causes. The oracle rejects every one, and the
+/// command fails if a state that can reject is made to by none, or if
+/// the replay rejects where the analysis of lookaheads said it could not.
+#[test]
+fn rejected_sentences_agree_with_the_oracle() {
+    let out = Command::new(env!("CARGO_BIN_EXE_pg-difftest"))
+        .args(["sentences", "--set", "errors", "--check"])
+        .output()
+        .expect("run pg-difftest");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let count: usize = stdout
+        .strip_prefix("sentences (errors): ")
+        .and_then(|rest| rest.split(' ').next())
+        .and_then(|n| n.parse().ok())
+        .expect("the count of statements");
+    for line in [
+        format!("{count} statements, {count} the automaton rejects"),
+        "rejections the analysis did not foresee: 0".to_owned(),
+        format!("lexed as intended: {count} (dropped: 0; not comparable: 0)"),
+        format!("the oracle's automaton accepts 0 and rejects {count}"),
+        format!("on pg_lexer's tokens, our driver agrees with the oracle for {count} of {count}"),
+    ] {
+        assert!(stdout.contains(&line), "{line:?} in\n{stdout}");
+    }
+}

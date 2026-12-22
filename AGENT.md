@@ -444,7 +444,13 @@ regression corpus instead and swaps one keyword in each for another of the
 same or another category (unreserved, col_name, type_func_name, reserved),
 from a seeded generator: `--seed N` (default 0) and `--count N` (default
 four per keyword, 1,976, or 1,996 in 19, so that every keyword is put once
-where a keyword of each category stood; decision D46). The oracle lexes each
+where a keyword of each category stood; decision D46). `--set errors` gives
+statements that the tables reject: for each state, the cheapest path to it,
+then each token that the tables reject after the reductions that it causes,
+one statement for each sequence of reductions and state that rejects (5,682,
+5,739 in 19, in about a second; decision D87). It fails if a state that an
+analysis of the tables says can reject is made to by none, or if the tables
+reject where that analysis says they cannot. The oracle lexes each
 statement (it must give exactly the intended tokens), its recognizer and
 `raw_parser` judge it, and `pg_parser::driver` runs on the oracle's tokens
 and on `pg_lexer`'s: verdicts, errors and reductions must agree. Errors that
@@ -459,14 +465,18 @@ cargo run --release -p pg-difftest --features oracle -- sentences --check
 cargo run --release -p pg-difftest --features oracle -- sentences --set mutations --check
 ```
 
+```bash
+cargo run --release -p pg-difftest --features oracle -- sentences --set errors --check
+```
+
 Compare `Parser::parse` with the oracle's `raw_parser` at levels L0-L3
 and in the notices, statement by statement and class by class
 (decisions D47 and D48): the golden inputs, `inputs/recognizer.txt` and
 `inputs/modes.txt` (statements in the other parse modes), every keyword
 in every position of its category (decision D66), the stack limits of
 eleven kinds of nesting, the regression corpus (whose outcomes on the
-oracle must be the baseline's, D37) and the four sets of sentences
-(D41, D46), 529,763 statements (541,911 for PostgreSQL 19) in about
+oracle must be the baseline's, D37) and the five sets of sentences
+(D41, D46, D87), 535,445 statements (547,650 for PostgreSQL 19) in about
 20-30 s (release build, 4 CPUs). It fails on a difference at any level,
 L1 included (decision D62), or in the notices, that the major's
 `crates/pg-difftest/known-differences/<major>.tsv` does not explain, on
@@ -474,12 +484,13 @@ a panic in our parser, and on an entry of that file that explains
 nothing (decision D49); `--level` names the failing levels (`--level
 L0,L2,L3,notices` only counts differences at L1).
 `--golden`, `--inputs`, `--keywords`, `--depth`, `--corpus`,
-`--corpus-file FILE` and `--sentences rules|actions|depth|mutations|all`
-pick sets, psql scripts given as arguments are split and checked,
-`--class NAME` checks one class (`check --class X` passing is what
-"class X is at 100%" means), `--limit N` prints N differences (default
-20) and `--failures FILE` writes all of them as JSON lines. A difference
-prints the input as an `INPUT` line:
+`--corpus-file FILE` and
+`--sentences rules|actions|depth|mutations|errors|all` pick sets, psql
+scripts given as arguments are split and checked, `--class NAME` checks
+one class (`check --class X` passing is what "class X is at 100%"
+means), `--limit N` prints N differences (default 20) and `--failures
+FILE` writes all of them as JSON lines. A difference prints the input as
+an `INPUT` line:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- check
@@ -513,7 +524,7 @@ Where the oracle rejects, the server's error must be the same (SQLSTATE,
 message, detail, hint, cursor) and so must its notices, in order; where
 the oracle accepts, the server's raw parser must accept with the same
 notices. Without flags it sends `check`'s sets in the default parse mode
-and 15 multibyte inputs, 525,824 (537,927 for PostgreSQL 19) in about a
+and 15 multibyte inputs, 531,423 (543,583 for PostgreSQL 19) in about a
 minute (release build, 4 CPUs);
 it takes `check`'s set flags and scripts, `--multibyte`, `--count N` and
 `--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
@@ -734,8 +745,11 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   token streams, for statements derived from the automaton: every rule,
   every (state, lookahead) action and both sides of the stack limit for
   111 nesting cycles, 472,961 statements in three sets, with no
-  difference (decision D41); and for 1,976 corpus statements with one
-  keyword swapped across the keyword categories (decision D46).
+  difference (decision D41); for 1,976 corpus statements with one
+  keyword swapped across the keyword categories (decision D46); and for
+  5,682 statements that the tables reject, one for each sequence of
+  reductions and rejecting state after each state's path, so that every
+  state that can reject does so in one (decision D87).
 - **The M1 oracle is done** (`pg-oracle`, decision D27): vanilla
   PostgreSQL's `raw_parser`, both scanner entry points and gram.y's
   automaton without actions, with errors and notices from its own elog.c.
@@ -781,7 +795,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   rules sentences, the regression corpus and the `parse` run's corpus.
 - **M4 is done** (decisions D62-D67, D79-D81). `pg-difftest check` fails
   on a difference at L1 as at every other level, and finds none: of its
-  529,763 statements, both sides reject 23,524, and every error is
+  535,445 statements, both sides reject 29,206, and every error is
   equal, SQLSTATE, message, cursor, detail and hint. The SQLSTATEs are
   generated from errcodes.txt (`cargo xtask gen-errors`), and the one
   error text that is not UTF-8 at the pin is compared decoded, with
@@ -794,7 +808,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   pairs). Decision D67 lists the sites it does not hit and why no input
   can. A server built from the oracle's own tree (`pg-difftest
   server-check`, decisions D22 and D56) gives the oracle's error,
-  cursor, detail, hint and notices for each of 525,824 inputs
+  cursor, detail, hint and notices for each of 531,423 inputs
   (`check`'s sets in the default parse mode and 15 multibyte inputs),
   and its settings are the ones the oracle assumes. The one input it
   cannot compare is the 2,500,000-term `exprLocation` statement, on
@@ -857,7 +871,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   committed PostgreSQL 19 tree byte for byte. PostgreSQL 19
   (`REL_19_0`) builds behind `--no-default-features --features pg19`,
   and every check passes against its oracle with no difference: `check`
-  on 541,911 statements, `server-check` on 537,927, `lexcheck` on
+  on 547,650 statements, `server-check` on 543,583, `lexcheck` on
   4,107,846 inputs, the sentences of every rule and action, and
   `coverage` (3,475 of 3,476 rules, 131 of 146 sites, every keyword
   pair). PostgreSQL 19.0 still has 18.7's crash in `exprLocation` (open
@@ -874,8 +888,9 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 [TODO.md](TODO.md) lists verification work to build: 34 numbered items,
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
-ranked by value for cost, highest first. Item 32 is done. Item 22 waits
-for a deparser; the others need nothing that is unbuilt.
+ranked by value for cost, highest first. Item 32 is done, and so is the
+first half of item 23. Item 22 waits for a deparser; the others need
+nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own

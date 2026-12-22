@@ -305,19 +305,11 @@ impl Renderer {
     pub fn filter_ok(&self, tokens: &[SymbolKind], variant: Option<(usize, Variant)>) -> bool {
         let (_, tokens) = self.mode(tokens);
         for (i, &cur) in tokens.iter().enumerate() {
-            let Some(&core) = self.core.get(usize::from(cur)) else {
-                return false;
-            };
-            if self.text(cur).is_none() {
+            let next = tokens.get(i + 1).copied().unwrap_or(0);
+            if !self.stays(cur, next) {
                 return false;
             }
-            let next = tokens
-                .get(i + 1)
-                .and_then(|&n| self.core.get(usize::from(n)).copied())
-                .unwrap_or(0);
-            if self.filtered(core, next) != cur {
-                return false;
-            }
+            let next = self.core.get(usize::from(next)).copied().unwrap_or(0);
             // A UIDENT or USCONST followed by the keyword UESCAPE makes the
             // filter read a third token, which has to be a string (parser.c
             // L253-L309).
@@ -328,6 +320,21 @@ impl Renderer {
             }
         }
         true
+    }
+
+    /// [`Self::filter_ok`] at one position: whether `cur` has a text and
+    /// the filter gives it back when the token after it is `next` (`$end`,
+    /// 0, at the end of the text).
+    pub fn stays(&self, cur: SymbolKind, next: SymbolKind) -> bool {
+        match (
+            self.core.get(usize::from(cur)),
+            self.core.get(usize::from(next)),
+        ) {
+            (Some(&core), Some(&next)) => {
+                self.text(cur).is_some() && self.filtered(core, next) == cur
+            }
+            _ => false,
+        }
     }
 
     /// The SQL text of `tokens` (after any mode token), with `variant`'s
@@ -489,6 +496,12 @@ mod tests {
         assert!(!r.can_follow(k("WITH"), k("TIME")));
         assert!(r.can_follow(k("WITH"), k("IDENT")));
         assert!(r.can_follow(k("IDENT"), k("TIME")));
+        // One position of the check: a token, and the one after it.
+        assert!(r.stays(k("NOT_LA"), k("BETWEEN")));
+        assert!(!r.stays(k("NOT"), k("BETWEEN")));
+        assert!(r.stays(k("NOT"), 0));
+        assert!(!r.stays(k("NULLS_LA"), 0));
+        assert!(!r.stays(k("MODE_TYPE_NAME"), k("INT_P")));
         // A mode token is injected, not lexed: it has no text of its own.
         assert!(ok(&["MODE_TYPE_NAME", "INT_P"]));
         assert!(!ok(&["INT_P", "MODE_TYPE_NAME"]));

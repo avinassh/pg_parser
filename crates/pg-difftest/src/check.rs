@@ -20,7 +20,7 @@
 //!     [--level L0,L1,L2,L3,notices|all] [--class NAME] [--limit N]
 //!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--keywords]
 //!     [--depth] [--corpus] [--corpus-file FILE]
-//!     [--sentences rules|actions|depth|mutations|all] [SCRIPT...]
+//!     [--sentences rules|actions|depth|mutations|errors|all] [SCRIPT...]
 //! ```
 //!
 //! Milestones M3's and M4's gate. Each statement goes to the oracle's
@@ -32,7 +32,7 @@
 //! Without flags it runs every input set ([`inputs`]): the golden inputs,
 //! `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
 //! position of its category, the depth inputs, the regression corpus, the
-//! three sets of statements derived from the automaton and the corpus
+//! four sets of statements derived from the automaton and the corpus
 //! statements with a keyword swapped.
 //!
 //! `--level` names the levels at which a difference fails the run. The

@@ -10,8 +10,9 @@
 //! | `scripts` | `SCRIPT...` | psql scripts, split as the corpus splits them |
 //! | `sentences-rules`, `sentences-actions`, `sentences-depth` | `--sentences rules\|actions\|depth` | the statements derived from gram.y's automaton (decision D41), accepted and rejected, each in its parse mode |
 //! | `sentences-mutations` | `--sentences mutations` | statements of the regression corpus with one keyword swapped for another (`sentences --set mutations`, with its default seed and count), under the default settings |
+//! | `sentences-errors` | `--sentences errors` | statements that gram.y's automaton rejects: a path to each state, then a token it rejects after the reductions it causes (`sentences --set errors`, decision D87), each in its parse mode |
 //!
-//! `--sentences all` names the four sets of sentences. Every statement but
+//! `--sentences all` names the five sets of sentences. Every statement but
 //! the sentences and `inputs/modes.txt`'s is parsed in the default mode.
 
 use std::path::PathBuf;
@@ -29,7 +30,7 @@ use crate::sentences::{self, Mode, Set};
 mod keywords;
 
 /// The sets, in the order they are read and reported.
-pub const SETS: [&str; 10] = [
+pub const SETS: [&str; 11] = [
     "golden",
     "inputs",
     "keywords",
@@ -40,10 +41,17 @@ pub const SETS: [&str; 10] = [
     "sentences-actions",
     "sentences-depth",
     "sentences-mutations",
+    "sentences-errors",
 ];
 
 /// The sets of sentences, in [`SETS`] order: `--sentences all`.
-pub const SENTENCES: [Set; 4] = [Set::Rules, Set::Actions, Set::Depth, Set::Mutations];
+pub const SENTENCES: [Set; 5] = [
+    Set::Rules,
+    Set::Actions,
+    Set::Depth,
+    Set::Mutations,
+    Set::Errors,
+];
 
 /// One statement to parse.
 pub struct Input {
@@ -124,10 +132,12 @@ impl Selection {
                     Some("actions") => &[Set::Actions],
                     Some("depth") => &[Set::Depth],
                     Some("mutations") => &[Set::Mutations],
+                    Some("errors") => &[Set::Errors],
                     Some("all") => &SENTENCES,
                     _ => {
                         return Err(
-                            "--sentences needs rules, actions, depth, mutations or all".into()
+                            "--sentences needs rules, actions, depth, mutations, errors or all"
+                                .into(),
                         );
                     }
                 };
@@ -233,6 +243,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
             Set::Actions => "sentences-actions",
             Set::Depth => "sentences-depth",
             Set::Mutations => "sentences-mutations",
+            Set::Errors => "sentences-errors",
         };
         for (i, record) in sentences::corpus(set)?.into_iter().enumerate() {
             list.push(Input {
@@ -361,6 +372,8 @@ mod tests {
             ..Selection::default()
         };
         assert!(!s.is_empty());
+        let s = take(&["--sentences", "errors"]).expect("a set");
+        assert_eq!(s.sentences, [Set::Errors]);
         assert!(take(&["--sentences", "some"]).is_err());
         assert!(take(&["--sentences"]).is_err());
         assert!(take(&["--corpus-file"]).is_err());

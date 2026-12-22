@@ -18,6 +18,9 @@
 //!             `$accept: parse_toplevel . $end`
 //! prefix_for  like path(q), but over (state, item, can t follow) so that
 //!             a given lookahead t can follow what q reduces
+//! lookaheads  what each state can decide on (a fixpoint): after a shift,
+//!             any token that can follow; after a goto, the lookaheads of
+//!             the reductions that lead to it
 //! ```
 //!
 //! `complete` relies on a property of LR(0) automata: every item of the
@@ -628,12 +631,259 @@ fn complete_from(
     Some(out)
 }
 
+/// For each state, the lookaheads it can decide on, over every input:
+/// an over-approximation, so a state that rejects none of its lookaheads
+/// rejects no input.
+///
+/// The tables decide in a state right after they enter it, by a shift or
+/// by a goto, and a reduction does not change the lookahead. So, for the
+/// lookaheads `L(s, q)` with which the tables enter `s` from the state `q`
+/// below it:
+///
+/// ```text
+/// L(0, -)            the tokens an input can start with
+/// L(s, q), a shift   every token that can follow s's accessing token
+/// L(goto(q, A), q) ⊇ {t in L(p, r) : p reduces A: w on t}, for each q
+///                    that reaches r by |w| - 1 transitions (q = p if w is
+///                    empty)
+/// ```
+///
+/// After `create`, for example, the tables reduce an `OptNoLog`, empty or
+/// `unlogged`, only on `MATERIALIZED`, so the state after it, which has no
+/// default reduction, is entered on nothing else, and shifts it.
+///
+/// Keeping the state below apart matters where states are shared between
+/// contexts. The tables enter `select_fetch_first_value: '+' I_or_F_const
+/// .` on any token after `fetch first + 1`, but after `offset + 1` only on
+/// `ROW` or `ROWS`, the only tokens on which they reduce that `1` to an
+/// `I_or_F_const`. So the state after `OFFSET select_fetch_first_value`
+/// is entered on nothing else, and shifts both. The states further down
+/// the stack are not kept apart, and could rule out more.
+pub struct Lookaheads {
+    words: usize,
+    /// For each state, the union over the states below it.
+    bits: Vec<u64>,
+}
+
+impl Lookaheads {
+    /// `start`: the tokens an input can start with (mode tokens
+    /// included); `follows(prev, next)`: whether `next` can come right
+    /// after `prev`.
+    pub fn compute(
+        a: &Automaton,
+        start: &[SymbolKind],
+        follows: impl Fn(SymbolKind, SymbolKind) -> bool,
+    ) -> Lookaheads {
+        /// Below state 0, at the start.
+        const NONE: StateId = StateId::MAX;
+        let n = usize::from(a.nstates());
+        let ntokens = usize::from(a.ntokens());
+        let words = ntokens.div_ceil(64);
+        let set = |i: usize| i * words..(i + 1) * words;
+        // Set `t < ntokens`: what can follow the token `t`, which every
+        // state that shifts `t` enters on, and no reduction adds to. Then
+        // the tokens an input starts with, the empty set (for the final
+        // state), and one set for each goto, which reductions fill.
+        let (first, empty) = (ntokens, ntokens + 1);
+        let mut sets = vec![0u64; (ntokens + 2) * words];
+        for prev in 0..a.ntokens() {
+            for next in (0..a.ntokens()).filter(|&next| follows(prev, next)) {
+                insert(&mut sets[set(usize::from(prev))], next);
+            }
+        }
+        for &t in start {
+            insert(&mut sets[set(first)], t);
+        }
+        // Every transition: the state it enters, the state below, and the
+        // set of lookaheads it enters on.
+        let mut entries: Vec<(StateId, StateId, usize)> = vec![(0, NONE, first)];
+        // A state's gotos' transitions come together, in its gotos' order,
+        // from this one.
+        let mut first_goto = vec![0; n];
+        let mut incoming: Vec<Vec<StateId>> = vec![Vec::new(); n];
+        // Each state's row: the tokens it names, and its reductions.
+        let mut masks = vec![0u64; n * words];
+        let mut reduces: Vec<Vec<(SymbolKind, RuleId)>> = vec![Vec::new(); n];
+        for q in 0..a.nstates() {
+            let at = usize::from(q);
+            for &(t, act) in a.row(q) {
+                insert(&mut masks[set(at)], t);
+                match act {
+                    Act::Shift(s) => {
+                        incoming[usize::from(s)].push(q);
+                        let on = if s == a.final_state() {
+                            empty
+                        } else {
+                            usize::from(t)
+                        };
+                        entries.push((s, q, on));
+                    }
+                    Act::Reduce(rule) => reduces[at].push((t, rule)),
+                    Act::Error => {}
+                }
+            }
+            first_goto[at] = entries.len();
+            for &(_, s) in a.gotos(q) {
+                incoming[usize::from(s)].push(q);
+                entries.push((s, q, sets.len() / words));
+                sets.resize(sets.len() + words, 0);
+            }
+        }
+        for list in &mut incoming {
+            list.sort_unstable();
+            list.dedup();
+        }
+        let mut work: Vec<usize> = (0..entries.len()).rev().collect();
+        let mut queued = vec![true; entries.len()];
+        let mut back: HashMap<(StateId, usize), Vec<StateId>> = HashMap::new();
+        // The rules that one transition's state reduces, and on which
+        // tokens (a set each).
+        let mut rules: Vec<RuleId> = Vec::new();
+        let mut on: Vec<u64> = Vec::new();
+        let rule_at = |rules: &mut Vec<RuleId>, on: &mut Vec<u64>, rule: RuleId| {
+            rules.iter().position(|&r| r == rule).unwrap_or_else(|| {
+                rules.push(rule);
+                on.resize(on.len() + words, 0);
+                rules.len() - 1
+            })
+        };
+        while let Some(e) = work.pop() {
+            queued[e] = false;
+            let (p, r, from) = entries[e];
+            if p == a.final_state() {
+                continue;
+            }
+            rules.clear();
+            on.clear();
+            let lookaheads = &sets[set(from)];
+            let at = usize::from(p);
+            if a.consistent(p) {
+                if a.defact(p) != 0 {
+                    rules.push(a.defact(p));
+                    on.extend_from_slice(lookaheads);
+                }
+            } else {
+                for &(t, rule) in &reduces[at] {
+                    if has(lookaheads, t) {
+                        let i = rule_at(&mut rules, &mut on, rule);
+                        insert(&mut on[set(i)], t);
+                    }
+                }
+                // The rest of the lookaheads take the default reduction.
+                let mask = &masks[set(at)];
+                if a.defact(p) != 0 && lookaheads.iter().zip(mask).any(|(l, m)| l & !m != 0) {
+                    let i = rule_at(&mut rules, &mut on, a.defact(p));
+                    for ((word, l), m) in on[set(i)].iter_mut().zip(lookaheads).zip(mask) {
+                        *word |= l & !m;
+                    }
+                }
+            }
+            for (i, &rule) in rules.iter().enumerate() {
+                let lhs = a.lhs(rule);
+                let below: &[StateId] = match a.rhs(rule).len() {
+                    0 => std::slice::from_ref(&entries[e].0),
+                    _ if r == NONE => &[],
+                    len => back
+                        .entry((r, len - 1))
+                        .or_insert_with(|| walk_back(&incoming, r, len - 1)),
+                };
+                for &q in below {
+                    let gotos = a.gotos(q);
+                    let Ok(k) = gotos.binary_search_by_key(&lhs, |&(nt, _)| nt) else {
+                        continue;
+                    };
+                    let target = first_goto[usize::from(q)] + k;
+                    let mut grew = false;
+                    let to = entries[target].2;
+                    for (word, &more) in sets[set(to)].iter_mut().zip(&on[set(i)]) {
+                        grew |= more & !*word != 0;
+                        *word |= more;
+                    }
+                    if grew && !queued[target] {
+                        queued[target] = true;
+                        work.push(target);
+                    }
+                }
+            }
+        }
+        let mut bits = vec![0; n * words];
+        for &(s, _, from) in &entries {
+            for (word, &more) in bits[set(usize::from(s))].iter_mut().zip(&sets[set(from)]) {
+                *word |= more;
+            }
+        }
+        Lookaheads { words, bits }
+    }
+
+    /// Whether `state` can decide on `t`.
+    pub fn contains(&self, state: StateId, t: SymbolKind) -> bool {
+        let at = usize::from(state) * self.words;
+        self.bits
+            .get(at..at + self.words)
+            .is_some_and(|set| has(set, t))
+    }
+
+    /// The lookaheads `state` can decide on, in kind order.
+    pub fn of(&self, state: StateId) -> impl Iterator<Item = SymbolKind> + '_ {
+        let at = usize::from(state) * self.words;
+        bits_of(&self.bits[at..at + self.words])
+    }
+}
+
+/// Adds `t` to a set of terminals.
+fn insert(set: &mut [u64], t: SymbolKind) {
+    if let Some(word) = set.get_mut(usize::from(t) / 64) {
+        *word |= 1 << (t % 64);
+    }
+}
+
+/// Whether a set of terminals holds `t`.
+fn has(set: &[u64], t: SymbolKind) -> bool {
+    set.get(usize::from(t) / 64)
+        .is_some_and(|w| w & (1 << (t % 64)) != 0)
+}
+
+/// The members of a set of terminals, in kind order.
+fn bits_of(words: &[u64]) -> impl Iterator<Item = SymbolKind> + '_ {
+    words.iter().enumerate().flat_map(|(i, &w)| {
+        (0..64u16)
+            .filter(move |b| w & (1 << b) != 0)
+            .map(move |b| i as SymbolKind * 64 + b)
+    })
+}
+
+/// The states `len` transitions before `p`: where a reduction by a rule
+/// with `len` symbols in `p` goes to for its goto. Every transition into
+/// a state is on the same symbol, so this follows the rule's symbols.
+fn walk_back(incoming: &[Vec<StateId>], p: StateId, len: usize) -> Vec<StateId> {
+    let mut states = vec![p];
+    for _ in 0..len {
+        let mut before: Vec<StateId> = states
+            .iter()
+            .flat_map(|&q| incoming[usize::from(q)].iter().copied())
+            .collect();
+        before.sort_unstable();
+        before.dedup();
+        states = before;
+    }
+    states
+}
+
 /// What [`Machine::feed`] did with a token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Shifted,
     Accepted,
     Rejected,
+}
+
+/// Where a [`Machine`] stood ([`Machine::mark`]).
+pub struct Mark {
+    states: Vec<StateId>,
+    reductions: usize,
+    decisions: usize,
+    max_depth: usize,
+    exhausted: bool,
 }
 
 /// The automaton run over a token string exactly as `pg_parser::driver`
@@ -672,6 +922,27 @@ impl<'a> Machine<'a> {
     /// The state stack, from state 0 up.
     pub fn stack(&self) -> &[StateId] {
         &self.states
+    }
+
+    /// Where the replay stands, to come back to with [`Machine::rewind`].
+    pub fn mark(&self) -> Mark {
+        Mark {
+            states: self.states.clone(),
+            reductions: self.reductions.len(),
+            decisions: self.decisions.len(),
+            max_depth: self.max_depth,
+            exhausted: self.exhausted,
+        }
+    }
+
+    /// Undoes what was fed since this replay made `mark`.
+    pub fn rewind(&mut self, mark: &Mark) {
+        self.states.clear();
+        self.states.extend_from_slice(&mark.states);
+        self.reductions.truncate(mark.reductions);
+        self.decisions.truncate(mark.decisions);
+        self.max_depth = mark.max_depth;
+        self.exhausted = mark.exhausted;
     }
 
     /// Runs the automaton with `kind` as the lookahead until it shifts it,
@@ -746,7 +1017,9 @@ impl<'a> Machine<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::automaton::tests::toy;
+    use std::collections::BTreeSet;
+
+    use super::super::automaton::tests::{shared, toy};
     use super::*;
 
     /// Every toy terminal costs 1, so costs are lengths.
@@ -909,6 +1182,113 @@ mod tests {
         assert!(m.run(&[]));
         assert_eq!(m.reductions, [2]);
         assert_eq!(m.decisions, [(0, Some(0)), (1, Some(0))]);
+    }
+
+    /// The lookaheads of a toy grammar, whose inputs are any string of its
+    /// terminals but `error` and `$undefined`.
+    fn toy_lookaheads(a: &Automaton) -> Lookaheads {
+        let real = |t: SymbolKind| t == 0 || t > 2;
+        let start: Vec<SymbolKind> = (0..a.ntokens()).filter(|&t| real(t)).collect();
+        Lookaheads::compute(a, &start, |_, next| real(next))
+    }
+
+    /// The states whose row rejects a token that `la` says they can
+    /// decide on.
+    fn can_reject(a: &Automaton, la: &Lookaheads) -> Vec<StateId> {
+        (0..a.nstates())
+            .filter(|&s| la.of(s).any(|t| a.rejects(s, t)))
+            .collect()
+    }
+
+    /// The states that reject a token of some input of up to `len`
+    /// tokens, each rejection checked against `la`.
+    fn rejecting(a: &Automaton, la: &Lookaheads, len: u32) -> Vec<StateId> {
+        let tokens: Vec<SymbolKind> = (3..a.ntokens()).collect();
+        let mut states = BTreeSet::new();
+        for n in 0..=len {
+            for code in 0..tokens.len().pow(n) {
+                let mut input: Vec<SymbolKind> = (0..n)
+                    .map(|i| tokens[code / tokens.len().pow(i) % tokens.len()])
+                    .collect();
+                input.push(0);
+                let mut m = Machine::new(a);
+                for &t in &input {
+                    match m.feed(t) {
+                        Step::Shifted => {}
+                        Step::Accepted => break,
+                        Step::Rejected => {
+                            let &(state, _) = m.decisions.last().unwrap();
+                            assert!(la.contains(state, t), "{input:?}: {state} rejects {t}");
+                            states.insert(state);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        states.into_iter().collect()
+    }
+
+    #[test]
+    fn toy_lookaheads_are_every_token() {
+        let a = toy();
+        let la = toy_lookaheads(&a);
+        // Any token can follow any other, and every reduction is the
+        // default one: every state but the final one decides on all four.
+        for s in 0..a.nstates() {
+            let all: &[SymbolKind] = if s == a.final_state() {
+                &[]
+            } else {
+                &[0, 3, 4, 5]
+            };
+            assert_eq!(la.of(s).collect::<Vec<_>>(), all, "state {s}");
+        }
+        assert_eq!(can_reject(&a, &la), [1, 5, 6, 8]);
+        assert_eq!(rejecting(&a, &la, 4), [1, 5, 6, 8]);
+    }
+
+    /// State 11 is entered on any token from state 7, but from state 5
+    /// only on 'u', and so reduces into state 6 only on 'u'. Were the
+    /// states below it merged, state 6 would seem to reject 'v'.
+    #[test]
+    fn lookaheads_keep_the_state_below_apart() {
+        let a = shared();
+        let la = toy_lookaheads(&a);
+        let u = 7;
+        assert_eq!(la.of(9).count(), 7);
+        assert_eq!(la.of(11).count(), 7);
+        assert_eq!(la.of(6).collect::<Vec<_>>(), [u]);
+        assert!(!la.contains(6, 8));
+        assert!((0..a.ntokens()).any(|t| a.rejects(6, t)));
+        // State 0 too: `S` is never empty.
+        assert_eq!(can_reject(&a, &la), [0, 1, 2, 3, 5, 7, 8]);
+        assert_eq!(rejecting(&a, &la, 4), [0, 1, 2, 3, 5, 7, 8]);
+    }
+
+    #[test]
+    fn toy_machine_rewinds_to_a_mark() {
+        let a = toy();
+        let (n, lt) = (3, 5);
+        let mut m = Machine::new(&a);
+        for t in [n, lt, n] {
+            assert_eq!(m.feed(t), Step::Shifted);
+        }
+        let before = m.clone();
+        let mark = m.mark();
+        // `n < n <`: a reduction, then `%nonassoc`'s error.
+        assert_eq!(m.feed(lt), Step::Rejected);
+        assert_eq!(m.reductions.len(), before.reductions.len() + 1);
+        m.rewind(&mark);
+        assert_eq!(m.stack(), before.stack());
+        assert_eq!(m.reductions, before.reductions);
+        assert_eq!(m.decisions, before.decisions);
+        assert_eq!(
+            (m.max_depth, m.exhausted),
+            (before.max_depth, before.exhausted)
+        );
+        // It goes on as if nothing had been fed since the mark.
+        assert_eq!(m.feed(0), Step::Accepted);
+        assert_eq!(m.reductions, [6, 6, 5, 3]);
     }
 
     /// The replay runs out of stack where the driver and vanilla

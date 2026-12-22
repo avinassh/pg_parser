@@ -7,7 +7,7 @@
 //! ```text
 //! cargo run --release -p pg-difftest --features coverage -- coverage \
 //!     [--write] [--jobs N] [--golden] [--inputs] [--keywords] [--corpus]
-//!     [--corpus-file FILE] [--sentences rules|actions|depth|mutations|all]
+//!     [--corpus-file FILE] [--sentences rules|actions|depth|mutations|errors|all]
 //!     [SCRIPT...]
 //! ```
 //!
