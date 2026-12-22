@@ -76,6 +76,12 @@ pub const MAX_KEYWORD_LEN: usize = generated::MAX_KEYWORD_LEN;
 /// `ScanKeywordLookup` (kwlookup.c L37-L84): the keyword `word` spells, if
 /// any, ignoring ASCII case.
 pub fn lookup(word: &[u8]) -> Option<KeywordId> {
+    lookup_entry(word).map(|(id, _)| id)
+}
+
+/// [`lookup`], with the keyword's entry, so that the lexer never indexes
+/// the table with an id.
+pub(crate) fn lookup_entry(word: &[u8]) -> Option<(KeywordId, &'static Keyword)> {
     // L48-L50: too long to be any keyword.
     if word.len() > MAX_KEYWORD_LEN {
         return None;
@@ -87,7 +93,7 @@ pub fn lookup(word: &[u8]) -> Option<KeywordId> {
     // (gen-keywords checks), so folding both sides, as
     // `eq_ignore_ascii_case` does, is the same comparison.
     if word.eq_ignore_ascii_case(kw.name.as_bytes()) {
-        KeywordId::try_from(h).ok()
+        KeywordId::try_from(h).ok().map(|id| (id, kw))
     } else {
         None
     }
@@ -99,7 +105,12 @@ pub fn lookup(word: &[u8]) -> Option<KeywordId> {
 ///
 /// If `id` is not an index into [`all`]. Every `KeywordId` the lexer
 /// produces comes from [`lookup`], so this happens only to a token built
-/// by hand.
+/// by hand. The lexer itself does not call it.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "documented: an id that lookup() did not give is the caller's bug, \
+              as an index past a slice is"
+)]
 pub fn keyword(id: KeywordId) -> &'static Keyword {
     &KEYWORDS[usize::from(id)]
 }

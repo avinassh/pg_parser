@@ -29,10 +29,11 @@ impl Lexer<'_> {
         while s.get(end).is_some_and(|&b| is_ident_cont(b)) {
             end += 1;
         }
-        let text = &s[start..end];
-        if let Some(id) = keywords::lookup(text) {
-            let code = keywords::keyword(id).token;
-            return Ok(self.token(code, start, end, TokenValue::Keyword(id)));
+        // `start` is the identifier's first byte and `end` stops at the
+        // first byte that cannot continue it, at most the input's length.
+        let text = s.get(start..end).unwrap_or_default();
+        if let Some((id, keyword)) = keywords::lookup_entry(text) {
+            return Ok(self.token(keyword.token, start, end, TokenValue::Keyword(id)));
         }
         let value = self.identifier_value(start, end, sink)?;
         Ok(self.token(tok::IDENT, start, end, TokenValue::Str(value)))
