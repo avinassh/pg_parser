@@ -21,7 +21,7 @@ budget, or waits for other work:
   - item 13: the full run, and an input or a reason for each mutant
     that survives;
   - item 18: a check of each difference against `PG_PARSER_PORT.md`;
-  - item 23: `sentences --set errors`;
+  - item 23: `sentences --set errors` (done: decision D87);
   - item 24: the `cost` target;
   - item 26: an input or a reason for each gap;
   - item 28: its check of item 6's target, which waits for item 6.
@@ -144,7 +144,7 @@ AGENT.md, which CLAUDE.md loads.
     it reads and how long it takes;
   - a new input set in the default run of `check` or `server-check`
     changes the counts that AGENT.md and README.md give for them, such
-    as `check`'s 529,763 statements for PostgreSQL 18: update them;
+    as `check`'s 535,445 statements for PostgreSQL 18: update them;
   - a choice that later work must respect becomes a decision at the end
     of `docs/decisions.md`, with the next free number on main. If
     another branch takes that number first, renumber yours before it

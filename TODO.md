@@ -63,7 +63,7 @@ part, to agent sessions, with a prompt for each session.
 | 20 | The port on this repository's current main | M | open |
 | 21 | Watch PostgreSQL upstream | S | open |
 | 22 | A round trip through the deparser | later | open |
-| 23 | Statements that must fail | S/M | open |
+| 23 | Statements that must fail | S/M | open; first bullet done |
 | 24 | A search for slow inputs | S/M | open |
 | 25 | Fuzzing from a kept corpus | S | open |
 | 26 | Coverage of fields and enum values | S/M | open |
@@ -203,6 +203,15 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Done when:** both sets pass `check` for both majors. Measure their
   size and run time first. If they are too slow for CI, CI runs a seeded
   sample of them.
+- **Done, first bullet:** decision D87, and commits `e913d3d` to
+  `4dd4a6d`: `Generator::error_sentences` and `derive::Lookaheads` in
+  `crates/pg-difftest/src/sentences/`. `sentences --set errors` has
+  5,682 statements for PostgreSQL 18 and 5,739 for 19, made in under a
+  second in a release build, and every state that some input can make
+  reject rejects the last token of one. Both majors pass `sentences
+  --check` and `check` on them, and `server-check` on those in the
+  default parse mode. CI runs all three on the whole set, with no
+  sample. The second bullet is prompt 23a's (TODO-PROMPTS.md).
 
 ### 30. Comments and multibyte text (S)
 
