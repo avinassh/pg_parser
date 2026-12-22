@@ -42,7 +42,7 @@
 //! only tokens that make `WITH` a `WITH_LA`).
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use pg_grammar_tables::{RuleId, StateId, SymbolKind};
 use pg_lexer::KeywordId;
@@ -50,7 +50,8 @@ use pg_parser::driver::YYMAXDEPTH;
 
 use super::automaton::{Act, Automaton};
 use super::derive::{
-    First, Machine, Paths, StartYields, Step, Yields, complete, complete_via, prefix_for,
+    First, Lookaheads, Machine, Paths, StartYields, Step, Yields, complete, complete_via,
+    prefix_for,
 };
 use super::render::{Mode, Renderer, Variant};
 
@@ -67,6 +68,11 @@ pub enum Target {
     /// Repeat a cycle of the automaton that starts in this state this many
     /// times, close to the depth at which the stack is exhausted.
     Depth(StateId, u32),
+    /// Follow a path to this state, the cheapest or the cheapest with one
+    /// node written another way, then give this token, which the tables
+    /// reject after the reductions it causes (`$end`, 0: the input ends
+    /// after the path).
+    Error(StateId, SymbolKind),
     /// Statement `statement` of the regression corpus, with the keyword
     /// `from` at byte `at` replaced by `to` (`super::mutate`).
     Mutation {
@@ -109,6 +115,13 @@ pub enum Set {
     /// another. `super::mutate` makes them from the corpus; the
     /// [`Generator`] has none.
     Mutations,
+    /// For each state and each token, the cheapest path to the state, then
+    /// the token, where the tables reject the token after the reductions it
+    /// causes; one sentence for each sequence of reductions and the state
+    /// that rejects. A state that can reject, but that no such sentence
+    /// makes reject, gets a path with one node written another way
+    /// (`Generator::error_sentences`).
+    Errors,
 }
 
 impl Set {
@@ -119,6 +132,7 @@ impl Set {
             Set::Actions => "actions",
             Set::Depth => "depth",
             Set::Mutations => "mutations",
+            Set::Errors => "errors",
         }
     }
 }
@@ -154,6 +168,38 @@ pub struct Generated {
     pub filtered: usize,
     /// Targets that needed a node written another way.
     pub perturbed: usize,
+    /// What [`Set::Errors`] tried and kept.
+    pub errors: ErrorCounts,
+}
+
+/// What [`Set::Errors`] tried and kept (`Generator::error_sentences`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ErrorCounts {
+    /// The (state, token) pairs tried.
+    pub pairs: usize,
+    /// Those whose token the tables reject.
+    pub rejected: usize,
+    /// Rejected pairs whose text the lookahead filter would read as other
+    /// tokens.
+    pub filtered: usize,
+    /// States whose path the replay does not follow to its end.
+    pub unfollowed: usize,
+    /// The states whose row rejects a token that [`Lookaheads`] says they
+    /// can decide on.
+    pub can_reject: usize,
+    /// The states whose row rejects some token, but none that they can
+    /// decide on: no input makes them reject.
+    pub cannot_reject: usize,
+    /// The states that reject the last token of a sentence of the set.
+    pub rejecting: usize,
+    /// States that can reject, reached on a token they reject only after
+    /// a node of their path was written another way.
+    pub rewritten: usize,
+    /// States that can reject, but that no sentence makes reject.
+    pub missed: Vec<StateId>,
+    /// Rejections by the replay that [`Lookaheads`] did not foresee: 0,
+    /// or the analysis is wrong.
+    pub unforeseen: usize,
 }
 
 /// How many rewritten plans to try for one failed plan.
@@ -215,6 +261,47 @@ type Outcome = Result<Sentence, (Miss, Option<Sentence>)>;
 /// For each rule, its plans: cost, the state that reduces it, symbols.
 type Candidates = BTreeMap<RuleId, Vec<(u32, StateId, Vec<SymbolKind>)>>;
 
+impl ErrorCounts {
+    /// How the set fails to keep its promise, if it does: a rejection that
+    /// [`Lookaheads`] did not foresee, or a state that can reject but that
+    /// no sentence makes reject.
+    pub fn problem(&self) -> Option<String> {
+        if self.unforeseen > 0 {
+            Some(format!(
+                "{} times, the tables reject a token in a state that the analysis of \
+                 lookaheads says cannot decide on it: the analysis is wrong",
+                self.unforeseen
+            ))
+        } else if !self.missed.is_empty() {
+            Some(format!(
+                "no sentence makes these states reject, though the analysis of \
+                 lookaheads says that some input can: {:?}",
+                self.missed
+            ))
+        } else {
+            None
+        }
+    }
+}
+
+/// The tokens rejected after a prefix, grouped by the reductions they
+/// cause and the state that rejects them (`Generator::rejected_after`).
+type Classes = Vec<(Vec<RuleId>, StateId, Vec<SymbolKind>)>;
+
+/// What `Generator::error_sentences` has tried and kept so far.
+struct ErrorRun {
+    counts: ErrorCounts,
+    /// The tokens a sentence can end with: those with a text, and `$end`.
+    candidates: Vec<SymbolKind>,
+    /// How many kept sentences end with each token.
+    used: Vec<u32>,
+    /// The reductions and the rejecting state of each kept sentence.
+    seen: HashSet<(Vec<RuleId>, StateId)>,
+    /// The states that reject the last token of a kept sentence.
+    rejecting: Vec<bool>,
+    sentences: Vec<Sentence>,
+}
+
 /// A sentence that repeats a cycle, replayed (`Generator::around_the_limit`).
 struct Pumped<'a> {
     tokens: Vec<SymbolKind>,
@@ -252,6 +339,11 @@ impl<'a> Generator<'a> {
         }
         if set == Set::Depth {
             out.sentences = self.depth_sentences();
+            return out;
+        }
+        if set == Set::Errors {
+            let states: Vec<StateId> = (0..self.a.nstates()).collect();
+            (out.sentences, out.errors) = self.error_sentences(&states, &self.lookaheads());
             return out;
         }
         let mut covered = vec![false; usize::from(self.a.nrules()) + 1];
@@ -1043,6 +1135,222 @@ impl<'a> Generator<'a> {
         ))
     }
 
+    /// [`Set::Errors`], from `states` (every state, for the set) and their
+    /// lookaheads (`Generator::lookaheads`): for each state that is reached,
+    /// but the final one, the cheapest path to it written out, then each
+    /// token (`$end` included) that the tables reject after the reductions
+    /// it causes, if the lookahead filter leaves the text's tokens alone.
+    /// The token decides which reductions run, and so which state rejects
+    /// it. `select x`, for instance, is the cheapest path to `c_expr:
+    /// columnref .`, which the tables enter once a token after it has made
+    /// them reduce `x` to a column reference. After it:
+    ///
+    /// ```text
+    /// select x )    reduces x to a columnref, and on up to parse_toplevel;
+    ///               `$accept: parse_toplevel . $end` rejects ')'
+    /// select x :=   reduces x to a func_name;
+    ///               `func_application: func_name . '(' ...` rejects ':='
+    /// ```
+    ///
+    /// Two sentences that reduce the same rules in the same order and then
+    /// fail in the same state run the same code, but for the token they
+    /// fail on, so the set keeps one of them: `select x char` fails as
+    /// `select x )` does. Of the tokens that would do after a path, it
+    /// keeps the one it has used least so far (the lowest kind among
+    /// those), so that every token is the one that fails in some sentence.
+    ///
+    /// [`Lookaheads`] says which states some input can make reject a
+    /// token, and every rejection the replay makes must be one it foresaw.
+    /// A state that can reject, but that no sentence makes reject, gets its
+    /// path with one node written another way, cheapest first: `drop
+    /// database x` writes `opt_with` as nothing, which the tables reduce
+    /// only on the `(` that the state after it shifts, while after `drop
+    /// database x with` they reduce `opt_with: WITH` on any token, and that
+    /// state rejects `)`.
+    fn error_sentences(&self, states: &[StateId], la: &Lookaheads) -> (Vec<Sentence>, ErrorCounts) {
+        let a = self.a;
+        let mut run = ErrorRun {
+            counts: ErrorCounts::default(),
+            candidates: (0..a.ntokens())
+                .filter(|&t| t == 0 || self.r.text(t).is_some())
+                .collect(),
+            used: vec![0; usize::from(a.ntokens())],
+            seen: HashSet::new(),
+            rejecting: vec![false; usize::from(a.nstates())],
+            sentences: Vec::new(),
+        };
+        let mut can_reject = Vec::new();
+        for &state in states {
+            if !a.reached(state) || state == a.final_state() {
+                continue;
+            }
+            if la.of(state).any(|t| a.rejects(state, t)) {
+                can_reject.push(state);
+            } else if (0..a.ntokens()).any(|t| a.rejects(state, t)) {
+                run.counts.cannot_reject += 1;
+            }
+            let Some((prefix, mut m)) = self.after_path(state) else {
+                run.counts.unfollowed += 1;
+                continue;
+            };
+            let classes = self.rejected_after(&prefix, &mut m, la, &mut run, true);
+            self.keep_errors(state, &prefix, &m, classes, &mut run);
+        }
+        for &state in &can_reject {
+            if run.rejecting[usize::from(state)] {
+                continue;
+            }
+            let Some((_, path)) = self.paths.path(state) else {
+                continue;
+            };
+            let e = self.expand(&path);
+            for w in self.rewrites(&e, ALTERNATIVES) {
+                let Some(prefix) = self.apply(&e, w) else {
+                    continue;
+                };
+                let mut m = Machine::new(a);
+                if !prefix.iter().all(|&x| m.feed(x) == Step::Shifted) {
+                    continue;
+                }
+                let mut classes = self.rejected_after(&prefix, &mut m, la, &mut run, false);
+                classes.retain(|c| c.1 == state);
+                if !classes.is_empty() {
+                    run.counts.rewritten += 1;
+                    self.keep_errors(state, &prefix, &m, classes, &mut run);
+                    break;
+                }
+            }
+        }
+        run.counts.can_reject = can_reject.len();
+        run.counts.missed = can_reject
+            .into_iter()
+            .filter(|&s| !run.rejecting[usize::from(s)])
+            .collect();
+        run.counts.rejecting = run.rejecting.iter().filter(|&&r| r).count();
+        (run.sentences, run.counts)
+    }
+
+    /// The tokens that the tables reject after `prefix`, which `m` has
+    /// shifted, grouped by the reductions they cause and the state that
+    /// rejects them, each group in kind order. `m` is left as it was.
+    /// With `tally`, the pairs are counted in `run.counts`.
+    fn rejected_after(
+        &self,
+        prefix: &[SymbolKind],
+        m: &mut Machine<'a>,
+        la: &Lookaheads,
+        run: &mut ErrorRun,
+        tally: bool,
+    ) -> Classes {
+        let mark = m.mark();
+        let base = m.reductions.len();
+        // Whether the filter leaves the text alone depends on `t` only from
+        // the prefix's last token on.
+        let (_, body) = self.r.mode(prefix);
+        let head = body.windows(2).all(|w| self.r.stays(w[0], w[1]));
+        let mut tail = Vec::with_capacity(3);
+        let mut classes: Classes = Vec::new();
+        let counts = &mut run.counts;
+        for &t in &run.candidates {
+            m.rewind(&mark);
+            let step = m.feed(t);
+            let rejected = step == Step::Rejected && !m.exhausted;
+            if tally {
+                counts.pairs += 1;
+                counts.rejected += usize::from(rejected);
+            }
+            if !rejected {
+                continue;
+            }
+            let Some(&(at, _)) = m.decisions.last() else {
+                continue;
+            };
+            tail.clear();
+            tail.extend(body.last());
+            push_ending(&self.r, &mut tail, t);
+            let stays = |(i, &x): (usize, &SymbolKind)| {
+                self.r.stays(x, tail.get(i + 1).copied().unwrap_or(0))
+            };
+            if !head || !tail.iter().enumerate().all(stays) {
+                if tally {
+                    counts.filtered += 1;
+                }
+                continue;
+            }
+            if !la.contains(at, t) {
+                counts.unforeseen += 1;
+            }
+            let reduced = &m.reductions[base..];
+            match classes.iter_mut().find(|c| c.1 == at && c.0 == reduced) {
+                Some(class) => class.2.push(t),
+                None => classes.push((reduced.to_vec(), at, vec![t])),
+            }
+        }
+        m.rewind(&mark);
+        classes
+    }
+
+    /// Keeps one sentence for each class that no kept sentence covers:
+    /// `prefix`, which `m` has shifted, then the class's token that the
+    /// kept sentences end with least often.
+    fn keep_errors(
+        &self,
+        state: StateId,
+        prefix: &[SymbolKind],
+        m: &Machine<'_>,
+        classes: Classes,
+        run: &mut ErrorRun,
+    ) {
+        for (reduced, at, members) in classes {
+            let mut all = m.reductions.clone();
+            all.extend(reduced);
+            let key = (all, at);
+            if run.seen.contains(&key) {
+                continue;
+            }
+            let Some(&t) = members
+                .iter()
+                .min_by_key(|&&t| (run.used[usize::from(t)], t))
+            else {
+                continue;
+            };
+            let mut tokens = prefix.to_vec();
+            push_ending(&self.r, &mut tokens, t);
+            if let Some(s) = self.sentence(Target::Error(state, t), tokens, false, None) {
+                run.seen.insert(key);
+                run.used[usize::from(t)] += 1;
+                run.rejecting[usize::from(at)] = true;
+                run.sentences.push(s);
+            }
+        }
+    }
+
+    /// What each state can decide on, for the text the renderer writes:
+    /// an input starts with any token that has a text, `$end` or a mode
+    /// token, and the filter decides what can follow what.
+    fn lookaheads(&self) -> Lookaheads {
+        let a = self.a;
+        let written = |t: SymbolKind| t == 0 || self.r.text(t).is_some();
+        let start: Vec<SymbolKind> = (0..a.ntokens())
+            .filter(|&t| written(t) || self.r.mode(&[t]).0 != Mode::Default)
+            .collect();
+        Lookaheads::compute(a, &start, |prev, next| {
+            written(next) && self.r.can_follow(prev, next)
+        })
+    }
+
+    /// The cheapest path to `state` written out, and the replay that has
+    /// shifted all of it; `None` if the replay stops before its end.
+    fn after_path(&self, state: StateId) -> Option<(Vec<SymbolKind>, Machine<'a>)> {
+        let (_, path) = self.paths.path(state)?;
+        let prefix = self.expand(&path).tokens;
+        let mut m = Machine::new(self.a);
+        prefix
+            .iter()
+            .all(|&x| m.feed(x) == Step::Shifted)
+            .then_some((prefix, m))
+    }
+
     fn sentence(
         &self,
         target: Target,
@@ -1091,6 +1399,18 @@ impl<'a> Generator<'a> {
             .filter(|t| matches!(t, Target::Action(s, la) if decided.contains(&(*s, *la))))
             .count();
         (hit, targets.len())
+    }
+}
+
+/// Appends `t` unless it is `$end`, then the token the filter needs
+/// after `t` if `t` is an `_LA` token (`NOT_LA` is the text `not`, and
+/// only `BETWEEN`, `IN`, ... after it make the filter return it).
+fn push_ending(r: &Renderer, tokens: &mut Vec<SymbolKind>, t: SymbolKind) {
+    if t != 0 {
+        tokens.push(t);
+        if let Some(&trigger) = r.needs(t).and_then(|ts| ts.first()) {
+            tokens.push(trigger);
+        }
     }
 }
 
@@ -1229,5 +1549,87 @@ mod tests {
         let wrapped = |n: usize| format!("{}select{}", "( ".repeat(n), " )".repeat(n));
         assert_eq!(below.sql, wrapped(9_989));
         assert_eq!(at.sql, wrapped(9_990));
+    }
+
+    #[test]
+    fn error_counts_say_what_went_wrong() {
+        let mut counts = ErrorCounts::default();
+        assert_eq!(counts.problem(), None);
+        counts.missed = vec![7, 9];
+        assert!(counts.problem().is_some_and(|p| p.ends_with("can: [7, 9]")));
+        counts.unforeseen = 1;
+        assert!(
+            counts
+                .problem()
+                .is_some_and(|p| p.contains("analysis is wrong"))
+        );
+    }
+
+    /// The errors set on three states of gram.y, found by their items:
+    /// two that no input makes reject ([`Lookaheads`]' docs), and one
+    /// that only a path written another way does.
+    #[test]
+    fn gram_y_error_sentences() {
+        let a = gram_y();
+        let g = Generator::new(a).expect("a generator for gram.y");
+        let state = |signature: &str, dot: u16| -> StateId {
+            let found: Vec<StateId> = (0..a.nstates())
+                .filter(|&s| {
+                    a.kernel(s)
+                        .iter()
+                        .any(|i| i.dot == dot && a.signature(i.rule) == signature)
+                })
+                .collect();
+            assert_eq!(found.len(), 1, "{signature}");
+            found[0]
+        };
+        let k = |name: &str| a.symbol(name).unwrap();
+        let la = g.lookaheads();
+        let mv = state(
+            "CreateMatViewStmt: CREATE OptNoLog MATERIALIZED VIEW create_mv_target AS \
+             SelectStmt opt_with_data",
+            2,
+        );
+        assert_eq!(la.of(mv).collect::<Vec<_>>(), [k("MATERIALIZED")]);
+        let offset = state(
+            "offset_clause: OFFSET select_fetch_first_value row_or_rows",
+            2,
+        );
+        assert_eq!(la.of(offset).collect::<Vec<_>>(), [k("ROW"), k("ROWS")]);
+        let (sentences, counts) = g.error_sentences(&[mv, offset], &la);
+        assert_eq!((counts.can_reject, counts.cannot_reject), (0, 2));
+        let rejects_in = |s: &Sentence| {
+            let mut m = Machine::new(a);
+            assert!(!m.run(&s.tokens), "{}", s.sql);
+            m.decisions.last().map(|d| d.0)
+        };
+        assert!(
+            sentences
+                .iter()
+                .all(|s| ![Some(mv), Some(offset)].contains(&rejects_in(s)))
+        );
+        // `drop database x` writes `opt_with` as nothing, which the tables
+        // reduce only on the '(' that the state after it shifts.
+        let dropdb = state(
+            "DropdbStmt: DROP DATABASE name opt_with '(' drop_option_list ')'",
+            4,
+        );
+        let (sentences, counts) = g.error_sentences(&[dropdb], &la);
+        assert_eq!(
+            (counts.can_reject, counts.rewritten, counts.unforeseen),
+            (1, 1, 0)
+        );
+        assert_eq!(counts.problem(), None);
+        let there: Vec<&str> = sentences
+            .iter()
+            .filter(|s| rejects_in(s) == Some(dropdb))
+            .map(|s| s.sql.as_str())
+            .collect();
+        assert_eq!(there, ["drop database x with"]);
+        assert!(
+            sentences
+                .iter()
+                .all(|s| matches!(s.target, Target::Error(at, _) if at == dropdb))
+        );
     }
 }
