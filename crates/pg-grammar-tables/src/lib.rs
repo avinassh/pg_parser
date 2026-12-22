@@ -67,6 +67,22 @@
 //!   PostgreSQL versions**; key anything long-lived by
 //!   [`Grammar::rule_signature`] instead.
 
+// Rule 6: no panic on any input. Outside tests the constructs that can
+// panic are refused, and each one that stays says why it cannot (decision
+// D88); `cargo xtask panics` checks the compiled code as well.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
+
 pub mod grammar;
 pub use grammar::{Grammar, RuleId, StateId, SymbolKind, TokenCode};
 

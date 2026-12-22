@@ -28,6 +28,16 @@ pub type RuleId = u16;
 /// meaning). An implementation is a thin hand-written wrapper over generated
 /// tables, as `pg18.rs` is over `generated/pg18/`; never hand-write the
 /// tables themselves.
+///
+/// # Panics
+///
+/// The accessors index their tables, so an argument outside a table
+/// panics, as a slice index does: a state, rule or symbol kind the
+/// tables do not have, or an index of `table` or `check` past
+/// [`Grammar::YYLAST`]. The LR driver passes none:
+/// `pg-grammar-tables/tests/safety.rs` follows every state it can reach,
+/// on every input, and checks that each lookup stays inside its table
+/// (decision D88; TODO.md item 32).
 pub trait Grammar: 'static {
     /// `"<feature> <tag> <commit>"` of the gram.y the tables came from, e.g.
     /// `"pg18 REL_18_7 f5c41f6681c9"`.

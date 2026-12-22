@@ -10,6 +10,11 @@ macro_rules! grammar_impl {
         // trait's type), never `as`: if a regenerated table gets a type that does
         // not convert losslessly, this file stops compiling instead of truncating
         // values.
+        #[allow(
+            clippy::indexing_slicing,
+            reason = "the driver's indices stay in bounds on every input (tests/safety.rs); \
+                      the trait's docs say who else may pass what"
+        )]
         impl crate::Grammar for $t {
             const SOURCE: &'static str = tables::SOURCE;
             const BISON_VERSION: &'static str = tables::BISON_VERSION;
