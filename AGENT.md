@@ -388,6 +388,22 @@ codes and sites it wrote (269 and 145 at PostgreSQL 18's pin, 269 and
 cargo xtask gen-errors --pg 18
 ```
 
+Compare two majors' automata (decision D94; Bison 3.8.2, about 7
+seconds). It reads Bison's report of each gram.y's states, matches the
+states of one with the other's as Lrama's `diff` does (state 0, then by
+their kernel items, then by the path from state 0, then the pairs most
+alike), and compares each pair by what it does on each lookahead. It
+prints the counts, the rules and symbols that only one grammar has,
+with the states in which a new token acts, and every state that
+changed. `--states FILE` writes the (state, lookahead) actions that
+changed, which `pg-difftest sentences --set actions --states FILE`
+turns into statements. A major (`18`) or the path to a gram.y names
+each grammar. `bump-pin` and `add-major` run the same comparison:
+
+```bash
+cargo xtask automaton-diff 18 19
+```
+
 The differential test runner (`crates/pg-difftest/src/lib.rs` lists its
 commands and the milestone of each):
 
@@ -558,7 +574,9 @@ among those that the tables shift next, with a spelling for each, ended
 by the cheapest completion (decision D93): `--seed N` (default 0) and
 `--count N` (default 2,048) pick the walks, in the default parse mode,
 and a walk whose text an earlier one wrote is not kept (2,047, 2,045 in
-19, in about a second). The oracle lexes each
+19, in about a second). `--set actions --states FILE` takes only the
+actions that a file of `cargo xtask automaton-diff --states` names
+(decision D94). The oracle lexes each
 statement (it must give exactly the intended tokens), its recognizer and
 `raw_parser` judge it, and `pg_parser::driver` runs on the oracle's tokens
 and on `pg_lexer`'s: verdicts, errors and reductions must agree. Errors that
@@ -773,15 +791,21 @@ network and Bison 3.8.2.
    vendors the release, runs every generator for the major (and, when
    it is the oldest, the other majors' `gen-errors` and `gen-actions`),
    and prints what changed: vendored files, actions (with the hand port
-   that covered a changed one), and error sites renamed, added or
-   removed (D71).
+   that covered a changed one), error sites renamed, added or removed
+   (D71), and the automaton's states (D94). It writes every changed
+   state to `target/xtask/<major>-automaton.txt`, and the (state,
+   lookahead) actions that changed to `target/xtask/<major>-states.tsv`.
 2. Work through that list. A changed scan.l or parser.c is a change to
    the lexer or the filter; a changed action under a hand port needs a
    new port (`gen-actions` refuses the old one); a renamed site is a
    rename of its constant wherever code names it; a removed site's code
-   goes behind the major's gate.
-3. Run the next steps it prints: every check of the major. The oracle
-   is rebuilt for the new pin on first use. A golden difference is a
+   goes behind the major's gate. A changed state needs no code, since
+   the tables are generated, but it is a change in what the parser
+   accepts: read it, and the release notes, before the checks.
+3. Run the next steps it prints: every check of the major, and a
+   statement for each action of the automaton that changed (`sentences
+   --set actions --states`). The oracle is rebuilt for the new pin on
+   first use. A golden difference is a
    change in PostgreSQL: understand it, then `golden --write` and review
    the diff. If the regression scripts changed, run `corpus --write` and
    `baseline --write` (a corpus bump); if rules or sites changed,
@@ -798,7 +822,8 @@ network and Bison 3.8.2.
 
 1. `cargo xtask add-major --pg 20 REL_20_0` (or a beta, to start
    early): the pin, the vendored files, every generator's output, and
-   the review list against the newest older major. If `gen-actions`
+   the review list against the newest older major, the automaton's
+   changes and their files in `target/xtask/` among it. If `gen-actions`
    leaves actions unported, teach the translator or write hand ports
    (D42); a helper whose C signature changed gets a gated parameter
    (D72).
@@ -999,7 +1024,12 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 - **M7 is done** (decisions D68-D75). `cargo xtask bump-pin` moves a
   major to another release in one command, and `cargo xtask add-major`
   adds one; in a clone, `add-major --pg 19 REL_19_0` rebuilt the
-  committed PostgreSQL 19 tree byte for byte. PostgreSQL 19
+  committed PostgreSQL 19 tree byte for byte. Both list what the move
+  changed in the automaton, state by state, and write the actions that
+  changed for `sentences` to make a statement of each (decision D94):
+  from 18.7 to 19.0, 57 states changed and 103 are new, and the oracle
+  and our driver agree on the 6,559 statements for the 130 of them
+  whose actions changed. PostgreSQL 19
   (`REL_19_0`) builds behind `--no-default-features --features pg19`,
   and every check passes against its oracle with no difference: `check`
   on 582,194 statements, `server-check` on 577,563, `lexcheck` on
@@ -1020,8 +1050,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 [TODO.md](TODO.md) lists verification work to build: 34 numbered items,
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
-ranked by value for cost, highest first. Items 9, 10, 29, 31 and 32 are
-done, and so is the first half of item 23. Item 33's reducer is built
+ranked by value for cost, highest first. Items 9, 10, 29, 31, 32 and
+34 are done, and so is the first half of item 23. Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's nightly
 workflow. Item 22 waits
@@ -1279,10 +1309,14 @@ xtask/                      generators (gen_*.rs, all done; gen_actions/ holds t
                             node headers as gen_node_support.pl does), skeleton/rust.m4, fresh.rs
                             (check-fresh, every generator),
                             bison.rs, vendored.rs, sha256.rs, tmp.rs, pin.rs, bump.rs (bump-pin
-                            and add-major; D71), cfg.rs (the version gates the generators read
-                            in hand-written code; D72), panics.rs (the scan of the compiled
-                            parser for calls that can panic; D88), stack_sizes.rs (its frames,
-                            from a pinned nightly; D89)
+                            and add-major; D71), automaton.rs (automaton-diff: two of Bison's
+                            reports, their states matched and compared; D94), cfg.rs (the
+                            version gates the generators read in hand-written code; D72),
+                            panics.rs (the scan of the compiled parser for calls that can
+                            panic; D88), stack_sizes.rs (its frames, from a pinned nightly;
+                            D89)
+  tests/automaton/          two small grammars and Bison's reports on them, which
+                            automaton.rs's tests read (D94)
   panics.tsv                the places that can panic and stay, each with its reason (D88)
 fuzz/                       cargo-fuzz targets: lex, parse, diff (with a mutator that
                             splices, D92) and walk (walks of the tables, D93), for either
