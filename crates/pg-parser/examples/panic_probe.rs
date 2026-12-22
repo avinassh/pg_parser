@@ -2,30 +2,44 @@
 //! it calls what turso calls, so that the release build of this binary
 //! holds the code that `pg_parser::parse`, `pg_lexer::scan` and the view
 //! run, and the scan can list every call in it that can panic.
+//! `cargo xtask stack-sizes` reads each function's frame from the same
+//! binary (decision D89).
 //!
 //! It also runs: it parses its standard input and prints a sum of what it
-//! read, so that nothing it calls is optimised away.
+//! read, so that nothing it calls is optimised away. The options and the
+//! entry points are opaque to the compiler: no code is specialised for
+//! one value of the options, so the binary holds the code for every
+//! value, and no entry point is inlined here, so each has its own frame.
 //!
 //! ```text
 //! echo 'SELECT a FROM t' | cargo run --release -p pg-parser --example panic_probe
 //! ```
 
+use std::hint::black_box;
 use std::io::Read;
 
 use pg_ast::view::NodeRef;
 use pg_ast::{Ast, ListRef, Loc, NodeId};
-use pg_parser::{ParseOptions, Parser};
+use pg_lexer::{LexConfig, Scan, ScanFailure};
+use pg_parser::{ParseFailure, ParseOptions, ParseOutput, Parser};
+
+type Parse = fn(&str, &ParseOptions) -> Result<ParseOutput, ParseFailure>;
+type ParseReused = fn(&mut Parser, &str, &ParseOptions) -> Result<ParseOutput, ParseFailure>;
+type ScanFn = fn(&str, LexConfig) -> Result<Scan<'_>, ScanFailure>;
 
 fn main() {
     let mut sql = String::new();
     if std::io::stdin().read_to_string(&mut sql).is_err() {
         return;
     }
-    let opts = ParseOptions::default();
+    let opts = black_box(ParseOptions::default());
+    let parse: Parse = black_box(pg_parser::parse);
+    let parse_reused: ParseReused = black_box(Parser::parse);
+    let scan: ScanFn = black_box(pg_lexer::scan);
     let mut sum = 0usize;
 
     // `pg_parser::parse` and what turso reads from its output.
-    match pg_parser::parse(&sql, &opts) {
+    match parse(&sql, &opts) {
         Ok(mut out) => {
             for stmt in out.statements() {
                 sum += stmt.text().map_or(0, str::len);
@@ -52,7 +66,7 @@ fn main() {
     // A reused parser, as a server keeps one per connection.
     let mut parser = Parser::new();
     for _ in 0..2 {
-        match parser.parse(&sql, &opts) {
+        match parse_reused(&mut parser, &sql, &opts) {
             Ok(out) => {
                 sum += out.ast.len();
                 parser.recycle(out);
@@ -63,7 +77,7 @@ fn main() {
 
     // `pg_lexer::scan`, which turso's ten scan sites use (D61), with each
     // token's keyword.
-    match pg_lexer::scan(&sql, opts.lex) {
+    match scan(&sql, opts.lex) {
         Ok(scan) => {
             for token in scan.tokens() {
                 sum += token.keyword().map_or(0, |k| k.name.len());
