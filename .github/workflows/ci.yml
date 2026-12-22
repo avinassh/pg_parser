@@ -1,8 +1,9 @@
 # The four checks every change must pass (AGENT.md, "Definition of done"),
 # plus a build with the oldest supported Rust, the generated files'
 # freshness, a scan of the compiled parser for calls that can panic, the
-# comparisons with the oracle and a minute of fuzzing per target. The bench
-# runs on demand instead (bench.yml).
+# comparisons with the oracle, the most native stack the parser uses and a
+# minute of fuzzing per target. The bench runs on demand instead
+# (bench.yml).
 #
 # Every job that builds the crates runs once per PostgreSQL major, a row
 # of its matrix each: the default feature, PostgreSQL 18, then each other
@@ -285,6 +286,55 @@ jobs:
       # `cargo test` step above has already run it on the golden, depth and
       # multibyte inputs (tests/server_check.rs).
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
+
+  stack:
+    # The most native stack that pg_parser::parse, a reused Parser and
+    # pg_lexer::scan, with the reads of their output, use below their
+    # caller's frame, on every input set of `check`: the smallest thread
+    # stack on which each input still runs, found by bisection in worker
+    # processes (TODO.md item 9, decision D89). It fails above the build's
+    # budget, 8 KiB in a release build and 128 KiB in a debug one. The
+    # `depth` set needs the oracle, whose build this job shares with the
+    # oracle job's cache. Frame sizes belong to the compiler, so both
+    # toolchains are pinned: Rust 1.100.1 for the measure, and the nightly
+    # whose -Zemit-stack-sizes gives each function's frame for `cargo
+    # xtask stack-sizes`, which reports and never fails. Bump them on
+    # purpose, and measure D89's numbers again.
+    name: stack (${{ matrix.major }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            pg: "18"
+            oracle: "--features oracle"
+          - major: pg19
+            pg: "19"
+            oracle: "--no-default-features --features pg19,oracle"
+    env:
+      TURSO_PG_PARSER_REQUIRE_ORACLE: "1"
+    steps:
+      - uses: actions/checkout@v7
+      # The nightly first: each install becomes the default toolchain.
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-12-20
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+      - run: sudo apt-get update && sudo apt-get install -y bison flex llvm
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      # About 30 s, then about four minutes in the debug build, which
+      # parses the deep inputs again and again, ten times slower.
+      - run: cargo +1.100.1 run --release -p pg-difftest ${{ matrix.oracle }} -- stack
+      - run: cargo +1.100.1 run -p pg-difftest ${{ matrix.oracle }} -- stack
+      # The largest frames of the four parser crates, in a release build.
+      - run: cargo +1.100.1 xtask stack-sizes --pg ${{ matrix.pg }}
 
   fuzz:
     # One minute of each target under AddressSanitizer, from an empty
