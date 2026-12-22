@@ -16,7 +16,13 @@
 //! error sites whose constant changed, that appeared or that went away.
 //! All three are the review list for the hand-written code: a changed
 //! `scan.l` means the lexer, a changed action under a hand port means a
-//! new port, and code names a site by its constant, which is a line. A
+//! new port, and code names a site by its constant, which is a line. Then
+//! the automaton's changes (`automaton.rs`, decision D94): the counts of
+//! states, rules and symbols that changed, and the terminals and
+//! nonterminals that only one grammar has, with every changed state in
+//! `target/xtask/<feature>-automaton.txt` and the (state, lookahead)
+//! actions that changed in `target/xtask/<feature>-states.tsv`, which a
+//! next step gives to `pg-difftest sentences --set actions --states`. A
 //! generator that fails is reported and the others still run (except
 //! after `gen-grammar`, whose manifest `gen-actions` reads), so one
 //! command shows everything a release asks for.
@@ -24,9 +30,9 @@
 //! Every major names its sites by the lines of the oldest major in
 //! `pins.tsv` (decision D74), so when that major moves, the other majors'
 //! `gen-errors` and `gen-actions` run again too. Nothing is committed and
-//! nothing outside `pins.tsv`, `vendor/postgres/<feature>/` and the
-//! generators' outputs is written; the checks that need the oracle are
-//! printed as next steps.
+//! nothing outside `pins.tsv`, `vendor/postgres/<feature>/`, the
+//! generators' outputs and `target/xtask/` is written; the checks that
+//! need the oracle are printed as next steps.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -189,10 +195,12 @@ fn run(root: &Path, new: &Pin, before: &Snapshot, cmd: &str) -> super::CmdResult
         "{}",
         report(before, &after, &crate::gen_actions::hand_ports(root)?)
     );
+    let (automaton, states) = automaton_report(root, before, &after);
+    print!("{automaton}");
     for (name, m) in &failed {
         println!("{cmd}: {name} failed; fix it, then run `cargo xtask {name} --pg {m}`");
     }
-    print!("{}", next_steps(new, cmd));
+    print!("{}", next_steps(new, cmd, states.as_deref()));
     for pin in &followers {
         println!(
             "  cargo test --workspace{}   ({}'s error sites and actions were regenerated)",
@@ -389,6 +397,9 @@ struct Snapshot {
     /// The error sites of the vendored C, named as `pins.tsv` names them
     /// when the snapshot is taken, or why they could not be read.
     sites: Result<Vec<crate::gen_errors::SiteConstant>, String>,
+    /// The automaton of the vendored gram.y, from Bison's report, or why
+    /// it could not be read (decision D94).
+    automaton: Result<crate::automaton::Automaton, String>,
 }
 
 impl Snapshot {
@@ -408,11 +419,16 @@ impl Snapshot {
                     .push((r.rule, r.yyrline, r.sha256));
             }
         }
+        let gram_y = root.join(format!(
+            "vendor/postgres/{}/src/backend/parser/gram.y",
+            pin.feature
+        ));
         Ok(Snapshot {
             pin: pin.clone(),
             files,
             actions,
             sites: crate::gen_errors::site_constants(root, &pin.feature),
+            automaton: crate::automaton::of_grammar(&gram_y),
         })
     }
 
@@ -516,6 +532,60 @@ fn report(before: &Snapshot, after: &Snapshot, ports: &[crate::gen_actions::Hand
     out
 }
 
+/// The automaton's changes (decision D94): the counts and the symbols
+/// that only one grammar has, to print; every changed state, written to
+/// `target/xtask/<feature>-automaton.txt`; and the (state, lookahead)
+/// actions that changed, written to `target/xtask/<feature>-states.tsv`
+/// for `pg-difftest sentences --set actions --states`, whose path (from
+/// the root) comes back unless there are none.
+fn automaton_report(root: &Path, before: &Snapshot, after: &Snapshot) -> (String, Option<String>) {
+    let (old, new) = match (&before.automaton, &after.automaton) {
+        (Ok(old), Ok(new)) => (old, new),
+        (Err(e), _) | (_, Err(e)) => return (format!("automaton: not compared: {e}\n"), None),
+    };
+    let diff = crate::automaton::compare(old, new);
+    let (from, to) = (before.name(), after.name());
+    let mut out = format!("automaton, from {from} to {to}:\n{}", diff.summary());
+    for line in diff.symbols().lines() {
+        out.push_str("  ");
+        out.push_str(line);
+        out.push('\n');
+    }
+    if diff.changed.is_empty() && diff.added.is_empty() && diff.removed.is_empty() {
+        out.push_str("  no state changed\n");
+        return (out, None);
+    }
+    let feature = &after.pin.feature;
+    let all = format!("target/xtask/{feature}-automaton.txt");
+    let states = format!("target/xtask/{feature}-states.tsv");
+    let sha = after
+        .files
+        .get("src/backend/parser/gram.y")
+        .cloned()
+        .unwrap_or_default();
+    let written = std::fs::create_dir_all(root.join("target/xtask"))
+        .and_then(|()| std::fs::write(root.join(&all), diff.render(&from, &to)))
+        .and_then(|()| std::fs::write(root.join(&states), diff.states_file(&from, &to, &sha)));
+    match written {
+        Ok(()) => {
+            out.push_str(&format!("  every changed state: {all}\n"));
+            let targets = diff.targets().len();
+            if targets == 0 {
+                out.push_str("  no state's actions changed\n");
+                return (out, None);
+            }
+            out.push_str(&format!(
+                "  the (state, lookahead) actions that changed, in {targets} states: {states}\n"
+            ));
+            (out, Some(states))
+        }
+        Err(e) => {
+            out.push_str(&format!("  not written to target/xtask/: {e}\n"));
+            (out, None)
+        }
+    }
+}
+
 /// The error sites whose constant changed, that appeared and that went
 /// away. A site is the same call in both when [`crate::gen_errors`]'s key
 /// is, and it is the n-th call with that key in both (decision D74).
@@ -576,7 +646,7 @@ fn features_flags(feature: &str) -> String {
 
 /// What to run next: the checks that need the oracle, which this command
 /// does not run.
-fn next_steps(pin: &Pin, cmd: &str) -> String {
+fn next_steps(pin: &Pin, cmd: &str, states: Option<&str>) -> String {
     let major = major_of(&pin.feature);
     let features = features_flags(&pin.feature);
     let oracle = if features.is_empty() {
@@ -600,7 +670,10 @@ fn next_steps(pin: &Pin, cmd: &str) -> String {
         format!("cargo run --release -p pg-difftest{oracle} -- sentences --set actions --check"),
         format!("cargo run --release -p pg-difftest{oracle} -- sentences --set depth --check"),
         format!("cargo run --release -p pg-difftest{oracle} -- sentences --set mutations --check"),
+        format!("cargo run --release -p pg-difftest{oracle} -- sentences --set splices --check"),
         format!("cargo run --release -p pg-difftest{oracle} -- sentences --set errors --check"),
+        format!("cargo run --release -p pg-difftest{oracle} -- sentences --set contexts --check"),
+        format!("cargo run --release -p pg-difftest{oracle} -- sentences --set walks --check"),
         format!("cargo run --release -p pg-difftest{oracle} -- check"),
         format!("cargo run --release -p pg-difftest{oracle} -- server-check"),
     ];
@@ -612,6 +685,12 @@ fn next_steps(pin: &Pin, cmd: &str) -> String {
     steps.push(format!(
         "cargo run --release -p pg-difftest{coverage} -- coverage   (--write when rules changed)"
     ));
+    if let Some(states) = states {
+        steps.push(format!(
+            "cargo run --release -p pg-difftest{oracle} -- sentences --set actions --states \
+             {states} --check --out -   (the statements of the states that changed; D94)"
+        ));
+    }
     if cmd == "add-major" {
         steps.insert(
             0,
@@ -647,13 +726,17 @@ mod tests {
     /// every check, each with arguments its command accepts.
     #[test]
     fn next_steps_name_the_major_and_every_check() {
-        let steps = next_steps(&pin("pg18", "REL_18_8", 'a'), "bump-pin");
+        let steps = next_steps(&pin("pg18", "REL_18_8", 'a'), "bump-pin", None);
         assert!(
             steps.contains("  cargo run --release -p pg-difftest --features oracle -- check\n"),
             "{steps}"
         );
         assert!(!steps.contains("--no-default-features"), "{steps}");
-        let steps = next_steps(&pin("pg19", "REL_19_1", 'b'), "add-major");
+        let steps = next_steps(
+            &pin("pg19", "REL_19_1", 'b'),
+            "add-major",
+            Some("target/xtask/pg19-states.tsv"),
+        );
         for line in [
             "cargo test --workspace --no-default-features --features pg19",
             "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \
@@ -664,6 +747,11 @@ mod tests {
              sentences --set mutations --check",
             "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \
              sentences --set errors --check",
+            "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \
+             sentences --set walks --check",
+            "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \
+             sentences --set actions --states target/xtask/pg19-states.tsv --check --out -   \
+             (the statements of the states that changed; D94)",
         ] {
             assert!(steps.contains(&format!("  {line}\n")), "{line}\n{steps}");
         }
@@ -741,6 +829,7 @@ mod tests {
             files: BTreeMap::new(),
             actions: BTreeMap::new(),
             sites: Ok(Vec::new()),
+            automaton: Err("not read".into()),
         };
         before.files.insert("gram.y".into(), "1".into());
         before.files.insert("scan.l".into(), "2".into());
@@ -759,6 +848,7 @@ mod tests {
             files: before.files.clone(),
             actions: BTreeMap::new(),
             sites: Err("scan.l: no site in scanner_init".into()),
+            automaton: Err("not read".into()),
         };
         after.files.insert("scan.l".into(), "9".into());
         after.files.remove("gone.h");
