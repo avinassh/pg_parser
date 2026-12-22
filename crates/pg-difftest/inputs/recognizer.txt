@@ -355,3 +355,12 @@ INPUT "ALTER TABLE t ADD UNIQUE (a) NO INHERIT"
 INPUT "ALTER EXTENSION x ADD OPERATOR || (int, int)"
 INPUT "DROP OPERATOR || (int, int), || (int, int)"
 INPUT "SELECT FROM LATERAL JSON_TABLE($1, '$' COLUMNS (x int))"
+
+# The contexts of rules that only these statements reach (decision D90).
+# The sentences derived from the automaton name everything `x`, and these
+# need a name that an action reads: a hash partition's bound gives its
+# modulus and its remainder, and a JSON encoding is UTF8, UTF16 or UTF32.
+INPUT "CREATE TABLE IF NOT EXISTS p PARTITION OF t FOR VALUES WITH (modulus 2, remainder 0)"
+INPUT "CREATE FOREIGN TABLE p PARTITION OF t FOR VALUES WITH (modulus 2, remainder 0) SERVER s"
+INPUT "CREATE FOREIGN TABLE IF NOT EXISTS p PARTITION OF t FOR VALUES WITH (modulus 2, remainder 0) SERVER s"
+INPUT "SELECT * FROM JSON_TABLE(jsonb '{}', '$' COLUMNS (a text FORMAT JSON ENCODING UTF8))"
