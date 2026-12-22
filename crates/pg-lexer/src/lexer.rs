@@ -203,10 +203,9 @@ impl<'src> Lexer<'src> {
     /// follows as its own token.
     fn lex_xnstart(&mut self, start: usize) -> Token {
         // "If NCHAR isn't a keyword, just return "n"": it always is.
-        match crate::keywords::lookup(b"nchar") {
-            Some(id) => {
-                let code = crate::keywords::keyword(id).token;
-                self.token(code, start, start + 1, TokenValue::Keyword(id))
+        match crate::keywords::lookup_entry(b"nchar") {
+            Some((id, keyword)) => {
+                self.token(keyword.token, start, start + 1, TokenValue::Keyword(id))
             }
             None => self.token(
                 tok::IDENT,
