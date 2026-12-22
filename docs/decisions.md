@@ -3764,3 +3764,44 @@ parser's remaining allocations come from, per text:
   `licenses/postgres-license.md` that turso already ships. turso's port
   at `21d3006` predates this decision. It gets those lines when it moves
   to a later commit.
+
+## D87. Citations name their major and their lines; a pg19 record tags its sites
+
+**Context.** Rule 9 cites PostgreSQL's source by file and line
+(`scan.l L1140-L1152`), and a pin bump moves the lines. About 780 citations
+in the code and docs name a line. Nothing checked them, so a bump could
+leave them pointing at other code (TODO.md item 11).
+
+**Decision.** `cargo xtask check-cites` (`xtask/src/cites.rs`) checks every
+citation of `crates/`, `xtask/`, `fuzz/fuzz_targets/` (not `generated/`)
+and the docs it lists, in CI's check-fresh job:
+
+- A citation with no tag, or with the pin of PostgreSQL 18, names 18's
+  copy. `at REL_19_0` names 19's (D68). Any other tag is counted, not
+  checked.
+- A name matches a vendored file by its basename, or by a path that ends
+  with it. Two matches fail, and naming both.
+- A name that is not vendored is skipped only when `NOT_VENDORED` lists
+  it with its reason. Any other name fails.
+- A C function named beside a citation (`f (file L1-L2)` or
+  `file L1-L2 (`f`)`) must appear in the cited lines when the file
+  defines or calls it, that is, `f(` in code. Comments and `#define`
+  lines do not count as code. Words that are not functions are not
+  checked.
+- A pg19 build's coverage record names each site with `at REL_19_0`
+  (`sites::key`), because its sites are PostgreSQL 19's lines. The pg18
+  record keeps its names.
+
+**Why.** A citation without its tag is read as PostgreSQL 18's, so a
+pg19 line that happens to exist in 18's file passes silently. The tags
+are what make the check mean something for both majors.
+
+**Consequences.**
+
+- Citations of a name that is in `NOT_VENDORED` are not checked. Vendoring
+  those files would check them; that is a follow-up, since each one
+  changes `vendor/postgres/FILES` and the pins.
+- A citation whose wording puts a function's name right before its
+  parenthesis is checked as a function. Where the cited lines are the
+  function's body, the name goes outside the parenthesis instead
+  (`` `errstart`, elog.c L423-L443 ``).

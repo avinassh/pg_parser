@@ -165,6 +165,19 @@ changing a generator, its inputs or `xtask/skeleton/rust.m4`:
 cargo xtask check-fresh
 ```
 
+CI also checks the citations of PostgreSQL's source (rule 9) in the same
+job, for both majors. Each citation of the code under `crates/`, `xtask/`
+and `fuzz/fuzz_targets/` (not the `generated/` folders), and of the docs
+named in `xtask/src/cites.rs`, must name a vendored file and lines that
+exist in it. A citation with `at REL_19_0` names PostgreSQL 19's copy; one
+with no tag names PostgreSQL 18's; another tag is not checked. A C function
+named beside a citation must appear in the cited lines when that file
+defines or calls it. The command needs no Bison and takes under a second:
+
+```bash
+cargo xtask check-cites
+```
+
 CI also fuzzes the lexer, the parser and the comparison with PostgreSQL for
 a minute each (the `fuzz` job), in PostgreSQL 18 only (decision D75). It
 needs nightly Rust and `cargo-fuzz` ([Environment](#environment)); without

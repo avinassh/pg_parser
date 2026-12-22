@@ -118,6 +118,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y bison
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
       - run: cargo xtask check-fresh
+      - run: cargo xtask check-cites
       - run: cargo test -p pg-grammar-tables
       - run: cargo test -p pg-grammar-tables --no-default-features --features pg19
       - run: cargo test -p pg-parser --test driver_vs_yacc
