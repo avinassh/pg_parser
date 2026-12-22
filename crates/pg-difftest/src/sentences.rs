@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run -p pg-difftest -- sentences
-//!     [--set rules|actions|depth|mutations|splices|errors|contexts]
+//!     [--set rules|actions|depth|mutations|splices|errors|contexts|walks]
 //!     [--seed N] [--count N] [--out FILE|-] [--check] [--jobs N]
 //! ```
 //!
@@ -24,6 +24,7 @@
 //! | `render` | tokens to SQL text: kwlist.h spellings, canonical literals, other spellings (`U&"x"`, `UESCAPE`, `!=`), and the filter's rewrites |
 //! | `mutate` | corpus statements with one keyword swapped for one of the same or another category |
 //! | `splices` | corpus statements with one node of their derivation replaced by another statement's fragment for the same nonterminal ([`crate::splice`]) |
+//! | `walks` | statements that seeded walks of the tables write ([`crate::walk`]) |
 //! | `validate` | the oracle's lexer, recognizer and `raw_parser`, and our driver on the oracle's tokens and on `pg_lexer`'s |
 //!
 //! ## Sets
@@ -111,6 +112,14 @@
 //!   an action short of the target; beside 253 of them is a repaired one
 //!   that reaches it. 10 targets only rejected sentences reach, `WITH_LA`
 //!   before `ORDINALITY`, as for `rules`.
+//! * `walks`: statements that seeded walks of the tables write (TODO.md
+//!   item 6; [`crate::walk`] says what a walk is, the `walks` module how
+//!   the set is made). A walk takes one token at a time, each one of
+//!   those that the tables shift next, with bytes from a seeded generator
+//!   choosing among them and among their spellings, then ends with the
+//!   cheapest completion. `--seed` (default 0) and `--count` (default
+//!   2,048) choose the walks, in the default parse mode; a walk whose text
+//!   an earlier one wrote is not kept.
 //!
 //! The parse modes are covered by parsing in the mode rather than writing
 //! its token: a sentence that starts with `MODE_TYPE_NAME` is the rest of
@@ -170,20 +179,31 @@
 //! default     accept    splice 907:16-19 all_Op<32805:16-19            "CREATE OPERATOR <<< ( leftarg = int4, rightarg = int4, procedure = int4pl );"
 //! ```
 //!
+//! For `walks`, the target is `walk S:I`, walk I of seed S, which
+//! `--seed S --count I+1` writes again:
+//!
+//! ```text
+//! default     accept    walk 0:17                release old ; ( select )
+//! default     accept    walk 0:55                do U&'d\0061t\+000061' ;
+//! default     accept    walk 0:216               show label ; copy boolean ( xmltable ) from program stdout
+//! ```
+//!
 //! Other commands can take the same records, the SQL unquoted, in memory
-//! from [`corpus`] (and [`mutations`] and [`splices`], for another seed
-//! or count).
+//! from [`corpus`] (and [`mutations`], [`splices`] and [`walks`], for
+//! another seed or count).
 //!
 //! ## Generated, not checked in
 //!
 //! The sentences are a pure function of the generated tables, kwlist.h and
 //! this code (the mutations and the splices also of the corpus, the seed
-//! and the count), and are quick to derive (`rules`: 0.2 s in a release
-//! build, 3 s in a debug one; `actions` and `depth`: about 5 s in a release
-//! build; `mutations`: 0.5 s, most of it splitting the corpus; `splices`:
-//! 1 s; `errors`: 0.8 s in a release build, 7 s in a debug one;
-//! `contexts`: 3.2 s in a release build, with the analysis), so they are
-//! generated when needed rather than checked in.
+//! and the count; the walks of the seed and the count), and are quick to
+//! derive (`rules`: 0.2 s in a release build, 3 s in a debug one;
+//! `actions` and `depth`: about 5 s in a release build; `mutations`:
+//! 0.5 s, most of it splitting the corpus; `splices`: 1 s; `errors`:
+//! 0.8 s in a release build, 7 s in a debug one; `contexts`: 3.2 s in a
+//! release build, with the analysis; `walks`: 1.2 s in a release build,
+//! 15 s in a debug one), so they are generated when needed rather than
+//! checked in.
 //! Nothing then has to be kept fresh: `cargo xtask check-fresh` already
 //! guards the tables, and a checked-in copy could only be regenerated with
 //! this code anyway, never with the oracle, whose verdicts belong in a
@@ -214,6 +234,7 @@ mod reach;
 mod render;
 mod splices;
 mod validate;
+mod walks;
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -232,6 +253,7 @@ pub use render::Mode;
 pub(crate) use render::Renderer;
 
 use crate::pool::Pool;
+use crate::walk::Walker;
 use automaton::Automaton;
 use generate::Miss;
 
@@ -267,12 +289,17 @@ impl Mode {
 /// [`Set::Mutations`] and [`Set::Splices`] read the regression corpus
 /// from the oracle's source tree ([`crate::corpus::regress`]) and use the
 /// default seed and count; [`mutations`] and [`splices`] take others.
+/// [`Set::Walks`] uses the default seed and count too, and [`walks`]
+/// takes others.
 pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
     if set == Set::Mutations {
         return mutations(mutate::SEED, mutate::default_count());
     }
     if set == Set::Splices {
         return splices(splices::SEED, None);
+    }
+    if set == Set::Walks {
+        return walks(walks::SEED, walks::COUNT);
     }
     let a = Automaton::gram_y()?;
     let g = Generator::new(&a)?;
@@ -295,6 +322,13 @@ pub fn splices(seed: u64, count: Option<usize>) -> Result<Vec<Record>, String> {
     let statements = crate::corpus::regress()?.statements;
     let m = splices::generate(&a, &statements, seed, count)?;
     Ok(to_records(&a, &m.sentences))
+}
+
+/// Walks `0..count` of `seed` (`--set walks --seed N --count N`).
+pub fn walks(seed: u64, count: usize) -> Result<Vec<Record>, String> {
+    let w = Walker::new()?;
+    let m = walks::generate(&w, seed, count)?;
+    Ok(to_records(w.automaton(), &m.sentences))
 }
 
 fn to_records(a: &Automaton, sentences: &[Sentence]) -> Vec<Record> {
@@ -328,10 +362,11 @@ pub fn run(args: &[String]) -> super::CmdResult {
                     Some("splices") => Set::Splices,
                     Some("errors") => Set::Errors,
                     Some("contexts") => Set::Contexts,
+                    Some("walks") => Set::Walks,
                     other => {
                         return Err(format!(
                             "sentences: --set takes rules, actions, depth, mutations, \
-                             splices, errors or contexts, not {other:?}"
+                             splices, errors, contexts or walks, not {other:?}"
                         ));
                     }
                 }
@@ -368,8 +403,10 @@ pub fn run(args: &[String]) -> super::CmdResult {
         }
     }
     let from_corpus = matches!(set, Set::Mutations | Set::Splices);
-    if !from_corpus && (seed.is_some() || count.is_some()) {
-        return Err("sentences: --seed and --count go with --set mutations or splices".into());
+    if !from_corpus && set != Set::Walks && (seed.is_some() || count.is_some()) {
+        return Err(
+            "sentences: --seed and --count go with --set mutations, splices or walks".into(),
+        );
     }
 
     let started = Instant::now();
@@ -407,6 +444,19 @@ pub fn run(args: &[String]) -> super::CmdResult {
             corpus.name,
             corpus.tag,
             corpus.commit
+        );
+        (m.sentences, title)
+    } else if set == Set::Walks {
+        let seed = seed.unwrap_or(walks::SEED);
+        let count = count.unwrap_or(walks::COUNT);
+        let m = walks::generate(&Walker::new()?, seed, count)?;
+        walks::summarize(&a, &m, &mut summary);
+        let title = format!(
+            "--set walks --seed {seed} --count {count}: {} statements that walks of gram.y's \
+             automaton wrote\n# ({}, Bison {})",
+            m.sentences.len(),
+            Active::SOURCE,
+            Active::BISON_VERSION
         );
         (m.sentences, title)
     } else {
@@ -810,6 +860,7 @@ fn target_text(a: &Automaton, target: Target) -> String {
             "splice {statement}:{start}-{end} {}<{m}:{b}-{e}",
             a.name(symbol)
         ),
+        Target::Walk { seed, index } => format!("walk {seed}:{index}"),
     }
 }
 

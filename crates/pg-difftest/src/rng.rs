@@ -1,8 +1,9 @@
 //! SplitMix64 (Steele, Lea and Flood, "Fast splittable pseudorandom
 //! number generators", OOPSLA 2014), for every draw that a seed has to
-//! repeat: `sentences --set mutations` and `--set splices`, the sample of
-//! `server-check --count`, and the splices of the `diff` fuzz target. It
-//! is small, and gives the same numbers on every platform and build.
+//! repeat: `sentences --set mutations`, `--set splices` and `--set walks`,
+//! the tokens that a walk's swarm leaves out ([`crate::walk`]), the sample
+//! of `server-check --count`, and the splices of the `diff` fuzz target.
+//! It is small, and gives the same numbers on every platform and build.
 
 /// SplitMix64.
 pub struct Rng(u64);

@@ -242,6 +242,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
             Set::Splices => "sentences-splices",
             Set::Errors => "sentences-errors",
             Set::Contexts => "sentences-contexts",
+            Set::Walks => "sentences-walks",
         };
         for (i, record) in sentences::corpus(set)?.into_iter().enumerate() {
             list.push(Input {
