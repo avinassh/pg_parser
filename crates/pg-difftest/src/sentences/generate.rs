@@ -864,6 +864,95 @@ impl<'a> Generator<'a> {
         out
     }
 
+    /// The action targets that a file of `cargo xtask automaton-diff
+    /// --states` names (decision D94): `#` comments, one of them `# gram.y
+    /// sha256 HEX`, the gram.y whose state numbers the file gives, which
+    /// must be the build's and come before the states; then a line per
+    /// state, three columns apart by tabs: the state, its lookaheads by
+    /// Bison's names (`$default`: the default reduction; `*`, or nothing:
+    /// every target of the state), and a comment. A lookahead the state
+    /// has no target for is an error, since the file then describes other
+    /// tables.
+    pub fn targets_of_file(&self, text: &str, gram_y_sha256: &str) -> Result<Vec<Target>, String> {
+        let a = self.a;
+        let all = self.action_targets();
+        let check = |hash: &Option<String>| match hash {
+            Some(h) if h == gram_y_sha256 => Ok(()),
+            Some(h) => Err(format!(
+                "the file gives the states of a gram.y whose sha256 is {h}, and this build's \
+                 tables come from {gram_y_sha256}"
+            )),
+            None => Err("the file has no `# gram.y sha256` line before its states".to_owned()),
+        };
+        let mut hash = None;
+        let mut checked = false;
+        let mut out = Vec::new();
+        for (n, line) in text.lines().enumerate() {
+            let at = |why: String| format!("line {}: {why}", n + 1);
+            if let Some(comment) = line.strip_prefix('#') {
+                if let Some(h) = comment.trim().strip_prefix("gram.y sha256 ") {
+                    hash = Some(h.trim().to_owned());
+                }
+                continue;
+            }
+            if line.trim().is_empty() {
+                continue;
+            }
+            if !checked {
+                check(&hash)?;
+                checked = true;
+            }
+            let mut columns = line.split('\t');
+            let state: StateId = columns
+                .next()
+                .and_then(|c| c.trim().parse().ok())
+                .filter(|&s| s < a.nstates())
+                .ok_or_else(|| at(format!("not a state of these tables: {line:?}")))?;
+            let lookaheads = columns.next().unwrap_or("*").trim();
+            let of_state = all
+                .iter()
+                .filter(|t| matches!(t, Target::Action(s, _) if *s == state));
+            if lookaheads == "*" {
+                out.extend(of_state);
+                continue;
+            }
+            for name in lookaheads.split_whitespace() {
+                let lookahead = match name {
+                    "$default" => None,
+                    // Bison's report says `$end` for the symbol that
+                    // `yytname` calls "end of file".
+                    "$end" => Some(0),
+                    _ => Some(
+                        a.symbol(name)
+                            .filter(|&k| a.is_terminal(k))
+                            .ok_or_else(|| at(format!("no terminal {name:?}")))?,
+                    ),
+                };
+                let target = Target::Action(state, lookahead);
+                if !of_state.clone().any(|t| *t == target) {
+                    return Err(at(format!("state {state} has no action on {name}")));
+                }
+                out.push(target);
+            }
+        }
+        check(&hash)?;
+        Ok(out)
+    }
+
+    /// A sentence for each of `targets`, (state, lookahead) actions: the
+    /// actions set made for some states only, without the rules that its
+    /// actions miss and the variants.
+    pub fn action_sentences(&self, targets: &[Target]) -> Generated {
+        let mut out = Generated::default();
+        let mut covered = vec![false; usize::from(self.a.nrules()) + 1];
+        for &target in targets {
+            let outcome = self.for_action(target, &mut out);
+            self.keep(target, outcome, &mut out, &mut covered);
+        }
+        dedup(&mut out.sentences);
+        out
+    }
+
     /// Whether the replay of `tokens` makes `state` decide with
     /// `lookahead` (`None`: take its default reduction).
     fn decides(&self, m: &Machine<'_>, state: StateId, lookahead: Option<SymbolKind>) -> bool {
@@ -2118,8 +2207,9 @@ impl<'a> Generator<'a> {
         covered
     }
 
-    /// How many action targets the sentences hit, by the tables.
-    pub fn actions_hit(&self, sentences: &[Sentence]) -> (usize, usize) {
+    /// How many of `targets` the sentences hit, by the tables, and how
+    /// many there are.
+    pub fn actions_hit(&self, sentences: &[Sentence], targets: &[Target]) -> (usize, usize) {
         let mut decided: BTreeSet<(StateId, Option<SymbolKind>)> = BTreeSet::new();
         for s in sentences {
             let mut m = Machine::new(self.a);
@@ -2132,7 +2222,6 @@ impl<'a> Generator<'a> {
                 }
             }
         }
-        let targets = self.action_targets();
         let hit = targets
             .iter()
             .filter(|t| matches!(t, Target::Action(s, la) if decided.contains(&(*s, *la))))
@@ -2163,6 +2252,7 @@ fn dedup(sentences: &mut Vec<Sentence>) {
 mod tests {
     use super::*;
     use crate::sentences::fixture::{gram_y, rules};
+    use pg_grammar_tables::Grammar;
 
     #[test]
     fn every_rule_of_gram_y_is_reduced() {
@@ -2195,6 +2285,90 @@ mod tests {
             .map(|s| s.sql.as_str())
             .collect();
         assert_eq!(rejected, ["alter role x with ordinality"]);
+    }
+
+    /// The file that `cargo xtask automaton-diff --states` writes
+    /// (decision D94) names targets by state and by Bison's names, and
+    /// must name this build's gram.y.
+    #[test]
+    fn a_states_file_names_action_targets() {
+        let a = gram_y();
+        let g = Generator::new(a).unwrap();
+        let all = g.action_targets();
+        let has = |t: Target| all.contains(&t);
+        // A state with a default reduction and an entry of its own, and
+        // one that shifts the end of the input.
+        let (mixed, k) = all
+            .iter()
+            .find_map(|&t| match t {
+                Target::Action(s, Some(k)) if k != 0 && has(Target::Action(s, None)) => {
+                    Some((s, k))
+                }
+                _ => None,
+            })
+            .unwrap();
+        let end = all
+            .iter()
+            .find_map(|&t| match t {
+                Target::Action(s, Some(0)) => Some(s),
+                _ => None,
+            })
+            .unwrap();
+        let of = |state: StateId| -> Vec<Target> {
+            all.iter()
+                .copied()
+                .filter(|t| matches!(t, Target::Action(s, _) if *s == state))
+                .collect()
+        };
+        let header = format!("# a comment\n# gram.y sha256 {}\n", Active::GRAM_Y_SHA256);
+        let text = format!(
+            "{header}{mixed}\t$default {}\tthe kernel\n\n{end}\t$end\n{mixed}\t*\n",
+            a.name(k)
+        );
+        let mut expected = vec![
+            Target::Action(mixed, None),
+            Target::Action(mixed, Some(k)),
+            Target::Action(end, Some(0)),
+        ];
+        expected.extend(of(mixed));
+        let targets = g.targets_of_file(&text, Active::GRAM_Y_SHA256).unwrap();
+        assert_eq!(targets, expected);
+        let out = g.action_sentences(&targets[..3]);
+        assert_eq!(
+            g.actions_hit(&out.sentences, &targets[..3]),
+            (3, 3),
+            "{:#?}",
+            out.missed
+        );
+
+        let fails = |text: &str| g.targets_of_file(text, Active::GRAM_Y_SHA256).unwrap_err();
+        assert!(fails(&format!("{mixed}\t*\n")).contains("no `# gram.y sha256` line"));
+        assert!(fails("# no states\n").contains("no `# gram.y sha256` line"));
+        // The hash comes first: another gram.y's states are not read.
+        assert!(
+            fails(&format!("# gram.y sha256 0123\n{}\t*\n", a.nstates()))
+                .contains("whose sha256 is 0123")
+        );
+        let unknown = [
+            format!("{}\t*", a.nstates()),
+            format!("{mixed}\tNO_SUCH_TOKEN"),
+            format!("{mixed}\tstmt"),
+        ];
+        for line in unknown {
+            assert!(
+                fails(&format!("{header}{line}\n")).starts_with("line 3: "),
+                "{line}"
+            );
+        }
+        // A terminal that the state rejects has no target.
+        let rejected = (1..a.ntokens())
+            .find(|&t| !has(Target::Action(end, Some(t))))
+            .unwrap();
+        let line = format!("{header}{end}\t{}\n", a.name(rejected));
+        assert!(
+            fails(&line).contains(&format!("state {end} has no action on")),
+            "{line}"
+        );
     }
 
     /// One action target for each way [`Generator::for_action`] can end.

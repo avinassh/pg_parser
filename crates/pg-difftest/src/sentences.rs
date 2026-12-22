@@ -4,7 +4,8 @@
 //! ```text
 //! cargo run -p pg-difftest -- sentences
 //!     [--set rules|actions|depth|mutations|splices|errors|contexts|walks]
-//!     [--seed N] [--count N] [--out FILE|-] [--check] [--jobs N]
+//!     [--seed N] [--count N] [--states FILE] [--out FILE|-] [--check]
+//!     [--jobs N]
 //! ```
 //!
 //! Because the parser *is* Bison's automaton, the best generator is the
@@ -43,6 +44,16 @@
 //!   filter decided the token before them (`Miss::Unlexable`: anything
 //!   but `BETWEEN`, `IN`, ... after `NOT_LA`), and 16 only rejected
 //!   sentences reach (`WITH_LA` in role and database options).
+//!   `--states FILE` takes only the actions that a file of `cargo xtask
+//!   automaton-diff --states` names, the ones that changed between two
+//!   grammars (TODO.md item 34, decision D94), and not the rules after
+//!   them: a state and its lookaheads per line, by Bison's names, `*` for
+//!   all of a state's and `$default` for its default reduction, after a
+//!   comment that names the gram.y by its SHA-256, which must be this
+//!   build's (`Generator::targets_of_file`). For 18.7 to 19.0: 7,082
+//!   targets in 130 states, and 6,559 statements, which reach 6,649 of
+//!   them; the other 433 are state 5,759's, after `FORMAT_LA`, which the
+//!   filter returns only before `JSON` (parser.c L197-L202 at REL_19_0).
 //! * `depth`: the stack limit (`YYMAXDEPTH`, 10,000 states). For each
 //!   cycle of one or two transitions that leaves the stack deeper on
 //!   every turn (`(`, `-`, `not`, `case`, `x [`, `+ (`, ...), the deepest
@@ -350,6 +361,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
     let mut jobs = Pool::default_jobs();
     let mut seed = None;
     let mut count = None;
+    let mut states = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -392,6 +404,13 @@ pub fn run(args: &[String]) -> super::CmdResult {
                         .clone(),
                 );
             }
+            "--states" => {
+                states = Some(
+                    it.next()
+                        .ok_or("sentences: --states needs a file name")?
+                        .clone(),
+                );
+            }
             "--check" => check = true,
             "--jobs" => {
                 jobs = it
@@ -407,6 +426,9 @@ pub fn run(args: &[String]) -> super::CmdResult {
         return Err(
             "sentences: --seed and --count go with --set mutations, splices or walks".into(),
         );
+    }
+    if states.is_some() && set != Set::Actions {
+        return Err("sentences: --states goes with --set actions".into());
     }
 
     let started = Instant::now();
@@ -459,10 +481,27 @@ pub fn run(args: &[String]) -> super::CmdResult {
             Active::BISON_VERSION
         );
         (m.sentences, title)
+    } else if let Some(path) = &states {
+        let g = Generator::new(&a)?;
+        let text = std::fs::read_to_string(path).map_err(|e| format!("sentences: {path}: {e}"))?;
+        let targets = g
+            .targets_of_file(&text, Active::GRAM_Y_SHA256)
+            .map_err(|e| format!("sentences: {path}: {e}"))?;
+        let generated = g.action_sentences(&targets);
+        summarize(&g, set, &generated, Some(&targets), &mut summary);
+        let title = format!(
+            "--set actions --states {path}: {} statements for {} (state, lookahead) actions \
+             of gram.y's automaton\n# ({}, Bison {})",
+            generated.sentences.len(),
+            targets.len(),
+            Active::SOURCE,
+            Active::BISON_VERSION
+        );
+        (generated.sentences, title)
     } else {
         let g = Generator::new(&a)?;
         let generated = g.generate(set);
-        summarize(&g, set, &generated, &mut summary);
+        summarize(&g, set, &generated, None, &mut summary);
         if set == Set::Errors {
             broken = generated.errors.problem();
         }
@@ -505,7 +544,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
         validate::without_oracle(&a, sentences)
     };
     let mut text = String::new();
-    let failed = describe(&a, set, sentences, &report, &mut text);
+    let failed = describe(&a, set, sentences, &report, states.is_none(), &mut text);
     if set == Set::Mutations {
         mutate::results(sentences, &report, &mut text);
     }
@@ -524,8 +563,15 @@ pub fn run(args: &[String]) -> super::CmdResult {
     broken.map_or(Ok(()), Err)
 }
 
-/// What the generator made and what the tables say it covers.
-fn summarize(g: &Generator<'_>, set: Set, generated: &generate::Generated, out: &mut String) {
+/// What the generator made and what the tables say it covers; `only`:
+/// the action targets that `--states` gave.
+fn summarize(
+    g: &Generator<'_>,
+    set: Set,
+    generated: &generate::Generated,
+    only: Option<&[Target]>,
+    out: &mut String,
+) {
     let a = g.automaton();
     let sentences = &generated.sentences;
     let rejects = sentences.iter().filter(|s| !s.accept).count();
@@ -562,7 +608,15 @@ fn summarize(g: &Generator<'_>, set: Set, generated: &generate::Generated, out: 
         usize::from(a.nrules()) - 1
     );
     if set == Set::Actions {
-        let (hit, targets) = g.actions_hit(sentences);
+        let all;
+        let targets = match only {
+            Some(targets) => targets,
+            None => {
+                all = g.action_targets();
+                &all
+            }
+        };
+        let (hit, targets) = g.actions_hit(sentences, targets);
         let _ = writeln!(out, "actions decided (tables): {hit} of {targets} targets");
     }
     if set == Set::Errors {
@@ -630,6 +684,7 @@ fn describe(
     set: Set,
     sentences: &[Sentence],
     report: &validate::Report,
+    whole: bool,
     out: &mut String,
 ) -> bool {
     let oracle = cfg!(feature = "oracle");
@@ -704,8 +759,9 @@ fn describe(
         usize::from(a.nrules()) - 1 - unreduced.len(),
         usize::from(a.nrules()) - 1
     );
-    // The depth set and the mutations do not aim at coverage.
-    if matches!(set, Set::Rules | Set::Actions) {
+    // The depth set, the mutations and the actions of some states only
+    // (`--states`) do not aim at coverage.
+    if whole && matches!(set, Set::Rules | Set::Actions) {
         for (rule, signature) in unreduced.iter().take(LIST) {
             let _ = writeln!(out, "    not reduced: rule {rule} {signature}");
         }
