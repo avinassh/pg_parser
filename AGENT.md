@@ -589,6 +589,28 @@ valgrind --tool=callgrind --collect-atstart=no --toggle-collect='<pg_difftest::b
 for k in $(seq 10); do grep '^summary:' target/bench.cg.$k; done
 ```
 
+CI's `instructions` job counts the same two passes on every push, one row
+per major (`scripts/instructions.sh`, decision D84, prompt 14 of
+TODO-PROMPTS.md). The script runs the callgrind command above, and prints
+the Rust and Valgrind versions, the statement count and the reused
+parser's and the fresh `parse()`'s instructions per statement. The job
+compares them with `crates/pg-difftest/baselines/<major>-instructions.tsv`
+and fails when either is more than 2% above it, or when the statement count
+differs. Rust is pinned to 1.97.0 and Valgrind to 3.22.0 (Ubuntu 24.04's
+package), the versions the baselines name. To run the same check here:
+
+```bash
+scripts/instructions.sh --baseline crates/pg-difftest/baselines/pg18-instructions.tsv
+```
+
+To update a baseline, change the job's Rust, Valgrind or the parser, and
+measure again in the same commit: run the script on the new binary, copy
+its values into the baseline, and say in the commit message why they moved.
+A deliberate change that moves a count past the threshold brings its new
+baseline with it, and the reason. A count that moved when nobody meant it
+is a finding to report, not a baseline to update, and the threshold is not
+raised to let it pass.
+
 Built with `count-allocations` (which includes `oracle`), the same
 command counts allocations and times nothing, in a few seconds (decision
 D83). For the whole set and each group it gives, per statement, our
