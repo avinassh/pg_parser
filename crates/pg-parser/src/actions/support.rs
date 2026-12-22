@@ -228,9 +228,12 @@ pub fn pg_strcasecmp(cx: &Cx, a: CStr<'_>, b: CStr<'_>) -> PgResult<i32> {
 pub fn str_byte(cx: &Cx, s: Option<StrId>, i: i32) -> PgResult<u8> {
     let bytes = cx.ast.strs().bytes(nn(s)?);
     match usize::try_from(i) {
-        Ok(i) if i < bytes.len() => Ok(bytes[i]),
         Ok(i) if i == bytes.len() => Ok(0),
-        _ => Err(bug("a string index out of range")),
+        Ok(i) => bytes
+            .get(i)
+            .copied()
+            .ok_or_else(|| bug("a string index out of range")),
+        Err(_) => Err(bug("a string index out of range")),
     }
 }
 
