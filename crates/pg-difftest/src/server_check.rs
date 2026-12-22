@@ -5,7 +5,7 @@
 //! cargo run --release -p pg-difftest --features oracle -- server-check
 //!     [--user NAME] [--golden] [--inputs] [--keywords] [--depth] [--multibyte]
 //!     [--corpus] [--corpus-file FILE]
-//!     [--sentences rules|actions|depth|mutations|all]
+//!     [--sentences rules|actions|depth|mutations|errors|all]
 //!     [--count N] [--seed N] [--timeout SECONDS] [--jobs N] [SCRIPT...]
 //! ```
 //!
@@ -108,8 +108,9 @@
 //!   `--count N` sends every statement that the oracle rejects, reports
 //!   a notice for or cannot answer, and a sample of the others, `N` in
 //!   all, drawn with `--seed` (0);
-//! * `--sentences rules|actions|depth|mutations|all`: the automaton-derived
-//!   statements and the corpus mutations (decisions D41 and D46);
+//! * `--sentences rules|actions|depth|mutations|errors|all`: the
+//!   automaton-derived statements and the corpus mutations (decisions
+//!   D41, D46 and D87);
 //! * psql scripts given as arguments, split as the corpus is.
 //!
 //! Of every set, only the inputs in the default parse mode go: it is the
