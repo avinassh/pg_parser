@@ -10,10 +10,11 @@
 //! | `scripts` | `SCRIPT...` | psql scripts, split as the corpus splits them |
 //! | `sentences-rules`, `sentences-actions`, `sentences-depth` | `--sentences rules\|actions\|depth` | the statements derived from gram.y's automaton (decision D41), accepted and rejected, each in its parse mode |
 //! | `sentences-mutations` | `--sentences mutations` | statements of the regression corpus with one keyword swapped for another (`sentences --set mutations`, with its default seed and count), under the default settings |
+//! | `sentences-splices` | `--sentences splices` | statements of the regression corpus with one node's text replaced by a fragment of another statement for the same nonterminal (`sentences --set splices`, with its default seed and count; TODO.md item 31), under the default settings |
 //! | `sentences-errors` | `--sentences errors` | statements that gram.y's automaton rejects: a path to each state, then a token it rejects after the reductions it causes (`sentences --set errors`, decision D87), each in its parse mode |
 //! | `sentences-contexts` | `--sentences contexts` | statements that reach each context of a rule that `Parser::parse` can reach: each item of a state's kernel, goto edge, and rule with the rule that built a nonterminal of it (`sentences --set contexts`, decision D90), each in its parse mode |
 //!
-//! `--sentences all` names the six sets of sentences. Every statement but
+//! `--sentences all` names the seven sets of sentences. Every statement but
 //! the sentences and `inputs/modes.txt`'s is parsed in the default mode.
 
 use std::path::PathBuf;
@@ -31,7 +32,7 @@ use crate::sentences::{self, Mode, Set};
 mod keywords;
 
 /// The sets, in the order they are read and reported.
-pub const SETS: [&str; 12] = [
+pub const SETS: [&str; 13] = [
     "golden",
     "inputs",
     "keywords",
@@ -42,16 +43,18 @@ pub const SETS: [&str; 12] = [
     "sentences-actions",
     "sentences-depth",
     "sentences-mutations",
+    "sentences-splices",
     "sentences-errors",
     "sentences-contexts",
 ];
 
 /// The sets of sentences, in [`SETS`] order: `--sentences all`.
-pub const SENTENCES: [Set; 6] = [
+pub const SENTENCES: [Set; 7] = [
     Set::Rules,
     Set::Actions,
     Set::Depth,
     Set::Mutations,
+    Set::Splices,
     Set::Errors,
     Set::Contexts,
 ];
@@ -124,12 +127,13 @@ impl Selection {
                     Some("actions") => &[Set::Actions],
                     Some("depth") => &[Set::Depth],
                     Some("mutations") => &[Set::Mutations],
+                    Some("splices") => &[Set::Splices],
                     Some("errors") => &[Set::Errors],
                     Some("contexts") => &[Set::Contexts],
                     Some("all") => &SENTENCES,
                     _ => {
                         return Err("--sentences needs rules, actions, depth, mutations, \
-                                    errors, contexts or all"
+                                    splices, errors, contexts or all"
                             .into());
                     }
                 };
