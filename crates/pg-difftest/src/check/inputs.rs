@@ -244,6 +244,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
             Set::Depth => "sentences-depth",
             Set::Mutations => "sentences-mutations",
             Set::Errors => "sentences-errors",
+            Set::Contexts => "sentences-contexts",
         };
         for (i, record) in sentences::corpus(set)?.into_iter().enumerate() {
             list.push(Input {
