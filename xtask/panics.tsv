@@ -1,0 +1,29 @@
+# The calls in the parser crates that can panic, and why each cannot on any
+# input (`cargo xtask panics`, decision D88).
+#
+# One entry per line: file, function, class and reason, separated by tabs.
+# File and function are as the scan prints them (`pgNN` for the major's
+# folder; the last segment of the function's path), or `*` for any. Class
+# is `panic`, `alloc` or `fmt` (xtask/src/panics.rs). An entry must match
+# something the scan finds, for every major.
+
+# Every crate.
+*	*	alloc	std's collections: a failed allocation aborts the process, as in all Rust code, and a capacity overflow needs a vector of more than isize::MAX bytes, which no input within pg_lexer::MAX_INPUT_LEN makes on a 64-bit target
+*	*	fmt	format! and write! into a String: they fail only when a Display impl returns an error that the String did not, and neither std's impls nor ours do
+
+# pg-ast: preconditions of the API, documented under `# Panics`.
+crates/pg-ast/src/ast.rs	get	panic	documented: an id from another arena is the caller's bug, as an index past a slice is; the parser passes only ids its own arena made
+crates/pg-ast/src/ast.rs	get_mut	panic	documented: an id from another arena is the caller's bug, as an index past a slice is; the parser passes only ids its own arena made
+crates/pg-ast/src/ast.rs	node	panic	documented: an id from another arena is the caller's bug, as an index past a slice is; the parser passes only ids its own arena made
+
+# pg-ast: capacity, as a Vec's.
+crates/pg-ast/src/ids.rs	from_index	panic	capacity: an arena holds 2^32 - 1 nodes, and pg-parser keeps 2^29 node ids free after every action and checks a copy before it makes it; the string heap's bound keeps its strings below 2^32 - 1 (decisions D33, D88)
+crates/pg-ast/src/list.rs	to_u32	panic	capacity: the list pool's positions are u32s, and pg-parser keeps 2^29 cells free after every action and checks a copy before it makes it (decision D88)
+crates/pg-ast/src/strs.rs	clone	panic	capacity: hashbrown's capacity overflow, in the derived Clone of the map of interned constants, which holds the fewer than 600 constants that the parser names
+crates/pg-ast/src/strs.rs	intern	panic	documented: the constants' reserve of 64 KiB, which gen-actions checks that the parser's constants fit (4,074 bytes in PostgreSQL 18, 4,100 in 19), and hashbrown's capacity overflow in their map
+
+# The driver and its tables.
+crates/pg-grammar-tables/src/wrapper.rs	pact	panic	in bounds on every input: pg-grammar-tables/tests/safety.rs checks every index the driver can compute (TODO.md item 32)
+crates/pg-grammar-tables/src/wrapper.rs	pgoto	panic	in bounds on every input: pg-grammar-tables/tests/safety.rs checks every index the driver can compute (TODO.md item 32)
+crates/pg-grammar-tables/src/wrapper.rs	r2	panic	in bounds on every input: pg-grammar-tables/tests/safety.rs checks every index the driver can compute (TODO.md item 32)
+crates/pg-parser/src/driver.rs	parse	panic	in bounds on every input: each push checks the depth against the stacks' length, the stacks are resized to the depth limit before they spill, and pg-grammar-tables/tests/safety.rs checks that no reduction pops more than was pushed (TODO.md item 32)
