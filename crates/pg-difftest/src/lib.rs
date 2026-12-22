@@ -59,6 +59,7 @@ mod lexcheck;
 mod paths;
 mod pool;
 mod reduce;
+mod rng;
 mod sentences;
 mod server_check;
 mod stack;

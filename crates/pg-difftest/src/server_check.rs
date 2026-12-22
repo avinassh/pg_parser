@@ -148,6 +148,7 @@ use crate::check::inputs::{self, Input, Selection};
 use crate::golden;
 use crate::paths;
 use crate::pool::{Crash, Oracle, Pool};
+use crate::rng::Rng;
 use crate::sentences::Mode;
 use protocol::{Connection, Failure, ParseReply, QueryReply, Report};
 use server::{RunAs, Server};
@@ -473,7 +474,7 @@ fn sample(
     let others = corpus.len() - plain.len();
     let k = count.saturating_sub(others).min(plain.len());
     let all = plain.len();
-    Rng(seed).shuffle(&mut plain);
+    Rng::new(seed).shuffle(&mut plain);
     for &i in &plain[k..] {
         keep[i] = false;
     }
@@ -484,29 +485,6 @@ fn sample(
         corpus.len(),
     );
     (keep, Some(line))
-}
-
-/// SplitMix64 (Steele, Lea and Flood, "Fast splittable pseudorandom
-/// number generators", 2014), as `sentences --set mutations` draws with
-/// it: small, and the same numbers everywhere.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    /// Fisher-Yates. The modulo's bias is below 2^-40 for these lengths.
-    fn shuffle<T>(&mut self, items: &mut [T]) {
-        for i in (1..items.len()).rev() {
-            let j = (self.next() % (i as u64 + 1)) as usize;
-            items.swap(i, j);
-        }
-    }
 }
 
 /// Errors and notices after characters of two, three and four bytes,
@@ -1372,12 +1350,6 @@ mod tests {
         assert_eq!(sample(&list, &verdicts, Some(4), 7).0, keep);
         assert!(sample(&list, &verdicts, None, 7).0.iter().all(|&k| k));
         assert!(sample(&list, &verdicts, Some(0), 7).0[1]);
-    }
-
-    #[test]
-    fn the_generator_is_splitmix64() {
-        // The first output of SplitMix64 for seed 0.
-        assert_eq!(Rng(0).next(), 0xe220_a839_7b1d_cdaf);
     }
 
     #[test]
