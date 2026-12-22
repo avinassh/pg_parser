@@ -1,6 +1,7 @@
-//! The `diff` fuzz target's comparison (`fuzz/fuzz_targets/diff.rs`): one
-//! input at a time, compared as `check` compares a statement, at levels
-//! L0-L3 and in the notices (decision D48).
+//! The comparison of the `diff` and `walk` fuzz targets
+//! (`fuzz/fuzz_targets/diff.rs`, `walk.rs`): one input at a time, compared
+//! as `check` compares a statement, at levels L0-L3 and in the notices
+//! (decision D48).
 //!
 //! The fuzzer must not run PostgreSQL in its own address space: the oracle
 //! longjmps out of its errors, keeps its state in process globals, and can
@@ -16,6 +17,7 @@ use std::path::Path;
 
 use pg_lexer::dump::write_input;
 use pg_lexer::{BackslashQuote, LexConfig};
+use pg_oracle::ParseVerdict;
 use pg_parser::RawParseMode;
 
 use crate::check::compare;
@@ -47,6 +49,7 @@ pub struct Diff {
     oracle: Oracle,
     entries: Vec<Entry>,
     pin: String,
+    rejected: Option<String>,
 }
 
 impl Diff {
@@ -73,6 +76,7 @@ impl Diff {
             oracle,
             entries,
             pin,
+            rejected: None,
         })
     }
 
@@ -84,6 +88,12 @@ impl Diff {
     /// How many worker processes have died.
     pub fn crashes(&self) -> usize {
         self.oracle.crashes
+    }
+
+    /// The oracle's error for the last input [`Diff::compare`] compared,
+    /// SQLSTATE and message, if `raw_parser` rejected it.
+    pub fn rejected(&self) -> Option<&str> {
+        self.rejected.as_deref()
     }
 
     /// Parse `sql` on both sides, in `mode` and under the scanner settings
@@ -103,6 +113,12 @@ impl Diff {
         let verdict = self
             .oracle
             .parse(&input.sql, input.mode.oracle(), input.gucs);
+        self.rejected = match &verdict {
+            Ok(ParseVerdict::Reject { error, .. }) => {
+                Some(format!("{} {}", error.sqlstate, error.message))
+            }
+            _ => None,
+        };
         // Ours runs even when the oracle died: a panic is still a finding.
         let ours = ours::render(&input, compare::wants_text(&verdict));
         if let Err(crash) = verdict {
