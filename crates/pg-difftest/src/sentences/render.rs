@@ -297,6 +297,11 @@ impl Renderer {
         (Mode::Default, tokens)
     }
 
+    /// The token `raw_parser` injects before the text in `mode`, if any.
+    pub fn mode_token(&self, mode: Mode) -> Option<SymbolKind> {
+        self.modes.iter().find(|m| m.1 == mode).map(|m| m.0)
+    }
+
     /// What the filter turns token `cur` into when the scanner's next token
     /// is `next` (both as the scanner returns them).
     fn filtered(&self, cur: SymbolKind, next: SymbolKind) -> SymbolKind {
