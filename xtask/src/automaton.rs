@@ -41,7 +41,7 @@
 //! `pg-difftest sentences --set actions --states FILE` derives a
 //! statement for each.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 /// What a state does with a terminal.
@@ -312,6 +312,183 @@ fn state_line(
     Ok(())
 }
 
+/// How a pair of states was found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Stage {
+    Initial,
+    Kernel,
+    Path,
+    Similar,
+}
+
+impl Stage {
+    fn name(self) -> &'static str {
+        match self {
+            Stage::Initial => "initial",
+            Stage::Kernel => "kernel",
+            Stage::Path => "path",
+            Stage::Similar => "similar",
+        }
+    }
+}
+
+/// The old states' counterparts in the new automaton.
+#[derive(Clone, Debug)]
+pub struct Matching {
+    /// For each old state, its new counterpart and the stage that found it.
+    pub to_new: Vec<Option<(usize, Stage)>>,
+    /// For each new state, its old counterpart.
+    pub to_old: Vec<Option<usize>>,
+}
+
+impl Matching {
+    fn pair(&mut self, old: usize, new: usize, stage: Stage) {
+        self.to_new[old] = Some((new, stage));
+        self.to_old[new] = Some(old);
+    }
+
+    /// The new counterpart of old state `old`.
+    fn new_of(&self, old: usize) -> Option<usize> {
+        self.to_new[old].map(|(n, _)| n)
+    }
+}
+
+/// Match the states of `old` with those of `new`, stage by stage.
+pub fn match_states(old: &Automaton, new: &Automaton) -> Matching {
+    let mut m = Matching {
+        to_new: vec![None; old.states.len()],
+        to_old: vec![None; new.states.len()],
+    };
+    if !old.states.is_empty() && !new.states.is_empty() {
+        m.pair(0, 0, Stage::Initial);
+    }
+
+    // Kernel: LALR merges the states with one kernel, so each kernel is
+    // one state's; a kernel that is not unique is left to the later
+    // stages.
+    let (old_count, new_count) = (kernel_counts(old), kernel_counts(new));
+    let mut new_by_kernel: HashMap<&[String], usize> = HashMap::new();
+    for (j, s) in new.states.iter().enumerate() {
+        if m.to_old[j].is_none() && new_count[&s.kernel[..]] == 1 {
+            new_by_kernel.insert(&s.kernel, j);
+        }
+    }
+    for (i, s) in old.states.iter().enumerate() {
+        if m.to_new[i].is_some() || old_count[&s.kernel[..]] != 1 {
+            continue;
+        }
+        if let Some(&j) = new_by_kernel.get(&s.kernel[..]) {
+            m.pair(i, j, Stage::Kernel);
+        }
+    }
+
+    // Path: one id per symbol sequence, shared by both automata.
+    let mut ids: HashMap<(u32, String), u32> = HashMap::new();
+    let old_paths = access_paths(old, &mut ids);
+    let new_paths = access_paths(new, &mut ids);
+    let mut new_by_path: HashMap<u32, usize> = HashMap::new();
+    for (j, p) in new_paths.iter().enumerate() {
+        if let (None, Some(p)) = (m.to_old[j], p) {
+            new_by_path.insert(*p, j);
+        }
+    }
+    for (i, p) in old_paths.iter().enumerate() {
+        if let (None, Some(p)) = (m.to_new[i], p) {
+            if let Some(&j) = new_by_path.get(p) {
+                if m.to_old[j].is_none() {
+                    m.pair(i, j, Stage::Path);
+                }
+            }
+        }
+    }
+
+    // Similar: every pair that shares a kernel item, by Jaccard index.
+    let mut new_by_item: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (j, s) in new.states.iter().enumerate() {
+        if m.to_old[j].is_none() {
+            for item in &s.kernel {
+                new_by_item.entry(item).or_default().push(j);
+            }
+        }
+    }
+    let mut candidates: Vec<(f64, usize, usize)> = Vec::new();
+    for (i, s) in old.states.iter().enumerate() {
+        if m.to_new[i].is_some() {
+            continue;
+        }
+        let near: BTreeSet<usize> = s
+            .kernel
+            .iter()
+            .filter_map(|item| new_by_item.get(item.as_str()))
+            .flatten()
+            .copied()
+            .collect();
+        for j in near {
+            let theirs = &new.states[j].kernel;
+            let shared = s
+                .kernel
+                .iter()
+                .filter(|x| theirs.binary_search(x).is_ok())
+                .count();
+            let score = shared as f64 / (s.kernel.len() + theirs.len() - shared) as f64;
+            if score >= 0.5 {
+                candidates.push((score, i, j));
+            }
+        }
+    }
+    candidates.sort_by(|a, b| b.0.total_cmp(&a.0).then((a.1, a.2).cmp(&(b.1, b.2))));
+    for (_, i, j) in candidates {
+        if m.to_new[i].is_none() && m.to_old[j].is_none() {
+            m.pair(i, j, Stage::Similar);
+        }
+    }
+    m
+}
+
+/// How many states have each kernel.
+fn kernel_counts(a: &Automaton) -> HashMap<&[String], usize> {
+    let mut n: HashMap<&[String], usize> = HashMap::new();
+    for s in &a.states {
+        *n.entry(&s.kernel).or_default() += 1;
+    }
+    n
+}
+
+/// Each state's access path, as an id that `ids` gives each symbol
+/// sequence: a breadth-first search from state 0 that takes a state's
+/// shifts and gotos in the order of their symbols. `None`: unreachable.
+fn access_paths(a: &Automaton, ids: &mut HashMap<(u32, String), u32>) -> Vec<Option<u32>> {
+    let mut paths = vec![None; a.states.len()];
+    if a.states.is_empty() {
+        return paths;
+    }
+    paths[0] = Some(0);
+    let mut queue = std::collections::VecDeque::from([0usize]);
+    while let Some(s) = queue.pop_front() {
+        let Some(here) = paths[s] else { continue };
+        let state = &a.states[s];
+        let mut edges: Vec<(&str, usize)> = state
+            .actions
+            .iter()
+            .filter_map(|(t, act)| match act {
+                Act::Shift(to) => Some((t.as_str(), *to)),
+                _ => None,
+            })
+            .chain(state.gotos.iter().map(|(n, to)| (n.as_str(), *to)))
+            .collect();
+        edges.sort();
+        for (symbol, to) in edges {
+            if to < paths.len() && paths[to].is_none() {
+                let next = ids.len() as u32 + 1;
+                let id = *ids.entry((here, symbol.to_owned())).or_insert(next);
+                paths[to] = Some(id);
+                queue.push_back(to);
+            }
+        }
+    }
+    paths
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -335,6 +512,10 @@ mod tests {
                 false
             }
         }
+    }
+
+    fn strings(xs: &[&str]) -> Vec<String> {
+        xs.iter().map(|s| s.to_string()).collect()
     }
 
     #[test]
@@ -422,6 +603,71 @@ mod tests {
         }
         let no_states = &OLD[..OLD.find("State 0").unwrap()];
         assert!(Automaton::from_report(no_states).is_err());
+    }
+
+    /// A state with the given kernel, shifts and gotos; its kernel sorted,
+    /// as [`Automaton::from_report`] leaves it.
+    fn state(kernel: &[&str], shifts: &[(&str, usize)], gotos: &[(&str, usize)]) -> State {
+        let mut kernel = strings(kernel);
+        kernel.sort();
+        State {
+            kernel,
+            actions: shifts
+                .iter()
+                .map(|&(t, to)| (t.to_owned(), Act::Shift(to)))
+                .collect(),
+            gotos: gotos.iter().map(|&(n, to)| (n.to_owned(), to)).collect(),
+            ..State::default()
+        }
+    }
+
+    #[test]
+    fn states_match_stage_by_stage() {
+        let automaton = |states| Automaton {
+            terminals: strings(&["$end", "A", "B"]),
+            nonterminals: strings(&["$accept", "s"]),
+            states,
+            ..Automaton::default()
+        };
+        let old = automaton(vec![
+            state(&["$accept: . s $end"], &[("A", 1), ("B", 2)], &[("s", 3)]),
+            state(&["s: A . x", "s: A . y"], &[], &[]),
+            state(&["t: B . x", "t: B . y"], &[], &[]),
+            state(&["$accept: s . $end"], &[], &[]),
+            state(&["u: . v"], &[], &[]),
+            state(&["u: . v", "u: . w"], &[], &[]),
+            state(&["u: . v", "u: . w", "u: . q", "u: . r"], &[], &[]),
+        ]);
+        let new = automaton(vec![
+            state(&["$accept: . s $end"], &[("A", 1), ("C", 2)], &[("s", 3)]),
+            // Reached as old 1 is, with another kernel: the path matches.
+            state(&["s: A . z"], &[], &[]),
+            // Reached by a new path, with a kernel of its own.
+            state(&["c: C . x"], &[], &[]),
+            state(&["$accept: s . $end"], &[], &[]),
+            // Unreached: 3 of the 4 items of old 6 and its own are both's,
+            // more than 2 of 3 with old 5 and 1 of 3 with old 4.
+            state(&["u: . v", "u: . w", "u: . q"], &[], &[]),
+            // Unreached: 2 of the 3 items of old 2 and its own are both's.
+            state(&["t: B . x", "t: B . y", "t: B . z"], &[], &[]),
+        ]);
+        let m = match_states(&old, &new);
+        assert_eq!(
+            m.to_new,
+            [
+                Some((0, Stage::Initial)),
+                Some((1, Stage::Path)),
+                Some((5, Stage::Similar)),
+                Some((3, Stage::Kernel)),
+                None,
+                None,
+                Some((4, Stage::Similar)),
+            ]
+        );
+        assert_eq!(
+            m.to_old,
+            [Some(0), Some(1), None, Some(3), Some(6), Some(2)]
+        );
     }
 
     #[test]
