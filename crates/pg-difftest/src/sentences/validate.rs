@@ -573,7 +573,7 @@ mod tests {
         assert_eq!(report.not_comparable, [(0, crash.to_owned())]);
         assert_eq!(report.accepted + report.rejected, 0);
         let mut out = String::new();
-        let failed = crate::sentences::describe(a, Set::Rules, sentences, &report, &mut out);
+        let failed = crate::sentences::describe(a, Set::Rules, sentences, &report, true, &mut out);
         assert!(!failed, "{out}");
         assert!(
             out.contains("not comparable (the oracle's process died): 1"),
