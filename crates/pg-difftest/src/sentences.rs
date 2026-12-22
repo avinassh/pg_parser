@@ -2,7 +2,7 @@
 //! from the corpus with keywords swapped.
 //!
 //! ```text
-//! cargo run -p pg-difftest -- sentences [--set rules|actions|depth|mutations]
+//! cargo run -p pg-difftest -- sentences [--set rules|actions|depth|mutations|errors]
 //!     [--seed N] [--count N] [--out FILE|-] [--check] [--jobs N]
 //! ```
 //!
@@ -17,7 +17,7 @@
 //! | Module | What it does |
 //! |---|---|
 //! | `automaton` | the rules, rows and gotos read from the generated tables, and each state's LR(0) items, reconstructed and checked against them |
-//! | `derive` | shortest yields (a fixpoint), shortest paths from state 0, completions to accept, and an exact replay of the tables |
+//! | `derive` | shortest yields (a fixpoint), shortest paths from state 0, completions to accept, the lookaheads each state can decide on (another fixpoint), and an exact replay of the tables |
 //! | `generate` | plans for each target, kept only if the replay and the lookahead filter agree |
 //! | `render` | tokens to SQL text: kwlist.h spellings, canonical literals, other spellings (`U&"x"`, `UESCAPE`, `!=`), and the filter's rewrites |
 //! | `mutate` | corpus statements with one keyword swapped for one of the same or another category |
@@ -57,6 +57,26 @@
 //!   ([`crate::corpus`]). For PG 18 with the defaults: 1,976 statements
 //!   from 51,558 sources, every keyword in the corpus replaced at least
 //!   once; the oracle's automaton accepts 442 of them.
+//! * `errors`: statements the automaton rejects, for each state and
+//!   token. For each state but the final one, the cheapest path to it
+//!   written out, then each token (or the end of the input) that the
+//!   tables reject after the reductions it causes, unless the lookahead
+//!   filter would read the text as other tokens. Two such sentences that
+//!   reduce the same rules and then fail in the same state run the same
+//!   code, but for the token they fail on, so the set keeps one, ending
+//!   in the token it has used least so far. The tokens each state can
+//!   decide on, over every input, come from a fixpoint over the tables
+//!   (`derive::Lookaheads`): a state whose row rejects one of them must
+//!   reject the last token of some statement, written another way if the
+//!   cheapest path cannot (`drop database x` writes `opt_with` as nothing,
+//!   which the tables reduce only on the `(` that comes next, so the path
+//!   becomes `drop database x with`), and the replay must reject nothing
+//!   that the fixpoint did not foresee; otherwise the command fails. For
+//!   PG 18: of 3,458,532 (state, token) pairs, the tables reject
+//!   2,651,246, which give 5,682 statements; 2,386 states reject the last
+//!   token of one, 7 of them after a path written another way, and every
+//!   token that has a text, and the end of the input, ends one.
+//!   The rows of 15 other states reject tokens that no input brings them.
 //!
 //! The parse modes are covered by parsing in the mode rather than writing
 //! its token: a sentence that starts with `MODE_TYPE_NAME` is the rest of
@@ -69,20 +89,25 @@
 //! spaces here):
 //!
 //! ```text
-//! <mode>      <expect>  <target>         <sql>
-//! default     accept    rule 33          alter table x drop x
-//! type_name   accept    rule 1937        setof x
-//! default     reject    rule 149         alter role x with ordinality
-//! default     accept    state 211 '<'    alter operator < ( x ) set schema x
-//! default     reject    state 3358 '<'   select $1 <= $1 <
+//! <mode>      <expect>  <target>                 <sql>
+//! default     accept    rule 33                  alter table x drop x
+//! type_name   accept    rule 1937                setof x
+//! default     reject    rule 149                 alter role x with ordinality
+//! default     accept    state 211 '<'            alter operator < ( x ) set schema x
+//! default     reject    state 3358 '<'           select $1 <= $1 <
+//! default     reject    error 1378 COLON_EQUALS  select x :=
+//! default     reject    error 2 "end of file"    alter
+//! default     reject    error 1938 RESET         drop database x with reset
 //! ```
 //!
 //! `mode` is `default`, `type_name`, `plpgsql_expr` or
 //! `plpgsql_assign1`..`3`; `expect` is what gram.y's automaton does with
 //! the tokens (an action may still reject an accepted statement);
 //! `target` says what the sentence was made for (`rule N`,
-//! `state N <lookahead>`, `state N default`, `variant <name>`, or
-//! `depth N xK`: the path to state N, then K turns of a cycle from it).
+//! `state N <lookahead>`, `state N default`, `variant <name>`,
+//! `depth N xK`: the path to state N, then K turns of a cycle from it, or
+//! `error N <token>`: a path to state N, then a token the tables reject,
+//! `"end of file"` for the end of the input).
 //! The SQL never contains a tab or a newline, and may be empty (rule 2,
 //! `parse_toplevel: stmtmulti` with an empty statement).
 //!
@@ -108,7 +133,8 @@
 //! this code (the mutations also of the corpus, the seed and the count),
 //! and are quick to derive (`rules`: 0.2 s in a release build, 3 s in a
 //! debug one; `actions` and `depth`: about 5 s in a release build;
-//! `mutations`: 0.5 s, most of it splitting the corpus), so they are
+//! `mutations`: 0.5 s, most of it splitting the corpus; `errors`: 0.8 s in
+//! a release build, 7 s in a debug one), so they are
 //! generated when needed rather than checked in.
 //! Nothing then has to be kept fresh: `cargo xtask check-fresh` already
 //! guards the tables, and a checked-in copy could only be regenerated with
@@ -230,10 +256,11 @@ pub fn run(args: &[String]) -> super::CmdResult {
                     Some("actions") => Set::Actions,
                     Some("depth") => Set::Depth,
                     Some("mutations") => Set::Mutations,
+                    Some("errors") => Set::Errors,
                     other => {
                         return Err(format!(
-                            "sentences: --set takes rules, actions, depth or mutations, \
-                             not {other:?}"
+                            "sentences: --set takes rules, actions, depth, mutations or \
+                             errors, not {other:?}"
                         ));
                     }
                 }
@@ -277,6 +304,8 @@ pub fn run(args: &[String]) -> super::CmdResult {
     let a = Automaton::from_grammar::<Active>()?;
     // With `--out -` the records go to stdout, so the summary goes to stderr.
     let mut summary = String::new();
+    // The errors set's promise, broken: reported after the check.
+    let mut broken = None;
     let (sentences, title) = if set == Set::Mutations {
         let seed = seed.unwrap_or(mutate::SEED);
         let count = count.unwrap_or_else(mutate::default_count);
@@ -296,6 +325,9 @@ pub fn run(args: &[String]) -> super::CmdResult {
         let g = Generator::new(&a)?;
         let generated = g.generate(set);
         summarize(&g, set, &generated, &mut summary);
+        if set == Set::Errors {
+            broken = generated.errors.problem();
+        }
         let title = format!(
             "--set {}: {} statements derived from gram.y's automaton\n# ({}, Bison {})",
             set.name(),
@@ -323,8 +355,9 @@ pub fn run(args: &[String]) -> super::CmdResult {
     } else {
         print!("{summary}");
     }
+    let broken = broken.map(|why| format!("sentences: {why}"));
     if !check {
-        return Ok(());
+        return broken.map_or(Ok(()), Err);
     }
 
     let started = Instant::now();
@@ -347,7 +380,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
     if failed {
         return Err("sentences: the check found differences (listed above)".into());
     }
-    Ok(())
+    broken.map_or(Ok(()), Err)
 }
 
 /// What the generator made and what the tables say it covers.
@@ -391,12 +424,37 @@ fn summarize(g: &Generator<'_>, set: Set, generated: &generate::Generated, out: 
         let (hit, targets) = g.actions_hit(sentences);
         let _ = writeln!(out, "actions decided (tables): {hit} of {targets} targets");
     }
-    let _ = writeln!(
-        out,
-        "plans dropped because the lookahead filter would rewrite them: {}; \
-         targets that needed a node written another way: {}",
-        generated.filtered, generated.perturbed
-    );
+    if set == Set::Errors {
+        let e = &generated.errors;
+        let _ = writeln!(
+            out,
+            "(state, token) pairs: {}, of which the tables reject {}; the filter would \
+             rewrite {} of those; states whose path the replay does not follow: {}\n\
+             states that reject the last token of a sentence: {} of the {} that can \
+             reject one ({} by a path with a node written another way); {} more states \
+             have a row that rejects, but no input reaches them with a token they \
+             reject; rejections the analysis did not foresee: {}",
+            e.pairs,
+            e.rejected,
+            e.filtered,
+            e.unfollowed,
+            e.rejecting,
+            e.can_reject,
+            e.rewritten,
+            e.cannot_reject,
+            e.unforeseen
+        );
+        for state in e.missed.iter().take(LIST) {
+            let _ = writeln!(out, "  no sentence makes state {state} reject");
+        }
+    } else {
+        let _ = writeln!(
+            out,
+            "plans dropped because the lookahead filter would rewrite them: {}; \
+             targets that needed a node written another way: {}",
+            generated.filtered, generated.perturbed
+        );
+    }
     let mut by_reason: std::collections::BTreeMap<Miss, Vec<Target>> = Default::default();
     for &(target, miss) in &generated.missed {
         by_reason.entry(miss).or_default().push(target);
