@@ -672,6 +672,10 @@ fn complete_from(
 /// `I_or_F_const`. So the state after `OFFSET select_fetch_first_value`
 /// is entered on nothing else, and shifts both. The states further down
 /// the stack are not kept apart, and could rule out more.
+///
+/// With `actions`, a reduction by a rule whose action always raises
+/// ([`Automaton::raises`]) enters nothing, as `Parser::parse` ends there:
+/// the state after `CreateAssertionStmt` decides on no lookahead.
 pub struct Lookaheads {
     words: usize,
     /// For each state, the union over the states below it.
@@ -681,11 +685,13 @@ pub struct Lookaheads {
 impl Lookaheads {
     /// `start`: the tokens an input can start with (mode tokens
     /// included); `follows(prev, next)`: whether `next` can come right
-    /// after `prev`.
+    /// after `prev`; `actions`: whether the parse ends at an action that
+    /// always raises (type docs).
     pub fn compute(
         a: &Automaton,
         start: &[SymbolKind],
         follows: impl Fn(SymbolKind, SymbolKind) -> bool,
+        actions: bool,
     ) -> Lookaheads {
         /// Below state 0, at the start.
         const NONE: StateId = StateId::MAX;
@@ -792,6 +798,9 @@ impl Lookaheads {
                 }
             }
             for (i, &rule) in rules.iter().enumerate() {
+                if actions && a.raises(rule) {
+                    continue;
+                }
                 let lhs = a.lhs(rule);
                 let below: &[StateId] = match a.rhs(rule).len() {
                     0 => std::slice::from_ref(&entries[e].0),
@@ -1202,7 +1211,7 @@ mod tests {
     fn toy_lookaheads(a: &Automaton) -> Lookaheads {
         let real = |t: SymbolKind| t == 0 || t > 2;
         let start: Vec<SymbolKind> = (0..a.ntokens()).filter(|&t| real(t)).collect();
-        Lookaheads::compute(a, &start, |_, next| real(next))
+        Lookaheads::compute(a, &start, |_, next| real(next), false)
     }
 
     /// The states whose row rejects a token that `la` says they can
