@@ -161,6 +161,7 @@ Some later steps need more tools:
 | `LICENSE`, `NOTICE.md` | The MIT License, and which parts come from PostgreSQL, under its license (decision D86) |
 | `TODO.md` | The verification work that is still to build, numbered, with what shows that each item is done |
 | `TODO-TASKS.md` | The other work, numbered the same way: what turso needs to ship the parser, cheaper builds, and parsers for PostgreSQL's other grammars |
+| `TODO-PROMPTS.md` | Prompts for agent sessions, one per branch, for the items of `TODO.md` that a session can take alone: the rules they share, the order they run in and the status of each |
 | `pins.tsv` | The pinned release of each PostgreSQL major: `pg18` is `REL_18_7` (`f5c41f6681c9`), `pg19` is `REL_19_0` (`5c839a2a08b9`) |
 | `spike` | Frozen prototype code from the design research (reference only, not built) |
 | `docs` | Design, decision log, research notes |
@@ -190,6 +191,8 @@ sources, golden files) is done.
 - [TODO-TASKS.md](TODO-TASKS.md): the other work, numbered the same
   way: what turso needs to ship the parser, cheaper builds, and parsers
   for PostgreSQL's other grammars.
+- [TODO-PROMPTS.md](TODO-PROMPTS.md): prompts for agent sessions, one
+  per branch, for the items of TODO.md that a session can take alone.
 - [docs/design.md](docs/design.md): the design and the reasons behind it.
 - [docs/decisions.md](docs/decisions.md): numbered decisions (D1, D2, ...),
   including where the code departs from the design.

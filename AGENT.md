@@ -861,6 +861,11 @@ it is done. Items 23-34 come from a survey of how other parsers are
 tested, ranked by value for cost, highest first. Item 22 waits for a
 deparser; the others need nothing that is unbuilt.
 
+[TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
+part, to agent sessions: 28 prompts, each for one session on its own
+branch, with the rules that every prompt follows, the order in which
+prompts that change the same files run, and the status of each.
+
 [TODO-TASKS.md](TODO-TASKS.md) lists the other work in the same way: 11
 numbered items, such as published crates and a reused parser for turso.
 Items 1-10 are ranked by value for cost, highest first. Items 8 and 9
@@ -1001,6 +1006,8 @@ TODO.md                     the verification work that is still to build, number
                             shows that each item is done
 TODO-TASKS.md               the other work, numbered the same way: what turso needs, cheaper
                             builds, parsers for PostgreSQL's other grammars
+TODO-PROMPTS.md             prompts for agent sessions, one per branch, for the TODO.md items
+                            that a session can take alone; the rules they share and their order
 pins.tsv                    the pinned release of each PostgreSQL major, pg18 and pg19 (read by
                             scripts and xtask)
 vendor/postgres/FILES       which PostgreSQL files are vendored; pg18/ and pg19/ hold them, each
@@ -1115,6 +1122,7 @@ docs/                       design.md, decisions.md, research/, reviews/
 | What is left in a crate? | the crate's `lib.rs` docs, and `grep -rn "TODO(M"` |
 | What verification is still to build? | `TODO.md` |
 | What other work is planned? | `TODO-TASKS.md` |
+| Which TODO.md items can a session take alone, and with what prompt? | `TODO-PROMPTS.md` |
 | Where did a golden file come from? | the `README.md` next to it |
 | What did reviewers find? | `docs/reviews/`; reviews are inputs, and only decisions bind |
 
