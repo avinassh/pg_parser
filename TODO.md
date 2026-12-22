@@ -49,8 +49,8 @@ part, to agent sessions, with a prompt for each session.
 | 6 | A fuzz target that writes valid SQL | M | open |
 | 7 | A reused parser after a different statement | S | open |
 | 8 | Every tree read through the view | S | open |
-| 9 | A limit on native stack use | M | open |
-| 10 | Panic paths | M/L | open |
+| 9 | A limit on native stack use | M | done |
+| 10 | Panic paths | M/L | done |
 | 11 | Citation check | S | open |
 | 12 | Code coverage of both parsers | M | open |
 | 13 | Mutation testing | M | open |
@@ -69,11 +69,11 @@ part, to agent sessions, with a prompt for each session.
 | 26 | Coverage of fields and enum values | S/M | open |
 | 27 | Our tree code on every tree | S | open |
 | 28 | Guards against a run that checks nothing | S | open |
-| 29 | Coverage of rules in context | M | open |
+| 29 | Coverage of rules in context | M | done |
 | 30 | Comments and multibyte text | S | open |
 | 31 | Fragments of statements spliced together | M | open |
 | 32 | A safety check of the tables | S/M | done |
-| 33 | A reducer for findings | S/M | open |
+| 33 | A reducer for findings | S/M | open; the reducer is built (D91) and waits for a finding |
 | 34 | The automaton's changes at a pin bump | S/M | open |
 
 ## More SQL to compare with PostgreSQL
@@ -404,6 +404,22 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Where:** `crates/pg-difftest`, on the oracle pool.
 - **Done when:** it reduces the findings of items 5, 6 and 31 to golden
   cases, as `INPUT` lines.
+- **Status:** the reducer is built (decision D91); no finding exists yet
+  to reduce. `pg-difftest reduce` reads a finding from an `INPUT` line,
+  an input of the `diff` fuzz target or a line of `check --failures`,
+  and keeps every difference that it shows, each with a mark that says
+  what differs. The marks are which side accepts, which parts of an
+  error differ, or the node and field where the trees first differ.
+  The passes, in order:
+  - cut the text along the derivation that gram.y's tables make;
+  - put the shortest text of a fragment's nonterminal, or a nested
+    fragment of the same nonterminal, in place of the fragment;
+  - cut runs of tokens, shorten spellings and white space, and cut runs
+    of characters.
+
+  Its tests put a fault into the oracle. With that fault, a 1,265-byte
+  SELECT becomes `SELECT E'\''` in 112 tests, about 10 ms through a
+  worker process. None of items 5, 6 and 31 is built yet.
 
 ## Project rules checked by tools
 
@@ -429,6 +445,23 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   standard library.
 - **Done when:** CI fails above the budget, and the docs give the
   measured number.
+- **Done:** decision D89. `pg-difftest stack`
+  (`crates/pg-difftest/src/stack.rs`) runs `pg_parser::parse`, a reused
+  `Parser` and `pg_lexer::scan`, with the reads of their output, in
+  worker processes on threads of shrinking size, and finds by bisection
+  the smallest stack on which every input of each set still runs, less
+  what the worker needs with a stand-in for the entry point. In a
+  release build of PostgreSQL 18, `pg_parser::parse` needs at most
+  4,416 bytes on `check`'s 535,445 inputs, and 4,544 with the three fuzz
+  corpora; a reused parser 3,136 and 3,264, and `scan` 1,792. 19's are
+  within 128 bytes of these, and turso's release profile needs about 7%
+  more. A debug build needs 95,936 bytes (97,472 in 19), most of it in
+  the frames of the generated `dispatch` and of `equal_node`. CI's
+  `stack` job measures both builds of both majors with Rust 1.100.1,
+  and fails above 8 KiB in release and 128 KiB in debug. `cargo xtask
+  stack-sizes` reports the largest frames from `-Z emit-stack-sizes` on
+  a pinned nightly. The measurement under WebAssembly waits for item
+  16's row.
 
 ### 10. Panic paths (M/L)
 
@@ -452,6 +485,18 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   `pg-grammar-tables/tests/safety.rs`, which `driver.rs` cites.
 - **Done when:** each site that stays has a reason, and the lints are
   on.
+- **Done:** decision D88. The four crates deny the lints outside tests.
+  `cargo xtask panics` (`xtask/src/panics.rs`) reads a release build of
+  `crates/pg-parser/examples/panic_probe.rs`, which calls what turso
+  calls, and finds 5,229 calls that can panic in 164 places for
+  PostgreSQL 18, and 5,357 in 163 for 19. Each place matches a reason in
+  `xtask/panics.tsv`, which has 13 lines: one for allocation and one for
+  formatting, in every crate, and one for each of the 11 places that can
+  panic otherwise. CI runs the scan for both majors. Checking the reason
+  for two of those 11, the `u32` ids of nodes and list cells, showed
+  that input can come near them: a `RETURNS TABLE` column's type, which
+  gram.y copies, makes four nodes per byte. So the parser now fails a
+  parse with "out of memory" while 2^29 of each are still free.
 
 ### 11. Citation check (S)
 
@@ -616,6 +661,24 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   `pg-difftest coverage` and `sentences`.
 - **Done when:** the coverage record holds the three counts for both
   majors, and each gap has a statement or a reason.
+- **Done:** decision D90. `pg_parser::coverage` counts the items, goto
+  edges and triples of each reduction under the `coverage` feature,
+  and `pg-difftest coverage` compares them with an analysis of the
+  tables that says which some input can reach
+  (`crates/pg-difftest/src/sentences/reach.rs`). The analysis follows
+  `Parser::parse`, which stops at the nine actions of gram.y that always
+  raise an error (`ActionInfo::raises`). `sentences --set contexts`
+  gives a statement for each target that no earlier statement reaches,
+  27,691 for PostgreSQL 18 and 27,783 for 19, and repairs one that an
+  action stops short of its target. With the set among its inputs,
+  `coverage` reaches every target that `Parser::parse` can reach, in
+  both majors: in 18, 15,493 items, 16,541 goto edges and 22,429
+  triples, of 17,316, 16,600 and 26,078. It reached 9,390, 6,856 and
+  9,412 before. Four statements in `inputs/recognizer.txt` reach the
+  four triples that only a name an action reads can reach. D90 gives
+  the reasons for the targets that no input can reach. `check`,
+  `server-check` and `stack` run the set too, with no difference from
+  PostgreSQL, and CI runs `sentences --set contexts --check`.
 
 ## Speed and resources
 

@@ -1,15 +1,21 @@
 # The rules of gram.y that Parser::parse does not reduce, the error
 # sites of the parser's C (pg_lexer::site::SITES) that it does not hit
-# with PostgreSQL's message and site, and the keywords it does not see
-# in a position of their category, on the default inputs of
-# `pg-difftest coverage` (golden, inputs, keywords, corpus, sentences-rules).
+# with PostgreSQL's message and site, the keywords it does not see
+# in a position of their category, and the contexts of rules it can
+# reach and does not (decision D90), on the default inputs of
+# `pg-difftest coverage` (golden, inputs, keywords, corpus, sentences-rules, sentences-contexts).
 # Written by `cargo run --release -p pg-difftest --no-default-features --features pg19,coverage --
 # coverage --write`; do not edit. One line per rule, in gram.y's order,
 # by signature; then one per site, in the table's order, by file and
 # line, with its context and message; then one per keyword pair, by
-# the rule that uses the category, in gram.y's order, and the keyword.
-# `coverage` fails when any other rule is not reduced, site not hit or
-# pair not seen.
+# the rule that uses the category, in gram.y's order, and the keyword;
+# then, for items, gotos and triples, how many there are, how many
+# Parser::parse can reach and how many it reached, and one line per
+# context not reached: an item and the kernel of its state, a
+# nonterminal and the kernel of the state below it, or a rule, a
+# position in it and the rule there. Decision D90 says why each is
+# not. `coverage` fails when any other rule is not reduced, site not
+# hit, pair not seen or context not reached.
 pin	REL_19_0	5c839a2a08b9b87a349be97371fac6c5a2873b10
 rules	3476
 reduced	3475
@@ -33,3 +39,12 @@ site_not_hit	define.c L160 at REL_19_0	defGetInt32: %s requires an integer value
 site_not_hit	namespace.c L3685 at REL_19_0	NameListToString: unexpected node type in name list: %d
 pairs	2313
 seen	2313
+items	17426
+items_reachable	15603
+items_reached	15603
+gotos	16675
+gotos_reachable	16610
+gotos_reached	16610
+triples	26203
+triples_reachable	22549
+triples_reached	22549

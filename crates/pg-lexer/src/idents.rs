@@ -29,10 +29,11 @@ impl Lexer<'_> {
         while s.get(end).is_some_and(|&b| is_ident_cont(b)) {
             end += 1;
         }
-        let text = &s[start..end];
-        if let Some(id) = keywords::lookup(text) {
-            let code = keywords::keyword(id).token;
-            return Ok(self.token(code, start, end, TokenValue::Keyword(id)));
+        // `start` is the identifier's first byte and `end` stops at the
+        // first byte that cannot continue it, at most the input's length.
+        let text = s.get(start..end).unwrap_or_default();
+        if let Some((id, keyword)) = keywords::lookup_entry(text) {
+            return Ok(self.token(keyword.token, start, end, TokenValue::Keyword(id)));
         }
         let value = self.identifier_value(start, end, sink)?;
         Ok(self.token(tok::IDENT, start, end, TokenValue::Str(value)))
@@ -42,7 +43,7 @@ impl Lexer<'_> {
     /// `src[start..end]`, borrowing the source when that changes nothing.
     #[inline]
     fn identifier_value(&self, start: usize, end: usize, sink: &mut Sink<'_>) -> PgResult<StrSpan> {
-        let text = &self.bytes()[start..end];
+        let text = self.bytes().get(start..end).unwrap_or_default();
         if text.len() < NAMEDATALEN && !text.iter().any(u8::is_ascii_uppercase) {
             return Ok(StrSpan::Source {
                 start: start as u32,
@@ -197,7 +198,7 @@ pub(crate) fn truncate_identifier(
             message: format!(
                 "identifier \"{}\" will be truncated to \"{}\"",
                 String::from_utf8_lossy(text),
-                String::from_utf8_lossy(&text[..len])
+                String::from_utf8_lossy(text.get(..len).unwrap_or(text))
             ),
             detail: None,
             hint: None,

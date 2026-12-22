@@ -1,15 +1,21 @@
 # The rules of gram.y that Parser::parse does not reduce, the error
 # sites of the parser's C (pg_lexer::site::SITES) that it does not hit
-# with PostgreSQL's message and site, and the keywords it does not see
-# in a position of their category, on the default inputs of
-# `pg-difftest coverage` (golden, inputs, keywords, corpus, sentences-rules).
+# with PostgreSQL's message and site, the keywords it does not see
+# in a position of their category, and the contexts of rules it can
+# reach and does not (decision D90), on the default inputs of
+# `pg-difftest coverage` (golden, inputs, keywords, corpus, sentences-rules, sentences-contexts).
 # Written by `cargo run --release -p pg-difftest --features coverage --
 # coverage --write`; do not edit. One line per rule, in gram.y's order,
 # by signature; then one per site, in the table's order, by file and
 # line, with its context and message; then one per keyword pair, by
-# the rule that uses the category, in gram.y's order, and the keyword.
-# `coverage` fails when any other rule is not reduced, site not hit or
-# pair not seen.
+# the rule that uses the category, in gram.y's order, and the keyword;
+# then, for items, gotos and triples, how many there are, how many
+# Parser::parse can reach and how many it reached, and one line per
+# context not reached: an item and the kernel of its state, a
+# nonterminal and the kernel of the state below it, or a rule, a
+# position in it and the rule there. Decision D90 says why each is
+# not. `coverage` fails when any other rule is not reduced, site not
+# hit, pair not seen or context not reached.
 pin	REL_18_7	f5c41f6681c910b3f69951bf6fb97c6d74605d25
 rules	3434
 reduced	3433
@@ -33,3 +39,12 @@ site_not_hit	define.c L161	defGetInt32: %s requires an integer value
 site_not_hit	namespace.c L3616	NameListToString: unexpected node type in name list: %d
 pairs	2290
 seen	2290
+items	17316
+items_reachable	15493
+items_reached	15493
+gotos	16600
+gotos_reachable	16541
+gotos_reached	16541
+triples	26078
+triples_reachable	22429
+triples_reached	22429

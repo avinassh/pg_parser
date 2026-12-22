@@ -94,39 +94,44 @@ impl Span {
     }
 }
 
-#[derive(Clone, Debug)]
-enum Text {
-    /// While parsing: bytes the lexer and the actions append to.
-    Open(Vec<u8>),
+/// The heap's text, in one of two states. Two fields rather than an enum,
+/// so that reopening a sealed text hands out the byte buffer directly.
+#[derive(Clone, Debug, Default)]
+struct Text {
+    /// While parsing: bytes the lexer and the actions append to. Empty, and
+    /// without an allocation, while `sealed` holds the text.
+    open: Vec<u8>,
     /// After [`StrHeap::seal`]: checked UTF-8.
-    Sealed(String),
-}
-
-impl Default for Text {
-    fn default() -> Self {
-        Text::Open(Vec::new())
-    }
+    sealed: Option<String>,
 }
 
 impl Text {
     fn bytes(&self) -> &[u8] {
-        match self {
-            Text::Open(v) => v,
-            Text::Sealed(s) => s.as_bytes(),
+        match &self.sealed {
+            Some(s) => s.as_bytes(),
+            None => &self.open,
         }
     }
 
     fn into_bytes(self) -> Vec<u8> {
-        match self {
-            Text::Open(v) => v,
-            Text::Sealed(s) => s.into_bytes(),
+        match self.sealed {
+            Some(s) => s.into_bytes(),
+            None => self.open,
         }
     }
 
     fn push_str(&mut self, s: &str) {
-        match self {
-            Text::Open(v) => v.extend_from_slice(s.as_bytes()),
-            Text::Sealed(t) => t.push_str(s),
+        match &mut self.sealed {
+            Some(t) => t.push_str(s),
+            None => self.open.extend_from_slice(s.as_bytes()),
+        }
+    }
+
+    /// The text at `range`, if it is inside the text and UTF-8.
+    fn get(&self, range: std::ops::Range<usize>) -> Option<&str> {
+        match &self.sealed {
+            Some(s) => s.get(range),
+            None => std::str::from_utf8(self.open.get(range)?).ok(),
         }
     }
 }
@@ -251,7 +256,10 @@ impl StrHeap {
         entries.clear();
         interned.clear();
         StrHeap {
-            text: Text::Open(text),
+            text: Text {
+                open: text,
+                sealed: None,
+            },
             source_len,
             entries,
             interned,
@@ -305,11 +313,10 @@ impl StrHeap {
     /// O(1) once sealed; before that it checks the bytes, so do not call it
     /// per token.
     pub fn source(&self) -> &str {
-        let n = self.source_len as usize;
-        match &self.text {
-            Text::Sealed(s) => &s[..n],
-            Text::Open(v) => std::str::from_utf8(&v[..n]).unwrap_or_default(),
-        }
+        // The text starts with the source, which is UTF-8.
+        self.text
+            .get(0..self.source_len as usize)
+            .unwrap_or_default()
     }
 
     /// The buffer the lexer appends rewritten token text to. Its current
@@ -320,13 +327,10 @@ impl StrHeap {
     /// length (module docs, "Bound"); [`StrHeap::push`] keeps that much room
     /// free for it.
     pub fn buf_mut(&mut self) -> &mut Vec<u8> {
-        if let Text::Sealed(_) = self.text {
-            self.text = Text::Open(std::mem::take(&mut self.text).into_bytes());
+        if let Some(s) = self.text.sealed.take() {
+            self.text.open = s.into_bytes();
         }
-        let Text::Open(v) = &mut self.text else {
-            unreachable!("reopened above")
-        };
-        v
+        &mut self.text.open
     }
 
     /// The string at `text[start..start + len]`: a lexer span, whether it
@@ -362,7 +366,15 @@ impl StrHeap {
     /// # Panics
     /// If one parse interns more than 64 KiB, or more than 64 Ki strings, of
     /// distinct constants. gram.y's actions cannot: all of its string
-    /// literals and keywords together take 9,097 bytes.
+    /// literals and keywords together take 9,097 bytes (decision D33), and
+    /// `cargo xtask gen-actions` counts what the parser can intern (4,074
+    /// bytes at PostgreSQL 18's pin) and refuses to write actions that
+    /// would pass the reserve.
+    #[allow(
+        clippy::panic,
+        reason = "documented: gen-actions checks that the parser's constants fit the \
+                  reserve (decision D88)"
+    )]
     pub fn intern(&mut self, s: &'static str) -> StrId {
         if let Some(&id) = self.interned.get(s) {
             return id;
@@ -429,14 +441,14 @@ impl StrHeap {
     /// during the parse), it checks the string's bytes on every call; prefer
     /// [`StrHeap::bytes`] there. Spans always cover valid UTF-8 (the lexer
     /// checks decoded literals), so the empty-string fallback is unreachable
-    /// unless the lexer has a bug; debug builds assert instead.
+    /// unless the lexer has a bug, or `id` is from another heap; debug
+    /// builds assert instead.
     pub fn get(&self, id: StrId) -> &str {
-        let range = self.entries[id.index()].range();
-        let s = match &self.text {
-            Text::Sealed(s) => s.get(range),
-            Text::Open(v) => std::str::from_utf8(&v[range]).ok(),
-        };
-        debug_assert!(s.is_some(), "string {id:?} is not valid UTF-8");
+        let s = self.try_get(id);
+        debug_assert!(
+            s.is_some(),
+            "string {id:?} is not in this heap, or not UTF-8"
+        );
         s.unwrap_or_default()
     }
 
@@ -445,16 +457,18 @@ impl StrHeap {
     /// otherwise. The view reads strings through this, so that it never
     /// panics.
     pub(crate) fn try_get(&self, id: StrId) -> Option<&str> {
-        let range = self.entries.get(id.index())?.range();
-        match &self.text {
-            Text::Sealed(s) => s.get(range),
-            Text::Open(v) => std::str::from_utf8(v.get(range)?).ok(),
-        }
+        self.text.get(self.entries.get(id.index())?.range())
     }
 
-    /// The bytes of `id`, in either state, without a UTF-8 check.
+    /// The bytes of `id`, in either state, without a UTF-8 check. Empty
+    /// for an id from another heap, after a debug assertion.
     pub fn bytes(&self, id: StrId) -> &[u8] {
-        &self.text.bytes()[self.entries[id.index()].range()]
+        let b = self
+            .entries
+            .get(id.index())
+            .and_then(|span| self.text.bytes().get(span.range()));
+        debug_assert!(b.is_some(), "string {id:?} is not in this heap");
+        b.unwrap_or_default()
     }
 
     /// Check the whole text as UTF-8, once, after a successful parse. Reads
@@ -462,12 +476,12 @@ impl StrHeap {
     /// [`StrHeap::span`] keep working. On error the heap stays open and
     /// unchanged.
     pub fn seal(&mut self) -> Result<(), Utf8Error> {
-        if let Text::Open(v) = &mut self.text {
-            match String::from_utf8(std::mem::take(v)) {
-                Ok(s) => self.text = Text::Sealed(s),
+        if self.text.sealed.is_none() {
+            match String::from_utf8(std::mem::take(&mut self.text.open)) {
+                Ok(s) => self.text.sealed = Some(s),
                 Err(e) => {
                     let err = e.utf8_error();
-                    *v = e.into_bytes();
+                    self.text.open = e.into_bytes();
                     return Err(err);
                 }
             }

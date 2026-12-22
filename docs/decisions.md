@@ -3901,7 +3901,659 @@ parser's remaining allocations come from, per text:
 - Item 23's second bullet, the corpus's statements cut short and edited
   by one token, is prompt 23a's (TODO-PROMPTS.md).
 
-## D88. Citations name their major and their lines; a pg19 record tags its sites
+## D88. No input makes the parser panic: lints, a scan of the compiled code, and a budget for the arena
+
+**Decision.**
+
+- Rule 6 holds three ways (TODO.md item 10):
+  - The four parser crates deny clippy's lints for panics outside
+    tests, in each `lib.rs`:
+
+    ```rust
+    #![cfg_attr(not(test), deny(clippy::expect_used, clippy::indexing_slicing,
+        clippy::panic, clippy::todo, clippy::unimplemented,
+        clippy::unreachable, clippy::unwrap_used))]
+    ```
+  - `cargo xtask panics` lists every call in the compiled code that can
+    panic, the standard library's own included. It fails unless each
+    matches a reason in `xtask/panics.tsv`, and each reason a call.
+  - The parser keeps its arena below the sizes at which node ids and
+    the list pool's positions, which are `u32`s, would run out.
+- A place that can panic is made total where input can reach it: `get`
+  instead of an index, checked or saturating arithmetic, a clamp. Where
+  only a bug of ours could take the branch, the code stays total and adds
+  a `debug_assert!`, so that the tests still see the bug (`walk::copy`'s
+  drains, `Rhs::slot`). A place stays for one of three reasons, which its
+  `#[allow(lint, reason = "...")]` gives:
+  - a precondition of the API, documented under `# Panics`, that only
+    the caller's bug breaks, as an index past a slice's end is: an id
+    from another arena (`Ast::node`, `get`, `get_mut`), a `KeywordId`
+    that `keywords::lookup` did not give (`keywords::keyword`), an index
+    outside the tables (`Grammar`'s accessors), and a constant past
+    `StrHeap::intern`'s reserve of 64 KiB;
+  - an invariant that a test or the construction proves: the driver's
+    stacks and table lookups (`pg-grammar-tables/tests/safety.rs`,
+    TODO.md item 32), `NodeTag::meta`'s table, which gen-ast writes in
+    tag order, and the constants `intern` stores, which gen-actions
+    checks fit its reserve;
+  - capacity, as a `Vec` panics past its own: the `u32` ids and
+    positions, which the budget below keeps out of the parser's reach.
+
+  The allowances are `#[allow]`, not `#[expect]`: a test build does not
+  deny the lints, so an `#[expect]` would go unfulfilled there and fail
+  `-D warnings`.
+- The scan (`xtask/src/panics.rs`, x86-64 Linux, with binutils and
+  `llvm-addr2line`):
+  - builds `crates/pg-parser/examples/panic_probe.rs` in release with
+    line tables, in `target/panics/`. The probe calls what turso calls:
+    `pg_parser::parse` and a reused `Parser`, the statements and their
+    text, the view and `descendants`, `max_depth`, a clone of the arena
+    with nodes and lists added, `pg_lexer::scan` and the keyword lookups;
+  - follows the calls in `objdump -d`'s output to the standard
+    library's panic entry points (class `panic`), its allocation
+    failures (`alloc`) and formatting (`fmt`);
+  - places each such call by its innermost inlined frame in the four
+    crates (`llvm-addr2line -i`), or, where LLVM merged the panics of
+    several inlined calls into one call at line 0, by the
+    `core::panic::Location` that the call is given;
+  - matches each (file, function, class) with a line of
+    `xtask/panics.tsv`: file, function, class and reason, tab-separated,
+    `*` for any file or function.
+
+  CI's `panics` job runs it for both majors, on the newest stable Rust.
+- The budget (`Budget`, `pg-parser/src/context.rs`). After every action,
+  the reducer fails the parse with 53200 "out of memory" if fewer than
+  2^29 node ids or list cells are left: the arena may hold at most
+  `Ast::MAX_NODES` - 2^29 nodes, and the pool `ListPool::MAX_CELLS` -
+  2^29 cells, spare room and moved lists' cells included
+  (`ListPool::cell_count`). `Cx::copy_object`, gram.y's one
+  `copyObject`, checks the copy's size (`Ast::copy_size`) against the
+  budget before it copies.
+
+**Why.**
+
+- The lints see the source. They do not see the standard library's own
+  checks, such as the range that `copy_within` checks, nor whether the
+  compiler removed a check. The scan reads what the compiler kept. With
+  the lints on, its first runs found such checks in the list pool's
+  growth (`copy_within`, `extend_from_within`), in `walk::copy`
+  (`Vec::drain`), in a message of pg-lexer's encoding check
+  (`[T]::join`), and, inlined, in generated actions. Each became total.
+  What stays:
+
+  | | PostgreSQL 18 | PostgreSQL 19 |
+  |---|---|---|
+  | calls that can panic | 5,229 | 5,357 |
+  | places (file, function, class) | 164 | 163 |
+  | class `panic` | 11 | 11 |
+  | class `alloc` | 130 | 129 |
+  | class `fmt` | 23 | 23 |
+
+  The `alloc` and `fmt` places share two lines of the list, one for each
+  class, for every crate. A failed allocation aborts the process, as in
+  all Rust code, and a capacity overflow needs a vector of more than
+  `isize::MAX` bytes. Formatting into a `String` fails only when a
+  `Display` impl returns an error, and neither the standard library's
+  nor ours does. The 11 `panic` places have a line each: the three
+  documented preconditions of `ast.rs`, `intern` and the derived `Clone`
+  of its map (hashbrown's capacity overflow), the driver's stacks and the
+  three table lookups of `wrapper.rs`, and the two capacities,
+  `ids.rs`'s `from_index` and `list.rs`'s `to_u32`.
+- GNU addr2line 2.42 gives no line for some of rustc's code, so the
+  scan uses LLVM's (Ubuntu's `llvm` package; `LLVM_ADDR2LINE` names
+  another).
+- Input reaches the `u32`s. Nodes and list cells per byte of input
+  built to be dense, in a release build:
+
+  | input | nodes per byte | cells per byte |
+  |---|---|---|
+  | `create function f() returns table (c t(a+a+…)) as ''` | 4.00 | 2.00 |
+  | `create function f() returns table (c t(a,a,…)) as ''` | 2.00 | 2.81 |
+  | `create recursive view v(a,a,…) as select 1` | 2.00 | 2.47 |
+  | `select json_array(a,a,…)` | 2.00 | 1.81 |
+  | `select a+a+…` | 2.00 | 1.00 |
+
+  The first makes 8n + 15 nodes from 2n + 48 bytes, because
+  `TableFuncTypeName` copies the column's type (gram.y L19315). At D25's
+  limit of 2^30 - 3 bytes, that is 2^32 - 193 nodes, 192 ids short of
+  the end, and nothing shows that no input makes more. Strings stay
+  below one per two bytes, within D33's bound.
+- 2^29 is more than one action makes outside a copy:
+  - most actions make a few nodes and lists;
+  - a list operation makes at most 2^27 cells;
+  - an action that walks a list makes at most three nodes and five
+    cells for each element (`makeRecursiveViewSelect`, gram.y
+    L19673-L19719), and fewer elsewhere: one node in `set_clause`'s
+    loop, two in `preprocess_pubobj_list`'s, fewer than four cells in
+    `extractArgTypes`, `SplitColQualList` and PostgreSQL 19's
+    `list_concat` loop. A list holds at most 2^26 elements (D79), and
+    5 · 2^26 < 2^29.
+
+  So an action that starts within the budget cannot reach 2^32 - 1. The
+  side vectors of big nodes hold at most one entry per node.
+- One check after each action, in the reducer, is six instructions in
+  one place. A check at each allocation would make fallible the 890
+  calls of `alloc` in the actions and the runtime helpers.
+- At the budget, the nodes alone take 126 GiB (36 bytes each) and the
+  cells 14 GiB. On a machine with less memory, an allocation fails
+  first and aborts the process, as in all Rust code: the `alloc` line of
+  the list. PostgreSQL's palloc fails there with 53200 "out of memory"
+  instead. Allocation that fails with an error (`try_reserve` on every
+  vector) is not done. C has no such budget: it allocates until memory
+  runs out. No oracle run comes near either limit, so where PostgreSQL
+  fails on such input is UNVERIFIED, as for D33's bound.
+
+**Consequences.**
+
+- Speed, against `1d134fa`, the commit before item 10. Instructions per
+  statement over the regression corpus, from callgrind as in D84, and
+  the ratio of time to `raw_parser`'s from three `bench --only parse`
+  runs of each build, run in turn on one CPU of an idle machine:
+
+  | | before | after |
+  |---|---|---|
+  | reused `Parser`, instructions | 12,917 | 13,468 (+4.3%) |
+  | `pg_parser::parse`, instructions | 14,347 | 14,746 (+2.8%) |
+  | automaton, lexer, filter, instructions | | +0.3%, +0.6%, +0.6% |
+  | reused `Parser`, time | 0.92 | 0.94-0.96 |
+  | `pg_parser::parse`, time | 1.04 | 1.05-1.06 |
+
+  The budget check is 2.7 of the reused parser's 4.3 points of
+  instructions, and about 0.01 of its time ratio. About one more point
+  is the bench loop's own code: since the inlining changed, it copies
+  the parse's output twice per statement, in four calls of `memcpy`,
+  instead of once. The rest is the accessors that became total and the
+  inlining they changed. A reused parser stays under `raw_parser`'s
+  time.
+- A new toolchain can change what the scan finds: inlining moves calls
+  from one function to another, and a function of the standard library
+  can start to panic. Each new place is made total or given a line.
+- A new public entry point goes into `panic_probe`, or the scan does not
+  see it.
+- `Ast::alloc`, which turso calls 11 times, still panics past
+  `MAX_NODES`, as documented. Trees that code builds stay far smaller.
+
+## D89. The parser's native stack: the smallest thread on which each input runs, against a budget per profile
+
+**Decision.**
+
+- `pg-difftest stack` measures the most native stack that the parser's
+  entry points use, on every input set of `check` and on fuzz corpora
+  given with `--fuzz DIR` (TODO.md item 9). It measures three engines:
+  - `parse`: `pg_parser::parse`, then what turso reads from the output
+    (each statement's text, a walk of its tree through the view,
+    `max_depth` and a clone of the arena, D77), or from the error (its
+    text and cursor);
+  - `reused`: the same through one `Parser` that the worker builds
+    before the measure starts and keeps from one input to the next,
+    `recycle` included;
+  - `scan`: `pg_lexer::scan` (D61) and each token's keyword.
+- The method (`crates/pg-difftest/src/stack.rs`):
+  - A worker process, `pg-difftest stack-worker ENGINE SIZE [--floor]`,
+    reads a batch of inputs on its standard input and runs the engine on
+    each, on one thread of SIZE bytes, below a live frame of 64 KiB. The
+    frame keeps every size tried above the smallest stack that a thread
+    can have (16 KiB and the TLS), which the standard library would use
+    instead. An input that needs more than is left touches the guard
+    page, and Rust aborts the process: the batch fails at that size.
+  - The engine's floor is the smallest SIZE on which the worker runs it
+    with a stand-in in place of the entry point, which returns at once a
+    constant, an error that owns nothing (`--floor`). The engine's own
+    frame is in both runs, so SIZE less the floor is what runs below
+    that frame: the entry point, its own frame included, or the reads
+    after it, whichever needs more, short only by the stand-in's own
+    stack: at most 24 bytes in a release build, where it copies the
+    constant with `memcpy`, and 56 in a debug one.
+  - For each engine and set, the search tries the floor plus 1 KiB,
+    2 KiB and so on, up to 64 MiB, then bisects down to 64 bytes, the
+    step in which glibc sizes a thread's stack here: glibc 2.39 rounds
+    the size down to a multiple of the alignment of the thread's static
+    TLS, at least 64 bytes on x86-64 (`nptl/allocatestack.c` L332;
+    `TCB_ALIGNMENT`, `sysdeps/x86/nptl/pthreaddef.h` L38), and the
+    smallest size on which each of a dozen inputs ran alone, found to
+    the byte, was a multiple of 64. A batch that runs at a size holds no
+    input that needs the most, so only the failed batches go on to the
+    next size, cut into 64 batches. The report names the input that
+    needs the most: alone in its batch, or after the fewest inputs that
+    it needs before it. Both the size and the floor are found to 64
+    bytes, so a number is within 64 bytes of the stack below the
+    engine's frame.
+  - The engines call the entry points through function pointers that
+    `black_box` hides from the compiler, so that no build inlines them
+    into the engine. `panic_probe` (D88) calls them the same way.
+- The budgets: 8 KiB in a release build (`BUDGET_RELEASE`), and 128 KiB
+  in a debug one (`BUDGET_DEBUG`). The run fails when an engine needs
+  more on any input, or when an input needs more than 64 MiB, which only
+  recursion does. `--budget BYTES` replaces the build's budget.
+- CI's `stack` job runs, for each major, the release build and then the
+  debug build on `check`'s sets, with Rust 1.100.1 on ubuntu-24.04, whose
+  glibc is 2.39. Then it runs `cargo xtask stack-sizes`, which builds
+  `panic_probe` with `-Zemit-stack-sizes` on `nightly-2026-12-20`, in
+  `target/stack-sizes/`, and prints the largest frames of the four parser
+  crates from `llvm-readobj --stack-sizes`, as turso's stack-sizes
+  workflow does for tursodb. That report never fails; `--dev` gives the
+  debug profile's frames.
+
+**Why.**
+
+- A static bound is out of reach. The deepest paths end in glibc's
+  `malloc`, whose frames `-Zemit-stack-sizes` does not see, and pass
+  through `core::fmt`, which calls each `Display` impl and the `Write`
+  that it writes to through pointers; cargo-call-stack says that it is
+  "of very limited use" on programs that link to the standard library.
+  The frame report says which frames are large. Only running the code
+  says which of them are on one path at the same time.
+- Nothing in Rust catches a stack overflow: it aborts the process. A
+  worker per batch makes each overflow one failed batch.
+- The floor. The first version took one floor for every engine, from an
+  engine that did nothing. That left the engine's own frame in the
+  measure, and that frame is the compiler's choice: with the parser
+  built inline, `run_reused`'s frame took 3,936 bytes, and the `reused`
+  engine measured 1.1 KiB more than `parse`, where it now measures
+  1.25 KiB less. A stand-in for the entry point alone keeps the engine's
+  frame in the floor. It returns a constant, because a stand-in that
+  built its error took about 400 bytes in a debug build. The pointers
+  hide the entry points for the same reason: a binary that inlined
+  `pg_parser::parse` into the engine measured 1.7 KiB less for the same
+  parser.
+- The step. The first version bisected down to 16 bytes, after a test
+  that could not tell 16 from 64: threads of 79,601 to 79,615 bytes
+  failed where one of 79,616 ran, and 79,616 is a multiple of 64. Its
+  last rounds could stop between two multiples of 64, which run alike:
+  an input that failed after others fit once a round cut its batch, and
+  19's `parse` measured 4,528 bytes, a size that no input needs.
+- The heap. The deepest frames are glibc's, below a `Vec` that grows:
+  whether `realloc` grows a block in place or calls `_int_malloc`
+  depends on the heap that the batch's earlier inputs left. So an input
+  can need more after others than alone, and the batches are the same in
+  every run: 64 per round, in input order. Runs with one job and with
+  four give the same report.
+- The numbers: bytes below the engine's frame, with Rust 1.100.1 and
+  this workspace's profiles (release: fat LTO, one codegen unit), on
+  x86-64 Linux with glibc 2.39. `check`'s sets, and in brackets with the
+  three fuzz corpora of the long runs as well (33,502, 14,961 and 1,625
+  files), where they add something:
+
+  | | 18 release | 19 release | 18 debug | 19 debug |
+  |---|---|---|---|---|
+  | `parse` | 4,416 (4,544) | 4,480 (4,544) | 95,936 | 97,472 |
+  | `reused` | 3,136 (3,264) | 3,264 (3,328) | 93,632 | 95,168 (95,296) |
+  | `scan` | 1,792 | 1,664 | 5,440 | 5,440 |
+
+  A run of `check`'s sets takes 27 s in a release build and 3.8 minutes
+  in a debug one (4 CPUs, 18), and the fuzz corpora add 4 to 8 seconds.
+  The debug parser is ten times slower on the deep inputs, which each
+  round that cannot drop them parses again.
+- The deepest paths, from gdb on a worker given a step less:
+  - release: gram.y's `copyObject` of a `RETURNS TABLE` column's type
+    (`create function x ( ) returns table ( x x )`, and gin.sql's
+    `explain_query_json` in the corpus): `walk::copy` (704 bytes in 19)
+    grows its work list, through `realloc`, into `_int_malloc`, below
+    the action, `driver::parse` (352) and `pg_parser::parse` (2,688).
+    That last frame holds the new parser, the first 64 entries of its
+    stacks included (D85). In 18 it takes 2,624 bytes, and a reused
+    parser's `Parser::parse` 1,344, which is the 1,280 bytes between the
+    two engines. The other deep paths format an error:
+    `scanner_yyerror` builds its message with
+    `format!`, whose `String` grows into `malloc` (`not 'abc`, `U&""`,
+    `E'wrong: \udb99\u0061'`).
+  - debug: gram.y's `makeOrderedSetArgs` compares the two `VARIADIC`
+    arguments of `create aggregate my_rank(VARIADIC "any" ORDER BY
+    VARIADIC "any")` with `equal`. `equal_node`'s frame (14,144 bytes)
+    is below `dispatch`'s (74,048), `driver::parse`'s (1,712) and
+    `pg_parser::parse`'s (5,520). `dispatch` is a `match` with one call
+    per action, and a debug build keeps separate slots for each call. A
+    table of functions in its place would make one call of them all, if
+    a debug build ever needs to use less.
+- turso's release profile (thin LTO, four codegen units, `panic =
+  "abort"`) needs 4,864 bytes for `parse`, 3,520 for `reused` and 1,920
+  for `scan`, in PostgreSQL 18 with the fuzz corpora, on the same
+  inputs: a profile moves the numbers by about 7%.
+- The budgets. 8 KiB is under twice the most measured in release, in
+  either profile: a change that puts a few KiB more on a path fails, and
+  a new toolchain that moves frames by a few hundred bytes does not.
+  128 KiB is half the 256 KiB thread on which the tests parse deep input
+  (`spec_depth.rs`, rule 5), and 1.34 times the most measured. Under
+  either budget, recursion over the input fails at once: the depth set
+  holds inputs a million levels deep and more.
+- The pins. Frames belong to rustc, LLVM and the profile, and the
+  deepest frames to glibc. Stable Rust moves every six weeks, and CI's
+  other jobs take the newest; the measure takes a pinned release, so that
+  a failing `stack` job means a change in this repository.
+  `-Zemit-stack-sizes` exists only on nightly, which is pinned as turso
+  pins its own.
+
+**Consequences.**
+
+- A new public entry point gets an engine in `stack`, as it gets calls
+  in `panic_probe`.
+- Moving either pin is a change of its own: measure again, update the
+  numbers here, and change a budget only with a reason.
+- The fuzz corpora are not in git, so CI measures `check`'s sets, and a
+  run with `--fuzz DIR` is made by hand, after long fuzz runs.
+- The numbers hold for x86-64 Linux with glibc. Other targets lay out
+  other frames, and other C libraries have another `malloc`: they are
+  not measured. WebAssembly, whose stack is small, waits for item 16's
+  row.
+- The `stack` job takes about eight minutes, beside the oracle job, as
+  long as an aborted worker costs nothing. Each size too small for an
+  input aborts one: on `check`'s sets, about 3,900 of 13,000 workers in a
+  release build and 13,500 of 25,000 in a debug one. ubuntu-24.04 pipes
+  core dumps to systemd-coredump, which starts a service for each, about
+  0.1 s, and the job's first runs took 28 and 33 minutes. So the job has
+  the kernel write core dumps as files (`kernel.core_pattern=core`),
+  which a limit of 0 (`ulimit -c 0`) then skips, and `stack` says when
+  the kernel pipes them to a program.
+
+## D90. Rules in context: the items, goto edges and triples that `Parser::parse` reaches, against an analysis of what it can reach
+
+**Decision.**
+
+- `pg-difftest coverage` counts three more things from each reduction
+  (TODO.md item 29). A reduction by `A: X1 .. Xn` pops the states
+  s1 .. sn that X1 .. Xn entered, from above s0, and takes the goto of
+  s0 on `A`:
+
+  ```text
+  item    (si, A: X1 .. Xi . Xi+1 .. Xn)  for i in 1..=n: a kernel item of
+                                          each state the rule went through
+  goto    (s0, A)                         the goto edge the reduction takes
+  triple  (A: X1 .. Xn, i, B)             for each nonterminal Xi+1, the
+                                          rule B that built it (from 0)
+  ```
+
+  `pg_parser::coverage` keeps a bitmap of each, under the `coverage`
+  feature, beside its counts of rules: the driver calls
+  `coverage::shifted` after each shift and `coverage::reduced` before
+  each action, and a shadow of the stack, per thread, holds the rule
+  that built each entry, 0 for a token. A reduction whose action raises
+  an error is counted, as its rule is (D50).
+- The targets are the kernel items of every state (`$accept`'s rule left
+  out), every goto edge, and every triple of a rule, the position of a
+  nonterminal in it and a rule of that nonterminal. The items with the
+  dot first are counted, and are not targets.
+- Not every target can happen, so `coverage` holds what its inputs reach
+  against an analysis of the tables (`sentences/reach.rs`). For each
+  state and nonterminal, it works out the lookaheads on which the
+  nonterminal can be reduced with the state below, a fixpoint that
+  starts from D87's `Lookaheads`, and from those whether some input can
+  reach each target. It over-approximates: each of its conditions holds
+  in every parse. `coverage` fails if an input reaches a target that the
+  analysis calls unreachable, since the analysis is then wrong, and
+  lists each target that it calls reachable and no input reached.
+- The analysis follows `Parser::parse`, which stops at the first action
+  that raises an error, where the tables go on. Nine of gram.y's actions
+  raise on every path (`CREATE ASSERTION`, `MATCH PARTIAL`, `LIMIT #,#`,
+  `UNIQUE ( select )` and five more; the test
+  `nine_actions_of_gram_y_always_raise` lists them). `gen-actions` marks
+  them in the registry, `ActionInfo::raises`, where its translation of
+  the C diverges on every path. A reduction by one counts its own
+  contexts and leads to nothing: no lookahead goes on from it, and no
+  triple has its rule as the child. Other actions raise only for some
+  input (`OVERLAPS` takes rows of two), and the analysis assumes that
+  an input can avoid that.
+- D41's cheapest yields add 2^16 to the cost of a rule whose action
+  always raises, so that a yield goes through one only where its
+  nonterminal has no other way: `oper_argtypes` is `( x , x )`, not
+  `( x )`, which raises "missing argument". This changes the sentences
+  of every set.
+- `sentences --set contexts` makes a sentence for each target that the
+  analysis calls reachable and no sentence before it reached: the
+  triples first, then the items, then the goto edges. A plan goes
+  through the target, from D41's path to a state where the rule stands
+  at that position, then the rest of the rule and a completion; else
+  the plan written another way, or with a lookahead chosen on which the
+  state that completes the rule reduces it. A sentence reaches what
+  `Parser::parse` reaches: a reducer around its actions counts the
+  reductions that it makes, the one that raises included, and the
+  tables' replay gives the contexts of that many. A sentence that stops
+  short of its target stays, for its error, and a repaired one joins
+  it. A best-first search writes one node of the sentence's derivation
+  by another rule of its symbol, near the token that the error points
+  at, and parses again, at most 2,000 times for a target (the
+  `generate` module docs, "Contexts"): `row ( ) overlaps row ( )`
+  becomes `( $1 , $1 ) overlaps ( $1 , $1 )`.
+- The set is one of `check`'s, `server-check`'s and `stack`'s
+  (`sentences-contexts`), in `--sentences all`, and one of `coverage`'s
+  default inputs. CI runs `sentences --set contexts --check` for both
+  majors.
+- Four statements in `inputs/recognizer.txt` reach the four triples of
+  PostgreSQL 18 that no sentence and no other input reached. A sentence
+  writes every name as `x`, and these actions read the name: a hash
+  partition's bound names `modulus` and `remainder` (in `CREATE TABLE IF
+  NOT EXISTS ... PARTITION OF`, and in `CREATE FOREIGN TABLE ...
+  PARTITION OF` with and without `IF NOT EXISTS`), and a JSON encoding
+  is `UTF8`, `UTF16` or `UTF32` (in a `JSON_TABLE` column's `FORMAT JSON
+  ENCODING`).
+- The record, `baselines/<major>-coverage.txt`, gains, for each kind,
+  the number of targets, of those that `Parser::parse` can reach and of
+  those reached, then a line for each target that it can reach and no
+  input reached: an item and the kernel of its state, a nonterminal and
+  the kernel of the state below it, or a rule's signature, a position
+  and the signature of the child. A state goes by its kernel, since any
+  change to gram.y renumbers states. `coverage` fails on a target not
+  reached that the record does not list. At both pins the list is
+  empty.
+
+**Why.**
+
+- Reducing every rule left most contexts untested. The numbers for
+  PostgreSQL 18:
+
+  | | items | goto edges | triples |
+  |---|---|---|---|
+  | targets | 17,316 | 16,600 | 26,078 |
+  | the tables can reach | 15,494 | 16,541 | 22,646 |
+  | `Parser::parse` can reach | 15,493 | 16,541 | 22,429 |
+  | reached by `coverage`'s inputs before the set (57,439 statements) | 9,390 | 6,856 | 9,412 |
+  | reached by every other input set but `check`'s `depth` (535,382 statements) | 12,342 | 11,924 | 14,096 |
+  | reached by `coverage`'s inputs, the set's 27,691 statements included | 15,493 | 16,541 | 22,429 |
+
+  In PostgreSQL 19 there are 17,426, 16,675 and 26,203 targets; the
+  tables can reach 15,604, 16,610 and 22,766, `Parser::parse` 15,603,
+  16,610 and 22,549, and `coverage`'s inputs (88,497 statements, 27,783
+  of them the set's) reach every one. The other input sets, with the
+  actions set's statement for each decision of the tables, reach 63% of
+  the triples: a decision is made in a state, and a triple is about the
+  rule that built a nonterminal, wherever it stands.
+- Everything that the analysis calls reachable is reached, in both
+  majors, so on gram.y the over-approximation finds no target that no
+  input reaches. What it calls unreachable: 1,822 kernel items in either
+  major, such as `a_expr: a_expr . '+' a_expr` in the state after
+  `a_expr '+' a_expr`, whose `+` precedence took (no input puts a `+`
+  right of another), 59 goto edges in 18 (65 in 19) and 3,432 triples
+  (3,437). One item and 217 triples are reachable in the tables and not
+  in `Parser::parse`: the item `stmt: CreateAssertionStmt .`, 215
+  triples whose child's action always raises, and the 2 whose child is
+  `stmt: CreateAssertionStmt`.
+- An action often branches on the rule that built its argument, and
+  raises errors that the tables cannot see. The tables accept `select
+  row ( ) overlaps row ( )`; its action does not, since `OVERLAPS` takes
+  rows of two. Counted on the tables, as the recognizer runs them, a
+  target reached only in such a sentence would be counted and never
+  tested past the error. So what counts is what `Parser::parse`
+  reaches, and the set repairs a sentence where an action stops it. Of
+  the 27,691 sentences of 18, `Parser::parse` stops 263 short of their
+  target, and the search repairs 253 of them. The other 10 targets need
+  a name that an action reads: two role options, a policy's `AS`, five
+  hash partition bounds and two JSON encodings; the corpus and the four
+  statements above reach them. 19 has the same 263, 253 and 10. Another
+  10 targets in each major are reached only by sentences that the
+  tables reject, as in `rules`: `WITH` before `ORDINALITY` is a
+  `WITH_LA`, and the tables reduce the statement around it before the
+  error.
+- A reduction is counted before its action runs, as rules are: the
+  action ran, and its error is tested at L1. So `CREATE ASSERTION`
+  reaches its own items, and `coverage` can tell which raising action an
+  input reached.
+- Only kernel items are targets. A state's closure holds the item with
+  the dot first of every rule that can start there (state 0's holds
+  every statement's), so those items would count each rule again in
+  each state where its nonterminal can start, which the goto edges
+  already count by nonterminal.
+- The set adds 27,691 statements to `check` in 18 (27,783 in 19), and
+  3.5 s to its run in a release build, 3.2 s of them to make the set
+  (31 s in a debug build). It found no difference from
+  PostgreSQL, at any level, in either major, nor did `server-check`,
+  `recognizer-check` or `stack` on it; `stack` measures the same most
+  as before (D89). The yields' cost for a raising rule moved 4,163 more
+  of 18's actions set past the actions, to a tree compared at L2
+  (`raw_parser` accepts 453,068 of 470,063, from 448,905), 8 of the
+  rules set and 2 of the depth set.
+- The bitmaps take about 15 MB in a build with the `coverage` feature
+  (18's 6,502 states by 11,810 positions of rules for the items, 11,810
+  by 3,436 for the triples), and nothing in other builds, where the
+  driver does not call them. The analysis takes about a second.
+
+**Consequences.**
+
+- A new pin or major: run `coverage --write`. A target that joins the
+  list needs a statement, or a reason here why no input can reach it.
+- The analysis must stay an over-approximation: a change that makes it
+  call a reached target unreachable fails `coverage`.
+- A new action that always raises is marked by `gen-actions`, or by a
+  hand port's registry entry; the test that lists the nine changes with
+  it, and so do the targets that `Parser::parse` can reach.
+- `check` runs 563,141 statements in PostgreSQL 18 (575,438 in 19), and
+  `server-check` sends 558,560 (570,807), the set's in the default parse
+  mode among them.
+
+## D91. `pg-difftest reduce`: a finding made small along gram.y's derivation, keeping what differs
+
+**Decision.**
+
+- `pg-difftest reduce` makes a finding smaller while its differences
+  stay (TODO.md item 33). A finding is a text, its scanner settings and
+  its parse mode, read from one of three places:
+  - an `INPUT` line (`--input FILE`), the first whole one, with the
+    `mode` line that `check` prints after it;
+  - an input of the `diff` fuzz target (`--artifact FILE`), whose first
+    byte is read as the target reads it. That code moved from the target
+    to `pg_difftest::fuzz::settings`, so both read the byte one way;
+  - a line of `check --failures` (`--failures FILE --line N`), which has
+    the whole text where `check`'s report cuts it at 2,000 characters.
+
+  `--mode` sets the parse mode. The reduction changes the text and the
+  settings, and keeps the mode.
+- A candidate is judged as `check` judges a statement:
+  - the oracle's `raw_parser`, in a worker process of the pool, and
+    `Parser::parse`, compared at L0-L3 and in the notices
+    (`compare::outcome`);
+  - the major's known differences explain what they list, unless
+    `--known` is given, which reads none.
+
+  Each difference, and a panic in our parser, has a mark that says what
+  differs:
+
+  | Difference | Mark |
+  |---|---|
+  | a panic in our parser | the file, line and column of the panic |
+  | L0 | which side accepts |
+  | L1 | which of the SQLSTATE, message, cursor, detail and hint differ |
+  | L2 | the node and field where the trees first differ, without list indices: `{A_CONST :location` |
+  | L3, notices | none: that the level differs |
+
+  A candidate keeps the finding when the oracle answers for it and it has
+  every mark of the finding, or every mark of the levels that `--level`
+  names. It can have more marks.
+- The passes run until a round of them changes nothing:
+  - **settings**: back to PostgreSQL's defaults, all at once, then one at
+    a time. This pass runs once, first.
+  - **tree**: hierarchical delta debugging (Misherghi and Su, ICSE 2006)
+    over the derivation. The LR driver runs on `pg_lexer`'s tokens with
+    a reducer that runs no action and records each reduction. Where the
+    tables or the lexer reject the text, the derivation ends with the
+    stack's pieces, then the tokens after them, then the text that the
+    lexer could not read. The pass goes top down, level by level. For
+    each node, it cuts runs of the node's children, the longest first.
+    Then it tries the shortest text of the node's nonterminal in the
+    node's place. Then it tries the nearest node of the same
+    nonterminal below it, which is Perses's replacement of a node by a
+    compatible descendant (Sun et al., ICSE 2018).
+  - **tokens**: runs of the core scanner's tokens cut.
+  - **spelling**: each identifier, constant, parameter and operator
+    spelled as the shortest of its kind (`x`, `1`, `'s'`, `$1`, ...).
+  - **white space**: the tokens joined by one space, with none after an
+    opening bracket, a dot or `::`, none before a closing bracket, a
+    comma, a semicolon, a dot or `::`, and none before the bracket of a
+    call.
+  - **characters**: runs of characters cut, the longest first, as
+    `cargo fuzz tmin` cuts bytes.
+
+  Last, the keywords are written in capitals, if the finding stays so.
+- Rules that every pass follows:
+  - A cut leaves a space where the text on its two sides would
+    otherwise run into one token.
+  - A candidate is always shorter than the text it comes from, except
+    in the settings pass.
+  - A candidate that failed is not tested again.
+- The shortest text of a nonterminal is D41's cheapest yield,
+  recomputed with each terminal costing the bytes of its text and a
+  space, not one token each.
+- The output is the reduced finding as `check` prints a difference,
+  then its `INPUT` line, with a `mode` line when the mode is not the
+  default. `--out FILE` writes that line in the form that `--input`
+  reads. `reduce` never writes an expected result.
+- `reduce` replaces `cargo fuzz tmin` in D60's path from a finding of
+  the `diff` target to a golden case. The table in
+  `fuzz/fuzz_targets/diff.rs` still says which golden file takes the
+  `INPUT` line. The `lex` and `parse` targets assert things of their own
+  that `reduce` does not see, such as spans in bounds, so `tmin` stays
+  for their findings.
+
+**Why.**
+
+- `tmin` cuts bytes. It keeps any panic of the target, not this
+  difference, and its results read badly as tests. A reducer that
+  follows the grammar mostly tries candidates that still parse, and gets
+  further. It was measured with the fault that its tests put into the
+  oracle: `backslash_quote` is off whatever the input says, so the
+  oracle rejects `\'` in an `E''` string, which our parser accepts.
+  With that fault, through a worker process:
+  - a 1,265-byte SELECT of type_sanity.sql reduces to `SELECT E'\''` in
+    112 tests, in about 10 ms;
+  - select.sql's 87 statements with that one among them (5,244 bytes)
+    reduce to the same in 162 tests, in 35 ms.
+
+  One test costs about 60 µs.
+- Marks keep a reduction on one bug. Without them, a text that drifts
+  to another difference still shows "a difference", and the result
+  shows another bug than the finding (C-Reduce's test-case slippage).
+  One run simulated a location bug: it shifted a location in the
+  oracle's node text when a function call came before a cast. The
+  reduction kept the mark "L2 at `{COLUMNREF :location`" and gave
+  `SELECT x(), b::x` in 173 tests. That is the fault's exact condition,
+  not the call around the cast that the fault was meant to simulate.
+  The same holds on a text that the tables reject: with an error cursor
+  moved by one where the text contains `BY`, 1,283 bytes went to `BY`
+  in 44 tests.
+- The derivation comes from our tables, which are PostgreSQL's (D23),
+  and runs on `pg_lexer`'s tokens, which equal PostgreSQL's (D32). A
+  node is one reduction, so its children are what the rule popped. A
+  run of two children, `',' target_el`, drops one element of a list
+  with its comma.
+- Costed by tokens, as D41 costs them, the cheapest yield of `a_expr`
+  is `$1` and that of `AexprConst` is `1.5`, where `x` and `1` are
+  shorter. With those yields, a reduction stopped at `SELECT ''` where
+  `SELECT 1` keeps the difference too.
+- A test reads only the outcome, so a pass that cuts wrongly costs time
+  and never gives a wrong result. Every candidate goes through the same
+  comparison as `check`'s.
+
+**Consequences.**
+
+- A difference that the `diff` target, `check`, or later item 6's
+  generator or item 31's mutator finds goes through `reduce` before it
+  becomes a golden case. Item 33 stays open until `reduce` has reduced a
+  real finding: none has been found yet.
+- The fuzz targets build with debug assertions and overflow checks, so
+  a panic that one of them found shows only in a build that has them.
+  For such a panic, run `reduce` from a debug build.
+- `reduce` cannot reduce a text on which the oracle's process dies,
+  such as the `exprLocation` statement among the known differences:
+  every candidate needs the oracle's answer.
+
+## D92. Citations name their major and their lines; a pg19 record tags its sites
 
 **Context.** Rule 9 cites PostgreSQL's source by file and line
 (`scan.l L1140-L1152`), and a pin bump moves the lines. About 780 citations
@@ -3941,3 +4593,4 @@ are what make the check mean something for both majors.
   parenthesis is checked as a function. Where the cited lines are the
   function's body, the name goes outside the parenthesis instead
   (`` `errstart`, elog.c L423-L443 ``).
+

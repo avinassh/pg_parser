@@ -25,6 +25,10 @@ const OP_CHAR: u8 = 1 << 6;
 
 static CLASS: [u8; 256] = build();
 
+#[allow(
+    clippy::indexing_slicing,
+    reason = "runs only at compile time, for `CLASS`: an index past the table fails the build"
+)]
 const fn build() -> [u8; 256] {
     let mut t = [0u8; 256];
     let mut b = 0;
@@ -96,7 +100,9 @@ const fn build() -> [u8; 256] {
 
 #[inline(always)]
 fn has(b: u8, flag: u8) -> bool {
-    CLASS[b as usize] & flag != 0
+    // Every `u8` indexes the table, so the fallback is never taken and the
+    // compiler drops the check.
+    CLASS.get(usize::from(b)).copied().unwrap_or(0) & flag != 0
 }
 
 /// `space [ \t\n\r\f\v]` (scan.l L208). `\v` counts since PostgreSQL 17.
