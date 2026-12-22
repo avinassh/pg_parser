@@ -52,6 +52,7 @@
 
 mod bench;
 mod check;
+mod collected;
 mod corpus;
 mod coverage;
 pub mod fuzz;
