@@ -18,6 +18,7 @@
 //! Generators must be deterministic (sorted output, no timestamps, no
 //! absolute paths) so `check-fresh` can diff byte for byte.
 
+mod automaton;
 mod bison;
 mod bump;
 mod c_header;
