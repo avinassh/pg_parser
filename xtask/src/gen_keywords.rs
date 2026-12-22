@@ -455,8 +455,10 @@ fn render(pin: &Pin, kwlist: &str, keywords: &[Entry], hash: &PerfectHash) -> St
          \x20       a = a.wrapping_mul(HASH_MULT1).wrapping_add(c);\n\
          \x20       b = b.wrapping_mul(HASH_MULT2).wrapping_add(c);\n\
          \x20   }}\n\
-         \x20   // `% {nhash}` keeps both indexes in bounds.\n\
-         \x20   i32::from(HASH_TABLE[(a % {nhash}) as usize]) + i32::from(HASH_TABLE[(b % {nhash}) as usize])\n\
+         \x20   // `% {nhash}` keeps both indexes inside the table, so the fallback is\n\
+         \x20   // never taken and the compiler drops the checks.\n\
+         \x20   let at = |h: u32| HASH_TABLE.get((h % {nhash}) as usize).map_or(0, |&v| i32::from(v));\n\
+         \x20   at(a) + at(b)\n\
          }}\n",
         seed1 = hash.seed1,
         seed2 = hash.seed2,
