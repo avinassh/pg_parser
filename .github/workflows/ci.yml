@@ -240,34 +240,36 @@ jobs:
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} --
           recognizer-check
-      # The statements derived from gram.y's automaton (decision D41):
-      # one per rule, one per (state, lookahead) action, and both sides of
-      # the stack's depth limit for 111 nesting cycles, each through the
-      # oracle's lexer, recognizer and raw_parser and through our driver
-      # on the oracle's tokens and on pg_lexer's; then 1,976 corpus
-      # statements (1,996 in 19) with one keyword swapped across the keyword
-      # categories (decision D46); then, for each state, its path and each
-      # token that the tables reject after it, one per sequence of
-      # reductions and state that rejects, 5,682 statements (5,739 in 19;
-      # decision D87); then a statement for each item, goto edge and pair
-      # of a rule and the rule that built a nonterminal of it that
-      # Parser::parse can reach and no statement before it did, 27,691
-      # (27,783 in 19; decision D90). About 35 s in all. The `cargo test`
-      # step above has already checked the rules, mutations and errors
-      # sets in a debug build (tests/sentences.rs); these steps print
-      # their tables.
+      # The statements derived from gram.y's automaton (decision D41): one per
+      # rule, one per (state, lookahead) action, and both sides of the stack's
+      # depth limit for 111 nesting cycles, each through the oracle's lexer,
+      # recognizer and raw_parser and through our driver on the oracle's
+      # tokens and on pg_lexer's; then 1,976 corpus statements (1,996 in 19)
+      # with one keyword swapped across the keyword categories (decision D46);
+      # then 4,645 corpus statements (4,711 in 19) with a node of their
+      # derivation replaced by another statement's fragment for the same
+      # nonterminal (decision D92); then, for each state, its path and each
+      # token that the tables reject after it, one per sequence of reductions
+      # and state that rejects, 5,682 statements (5,739 in 19; decision D87);
+      # then a statement for each item, goto edge and pair of a rule and the
+      # rule that built a nonterminal of it that Parser::parse can reach and
+      # no statement before it did, 27,691 (27,783 in 19; decision D90). About
+      # 36 s in all. The `cargo test` step above has already checked the
+      # rules, mutations, splices and errors sets in a debug build
+      # (tests/sentences.rs); these steps print their tables.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set actions --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set depth --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set mutations --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set splices --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set errors --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set contexts --check
       # Milestones M3's and M4's gate: Parser::parse against raw_parser at
       # L0-L3 and in the notices, class by class, on the golden inputs,
       # inputs/recognizer.txt and inputs/modes.txt, every keyword in every
       # position of its category, the stack limits, the regression corpus
-      # (held to its baseline, decision D37) and the six sets of
-      # sentences: 563,141 statements for PostgreSQL 18 and 575,438 for 19,
+      # (held to its baseline, decision D37) and the seven sets of
+      # sentences: 567,786 statements for PostgreSQL 18 and 580,149 for 19,
       # in about 30 s (decisions D47-D49). A difference at any level
       # fails, L1 included (decision D62); the major's
       # known-differences/<major>.tsv explains what it lists (decision
@@ -289,7 +291,7 @@ jobs:
       # and every input of `check`'s sets in the default parse mode, and 15
       # multibyte ones, goes to it as a Parse message, which never
       # executes. The oracle's errors, cursors, details, hints and notices
-      # must be the server's. 558,560 inputs for PostgreSQL 18 and 570,807
+      # must be the server's. 563,205 inputs for PostgreSQL 18 and 575,518
       # for 19, in about a minute on 4 CPUs. The
       # `cargo test` step above has already run it on the golden, depth and
       # multibyte inputs (tests/server_check.rs).
@@ -376,7 +378,9 @@ jobs:
       # The parser against PostgreSQL. raw_parser runs in a worker
       # process, pg-difftest built with the oracle from the oracle job's
       # cached PostgreSQL build, so the fuzzer never links it
-      # (fuzz/fuzz_targets/diff.rs).
+      # (fuzz/fuzz_targets/diff.rs). Half of its mutations splice
+      # fragments of the regression corpus, which it reads from that
+      # build's source tree (decision D92).
       - run: sudo apt-get update && sudo apt-get install -y bison flex
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
       - uses: actions/cache@v6
