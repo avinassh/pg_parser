@@ -11,6 +11,8 @@
 //! Verification still matters for literal bodies built from escapes
 //! (`E'\xff'`, `E'\303'`, `E'\x00'`), which can produce any byte.
 
+use std::fmt::Write as _;
+
 use crate::diag::errcodes::ERRCODE_CHARACTER_NOT_IN_REPERTOIRE;
 use crate::diag::{PgError, PgResult};
 
@@ -107,11 +109,14 @@ pub fn invalid_byte_sequence(rest: &[u8]) -> PgError {
 /// with `len = mbstr.len()`: SQLSTATE 22021, listing the first
 /// `min(mblen, len, 8)` bytes as `0x%02x`, separated by single spaces.
 pub(crate) fn report_invalid_encoding_int(mbstr: &[u8], mblen: usize) -> PgError {
-    let listed = mbstr[..mblen.min(mbstr.len()).min(8)]
-        .iter()
-        .map(|b| format!("0x{b:02x}"))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let mut listed = String::new();
+    for (i, b) in mbstr.iter().take(mblen.min(8)).enumerate() {
+        if i > 0 {
+            listed.push(' ');
+        }
+        // Writing to a `String` does not fail.
+        let _ = write!(listed, "0x{b:02x}");
+    }
     PgError {
         sqlstate: ERRCODE_CHARACTER_NOT_IN_REPERTOIRE,
         message: format!("invalid byte sequence for encoding \"UTF8\": {listed}"),
@@ -153,8 +158,8 @@ pub fn utf8_mblen(lead: u8) -> usize {
 pub fn char_count(s: &[u8]) -> usize {
     let mut count = 0;
     let mut i = 0;
-    while i < s.len() && s[i] != 0 {
-        i += utf8_mblen(s[i]);
+    while let Some(&lead) = s.get(i).filter(|&&b| b != 0) {
+        i += utf8_mblen(lead);
         count += 1;
     }
     count

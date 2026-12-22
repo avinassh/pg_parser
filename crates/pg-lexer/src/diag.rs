@@ -113,7 +113,8 @@ fn cursor(position: Option<u32>, source: &str) -> i32 {
     // Bytes, not `&str` slicing, which panics off a character boundary.
     let bytes = source.as_bytes();
     let limit = usize::try_from(position).map_or(bytes.len(), |p| p.min(bytes.len()));
-    i32::try_from(char_count(&bytes[..limit]) + 1).unwrap_or(i32::MAX)
+    let before = bytes.get(..limit).unwrap_or(bytes);
+    i32::try_from(char_count(before) + 1).unwrap_or(i32::MAX)
 }
 
 /// `scanner_errposition(location)` (scan.l L1140-L1152), including the way it
@@ -155,10 +156,11 @@ pub fn errposition(source: &str, location: i32) -> Result<Option<u32>, PgError> 
         .rev()
         .find(|&i| source.is_char_boundary(i))
         .unwrap_or(0);
-    Err(report_invalid_encoding_int(
-        &bytes[start..limit],
-        utf8_mblen(bytes[start]),
-    ))
+    // `start < limit <= bytes.len()`: `limit` is not a boundary, so it is
+    // neither 0 nor the end.
+    let straddling = bytes.get(start..limit).unwrap_or_default();
+    let lead = straddling.first().copied().unwrap_or(0);
+    Err(report_invalid_encoding_int(straddling, utf8_mblen(lead)))
 }
 
 /// `MemoryContextSizeFailure(context, size, flags)` (mcxt.c L1178-L1181):
@@ -386,7 +388,7 @@ pub fn scanner_yyerror(
     } else {
         format!(
             "{message} at or near \"{}\"",
-            String::from_utf8_lossy(&bytes[start..end])
+            String::from_utf8_lossy(bytes.get(start..end).unwrap_or_default())
         )
     };
     match errposition(source, i32::try_from(location).unwrap_or(i32::MAX)) {
