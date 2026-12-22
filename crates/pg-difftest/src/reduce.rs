@@ -64,8 +64,8 @@
 //! takes the line and which command writes its expected result.
 
 mod marks;
-mod passes;
-mod tree;
+pub(crate) mod passes;
+pub(crate) mod tree;
 
 use std::io::Read as _;
 use std::path::PathBuf;
