@@ -60,10 +60,31 @@ pub struct Rhs<'a> {
 }
 
 impl Rhs<'_> {
-    /// `@k`.
+    /// `$k`, for the generated accessors. gen-actions writes `$k` only
+    /// within its rule's length, and the driver passes exactly the rule's
+    /// symbols, so `k` is in range; out of range, a generator's bug, it
+    /// fails a debug assertion and reads as unset.
+    #[inline]
+    pub fn slot(&self, k: usize) -> Slot {
+        let slot = self.values.get(k.wrapping_sub(1)).copied();
+        debug_assert!(
+            slot.is_some(),
+            "${k} of a rule of {} symbols",
+            self.values.len()
+        );
+        slot.unwrap_or(Slot::UNSET)
+    }
+
+    /// `@k`, in range as `$k` is for [`Rhs::slot`]; out of range, -1.
     #[inline]
     pub fn loc(&self, k: usize) -> Loc {
-        Loc(self.locs[k - 1])
+        let loc = self.locs.get(k.wrapping_sub(1)).copied();
+        debug_assert!(
+            loc.is_some(),
+            "@{k} of a rule of {} symbols",
+            self.locs.len()
+        );
+        Loc(loc.unwrap_or(-1))
     }
 
     /// Bison's value of `$$` before the action runs (yacc.c's
@@ -179,9 +200,13 @@ pub mod registry {
     /// The row of `rule`, with or without an action.
     pub fn info(rule: u16) -> ActionInfo {
         let actions = table();
-        match actions.binary_search_by_key(&rule, |a| a.rule) {
-            Ok(i) => actions[i],
-            Err(_) => ActionInfo {
+        match actions
+            .binary_search_by_key(&rule, |a| a.rule)
+            .ok()
+            .and_then(|i| actions.get(i))
+        {
+            Some(&a) => a,
+            None => ActionInfo {
                 rule,
                 signature: Active::rule_signature(rule),
                 c_hash: "",
