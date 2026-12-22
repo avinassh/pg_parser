@@ -2,7 +2,8 @@
 //! from the corpus with keywords swapped.
 //!
 //! ```text
-//! cargo run -p pg-difftest -- sentences [--set rules|actions|depth|mutations|errors]
+//! cargo run -p pg-difftest -- sentences
+//!     [--set rules|actions|depth|mutations|errors|contexts]
 //!     [--seed N] [--count N] [--out FILE|-] [--check] [--jobs N]
 //! ```
 //!
@@ -78,6 +79,12 @@
 //!   token of one, 7 of them after a path written another way, and every
 //!   token that has a text, and the end of the input, ends one.
 //!   The rows of 15 other states reject tokens that no input brings them.
+//! * `contexts`: one sentence for each context of a rule that
+//!   `Parser::parse` can reach and no sentence before it reached (decision
+//!   D90): the triples of a rule, a position of a nonterminal in it and a
+//!   rule of that nonterminal, then the items of each state's kernel, then
+//!   the goto edges. The `reach` module says which can be reached, and
+//!   `generate`'s docs how a sentence is made ("Contexts").
 //!
 //! The parse modes are covered by parsing in the mode rather than writing
 //! its token: a sentence that starts with `MODE_TYPE_NAME` is the rest of
@@ -106,9 +113,12 @@
 //! the tokens (an action may still reject an accepted statement);
 //! `target` says what the sentence was made for (`rule N`,
 //! `state N <lookahead>`, `state N default`, `variant <name>`,
-//! `depth N xK`: the path to state N, then K turns of a cycle from it, or
+//! `depth N xK`: the path to state N, then K turns of a cycle from it,
 //! `error N <token>`: a path to state N, then a token the tables reject,
-//! `"end of file"` for the end of the input).
+//! `"end of file"` for the end of the input, or a context of rule R:
+//! `item S R:D`, its item with D symbols before the dot in state S, `goto
+//! S <nonterminal>`, the goto edge from state S, or `triple R:P C`, rule
+//! R with the nonterminal at position P built by rule C).
 //! The SQL never contains a tab or a newline, and may be empty (rule 2,
 //! `parse_toplevel: stmtmulti` with an empty statement).
 //!
@@ -173,6 +183,7 @@ use std::time::Instant;
 use pg_grammar_tables::Active;
 use pg_grammar_tables::Grammar;
 
+pub(crate) use derive::Context;
 pub use generate::{Sentence, Set, Target};
 pub use render::Mode;
 
@@ -259,10 +270,11 @@ pub fn run(args: &[String]) -> super::CmdResult {
                     Some("depth") => Set::Depth,
                     Some("mutations") => Set::Mutations,
                     Some("errors") => Set::Errors,
+                    Some("contexts") => Set::Contexts,
                     other => {
                         return Err(format!(
-                            "sentences: --set takes rules, actions, depth, mutations or \
-                             errors, not {other:?}"
+                            "sentences: --set takes rules, actions, depth, mutations, \
+                             errors or contexts, not {other:?}"
                         ));
                     }
                 }
@@ -687,6 +699,11 @@ fn target_text(a: &Automaton, target: Target) -> String {
         Target::Variant(v) => format!("variant {v:?}"),
         Target::Depth(state, n) => format!("depth {state} x{n}"),
         Target::Error(state, t) => format!("error {state} {}", a.name(t)),
+        Target::Context(Context::Item(state, rule, dot)) => format!("item {state} {rule}:{dot}"),
+        Target::Context(Context::Goto(state, nt)) => format!("goto {state} {}", a.name(nt)),
+        Target::Context(Context::Triple(rule, dot, child)) => {
+            format!("triple {rule}:{dot} {child}")
+        }
         Target::Mutation {
             statement,
             at,

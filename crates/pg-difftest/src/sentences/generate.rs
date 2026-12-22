@@ -40,6 +40,27 @@
 //! ordinality`: `opt_with: WITH_LA` is reduced, then `ORDINALITY` is a
 //! syntax error; no role option starts with `TIME` or `ORDINALITY`, the
 //! only tokens that make `WITH` a `WITH_LA`).
+//!
+//! ## Contexts
+//!
+//! `contexts` (decision D90) makes a sentence for each context of a rule
+//! that [`Reach`] says `Parser::parse` can reach and that no sentence
+//! before it reached: the triples first, then the items, then the gotos,
+//! since a sentence for a triple reaches items and gotos on its way. A
+//! plan goes through the context:
+//!
+//! ```text
+//! item (s, r, i)      path(s), the rest of r, and a completion
+//! goto (s, A)         the same, from s at the start of each rule of A that
+//!                     can be reduced above s
+//! triple (r, i, c)    the same, from each of the eight states nearest the
+//!                     start that have r at i in their closure and reduce c
+//!                     there, with c's right-hand side for r's symbol at i
+//! ```
+//!
+//! Plans that fail are written another way as above, then with one symbol
+//! written to start with another token, then, for an item, with the
+//! lookahead chosen on which the state that completes the rule reduces it.
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -50,7 +71,7 @@ use pg_parser::driver::YYMAXDEPTH;
 
 use super::automaton::{Act, Automaton};
 use super::derive::{
-    First, Lookaheads, Machine, Paths, StartYields, Step, Yields, complete, complete_via,
+    Context, First, Lookaheads, Machine, Paths, StartYields, Step, Yields, complete, complete_via,
     prefix_for,
 };
 use super::reach::Reach;
@@ -74,6 +95,10 @@ pub enum Target {
     /// reject after the reductions it causes (`$end`, 0: the input ends
     /// after the path).
     Error(StateId, SymbolKind),
+    /// Make a reduction go through this context of its rule: an item of
+    /// a state, a goto, or the rule that built a nonterminal at a position
+    /// of the rule reduced (decision D90).
+    Context(Context),
     /// Statement `statement` of the regression corpus, with the keyword
     /// `from` at byte `at` replaced by `to` (`super::mutate`).
     Mutation {
@@ -123,6 +148,12 @@ pub enum Set {
     /// makes reject, gets a path with one node written another way
     /// (`Generator::error_sentences`).
     Errors,
+    /// For each context of a rule that some input can reach ([`Reach`],
+    /// decision D90) and no earlier sentence of the set reaches: the
+    /// cheapest path to a state that can reach it, the rest of the rule
+    /// (with the child's right-hand side at a triple's position), then the
+    /// cheapest completion; triples first, then items, then gotos.
+    Contexts,
 }
 
 impl Set {
@@ -134,6 +165,7 @@ impl Set {
             Set::Depth => "depth",
             Set::Mutations => "mutations",
             Set::Errors => "errors",
+            Set::Contexts => "contexts",
         }
     }
 }
@@ -206,6 +238,13 @@ pub struct ErrorCounts {
 /// How many rewritten plans to try for one failed plan.
 const ALTERNATIVES: usize = 400;
 
+/// How many of the states that can reach a triple to plan from, the
+/// cheapest to reach first.
+const WITNESSES: usize = 8;
+
+/// How many lookaheads `Generator::item_plans` tries, the cheapest first.
+const LOOKAHEADS: usize = 16;
+
 /// One nonterminal of a written-out plan: the rule that wrote it, and the
 /// tokens it wrote (`tokens[start..end]`).
 struct Node {
@@ -254,6 +293,9 @@ pub struct Generator<'a> {
     /// Only the actions set needs these, and only for a few targets.
     first: OnceCell<First>,
     incoming: OnceCell<Vec<Vec<StateId>>>,
+    /// The cheapest yields that start with each token that has a text:
+    /// only the contexts set needs them, for a few targets.
+    every_start: OnceCell<StartYields>,
 }
 
 /// A sentence, or why there is none and perhaps a rejected one instead.
@@ -324,6 +366,7 @@ impl<'a> Generator<'a> {
             r,
             first: OnceCell::new(),
             incoming: OnceCell::new(),
+            every_start: OnceCell::new(),
         })
     }
 
@@ -345,6 +388,10 @@ impl<'a> Generator<'a> {
         if set == Set::Errors {
             let states: Vec<StateId> = (0..self.a.nstates()).collect();
             (out.sentences, out.errors) = self.error_sentences(&states, &self.lookaheads(false));
+            return out;
+        }
+        if set == Set::Contexts {
+            self.context_sentences(&self.reach(true), &mut out);
             return out;
         }
         let mut covered = vec![false; usize::from(self.a.nrules()) + 1];
@@ -1323,6 +1370,314 @@ impl<'a> Generator<'a> {
                 run.rejecting[usize::from(at)] = true;
                 run.sentences.push(s);
             }
+        }
+    }
+
+    /// [`Set::Contexts`]: a sentence for each context that `reach` calls
+    /// reachable and no sentence before it reaches, in target order:
+    /// triples, then items, then gotos.
+    fn context_sentences(&self, reach: &Reach, out: &mut Generated) {
+        let mut covered: HashSet<Context> = HashSet::new();
+        let targets = reach.targets();
+        let order = [2, 0, 1]
+            .into_iter()
+            .flat_map(|k| targets.iter().filter(move |&t| super::reach::kind(t) == k));
+        for &target in order {
+            if reach.reachable(&target) != Some(true) || covered.contains(&target) {
+                continue;
+            }
+            let outcome = self.for_context(target, reach.how(&target), out);
+            let (sentence, miss) = match outcome {
+                Ok(s) => (Some(s), None),
+                Err((miss, rejected)) => (rejected, Some(miss)),
+            };
+            if let Some(s) = sentence {
+                covered.extend(self.reached(&s.tokens));
+                out.sentences.push(s);
+            }
+            if let Some(miss) = miss {
+                out.missed.push((Target::Context(target), miss));
+            }
+        }
+    }
+
+    /// The contexts that the tables reach in `tokens`, as the replay
+    /// records them: none after a rule whose action always raises.
+    fn reached(&self, tokens: &[SymbolKind]) -> Vec<Context> {
+        let mut m = Machine::tracing(self.a);
+        m.run(tokens);
+        m.contexts.unwrap_or_default()
+    }
+
+    /// A sentence the tables accept whose reductions go through `target`,
+    /// from the plans of `how` (what [`Reach`] says can reach it).
+    fn for_context(&self, target: Context, how: &[u16], out: &mut Generated) -> Outcome {
+        // What reduces the rule, from which state, at which position.
+        let reductions: Vec<(StateId, RuleId, u16, Option<RuleId>)> = match target {
+            Context::Item(state, rule, dot) => vec![(state, rule, dot, None)],
+            Context::Goto(state, _) => how.iter().map(|&rule| (state, rule, 0, None)).collect(),
+            Context::Triple(rule, dot, child) => {
+                let mut states = how.to_vec();
+                states.sort_by_key(|&s| (self.paths.dist(s), s));
+                states.truncate(WITNESSES);
+                states
+                    .into_iter()
+                    .map(|s| (s, rule, dot, Some(child)))
+                    .collect()
+            }
+        };
+        let check = |tokens: &[SymbolKind]| self.check_context(target, tokens);
+        let mut plans: Vec<Vec<SymbolKind>> = reductions
+            .iter()
+            .filter_map(|&(s, rule, dot, child)| self.plan_from(s, rule, dot, child))
+            .collect();
+        plans.sort_by_cached_key(|p| (self.y.cost_of(p), p.clone()));
+        plans.dedup();
+        let mut found = self.realize(&plans, ALTERNATIVES, out, &check);
+        if found.is_err() {
+            found = self.restart(&plans, out, &check).ok_or(Miss::NoPlan);
+        }
+        if found.is_err() {
+            // The completion may start with a token on which the state
+            // that completes the rule does something else: choose the
+            // token.
+            let mut chosen: Vec<Vec<SymbolKind>> = reductions
+                .iter()
+                .filter(|r| r.3.is_none())
+                .flat_map(|&(s, rule, dot, _)| self.item_plans(s, rule, dot))
+                .collect();
+            chosen.sort_by_cached_key(|p| (self.y.cost_of(p), p.clone()));
+            chosen.dedup();
+            found = self.realize(&chosen, ALTERNATIVES, out, &check);
+            plans.extend(chosen);
+        }
+        let miss = match found {
+            Ok(tokens) => {
+                return self
+                    .sentence(Target::Context(target), tokens, true, None)
+                    .ok_or((Miss::NoPlan, None));
+            }
+            Err(miss) => miss,
+        };
+        match self.rejected_context(target, &plans) {
+            Some(tokens) => {
+                let accept = Machine::new(self.a).run(&tokens);
+                let s = self.sentence(Target::Context(target), tokens, accept, None);
+                match s {
+                    Some(s) if s.accept => Ok(s),
+                    s => Err((Miss::OnlyRejected, s)),
+                }
+            }
+            None => Err((miss, None)),
+        }
+    }
+
+    /// Plans in which the state that completes `rule`, from `state` at
+    /// `dot`, reduces it on a token chosen for that: `path(state)`, the
+    /// rest of the rule, then each token on which that state reduces the
+    /// rule and the tables then go on with ([`LOOKAHEADS`] of them, the
+    /// cheapest first), and the cheapest completion after it
+    /// (`lookahead_plans`). After `select ( ( select
+    /// )`, the cheapest completion closes the bracket, on which the
+    /// state shifts, for `select_with_parens: '(' select_with_parens .
+    /// ')'`; `select ( ( select ) + $1 )` reduces `c_expr:
+    /// select_with_parens` there.
+    fn item_plans(&self, state: StateId, rule: RuleId, dot: u16) -> Vec<Vec<SymbolKind>> {
+        let mut plans = Vec::new();
+        let Some((_, mut prefix)) = self.paths.path(state) else {
+            return plans;
+        };
+        let rest = self.a.rhs(rule).get(usize::from(dot)..).unwrap_or_default();
+        let mut at = state;
+        for &x in rest {
+            let next = if self.a.is_terminal(x) {
+                match self.a.action_entry(at, x) {
+                    Some(Act::Shift(next)) => Some(next),
+                    _ => None,
+                }
+            } else {
+                self.a.goto(at, x)
+            };
+            let Some(next) = next else {
+                return plans;
+            };
+            at = next;
+        }
+        prefix.extend_from_slice(rest);
+        let decides = |t: SymbolKind| match self.a.action_entry(at, t) {
+            Some(Act::Reduce(r)) => r,
+            Some(_) => 0,
+            None => self.a.defact(at),
+        };
+        let mut tokens: Vec<SymbolKind> = (0..self.a.ntokens())
+            .filter(|&t| (t == 0 || self.r.text(t).is_some()) && decides(t) == rule)
+            .collect();
+        tokens.sort_by_key(|&t| (self.y.cost(t), t));
+        let mut m = Machine::new(self.a);
+        if !self
+            .expand(&prefix)
+            .tokens
+            .iter()
+            .all(|&x| m.feed(x) == Step::Shifted)
+        {
+            return plans;
+        }
+        // Only a token the tables go on with can end in an accepted plan.
+        for t in tokens {
+            if plans.len() >= LOOKAHEADS {
+                break;
+            }
+            if m.clone().feed(t) != Step::Rejected {
+                self.lookahead_plans(&prefix, at, t, false, &mut plans);
+            }
+        }
+        plans
+    }
+
+    /// The last way [`Set::Contexts`] makes a plan work: one plan symbol
+    /// written to start with another token. Where the symbol starts, the
+    /// tokens it can start with fall into groups by what the tables do
+    /// before they shift one (which rules they reduce, or whether they
+    /// reject it), and the cheapest yield of each group is tried. So
+    /// `select $1 + $1 Op any ( select )`, whose `Op` binds less tightly
+    /// than `+`, becomes `select $1 + $1 * any ( select )`, where the
+    /// `subquery_Op` is the right operand's.
+    fn restart(
+        &self,
+        plans: &[Vec<SymbolKind>],
+        out: &mut Generated,
+        check: &dyn Fn(&[SymbolKind]) -> Check,
+    ) -> Option<Vec<SymbolKind>> {
+        let starts = self.every_start.get_or_init(|| {
+            let written: Vec<SymbolKind> = (1..self.a.ntokens())
+                .filter(|&t| self.r.text(t).is_some())
+                .collect();
+            StartYields::compute(self.a, &self.y, &written)
+        });
+        let mut tried = BTreeSet::new();
+        for plan in plans {
+            let e = self.expand(plan);
+            for node in e.nodes.iter().filter(|n| n.depth == 0) {
+                let before = e.tokens.get(..node.start)?;
+                let mut m = Machine::new(self.a);
+                if !before.iter().all(|&x| m.feed(x) == Step::Shifted) {
+                    continue;
+                }
+                let mut options: Vec<(u32, SymbolKind)> = (1..self.a.ntokens())
+                    .filter_map(|t| Some((starts.cost(&self.y, node.symbol, t)?, t)))
+                    .collect();
+                options.sort_unstable();
+                let mut groups = HashSet::new();
+                for (_, t) in options {
+                    let mut probe = m.clone();
+                    let reduced = probe.reductions.len();
+                    let shifted = probe.feed(t) == Step::Shifted;
+                    let group = (probe.reductions.get(reduced..)?.to_vec(), shifted);
+                    if !groups.insert(group) {
+                        continue;
+                    }
+                    let mut tokens = before.to_vec();
+                    if !starts.push(self.a, &self.y, node.symbol, t, &mut tokens) {
+                        continue;
+                    }
+                    tokens.extend_from_slice(e.tokens.get(node.end..)?);
+                    if !tried.insert(tokens.clone()) {
+                        continue;
+                    }
+                    match check(&tokens) {
+                        Check::Good => {
+                            out.perturbed += 1;
+                            return Some(tokens);
+                        }
+                        Check::Filter => out.filtered += 1,
+                        Check::Fails => {}
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// For a target that no accepted sentence reaches: a plan cut after
+    /// the first token that the filter would rewrite, then a token after
+    /// which it does not, such that the tables reach the target before
+    /// they reject the statement, as `pg_parser::coverage` counts it.
+    /// `create role x with time`: `with` is a `WITH_LA` before `TIME`, and
+    /// the tables reduce `opt_with: WITH_LA` and the `CreateRoleStmt`
+    /// around it before `TIME` is an error.
+    fn rejected_context(
+        &self,
+        target: Context,
+        plans: &[Vec<SymbolKind>],
+    ) -> Option<Vec<SymbolKind>> {
+        for plan in plans {
+            let tokens = self.expand(plan).tokens;
+            let (_, body) = self.r.mode(&tokens);
+            let offset = tokens.len() - body.len();
+            let Some(cut) = (0..body.len())
+                .find(|&i| !self.r.stays(body[i], body.get(i + 1).copied().unwrap_or(0)))
+            else {
+                continue;
+            };
+            let prefix = tokens.get(..offset + cut + 1)?;
+            for t in 1..self.a.ntokens() {
+                let mut tokens = prefix.to_vec();
+                tokens.push(t);
+                if !self.r.filter_ok(&tokens, None) {
+                    continue;
+                }
+                let mut m = Machine::tracing(self.a);
+                m.run(&tokens);
+                if m.contexts.as_ref().is_some_and(|c| c.contains(&target)) {
+                    return Some(tokens);
+                }
+            }
+        }
+        None
+    }
+
+    /// `path(state)`, then the rest of `rule` from `dot`, then the cheapest
+    /// completion of the stack after reducing `rule`. The rule must be at
+    /// `dot` in the state's closure, so that the path's last `dot` symbols
+    /// are the rule's first. With `child`, its right-hand side stands for
+    /// the symbol at `dot`.
+    fn plan_from(
+        &self,
+        state: StateId,
+        rule: RuleId,
+        dot: u16,
+        child: Option<RuleId>,
+    ) -> Option<Vec<SymbolKind>> {
+        let (mut stack, mut symbols) = self.paths.path(state)?;
+        let dot = usize::from(dot);
+        if dot >= stack.len() {
+            return None;
+        }
+        stack.truncate(stack.len() - dot);
+        let rest = self.a.rhs(rule).get(dot..)?;
+        match child {
+            Some(child) => {
+                symbols.extend_from_slice(self.a.rhs(child));
+                symbols.extend_from_slice(rest.get(1..)?);
+            }
+            None => symbols.extend_from_slice(rest),
+        }
+        let below = *stack.last()?;
+        stack.push(self.a.goto(below, self.a.lhs(rule))?);
+        symbols.extend(complete(self.a, &self.y, &stack)?);
+        Some(symbols)
+    }
+
+    /// Whether the tables accept `tokens` through `target`, and the filter
+    /// leaves them alone.
+    fn check_context(&self, target: Context, tokens: &[SymbolKind]) -> Check {
+        let mut m = Machine::tracing(self.a);
+        if !m.run(tokens) || !m.contexts.as_ref().is_some_and(|c| c.contains(&target)) {
+            Check::Fails
+        } else if !self.r.filter_ok(tokens, None) {
+            Check::Filter
+        } else {
+            Check::Good
         }
     }
 
