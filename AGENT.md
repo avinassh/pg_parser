@@ -227,8 +227,9 @@ build's frames, and `--top N` how many:
 cargo xtask stack-sizes
 ```
 
-CI also fuzzes the lexer, the parser and the comparison with PostgreSQL for
-a minute each (the `fuzz` job), in PostgreSQL 18 only (decision D75). It
+CI also fuzzes the lexer, the parser and the comparison with PostgreSQL,
+on fuzzed text and on walks of the tables, for a minute each (the `fuzz`
+job), in PostgreSQL 18 only (decision D75). It
 needs nightly Rust and `cargo-fuzz` ([Environment](#environment)); without
 `-max_total_time` it runs until it finds something:
 
@@ -263,13 +264,27 @@ cargo build --release -p pg-difftest --features oracle
 PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
 ```
 
+The `walk` target makes the same comparison on statements that the
+tables accept (decision D93). Its input's bytes choose a walk of
+gram.y's tables: the parse mode, then at each step a token among those
+that the tables shift next and a spelling for it, and the cheapest
+completion ends the statement. It uses the same worker and no
+dictionary, since its bytes are choices, not text. It counts the errors
+that PostgreSQL's actions raise, by message:
+
+```bash
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run walk -- -max_total_time=60
+```
+
 Make a finding small before it becomes a golden case (decision D91). A
-finding is a difference from PostgreSQL, from the `diff` target or
-`check`, or a panic in our parser. `pg-difftest reduce` reads it from
-one of three places:
+finding is a difference from PostgreSQL, from the `diff` or `walk`
+target or `check`, or a panic in our parser. `pg-difftest reduce` reads
+it from one of four places:
 
 - an `INPUT` line (`--input FILE`, `-` for standard input);
 - the `diff` target's input (`--artifact FILE`);
+- the `walk` target's input (`--walk FILE`), the statement its bytes
+  walk to;
 - a line of `check --failures` (`--failures FILE --line N`).
 
 It cuts the text along gram.y's derivation, then by tokens, spellings,
@@ -537,7 +552,13 @@ statement for each context of a rule that `Parser::parse` can reach and the
 statements before it did not: each rule with the rule that built each
 nonterminal of it, each item of a state's kernel and each goto edge, as an
 analysis of the tables and of the actions that always raise finds them
-(27,691, 27,783 in 19, in about 3 s; decision D90). The oracle lexes each
+(27,691, 27,783 in 19, in about 3 s; decision D90). `--set walks` gives
+the statements that seeded walks of the tables write, a token at a time
+among those that the tables shift next, with a spelling for each, ended
+by the cheapest completion (decision D93): `--seed N` (default 0) and
+`--count N` (default 2,048) pick the walks, in the default parse mode,
+and a walk whose text an earlier one wrote is not kept (2,047, 2,045 in
+19, in about a second). The oracle lexes each
 statement (it must give exactly the intended tokens), its recognizer and
 `raw_parser` judge it, and `pg_parser::driver` runs on the oracle's tokens
 and on `pg_lexer`'s: verdicts, errors and reductions must agree. Errors that
@@ -560,15 +581,19 @@ cargo run --release -p pg-difftest --features oracle -- sentences --set splices 
 cargo run --release -p pg-difftest --features oracle -- sentences --set errors --check
 ```
 
+```bash
+cargo run --release -p pg-difftest --features oracle -- sentences --set walks --check
+```
+
 Compare `Parser::parse` with the oracle's `raw_parser` at levels L0-L3
 and in the notices, statement by statement and class by class
 (decisions D47 and D48): the golden inputs, `inputs/recognizer.txt` and
 `inputs/modes.txt` (statements in the other parse modes), every keyword
 in every position of its category (decision D66), the stack limits of
 eleven kinds of nesting, the regression corpus (whose outcomes on the
-oracle must be the baseline's, D37) and the seven sets of sentences
-(D41, D46, D87, D90, D92), 567,786 statements (580,149 for PostgreSQL
-19) in about 30 s (release build, 4 CPUs). It fails on a difference at
+oracle must be the baseline's, D37) and the eight sets of sentences
+(D41, D46, D87, D90, D92, D93), 569,833 statements (582,194 for
+PostgreSQL 19) in about 30 s (release build, 4 CPUs). It fails on a difference at
 any level, L1 included (decision D62), or in the notices, that the major's
 `crates/pg-difftest/known-differences/<major>.tsv` does not explain, on
 a panic in our parser, and on an entry of that file that explains
@@ -576,7 +601,7 @@ nothing (decision D49); `--level` names the failing levels (`--level
 L0,L2,L3,notices` only counts differences at L1).
 `--golden`, `--inputs`, `--keywords`, `--depth`, `--corpus`,
 `--corpus-file FILE` and
-`--sentences rules|actions|depth|mutations|splices|errors|contexts|all`
+`--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all`
 pick sets, psql scripts given as arguments are split and checked,
 `--class NAME` checks one class (`check --class X` passing is what
 "class X is at 100%" means), `--limit N` prints N differences (default
@@ -619,7 +644,7 @@ Where the oracle rejects, the server's error must be the same (SQLSTATE,
 message, detail, hint, cursor) and so must its notices, in order; where
 the oracle accepts, the server's raw parser must accept with the same
 notices. Without flags it sends `check`'s sets in the default parse mode
-and 15 multibyte inputs, 563,205 (575,518 for PostgreSQL 19) in about a
+and 15 multibyte inputs, 565,252 (577,563 for PostgreSQL 19) in about a
 minute (release build, 4 CPUs);
 it takes `check`'s set flags and scripts, `--multibyte`, `--count N` and
 `--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
@@ -849,7 +874,9 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   state that can reject does so in one (decision D87); and for 27,691
   statements that reach every item, goto edge and pair of a rule and
   the rule that built a nonterminal of it that `Parser::parse` can
-  reach (decision D90).
+  reach (decision D90); and for 2,047 statements that seeded walks of
+  the tables write, a token at a time among those that the tables shift
+  next (decision D93).
 - **The M1 oracle is done** (`pg-oracle`, decision D27): vanilla
   PostgreSQL's `raw_parser`, both scanner entry points and gram.y's
   automaton without actions, with errors and notices from its own elog.c.
@@ -895,7 +922,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   rules sentences, the regression corpus and the `parse` run's corpus.
 - **M4 is done** (decisions D62-D67, D79-D81). `pg-difftest check` fails
   on a difference at L1 as at every other level, and finds none: of its
-  567,786 statements, both sides reject 26,691, and every error is
+  569,833 statements, both sides reject 27,283, and every error is
   equal, SQLSTATE, message, cursor, detail and hint. The SQLSTATEs are
   generated from errcodes.txt (`cargo xtask gen-errors`), and the one
   error text that is not UTF-8 at the pin is compared decoded, with
@@ -910,7 +937,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   tables says `Parser::parse` can reach (decision D90). A server built
   from the oracle's own tree (`pg-difftest server-check`, decisions D22
   and D56) gives the oracle's error, cursor, detail, hint and notices
-  for each of 563,205 inputs (`check`'s sets in the default parse mode
+  for each of 565,252 inputs (`check`'s sets in the default parse mode
   and 15 multibyte inputs), and its settings are the ones the oracle
   assumes. The one input it
   cannot compare is the 2,500,000-term `exprLocation` statement, on
@@ -975,7 +1002,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   committed PostgreSQL 19 tree byte for byte. PostgreSQL 19
   (`REL_19_0`) builds behind `--no-default-features --features pg19`,
   and every check passes against its oracle with no difference: `check`
-  on 580,149 statements, `server-check` on 575,518, `lexcheck` on
+  on 582,194 statements, `server-check` on 577,563, `lexcheck` on
   4,107,846 inputs, the sentences of every rule and action, and
   `coverage` (3,475 of 3,476 rules, 131 of 146 sites, every keyword
   pair, and every context of a rule that `Parser::parse` can reach).
@@ -995,7 +1022,9 @@ each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 9, 10, 29, 31 and 32 are
 done, and so is the first half of item 23. Item 33's reducer is built
-(`pg-difftest reduce`) and waits for a finding to reduce. Item 22 waits
+(`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
+target is built (`walk`, decision D93) and waits to join item 5's nightly
+workflow. Item 22 waits
 for a deparser; the others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
@@ -1231,10 +1260,11 @@ crates/
                             entry point uses, by bisection in worker processes; D89), reduce
                             (a finding made small along gram.y's derivation, keeping what
                             differs; reduce/: tree.rs, passes.rs, marks.rs; D91), the
-                            oracle pool, fuzz.rs, the `diff` fuzz target's comparison, and
-                            splice.rs, fragments of statements by nonterminal, which the
-                            `splices` set and the `diff` target's mutator splice (D92)
-                            (done); corpus/ and baselines/ hold
+                            oracle pool, fuzz.rs, the comparison of the `diff` and `walk` fuzz
+                            targets, splice.rs, fragments of statements by nonterminal, which
+                            the `splices` set and the `diff` target's mutator splice (D92),
+                            and walk.rs, walks of the tables that the `walks` set and the
+                            `walk` target take (D93) (done); corpus/ and baselines/ hold
                             each major's checked-in summaries and coverage record
                             (pg18-regress.tsv, pg18-coverage.txt, ...), known-differences/ each
                             major's known differences (pg18.tsv, pg19.tsv), and inputs/ the
@@ -1254,8 +1284,9 @@ xtask/                      generators (gen_*.rs, all done; gen_actions/ holds t
                             parser for calls that can panic; D88), stack_sizes.rs (its frames,
                             from a pinned nightly; D89)
   panics.tsv                the places that can panic and stay, each with its reason (D88)
-fuzz/                       cargo-fuzz targets: lex, parse and diff (with a mutator that
-                            splices, D92), for either major (done; D75); dict/sql.dict
+fuzz/                       cargo-fuzz targets: lex, parse, diff (with a mutator that
+                            splices, D92) and walk (walks of the tables, D93), for either
+                            major (done; D75); dict/sql.dict
 spike/                      frozen prototype; README.md maps each file to where it goes
 docs/                       design.md, decisions.md, research/, reviews/
 ```
@@ -1337,10 +1368,10 @@ sources were copied to `spike/bisonrust2/`.
   Then run `fuzz/target/x86_64-unknown-linux-gnu/release/lex <corpus dir>
   -dict=fuzz/dict/sql.dict`. The `--target` keeps the flags off build
   scripts; libfuzzer-sys comes from crates.io.
-  The `parse` and `diff` targets build the same way with `--bin parse`
-  and `--bin diff`. The `diff` target also needs `pg-difftest` built
-  with the oracle, its path in `PG_DIFFTEST_WORKER`
-  ([Commands](#commands)).
+  The `parse`, `diff` and `walk` targets build the same way with
+  `--bin parse`, `--bin diff` and `--bin walk`. The `diff` and `walk`
+  targets also need `pg-difftest` built with the oracle, its path in
+  `PG_DIFFTEST_WORKER` ([Commands](#commands)).
 - **Instruction counts** (by hand, [Commands](#commands)) need valgrind
   (`sudo apt-get install -y valgrind` on Ubuntu). Nothing else does.
 - **The scan for panics** (`cargo xtask panics`) needs x86-64 Linux,
