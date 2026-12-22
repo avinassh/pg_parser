@@ -195,11 +195,12 @@ use std::time::Instant;
 use pg_grammar_tables::Active;
 use pg_grammar_tables::Grammar;
 
-pub(crate) use derive::Context;
+pub(crate) use derive::{Context, Yields};
 pub(crate) use generate::Generator;
 pub use generate::{Sentence, Set, Target};
 pub(crate) use reach::{KINDS, kind};
 pub use render::Mode;
+pub(crate) use render::Renderer;
 
 use crate::pool::Pool;
 use automaton::Automaton;

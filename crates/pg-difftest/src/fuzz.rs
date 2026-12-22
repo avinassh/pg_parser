@@ -169,7 +169,7 @@ pub fn settings(flags: u8) -> (LexConfig, RawParseMode) {
     (lex, mode)
 }
 
-fn mode_of(mode: RawParseMode) -> Mode {
+pub(crate) fn mode_of(mode: RawParseMode) -> Mode {
     match mode {
         RawParseMode::Default => Mode::Default,
         RawParseMode::TypeName => Mode::TypeName,

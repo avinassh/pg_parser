@@ -744,7 +744,7 @@ fn pg_error(m: &Message, source: &str) -> PgError {
     }
 }
 
-fn lex_config(gucs: Gucs) -> LexConfig {
+pub(crate) fn lex_config(gucs: Gucs) -> LexConfig {
     LexConfig {
         standard_conforming_strings: gucs.standard_conforming_strings,
         backslash_quote: match gucs.backslash_quote {
