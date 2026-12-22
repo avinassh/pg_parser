@@ -32,7 +32,7 @@
 //! ([`Fragments::regress`]), 51,558 statements that the tables accept
 //! under the default settings give 2,213,006 nodes and 586,974 distinct
 //! fragments for 709 of gram.y's 734 nonterminals, 570,373 of them up to
-//! 256 bytes, in 0.4 s in a release build (PostgreSQL 18).
+//! 256 bytes, in 0.7 s in a release build (PostgreSQL 18).
 //!
 //! Two things splice: `sentences --set splices`, a seeded set of splices
 //! of the corpus that `check` and `sentences --check` read (the
