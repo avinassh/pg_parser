@@ -38,6 +38,38 @@
 //! `mkdir -p fuzz/corpus/diff`, then
 //! `cargo +nightly fuzz run diff fuzz/corpus/diff fuzz/corpus/parse -- ...`.
 //!
+//! ## Mutations
+//!
+//! Half of the mutations are libFuzzer's own (`fuzzer_mutate`: bytes,
+//! the dictionary, the comparisons it saw, a crossover of bytes). The
+//! other half splice (TODO.md item 31, `pg_difftest::splice`): they derive
+//! the input with gram.y's tables, as far as the tables get, and put in
+//! place of one node a fragment of a statement of the regression corpus
+//! that the same nonterminal derived, with another text:
+//!
+//! ```text
+//! input      SELECT a FROM t WHERE b = 1
+//! its node   a_expr "b = 1"
+//! the corpus a_expr "x IS DISTINCT FROM y", from another statement
+//! the splice SELECT a FROM t WHERE x IS DISTINCT FROM y
+//! ```
+//!
+//! An empty node, an optional clause left out, is a site too, and the
+//! empty fragment takes a clause out. The fragments come from the
+//! statements of the regression corpus that the tables accept under the
+//! default settings, read at the start from the oracle's source tree in
+//! the cache, as `pg-difftest corpus` reads them: 570,373 fragments of
+//! up to 256 bytes for PostgreSQL 18, in a second. A splice that would
+//! not fit in `-max_len` is not made, and libFuzzer's own mutation takes
+//! its place. libFuzzer turns its `-len_control` off when a target has a
+//! mutator of its own, so inputs may be as long as `-max_len` from the
+//! start.
+//!
+//! In ten minutes from the same corpus of 1,625 inputs, with the SQL
+//! dictionary, the mutator reached 34,439 edges in 778,086 runs, where
+//! libFuzzer's mutations alone reached 6,506 in 1,443,032 (6,653 in
+//! 1,076,375 with `-len_control=0`; decision D92).
+//!
 //! Text that is not UTF-8 cannot reach either side: `Parser::parse` takes
 //! a `&str`, and a UTF-8 server validates what clients send before it
 //! parses it ("we never want to just assume validity",
@@ -89,10 +121,11 @@
 #![no_main]
 
 use std::path::Path;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
-use libfuzzer_sys::{Corpus, fuzz_target};
-use pg_difftest::fuzz::{Comparison, Diff};
+use libfuzzer_sys::{Corpus, fuzz_mutator, fuzz_target, fuzzer_mutate};
+use pg_difftest::fuzz::{Comparison, Diff, settings};
+use pg_difftest::splice::Fragments;
 
 /// The environment variable that names the worker binary.
 const WORKER: &str = "PG_DIFFTEST_WORKER";
@@ -103,11 +136,14 @@ const SHOWN: usize = 20;
 /// The oracle's worker; `init` starts it.
 static DIFF: Mutex<Option<Diff>> = Mutex::new(None);
 
+/// The regression corpus's fragments; `init` makes them.
+static FRAGMENTS: OnceLock<Fragments> = OnceLock::new();
+
 fuzz_target!(init: init(), |data: &[u8]| -> Corpus {
     let Some((&flags, sql)) = data.split_first() else {
         return Corpus::Reject;
     };
-    let (lex, mode) = pg_difftest::fuzz::settings(flags);
+    let (lex, mode) = settings(flags);
     let text = String::from_utf8_lossy(sql);
     let mut diff = DIFF.lock().unwrap_or_else(PoisonError::into_inner);
     let diff = diff.as_mut().expect("init starts the worker or exits");
@@ -129,7 +165,35 @@ fuzz_target!(init: init(), |data: &[u8]| -> Corpus {
     }
 });
 
-/// Start the worker that `PG_DIFFTEST_WORKER` names, or exit saying how.
+// Half of the time a splice of the corpus's fragments, and libFuzzer's own
+// mutation the other half, or when no splice is made.
+fuzz_mutator!(|data: &mut [u8], size: usize, max_size: usize, seed: u32| {
+    if seed % 2 == 0 {
+        if let Some(n) = splice(data, size, max_size, seed) {
+            return n;
+        }
+    }
+    fuzzer_mutate(data, size, max_size)
+});
+
+/// Puts a splice of the input `data[..size]`, read as the target reads
+/// it, in place of its SQL, and gives its new size; `None` if no splice
+/// is made, or it would be longer than `max_size`.
+fn splice(data: &mut [u8], size: usize, max_size: usize, seed: u32) -> Option<usize> {
+    let (&flags, sql) = data.get(..size)?.split_first()?;
+    let (lex, mode) = settings(flags);
+    let text = String::from_utf8_lossy(sql);
+    let spliced = FRAGMENTS.get()?.splice(&text, lex, mode, u64::from(seed))?;
+    let n = 1 + spliced.len();
+    if n > max_size {
+        return None;
+    }
+    data.get_mut(1..n)?.copy_from_slice(spliced.as_bytes());
+    Some(n)
+}
+
+/// Start the worker that `PG_DIFFTEST_WORKER` names, and make the
+/// fragments of the regression corpus, or exit saying how.
 fn init() {
     let Some(worker) = std::env::var_os(WORKER) else {
         eprintln!(
@@ -153,6 +217,20 @@ fn init() {
         }
         Err(e) => {
             eprintln!("diff: {e}");
+            std::process::exit(2);
+        }
+    }
+    match Fragments::regress() {
+        Ok(pool) => {
+            eprintln!(
+                "diff: splicing {} fragments of {} statements of the regression corpus",
+                pool.len(),
+                pool.sources()
+            );
+            let _ = FRAGMENTS.set(pool);
+        }
+        Err(e) => {
+            eprintln!("diff: the regression corpus, for the splices: {e}");
             std::process::exit(2);
         }
     }
