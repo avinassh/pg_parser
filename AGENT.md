@@ -595,7 +595,7 @@ TODO-PROMPTS.md). The script runs the callgrind command above, and prints
 the Rust and Valgrind versions, the statement count and the reused
 parser's and the fresh `parse()`'s instructions per statement. The job
 compares them with `crates/pg-difftest/baselines/<major>-instructions.tsv`
-and fails when either is more than 2% above it, or when the statement count
+and fails when either is more than 1% above it, or when the statement count
 differs. Rust is pinned to 1.97.0 and Valgrind to 3.22.0 (Ubuntu 24.04's
 package), the versions the baselines name. To run the same check here:
 

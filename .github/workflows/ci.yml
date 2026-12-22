@@ -136,12 +136,13 @@ jobs:
     # Rust and Valgrind are pinned to the versions the baselines were measured
     # with (each baseline names them): a compiler's code generation or
     # Valgrind's instrumentation moves the counts, so a new stable release
-    # would move them with no change of ours. Rust is 1.97.0, the toolchain
-    # the baselines were first measured with; Valgrind is Ubuntu 24.04's
-    # 3.22.0 package. THRESHOLD is 2 percent: the counts of the same commit
-    # on this runner repeat to within the decimal shown, so 2 percent leaves
-    # room for a real change to any dependency of the build and fails a
-    # change to the parser's code path well before it would show in time.
+    # would move them with no change of ours. Rust is 1.97.0; Valgrind is
+    # Ubuntu 24.04's 3.22.0 package.
+    #
+    # THRESHOLD is 1 percent. Three pushes measured both majors on this runner
+    # and matched the local measurement to the decimal shown (0.0 percent), so
+    # there is no run-to-run noise to allow for. The 1 percent is for drift in
+    # the runner's image or the toolchain, which the pins cannot catch.
     name: instructions (${{ matrix.major }})
     runs-on: ubuntu-24.04
     strategy:
@@ -153,7 +154,7 @@ jobs:
           - major: pg19
             build: "--no-default-features --features pg19,oracle"
     env:
-      THRESHOLD: "2"
+      THRESHOLD: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.97.0
