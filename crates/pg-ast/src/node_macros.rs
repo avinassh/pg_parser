@@ -54,7 +54,10 @@ macro_rules! big_nodes {
             impl $crate::NodeKind for $ty {
                 const TAG: NodeTag = NodeTag::$variant;
                 fn store(self, big: &mut BigNodes) -> Node {
-                    let index = u32::try_from(big.$vec.len()).expect("too many nodes");
+                    // No type has more nodes than the arena, which
+                    // `NodeId::from_index` stops below 2^32 - 1, so the
+                    // index fits.
+                    let index = u32::try_from(big.$vec.len()).unwrap_or(u32::MAX);
                     big.$vec.push(self);
                     Node::$variant(index)
                 }

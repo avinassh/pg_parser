@@ -534,7 +534,7 @@ fn settings_json(s: &Settings) -> Value {
     Value::Object(members)
 }
 
-fn settings_from_json(v: &Value) -> Result<Settings, String> {
+pub(crate) fn settings_from_json(v: &Value) -> Result<Settings, String> {
     let Value::Object(members) = v else {
         return Err("settings is not an object".into());
     };

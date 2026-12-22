@@ -2,7 +2,8 @@
 //! from the corpus with keywords swapped.
 //!
 //! ```text
-//! cargo run -p pg-difftest -- sentences [--set rules|actions|depth|mutations|errors]
+//! cargo run -p pg-difftest -- sentences
+//!     [--set rules|actions|depth|mutations|errors|contexts]
 //!     [--seed N] [--count N] [--out FILE|-] [--check] [--jobs N]
 //! ```
 //!
@@ -17,8 +18,9 @@
 //! | Module | What it does |
 //! |---|---|
 //! | `automaton` | the rules, rows and gotos read from the generated tables, and each state's LR(0) items, reconstructed and checked against them |
-//! | `derive` | shortest yields (a fixpoint), shortest paths from state 0, completions to accept, the lookaheads each state can decide on (another fixpoint), and an exact replay of the tables |
-//! | `generate` | plans for each target, kept only if the replay and the lookahead filter agree |
+//! | `derive` | shortest yields (a fixpoint), shortest paths from state 0, completions to accept, the lookaheads each state can decide on (another fixpoint), and an exact replay of the tables, which can record the contexts of each reduction |
+//! | `reach` | which contexts of rules (items, goto edges, triples) some input can reach, in the tables and in `Parser::parse` |
+//! | `generate` | plans for each target, kept only if the replay and the lookahead filter agree; for contexts, `Parser::parse` too, and repairs |
 //! | `render` | tokens to SQL text: kwlist.h spellings, canonical literals, other spellings (`U&"x"`, `UESCAPE`, `!=`), and the filter's rewrites |
 //! | `mutate` | corpus statements with one keyword swapped for one of the same or another category |
 //! | `validate` | the oracle's lexer, recognizer and `raw_parser`, and our driver on the oracle's tokens and on `pg_lexer`'s |
@@ -34,7 +36,7 @@
 //!   or a terminal an item could shift where the row reduces by default),
 //!   plus each state's default reduction; then `rules` for whatever those
 //!   missed. Explicit error entries (`%nonassoc`) give sentences the
-//!   automaton rejects. For PG 18: 477,428 targets and 470,062
+//!   automaton rejects. For PG 18: 477,428 targets and 470,063
 //!   statements. 846 targets no text can reach, because the lookahead
 //!   filter decided the token before them (`Miss::Unlexable`: anything
 //!   but `BETWEEN`, `IN`, ... after `NOT_LA`), and 16 only rejected
@@ -77,6 +79,23 @@
 //!   token of one, 7 of them after a path written another way, and every
 //!   token that has a text, and the end of the input, ends one.
 //!   The rows of 15 other states reject tokens that no input brings them.
+//! * `contexts`: one sentence for each context of a rule that
+//!   `Parser::parse` can reach and no sentence before it reached (decision
+//!   D90): the triples of a rule, a position of a nonterminal in it and a
+//!   rule of that nonterminal, then the items of each state's kernel, then
+//!   the goto edges. The `reach` module says which can be reached, and
+//!   `generate`'s docs how a sentence is made ("Contexts"): what counts is
+//!   what `Parser::parse` reaches before an action raises an error, as
+//!   `pg-difftest coverage` counts it. For PG 18: of the 22,429 triples,
+//!   15,493 items and 16,541 goto edges it can reach, 27,691 statements
+//!   (19,199 made for triples, 626 for items and 7,866 for goto edges)
+//!   reach all but 10 triples. For each of those, an action reads a word
+//!   that a sentence writes as `x`: a role option, a policy's `AS`, a hash
+//!   partition's bound and a JSON encoding (`inputs/recognizer.txt` and
+//!   the corpus reach them). On 263 statements, `Parser::parse` stops at
+//!   an action short of the target; beside 253 of them is a repaired one
+//!   that reaches it. 10 targets only rejected sentences reach, `WITH_LA`
+//!   before `ORDINALITY`, as for `rules`.
 //!
 //! The parse modes are covered by parsing in the mode rather than writing
 //! its token: a sentence that starts with `MODE_TYPE_NAME` is the rest of
@@ -105,9 +124,12 @@
 //! the tokens (an action may still reject an accepted statement);
 //! `target` says what the sentence was made for (`rule N`,
 //! `state N <lookahead>`, `state N default`, `variant <name>`,
-//! `depth N xK`: the path to state N, then K turns of a cycle from it, or
+//! `depth N xK`: the path to state N, then K turns of a cycle from it,
 //! `error N <token>`: a path to state N, then a token the tables reject,
-//! `"end of file"` for the end of the input).
+//! `"end of file"` for the end of the input, or a context of rule R:
+//! `item S R:D`, its item with D symbols before the dot in state S, `goto
+//! S <nonterminal>`, the goto edge from state S, or `triple R:P C`, rule
+//! R with the nonterminal at position P built by rule C).
 //! The SQL never contains a tab or a newline, and may be empty (rule 2,
 //! `parse_toplevel: stmtmulti` with an empty statement).
 //!
@@ -134,7 +156,8 @@
 //! and are quick to derive (`rules`: 0.2 s in a release build, 3 s in a
 //! debug one; `actions` and `depth`: about 5 s in a release build;
 //! `mutations`: 0.5 s, most of it splitting the corpus; `errors`: 0.8 s in
-//! a release build, 7 s in a debug one), so they are
+//! a release build, 7 s in a debug one; `contexts`: 3.2 s in a release
+//! build, with the analysis), so they are
 //! generated when needed rather than checked in.
 //! Nothing then has to be kept fresh: `cargo xtask check-fresh` already
 //! guards the tables, and a checked-in copy could only be regenerated with
@@ -157,10 +180,11 @@
 //! `mutations`, a table then shows how many mutants the oracle's automaton
 //! accepts for each pair of categories.
 
-mod automaton;
+pub(crate) mod automaton;
 mod derive;
 mod generate;
 mod mutate;
+mod reach;
 mod render;
 mod validate;
 
@@ -171,12 +195,16 @@ use std::time::Instant;
 use pg_grammar_tables::Active;
 use pg_grammar_tables::Grammar;
 
+pub(crate) use derive::{Context, Yields};
+pub(crate) use generate::Generator;
 pub use generate::{Sentence, Set, Target};
+pub(crate) use reach::{KINDS, kind};
 pub use render::Mode;
+pub(crate) use render::Renderer;
 
 use crate::pool::Pool;
 use automaton::Automaton;
-use generate::{Generator, Miss};
+use generate::Miss;
 
 /// How many entries of a list the summary shows.
 const LIST: usize = 40;
@@ -214,7 +242,7 @@ pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
     if set == Set::Mutations {
         return mutations(mutate::SEED, mutate::default_count());
     }
-    let a = Automaton::from_grammar::<Active>()?;
+    let a = Automaton::gram_y()?;
     let g = Generator::new(&a)?;
     Ok(to_records(&a, &g.generate(set).sentences))
 }
@@ -222,7 +250,7 @@ pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
 /// `count` mutants of the regression corpus, made with `seed`
 /// (`--set mutations --seed N --count N`).
 pub fn mutations(seed: u64, count: usize) -> Result<Vec<Record>, String> {
-    let a = Automaton::from_grammar::<Active>()?;
+    let a = Automaton::gram_y()?;
     let statements = crate::corpus::regress()?.statements;
     let m = mutate::generate(&a, &statements, seed, count)?;
     Ok(to_records(&a, &m.sentences))
@@ -257,10 +285,11 @@ pub fn run(args: &[String]) -> super::CmdResult {
                     Some("depth") => Set::Depth,
                     Some("mutations") => Set::Mutations,
                     Some("errors") => Set::Errors,
+                    Some("contexts") => Set::Contexts,
                     other => {
                         return Err(format!(
-                            "sentences: --set takes rules, actions, depth, mutations or \
-                             errors, not {other:?}"
+                            "sentences: --set takes rules, actions, depth, mutations, \
+                             errors or contexts, not {other:?}"
                         ));
                     }
                 }
@@ -301,7 +330,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
     }
 
     let started = Instant::now();
-    let a = Automaton::from_grammar::<Active>()?;
+    let a = Automaton::gram_y()?;
     // With `--out -` the records go to stdout, so the summary goes to stderr.
     let mut summary = String::new();
     // The errors set's promise, broken: reported after the check.
@@ -453,6 +482,15 @@ fn summarize(g: &Generator<'_>, set: Set, generated: &generate::Generated, out: 
             "plans dropped because the lookahead filter would rewrite them: {}; \
              targets that needed a node written another way: {}",
             generated.filtered, generated.perturbed
+        );
+    }
+    if set == Set::Contexts {
+        let _ = writeln!(
+            out,
+            "sentences the automaton accepts on which Parser::parse stops short of the \
+             target, at an action of PostgreSQL's that raises an error: {}; beside {} of \
+             them, a repaired one that reaches it",
+            generated.raised, generated.repaired
         );
     }
     let mut by_reason: std::collections::BTreeMap<Miss, Vec<Target>> = Default::default();
@@ -685,6 +723,11 @@ fn target_text(a: &Automaton, target: Target) -> String {
         Target::Variant(v) => format!("variant {v:?}"),
         Target::Depth(state, n) => format!("depth {state} x{n}"),
         Target::Error(state, t) => format!("error {state} {}", a.name(t)),
+        Target::Context(Context::Item(state, rule, dot)) => format!("item {state} {rule}:{dot}"),
+        Target::Context(Context::Goto(state, nt)) => format!("goto {state} {}", a.name(nt)),
+        Target::Context(Context::Triple(rule, dot, child)) => {
+            format!("triple {rule}:{dot} {child}")
+        }
         Target::Mutation {
             statement,
             at,
@@ -704,14 +747,12 @@ fn target_text(a: &Automaton, target: Target) -> String {
 pub(crate) mod fixture {
     use std::sync::OnceLock;
 
-    use pg_grammar_tables::Active;
-
     use super::automaton::Automaton;
     use super::generate::{Generated, Generator, Set};
 
     pub(crate) fn gram_y() -> &'static Automaton {
         static A: OnceLock<Automaton> = OnceLock::new();
-        A.get_or_init(|| Automaton::from_grammar::<Active>().expect("gram.y's tables"))
+        A.get_or_init(|| Automaton::gram_y().expect("gram.y's tables"))
     }
 
     pub(crate) fn rules() -> &'static Generated {

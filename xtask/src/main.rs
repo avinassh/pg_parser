@@ -12,6 +12,8 @@
 //! | `vendor --pg 18` | done | runs `scripts/vendor-pg.sh pg18` |
 //! | `bump-pin --pg 18 <tag>` | M7 (done) | `pins.tsv`, `vendor/postgres/pg18/` and every generator's output for another release of the same major (the tag's commit from `git ls-remote`), and when that major is the oldest, the other majors' `gen-errors` and `gen-actions` output, whose site names are its lines; prints the vendored files and the actions whose C changed, hand ports marked, the error sites renamed, added or removed, and the checks to run next (`bump.rs`) |
 //! | `add-major --pg 19 <tag>` | M7 (done) | the same for a major `pins.tsv` does not have yet, compared with the newest major before it; the hand-written side is a checklist (AGENT.md) |
+//! | `panics --pg 18 [--list]` | TODO.md item 10 (done) | nothing: builds pg-parser's `panic_probe` example with line tables in `target/panics/`, finds every call in the four parser crates' compiled code that can panic, and fails unless each matches a reason in `xtask/panics.tsv` and each entry matches a call (CI; `panics.rs`, decision D88) |
+//! | `stack-sizes --pg 18 [--dev] [--top N] [--toolchain NAME]` | TODO.md item 9 (done) | nothing: builds the same example with `-Z emit-stack-sizes` on a pinned nightly, through rustup, in `target/stack-sizes/`, and prints the largest frames of the four parser crates' functions, as `llvm-readobj --stack-sizes` reads them (CI; `stack_sizes.rs`, decision D89) |
 //!
 //! Generators must be deterministic (sorted output, no timestamps, no
 //! absolute paths) so `check-fresh` can diff byte for byte.
@@ -27,8 +29,10 @@ mod gen_errors;
 mod gen_grammar;
 mod gen_keywords;
 mod gen_node_text;
+mod panics;
 mod pin;
 mod sha256;
+mod stack_sizes;
 mod tmp;
 mod vendored;
 
@@ -55,6 +59,8 @@ fn main() -> ExitCode {
         "vendor" => pg_feature(rest).and_then(|pg| vendor(&root, &pg)),
         "bump-pin" => bump::bump_pin(&root, rest),
         "add-major" => bump::add_major(&root, rest),
+        "panics" => panics::run(&root, rest),
+        "stack-sizes" => stack_sizes::run(&root, rest),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             Ok(())
@@ -71,7 +77,9 @@ fn main() -> ExitCode {
 }
 
 const USAGE: &str = "usage: cargo xtask <gen-grammar|gen-keywords|gen-ast|gen-node-text|gen-errors|gen-actions|check-fresh|vendor> [--pg 18]
-       cargo xtask <bump-pin|add-major> --pg <major> <tag>";
+       cargo xtask <bump-pin|add-major> --pg <major> <tag>
+       cargo xtask panics [--pg 18] [--list]
+       cargo xtask stack-sizes [--pg 18] [--dev] [--top N] [--toolchain NAME]";
 
 /// The major that `--pg` defaults to: the crates' default feature.
 const DEFAULT_MAJOR: u32 = 18;

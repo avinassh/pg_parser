@@ -18,7 +18,7 @@
 //! depths skip them, [`equal`] matches one only with another NULL, and
 //! copies keep them in place, as C's `equal()` and `copyObject()` do.
 
-use crate::ast::Ast;
+use crate::ast::{ArenaRoom, Ast};
 use crate::ids::{ListId, NodeId, StrId};
 use crate::list::{ListTooLong, check_new_list};
 use crate::values::{AConst, Value};
@@ -66,6 +66,24 @@ pub fn count(ast: &Ast, root: NodeId) -> usize {
     let mut n = 0;
     preorder(ast, root, &mut |_| n += 1);
     n
+}
+
+/// What [`Ast::copy_subtree`] of `root` adds to the arena: a node for each
+/// one [`count`] counts, and for each of their non-NIL lists a new list of
+/// exactly its length. Strings are shared, not copied.
+pub(crate) fn copy_size(ast: &Ast, root: NodeId) -> ArenaRoom {
+    let mut room = ArenaRoom::default();
+    preorder(ast, root, &mut |id| {
+        room.nodes += 1;
+        for_each_child(ast, id, &mut |c| {
+            if let Child::List(l) = c {
+                let len = ast.lists().len(l);
+                room.lists += usize::from(len > 0);
+                room.list_items += len;
+            }
+        });
+    });
+    room
 }
 
 /// The number of nodes and non-NIL lists on the longest path down from
@@ -258,7 +276,11 @@ pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> Result<NodeId, ListTooLong> {
             }
             Step::List(l) => {
                 let items = ast.lists().items(l);
-                let start = nodes.len() - items.iter().flatten().count();
+                // Each element's copy is on the stack: saturating keeps
+                // `drain` from panicking where only a bug could need it.
+                let n = items.iter().flatten().count();
+                debug_assert!(n <= nodes.len(), "each element pushed its copy");
+                let start = nodes.len().saturating_sub(n);
                 let mut copies = nodes.drain(start..);
                 elems.clear();
                 elems.extend(items.iter().map(|e| e.and_then(|_| copies.next())));
@@ -268,8 +290,12 @@ pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> Result<NodeId, ListTooLong> {
             }
             Step::Exit(id, n_nodes, n_lists) => {
                 let node = *ast.node(id);
-                let node_start = nodes.len() - n_nodes;
-                let list_start = lists.len() - n_lists;
+                debug_assert!(
+                    n_nodes <= nodes.len() && n_lists <= lists.len(),
+                    "each child pushed its copy"
+                );
+                let node_start = nodes.len().saturating_sub(n_nodes);
+                let list_start = lists.len().saturating_sub(n_lists);
                 let mut copies = Copies {
                     nodes: nodes.drain(node_start..),
                     lists: lists.drain(list_start..),
@@ -418,6 +444,39 @@ mod tests {
         ast.lists_mut().lappend(ctl, Some(extra)).unwrap();
         assert_eq!(ast.lists().len(tl), 2);
         assert!(!equal(&ast, s, &ast, c));
+    }
+
+    #[test]
+    fn copy_size_is_what_a_copy_adds() {
+        let mut ast = Ast::new("");
+        let s = select(&mut ast, 0);
+        // A shared subtree is copied once per reference, and a NULL element
+        // takes a cell of its own.
+        let shared = ast.alloc(Integer { ival: 1 }).node();
+        let items = ast
+            .lists_mut()
+            .list_make(&[Some(shared), None, Some(shared), Some(s)]);
+        let l = ast.alloc(List { items }).node();
+        for root in [s, shared, l] {
+            let size = ast.copy_size(root);
+            let nodes = ast.len();
+            let lists = ast.lists().list_count();
+            let cells = ast.lists().cell_count();
+            let strings = ast.strs().len();
+            ast.copy_subtree(root).unwrap();
+            assert_eq!(size.nodes, ast.len() - nodes);
+            assert_eq!(size.nodes, count(&ast, root));
+            assert_eq!(size.lists, ast.lists().list_count() - lists);
+            assert_eq!(size.list_items, ast.lists().cell_count() - cells);
+            assert_eq!(size.strings, 0);
+            assert_eq!(ast.strs().len(), strings, "copies share strings");
+        }
+        // The SELECT's ten nodes and four lists of five elements, then the
+        // List node and its four cells, and the Integer twice.
+        let size = ast.copy_size(s);
+        assert_eq!((size.nodes, size.lists, size.list_items), (10, 4, 5));
+        let size = ast.copy_size(l);
+        assert_eq!((size.nodes, size.lists, size.list_items), (13, 5, 9));
     }
 
     #[test]

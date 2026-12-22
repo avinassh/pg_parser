@@ -216,9 +216,9 @@ pub fn read_quoted(s: &str) -> Result<(Vec<u8>, &str), String> {
     let bytes = body.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'"' => return Ok((out, &body[i + 1..])),
+    while let Some(&b) = bytes.get(i) {
+        match b {
+            b'"' => return Ok((out, body.get(i + 1..).unwrap_or_default())),
             b'\\' => {
                 let esc = *bytes.get(i + 1).ok_or("dangling backslash")?;
                 match esc {

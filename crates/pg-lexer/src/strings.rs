@@ -289,8 +289,11 @@ impl Lexer<'_> {
             b'0'..=b'7' => {
                 let mut end = pos + 1;
                 let mut value: u32 = 0;
-                while end < pos + 4 && s.get(end).is_some_and(|b| (b'0'..=b'7').contains(b)) {
-                    value = value * 8 + u32::from(s[end] - b'0');
+                while end < pos + 4 {
+                    let Some(&b @ b'0'..=b'7') = s.get(end) else {
+                        break;
+                    };
+                    value = value * 8 + u32::from(b - b'0');
                     end += 1;
                 }
                 self.check_escape_warning(start, esc, sink);
