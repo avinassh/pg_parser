@@ -146,7 +146,7 @@ AGENT.md, which CLAUDE.md loads.
     it reads and how long it takes;
   - a new input set in the default run of `check` or `server-check`
     changes the counts that AGENT.md and README.md give for them, such
-    as `check`'s 567,786 statements for PostgreSQL 18: update them;
+    as `check`'s 569,833 statements for PostgreSQL 18: update them;
   - a choice that later work must respect becomes a decision at the end
     of `docs/decisions.md`, with the next free number on main. If
     another branch takes that number first, renumber yours before it
@@ -527,13 +527,15 @@ Do prompt 5 of TODO-PROMPTS.md, following its "Rules for every prompt".
 Item: TODO.md item 5. Branch: todo-5-nightly-fuzz.
 
 Goal: .github/workflows/fuzz.yml, a scheduled workflow. It runs the
-lex, parse and diff targets for an hour each, for PostgreSQL 18 and 19
-(six jobs), keeps each corpus between runs, and uploads what it finds.
+lex, parse, diff and walk targets for an hour each, for PostgreSQL 18
+and 19 (eight jobs), keeps each corpus between runs, and uploads what
+it finds. Two more jobs, one per major, check the walks of a new seed
+each day (decision D93).
 
 Read first:
 - the fuzz job of .github/workflows/ci.yml: how it installs nightly and
-  cargo-fuzz, builds the oracle and the diff target's worker, and runs
-  each target;
+  cargo-fuzz, builds the oracle and the worker of the diff and walk
+  targets, and runs each target;
 - fuzz/fuzz_targets/*.rs;
 - decision D75 in docs/decisions.md;
 - the fuzzing commands in AGENT.md, with the pg19 flags of the targets
@@ -558,6 +560,11 @@ Design, unless the existing files settle a point otherwise:
   never write one archive at once.
 - Findings: a job that finds a crash or a difference uploads
   fuzz/artifacts as a workflow artifact, and fails.
+- The walks of the day (decision D93): for each major, `pg-difftest
+  sentences --set walks --seed N --count 65536 --check`, built with the
+  oracle, where N is the run's date as a number (20261222). A failure
+  names each walk as `walk N:I`, which `--seed N --count I+1` writes
+  again; print the command that does so in the step summary.
 - Each job writes a step summary: the inputs run, the corpus's size and
   the findings.
 
@@ -568,9 +575,9 @@ To test from your branch: a schedule runs only on main. Add a temporary
 `push:` trigger for your branch that runs each target for one minute,
 and watch the run. Remove that trigger in your last commit.
 
-Done when (TODO.md): a scheduled run of all six jobs finishes, and
+Done when (TODO.md): a scheduled run of all ten jobs finishes, and
 AGENT.md says where the findings appear. A scheduled run can only
-happen after the merge, so on your branch show one run of all six jobs
+happen after the merge, so on your branch show one run of all ten jobs
 through the temporary trigger; the user checks the first scheduled run.
 ```
 
@@ -595,7 +602,9 @@ Steps:
      sentences (`sentences --out FILE` writes one) as inputs in each
      target's format. The lex and parse targets read a first byte of
      flags: use the byte for the default settings and parse mode,
-     except where an input has settings or a mode of its own;
+     except where an input has settings or a mode of its own. The walk
+     target reads choices, not text (decision D93): seed it with the
+     corpus of one of its own runs instead;
    - minimize them per target with `cargo fuzz cmin`;
    - commit the result under fuzz/seeds/<target>/.
    Report the seeds' size. If it is over about 10 MB, ask the user
@@ -605,7 +614,10 @@ Steps:
    gets there: `pg-difftest reduce --artifact` for a difference that
    `diff` finds (decision D91), its `INPUT` line written back in the
    target's format, a first byte for the line's settings and mode and
-   then its text; `cargo fuzz tmin` for what `lex` and `parse` find.
+   then its text; `reduce --walk` for one that `walk` finds, its line
+   written back in the diff target's format, since a reduced text is
+   no longer a walk; `cargo fuzz tmin` for what `lex` and `parse`
+   find.
 4. A test in pg-difftest that replays every input of fuzz/seeds and
    fuzz/findings through the functions of step 1, for both majors. It
    replays the diff target's inputs only with the oracle feature.
@@ -728,18 +740,20 @@ majors, and the parse target makes them.
 
 ```text
 Do prompt 28 of TODO-PROMPTS.md, following its "Rules for every prompt".
-Item: TODO.md item 28, first two bullets. The third waits for item 6,
-which does not exist yet. Branch: todo-28-guards.
+Item: TODO.md item 28, first two bullets. The third, a share of the
+walk target's statements that the oracle must accept, is not part of
+this prompt. Branch: todo-28-guards.
 Prompt 27 must be merged first.
 
 Goal: a run that stops checking must fail.
 
-1. Each fuzz target (lex, parse and diff) checks, before its first
-   input, that a fixed statement goes all the way through it, and
-   aborts with a clear message if it does not. For diff, the worker
-   must start, answer, and agree with our parser on that statement. A
-   std::sync::Once at the top of the target, or libFuzzer's initialize
-   hook, can do this.
+1. Each fuzz target (lex, parse, diff and walk) checks, before its
+   first input, that a fixed statement goes all the way through it, and
+   aborts with a clear message if it does not. For diff and walk, the
+   worker must start, answer, and agree with our parser on that
+   statement; for walk, the statement is the one that fixed bytes walk
+   to. A std::sync::Once at the top of the target, or libFuzzer's
+   initialize hook, can do this.
 2. Each command that uses the oracle pool (find them from the callers
    of crates/pg-difftest/src/pool.rs) counts its inputs that are not
    comparable, and fails when there are more than the set allows:

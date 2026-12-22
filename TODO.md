@@ -10,7 +10,7 @@ table in [README.md](README.md) describe the checks that exist:
 - the lexer compared with PostgreSQL's, token by token;
 - a real server that confirms the errors;
 - coverage of every rule, error site and keyword position;
-- three fuzz targets.
+- four fuzz targets.
 
 Each item says what to build, why, where it goes, and what shows that it
 is done. The sizes are relative:
@@ -46,7 +46,7 @@ part, to agent sessions, with a prompt for each session.
 | 3 | Several statements in one string | S | open |
 | 4 | SQL from outside PostgreSQL | S/M | open |
 | 5 | Nightly fuzzing in CI | S | open |
-| 6 | A fuzz target that writes valid SQL | M | open |
+| 6 | A fuzz target that writes valid SQL | M | open; the target is built and ran for an hour (D93), and waits for item 5's workflow |
 | 7 | A reused parser after a different statement | S | open |
 | 8 | Every tree read through the view | S | open |
 | 9 | A limit on native stack use | M | done |
@@ -239,17 +239,20 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 
 ### 5. Nightly fuzzing in CI (S)
 
-- **What:** a scheduled workflow. It runs the `lex`, `parse` and `diff`
-  targets for an hour each, for PostgreSQL 18 and 19, keeps each corpus
-  between runs, and uploads what it finds.
+- **What:** a scheduled workflow. It runs the `lex`, `parse`, `diff`
+  and `walk` targets for an hour each, for PostgreSQL 18 and 19, keeps
+  each corpus between runs, and uploads what it finds. It also runs
+  `sentences --set walks --check` with a new seed each day (item 6,
+  decision D93).
 - **Why:** CI fuzzes each target for one minute, in PostgreSQL 18 only
   (decision D75). The long runs were done by hand.
 - **Where:** `.github/workflows/fuzz.yml`, on `schedule`. Keep the
   corpora in a branch or an artifact store, not only in `actions/cache`,
   which can evict them. Item 25 seeds them and replays them in
   `cargo test`.
-- **Done when:** a scheduled run of all six jobs finishes, and AGENT.md
-  says where the findings appear.
+- **Done when:** a scheduled run of all its jobs finishes, eight that
+  fuzz and two that check the walks of the day's seed, and AGENT.md says
+  where the findings appear.
 
 ### 6. A fuzz target that writes valid SQL (M)
 
@@ -282,6 +285,22 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   target does not.
 - **Done when:** the target runs in item 5's workflow, and an hour of it
   finds no difference.
+- **Done, but for item 5's workflow:** decision D93.
+  `pg_difftest::walk::Walker` computes, for each stack, the tokens that
+  the tables shift next, all at once, so the tables never reject a walk,
+  and every statement it writes is one that they accept, in its parse
+  mode. The fuzz target `walk` reads its input as choices: the mode, a
+  swarm that leaves out a share of the tokens, then a token and a
+  spelling at each step, and D41's cheapest completion at the end. It
+  compares each statement with PostgreSQL as `diff` does, and counts
+  `raw_parser`'s rejections, which only the actions make, by message.
+  `sentences --set walks` is the same walks from a seed, 2,047
+  statements for PostgreSQL 18 and 2,045 for 19 by default, which
+  `check`, `server-check` and `stack` take in, and `pg-difftest reduce
+  --walk` reads a finding of the target. The set finds no difference in
+  either major, and neither did an hour of the target, 675,934 walks.
+  Item 5's workflow is to run the target and the set with a new seed
+  each day.
 
 ### 7. A reused parser after a different statement (S)
 
@@ -314,7 +333,8 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **What:**
   - seed each fuzz target with a minimized cut of the input sets:
     `cargo fuzz cmin` over the golden inputs, the corpus and the
-    sentences;
+    sentences. The `walk` target reads choices, not text, so its seeds
+    are a minimized corpus of one of its own runs;
   - commit that seed corpus and every finding, minimized;
   - replay both in `cargo test` on stable, for both majors (the `diff`
     target's inputs with the `oracle` feature);
@@ -646,7 +666,7 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   process dies is not comparable, and "a crash is not a failure"
   (`crates/pg-difftest/src/check/known.rs`): a worker that died on every
   input would let `check` pass.
-- **Where:** the three fuzz targets, `crates/pg-difftest/src/pool.rs`
+- **Where:** the four fuzz targets, `crates/pg-difftest/src/pool.rs`
   and the reports of the commands that use it.
 - **Done when:** tests show that each command fails when every call to
   the oracle dies, and that each fuzz target stops when its fixed
