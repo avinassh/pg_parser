@@ -4856,3 +4856,155 @@ parser's remaining allocations come from, per text:
 - TODO.md item 5's workflow is to run the target for an hour and the
   set with a new seed each day. A recognizer with parse modes would let
   the set take every mode.
+
+## D94. The automaton's changes at a pin bump: states matched across two of Bison's reports, and a statement for each action that changed
+
+**Decision.**
+
+- `cargo xtask automaton-diff <old> <new> [--states FILE]` (TODO.md
+  item 34) compares the automata of two grammars, each a major (`18`)
+  or the path to a gram.y. Bison 3.8.2 writes each one's report,
+  `--report=state,solved`, in the C locale (`bison::run`): every
+  state's kernel items, its actions, its default reduction, its gotos
+  and each conflict that precedence resolved. The closure items that
+  `--report=itemset` would add follow from the kernel, so the kernel is
+  what names a state. `automaton::Automaton::from_report` reads the
+  grammar's rules, terminals and nonterminals and every state, and
+  fails on a line that it does not know, so that a change of format
+  cannot pass for a smaller automaton.
+- States are matched as Lrama's `diff` matches them
+  (`lib/lrama/automaton/diff/matcher.rb`, at Lrama's f73609fcfc09), in
+  four stages, each taking only the states that the stages before it
+  left:
+
+  ```text
+  initial   state 0 with state 0
+  kernel    the same kernel items, each a rule by its text with the
+            dot, where each automaton has one state with that kernel
+  path      the same access path: the symbols on the first path to the
+            state that a breadth-first search from state 0 finds,
+            taking each state's shifts and gotos in the order of their
+            symbols, with one numbering of paths for both automata
+  similar   kernels whose Jaccard index is 0.5 or more, the most
+            similar pair first, then by the old state's number and the
+            new one's
+  ```
+
+  Lrama has a fifth stage, `isocore`, for states that share a kernel,
+  which IELR(1) and canonical LR(1) split by their lookaheads. gram.y
+  is LALR(1), Bison's default (it sets no `lr.type`), in which no two
+  states share a kernel, so that stage is left out.
+- A matched pair is compared by what each state does with each
+  terminal that both grammars have: shift, to the old target's
+  counterpart or not; reduce, by a rule named by its text, since rule
+  numbers move; accept; or reject. A terminal that a state does not
+  list takes its default reduction, or is rejected. The terminals that
+  both states leave to their defaults are compared once, as `$default`.
+  Then come the gotos, the kernel as two sets, and the resolved
+  conflicts. A pair that differs in none of these is the same.
+- A terminal that only one grammar has, a new keyword above all, is not
+  compared state by state: a new unreserved keyword is shifted wherever
+  every unreserved keyword is, in a thousand states. It is described
+  once, by the states that list it, beside the terminal of both
+  grammars whose states are most like its own (Jaccard), with the
+  states where one acts and the other does not.
+- The report gives the counts (the states that are the same, changed,
+  added and removed, and the stage that matched them; the rules,
+  terminals, nonterminals and resolved conflicts), the rules added and
+  removed, the symbols that one grammar has and the other not, and
+  every changed, added and removed state.
+- `--states FILE` writes the (state, lookahead) actions of the new
+  automaton that the old one does not have, one state per line, after
+  a comment with the SHA-256 of the new gram.y:
+  - every action of an added state (`*`);
+  - in a matched state, each lookahead whose action or resolved
+    conflict changed: the terminal, if the state lists it, or else
+    `$default`, if the state has a default reduction;
+  - each new terminal, in the states where it acts and the terminal
+    most like it does not.
+
+  A pair that changed only its kernel or its gotos writes nothing: its
+  actions are the old ones.
+- `pg-difftest sentences --set actions --states FILE` reads such a file
+  (`Generator::targets_of_file`). It refuses a file whose gram.y is not
+  the build's, a name that is not a terminal, and a lookahead on which
+  the state does not act. It derives a statement for each action, as
+  `--set actions` does for every action (D41), without the `rules` set
+  after them, and `--check` checks them as it does the other sets.
+- `bump-pin` and `add-major` compare the automaton of the major's
+  gram.y before the move with the one after it (`bump.rs`). They print
+  the counts and the symbols that only one grammar has, write the
+  report to `target/xtask/<major>-automaton.txt` and the states file to
+  `target/xtask/<major>-states.tsv`, and, when an action changed, add
+  `sentences --set actions --states` to the next steps they print. A
+  move that changes no state writes neither file.
+- CI's `check-fresh` job, which installs Bison, runs `cargo test -p
+  xtask automaton`: the reader and the comparison on Bison's reports for
+  two small grammars, checked in with them (`xtask/tests/automaton/`)
+  and written again by Bison, and PostgreSQL 18's gram.y compared with
+  itself.
+
+**Why.**
+
+- `bump-pin` listed the vendored files, the actions and the error sites
+  that a move changed (D71), but not the tables, which decide what the
+  parser accepts. The derived sets already check every state of the new
+  tables against the new oracle. What was missing is the list of what
+  changed, for a person to read with the release notes, and statements
+  for the changes alone.
+- From PostgreSQL 18.7 to 19.0 (`cargo xtask automaton-diff 18 19`,
+  about 7 s in a debug build, 3 of them Bison's):
+
+  ```text
+  states        6,502 -> 6,574: 6,414 the same, 57 changed, 103 added,
+                31 removed; matched: initial 1, kernel 6,423, path 47
+  rules         3,435 -> 3,477: 64 added, 22 removed
+  terminals     541 -> 546: IGNORE_P, LSN_P, REPACK, RESPECT_P, WAIT
+  nonterminals  734 -> 744: 14 added, 4 removed (ClusterStmt,
+                opt_reindex_option_list, xml_attribute_el,
+                xml_attribute_list)
+  resolved conflicts  1,455 -> 1,455
+  ```
+
+  No pair needed the similar stage. The changed states are 19's new
+  syntax: `CHECKPOINT`, `REINDEX`, `ANALYZE`, `CLUSTER` and the new
+  `REPACK` take `opt_utility_option_list`, and `CLUSTER` became a form
+  of `RepackStmt`.
+- The new terminals show what kwlist.h says, without reading it.
+  `REPACK` and `WAIT` act in the 1,139 states where `ABORT` does, an
+  unreserved keyword that also starts a statement. `LSN` acts where
+  `ABSOLUTE` does, and in `WAIT FOR . LSN`. `IGNORE` and `RESPECT` act
+  where `ABSOLUTE` does but in state 1,384 (`a_expr: a_expr . '%'
+  a_expr` and 63 more items), where a bare column label can follow an
+  expression: they are `AS_LABEL` keywords, the others `BARE_LABEL`.
+  They also act in state 3,445, before `null_treatment`.
+- The states file names 7,082 actions in 130 states: the 103 added
+  states and 27 of the changed ones; the other 30 changed only their
+  kernels or gotos. Built for PostgreSQL 19 with the oracle,
+  `sentences --set actions --states` makes 6,559 statements in 0.3 s,
+  which reach 6,649 of the actions. The other 433 are state 5,759's,
+  `copy_generic_opt_elem: FORMAT_LA . copy_generic_opt_arg`: the filter
+  returns `FORMAT_LA` only before `JSON` (parser.c L197-L202 at
+  REL_19_0), so no text puts another token after it. The oracle's
+  automaton accepts all 6,559 statements, and `raw_parser` all but
+  three, which its actions reject: two with "invalid publication object
+  list" (`alter publication x set all tables , all tables`) and one with
+  "UNIQUE predicate is not yet implemented". Our driver agrees with the
+  oracle on every one.
+- In a clone without PostgreSQL 19's line in `pins.tsv`, its vendored
+  files and its generated files, `cargo xtask add-major --pg 19
+  REL_19_0` ran in 26 s and left `git status` empty: it rebuilt the tree
+  byte for byte, as for D71. Its report gives the automaton's counts and
+  new symbols, and the two files that it writes are byte for byte what
+  `automaton-diff 18 19 --states` writes.
+
+**Consequences.**
+
+- The report is of our design, not evidence about PostgreSQL: its
+  numbers change with the matcher, and a test that expects them can
+  change with it, as a decision.
+- `bump-pin` and `add-major` write into `target/xtask/`, besides the
+  files they wrote before, and need Bison for the comparison as for the
+  tables.
+- A statement in the states file's set shows a change of the tables;
+  the full sets still check everything else.
