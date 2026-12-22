@@ -4072,3 +4072,167 @@ parser's remaining allocations come from, per text:
   see it.
 - `Ast::alloc`, which turso calls 11 times, still panics past
   `MAX_NODES`, as documented. Trees that code builds stay far smaller.
+
+## D89. The parser's native stack: the smallest thread on which each input runs, against a budget per profile
+
+**Decision.**
+
+- `pg-difftest stack` measures the most native stack that the parser's
+  entry points use, on every input set of `check` and on fuzz corpora
+  given with `--fuzz DIR` (TODO.md item 9). It measures three engines:
+  - `parse`: `pg_parser::parse`, then what turso reads from the output
+    (each statement's text, a walk of its tree through the view,
+    `max_depth` and a clone of the arena, D77), or from the error (its
+    text and cursor);
+  - `reused`: the same through one `Parser` that the worker builds
+    before the measure starts and keeps from one input to the next,
+    `recycle` included;
+  - `scan`: `pg_lexer::scan` (D61) and each token's keyword.
+- The method (`crates/pg-difftest/src/stack.rs`):
+  - A worker process, `pg-difftest stack-worker ENGINE SIZE [--floor]`,
+    reads a batch of inputs on its standard input and runs the engine on
+    each, on one thread of SIZE bytes, below a live frame of 64 KiB. The
+    frame keeps every size tried above the smallest stack that a thread
+    can have (16 KiB and the TLS), which the standard library would use
+    instead. An input that needs more than is left touches the guard
+    page, and Rust aborts the process: the batch fails at that size.
+  - The engine's floor is the smallest SIZE on which the worker runs it
+    with a stand-in in place of the entry point, which returns at once a
+    constant, an error that owns nothing (`--floor`). The engine's own
+    frame is in both runs, so SIZE less the floor is what runs below
+    that frame: the entry point, its own frame included, or the reads
+    after it, whichever needs more, short only by the stand-in's own
+    stack: at most 24 bytes in a release build, where it copies the
+    constant with `memcpy`, and 56 in a debug one.
+  - For each engine and set, the search tries the floor plus 1 KiB,
+    2 KiB and so on, up to 64 MiB, then bisects down to 64 bytes, the
+    step in which glibc sizes a thread's stack here: glibc 2.39 rounds
+    the size down to a multiple of the alignment of the thread's static
+    TLS, at least 64 bytes on x86-64 (`nptl/allocatestack.c` L332;
+    `TCB_ALIGNMENT`, `sysdeps/x86/nptl/pthreaddef.h` L38), and the
+    smallest size on which each of a dozen inputs ran alone, found to
+    the byte, was a multiple of 64. A batch that runs at a size holds no
+    input that needs the most, so only the failed batches go on to the
+    next size, cut into 64 batches. The report names the input that
+    needs the most: alone in its batch, or after the fewest inputs that
+    it needs before it. Both the size and the floor are found to 64
+    bytes, so a number is within 64 bytes of the stack below the
+    engine's frame.
+  - The engines call the entry points through function pointers that
+    `black_box` hides from the compiler, so that no build inlines them
+    into the engine. `panic_probe` (D88) calls them the same way.
+- The budgets: 8 KiB in a release build (`BUDGET_RELEASE`), and 128 KiB
+  in a debug one (`BUDGET_DEBUG`). The run fails when an engine needs
+  more on any input, or when an input needs more than 64 MiB, which only
+  recursion does. `--budget BYTES` replaces the build's budget.
+- CI's `stack` job runs, for each major, the release build and then the
+  debug build on `check`'s sets, with Rust 1.100.1 on ubuntu-24.04, whose
+  glibc is 2.39. Then it runs `cargo xtask stack-sizes`, which builds
+  `panic_probe` with `-Zemit-stack-sizes` on `nightly-2026-12-20`, in
+  `target/stack-sizes/`, and prints the largest frames of the four parser
+  crates from `llvm-readobj --stack-sizes`, as turso's stack-sizes
+  workflow does for tursodb. That report never fails; `--dev` gives the
+  debug profile's frames.
+
+**Why.**
+
+- A static bound is out of reach. The deepest paths end in glibc's
+  `malloc`, whose frames `-Zemit-stack-sizes` does not see, and pass
+  through `core::fmt`, which calls each `Display` impl and the `Write`
+  that it writes to through pointers; cargo-call-stack says that it is
+  "of very limited use" on programs that link to the standard library.
+  The frame report says which frames are large. Only running the code
+  says which of them are on one path at the same time.
+- Nothing in Rust catches a stack overflow: it aborts the process. A
+  worker per batch makes each overflow one failed batch.
+- The floor. The first version took one floor for every engine, from an
+  engine that did nothing. That left the engine's own frame in the
+  measure, and that frame is the compiler's choice: with the parser
+  built inline, `run_reused`'s frame took 3,936 bytes, and the `reused`
+  engine measured 1.1 KiB more than `parse`, where it now measures
+  1.25 KiB less. A stand-in for the entry point alone keeps the engine's
+  frame in the floor. It returns a constant, because a stand-in that
+  built its error took about 400 bytes in a debug build. The pointers
+  hide the entry points for the same reason: a binary that inlined
+  `pg_parser::parse` into the engine measured 1.7 KiB less for the same
+  parser.
+- The step. The first version bisected down to 16 bytes, after a test
+  that could not tell 16 from 64: threads of 79,601 to 79,615 bytes
+  failed where one of 79,616 ran, and 79,616 is a multiple of 64. Its
+  last rounds could stop between two multiples of 64, which run alike:
+  an input that failed after others fit once a round cut its batch, and
+  19's `parse` measured 4,528 bytes, a size that no input needs.
+- The heap. The deepest frames are glibc's, below a `Vec` that grows:
+  whether `realloc` grows a block in place or calls `_int_malloc`
+  depends on the heap that the batch's earlier inputs left. So an input
+  can need more after others than alone, and the batches are the same in
+  every run: 64 per round, in input order. Runs with one job and with
+  four give the same report.
+- The numbers: bytes below the engine's frame, with Rust 1.100.1 and
+  this workspace's profiles (release: fat LTO, one codegen unit), on
+  x86-64 Linux with glibc 2.39. `check`'s sets, and in brackets with the
+  three fuzz corpora of the long runs as well (33,502, 14,961 and 1,625
+  files), where they add something:
+
+  | | 18 release | 19 release | 18 debug | 19 debug |
+  |---|---|---|---|---|
+  | `parse` | 4,416 (4,544) | 4,480 (4,544) | 95,936 | 97,472 |
+  | `reused` | 3,136 (3,264) | 3,264 (3,328) | 93,632 | 95,168 (95,296) |
+  | `scan` | 1,792 | 1,664 | 5,440 | 5,440 |
+
+  A run of `check`'s sets takes 27 s in a release build and 3.8 minutes
+  in a debug one (4 CPUs, 18), and the fuzz corpora add 4 to 8 seconds.
+  The debug parser is ten times slower on the deep inputs, which each
+  round that cannot drop them parses again.
+- The deepest paths, from gdb on a worker given a step less:
+  - release: gram.y's `copyObject` of a `RETURNS TABLE` column's type
+    (`create function x ( ) returns table ( x x )`, and gin.sql's
+    `explain_query_json` in the corpus): `walk::copy` (704 bytes in 19)
+    grows its work list, through `realloc`, into `_int_malloc`, below
+    the action, `driver::parse` (352) and `pg_parser::parse` (2,688).
+    That last frame holds the new parser, the first 64 entries of its
+    stacks included (D85). In 18 it takes 2,624 bytes, and a reused
+    parser's `Parser::parse` 1,344, which is the 1,280 bytes between the
+    two engines. The other deep paths format an error:
+    `scanner_yyerror` builds its message with
+    `format!`, whose `String` grows into `malloc` (`not 'abc`, `U&""`,
+    `E'wrong: \udb99\u0061'`).
+  - debug: gram.y's `makeOrderedSetArgs` compares the two `VARIADIC`
+    arguments of `create aggregate my_rank(VARIADIC "any" ORDER BY
+    VARIADIC "any")` with `equal`. `equal_node`'s frame (14,144 bytes)
+    is below `dispatch`'s (74,048), `driver::parse`'s (1,712) and
+    `pg_parser::parse`'s (5,520). `dispatch` is a `match` with one call
+    per action, and a debug build keeps separate slots for each call. A
+    table of functions in its place would make one call of them all, if
+    a debug build ever needs to use less.
+- turso's release profile (thin LTO, four codegen units, `panic =
+  "abort"`) needs 4,864 bytes for `parse`, 3,520 for `reused` and 1,920
+  for `scan`, in PostgreSQL 18 with the fuzz corpora, on the same
+  inputs: a profile moves the numbers by about 7%.
+- The budgets. 8 KiB is under twice the most measured in release, in
+  either profile: a change that puts a few KiB more on a path fails, and
+  a new toolchain that moves frames by a few hundred bytes does not.
+  128 KiB is half the 256 KiB thread on which the tests parse deep input
+  (`spec_depth.rs`, rule 5), and 1.34 times the most measured. Under
+  either budget, recursion over the input fails at once: the depth set
+  holds inputs a million levels deep and more.
+- The pins. Frames belong to rustc, LLVM and the profile, and the
+  deepest frames to glibc. Stable Rust moves every six weeks, and CI's
+  other jobs take the newest; the measure takes a pinned release, so that
+  a failing `stack` job means a change in this repository.
+  `-Zemit-stack-sizes` exists only on nightly, which is pinned as turso
+  pins its own.
+
+**Consequences.**
+
+- A new public entry point gets an engine in `stack`, as it gets calls
+  in `panic_probe`.
+- Moving either pin is a change of its own: measure again, update the
+  numbers here, and change a budget only with a reason.
+- The fuzz corpora are not in git, so CI measures `check`'s sets, and a
+  run with `--fuzz DIR` is made by hand, after long fuzz runs.
+- The numbers hold for x86-64 Linux with glibc. Other targets lay out
+  other frames, and other C libraries have another `malloc`: they are
+  not measured. WebAssembly, whose stack is small, waits for item 16's
+  row.
+- The `stack` job takes about eight minutes, beside the oracle job.
