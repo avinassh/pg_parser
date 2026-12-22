@@ -77,7 +77,8 @@ working around it.
    turso's translator. Use explicit stacks or work lists.
    `deep_trees_do_not_use_the_native_stack` in
    `crates/pg-parser/tests/spec_depth.rs` runs on a 256 KiB thread to enforce
-   this.
+   this, and `pg-difftest stack` fails when the parser needs more stack than
+   its budget on any input (decision D89).
 6. **Library code does not panic on any input.** Errors are `PgError`
    values, and the fuzz targets check this. The `unimplemented!` stubs are the
    only exception, and only until their milestone. Code that runs per token or
@@ -187,6 +188,38 @@ cargo xtask panics
 
 ```bash
 cargo xtask panics --pg 19
+```
+
+CI also measures the most native stack that the parser uses (the `stack`
+job, decision D89). `pg-difftest stack` runs `pg_parser::parse`, a
+reused `Parser` and `pg_lexer::scan`, with the reads of their output, in
+worker processes, on threads of shrinking size, and finds by bisection
+the smallest stack on which every input of each of `check`'s sets still
+runs. It reports the most that each uses below its caller's frame, with
+the input that needs it, and fails above the build's budget: 8 KiB in a
+release build, 128 KiB in a debug one. The numbers belong to the
+compiler, so CI's job pins Rust 1.100.1; another toolchain gives other
+numbers. It takes `check`'s set flags, `--fuzz DIR` adds a fuzz corpus,
+and `--engine parse|reused|scan` and `--budget BYTES` narrow the run.
+About 30 s in a release build, and four minutes in a debug one:
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- stack
+```
+
+```bash
+cargo run -p pg-difftest --features oracle -- stack
+```
+
+The job also reports, and never fails on, the largest frames of the four
+parser crates as the compiler laid them out: `cargo xtask stack-sizes`
+builds `panic_probe` with nightly's `-Z emit-stack-sizes`, on the pinned
+nightly, in `target/stack-sizes/`, and reads the frames with
+`llvm-readobj` ([Environment](#environment)). `--dev` reports a debug
+build's frames, and `--top N` how many:
+
+```bash
+cargo xtask stack-sizes
 ```
 
 CI also fuzzes the lexer, the parser and the comparison with PostgreSQL for
@@ -901,7 +934,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 [TODO.md](TODO.md) lists verification work to build: 34 numbered items,
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
-ranked by value for cost, highest first. Items 10 and 32 are done, and
+ranked by value for cost, highest first. Items 9, 10 and 32 are done, and
 so is the first half of item 23. Item 22 waits for a deparser; the others need
 nothing that is unbuilt.
 
@@ -1111,7 +1144,8 @@ crates/
                             each scan against core_yylex (D61)
     tests/limits.rs         PostgreSQL's allocation limits from SQL, both sides of each: 2^26
                             cells per list and texts too long for elog.c (by hand; D79-D81)
-    examples/panic_probe.rs calls what turso calls, for `cargo xtask panics` to read (D88)
+    examples/panic_probe.rs calls what turso calls, for `cargo xtask panics` and
+                            `stack-sizes` to read (D88, D89)
   pg-node-text/             nodeToStringWithLocations writer (write.rs, special.rs, token.rs),
                             strict reader (read.rs), first_difference (diff.rs) (done, D35)
     generated/pg18/, pg19/  fields.rs (field access by position) from gen-node-text; README.md
@@ -1133,8 +1167,10 @@ crates/
                             (server_check/: protocol.rs, a protocol 3.0 client; server.rs, the
                             throwaway server), bench (same-run ratios against the C parser and
                             scanners, by class, by size and on deep expressions; allocation
-                            counts with `count-allocations`), the oracle pool, and fuzz.rs, the
-                            `diff` fuzz target's comparison (done); corpus/ and baselines/ hold
+                            counts with `count-allocations`), stack (the most native stack each
+                            entry point uses, by bisection in worker processes; D89), the
+                            oracle pool, and fuzz.rs, the `diff` fuzz target's comparison
+                            (done); corpus/ and baselines/ hold
                             each major's checked-in summaries and coverage record
                             (pg18-regress.tsv, pg18-coverage.txt, ...), known-differences/ each
                             major's known differences (pg18.tsv, pg19.tsv), and inputs/ the
@@ -1151,7 +1187,8 @@ xtask/                      generators (gen_*.rs, all done; gen_actions/ holds t
                             bison.rs, vendored.rs, sha256.rs, tmp.rs, pin.rs, bump.rs (bump-pin
                             and add-major; D71), cfg.rs (the version gates the generators read
                             in hand-written code; D72), panics.rs (the scan of the compiled
-                            parser for calls that can panic; D88)
+                            parser for calls that can panic; D88), stack_sizes.rs (its frames,
+                            from a pinned nightly; D89)
   panics.tsv                the places that can panic and stay, each with its reason (D88)
 fuzz/                       cargo-fuzz targets: lex, parse and diff, for either major (done; D75);
                             dict/sql.dict
@@ -1247,6 +1284,15 @@ sources were copied to `spike/bisonrust2/`.
   (`sudo apt-get install -y llvm` on Ubuntu; a versioned
   `llvm-addr2line-NN` also works, or set `LLVM_ADDR2LINE`). GNU
   addr2line 2.42 gives no line for some of rustc's code.
+- **The stack measurement** (`pg-difftest stack`) gives the numbers of
+  decision D89 on x86-64 Linux with glibc 2.39 and Rust 1.100.1, as CI's
+  `stack` job runs it (`rustup toolchain install 1.100.1 --profile
+  minimal`, then `cargo +1.100.1 run ...`). Another toolchain, profile,
+  target or C library lays out other frames. The frame report (`cargo
+  xtask stack-sizes`) needs the pinned nightly (`rustup toolchain
+  install nightly-2026-12-20 --profile minimal`, or `--toolchain NAME`
+  for another) and LLVM's `llvm-readobj` (Ubuntu's `llvm` package, a
+  versioned `llvm-readobj-NN`, or `LLVM_READOBJ`).
 - **Generated files:** to see whether they are stale, run
   `cargo xtask check-fresh`. It regenerates into a temporary directory and
   compares byte for byte, so it needs Bison but no git history.

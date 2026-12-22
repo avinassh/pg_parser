@@ -49,7 +49,7 @@ part, to agent sessions, with a prompt for each session.
 | 6 | A fuzz target that writes valid SQL | M | open |
 | 7 | A reused parser after a different statement | S | open |
 | 8 | Every tree read through the view | S | open |
-| 9 | A limit on native stack use | M | open |
+| 9 | A limit on native stack use | M | done |
 | 10 | Panic paths | M/L | done |
 | 11 | Citation check | S | open |
 | 12 | Code coverage of both parsers | M | open |
@@ -429,6 +429,23 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   standard library.
 - **Done when:** CI fails above the budget, and the docs give the
   measured number.
+- **Done:** decision D89. `pg-difftest stack`
+  (`crates/pg-difftest/src/stack.rs`) runs `pg_parser::parse`, a reused
+  `Parser` and `pg_lexer::scan`, with the reads of their output, in
+  worker processes on threads of shrinking size, and finds by bisection
+  the smallest stack on which every input of each set still runs, less
+  what the worker needs with a stand-in for the entry point. In a
+  release build of PostgreSQL 18, `pg_parser::parse` needs at most
+  4,416 bytes on `check`'s 535,445 inputs, and 4,544 with the three fuzz
+  corpora; a reused parser 3,136 and 3,264, and `scan` 1,792. 19's are
+  within 128 bytes of these, and turso's release profile needs about 7%
+  more. A debug build needs 95,936 bytes (97,472 in 19), most of it in
+  the frames of the generated `dispatch` and of `equal_node`. CI's
+  `stack` job measures both builds of both majors with Rust 1.100.1,
+  and fails above 8 KiB in release and 128 KiB in debug. `cargo xtask
+  stack-sizes` reports the largest frames from `-Z emit-stack-sizes` on
+  a pinned nightly. The measurement under WebAssembly waits for item
+  16's row.
 
 ### 10. Panic paths (M/L)
 
