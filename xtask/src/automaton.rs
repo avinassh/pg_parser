@@ -42,6 +42,7 @@
 //! statement for each.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt::Write as _;
 use std::path::Path;
 
 /// What a state does with a terminal.
@@ -489,6 +490,637 @@ fn access_paths(a: &Automaton, ids: &mut HashMap<(u32, String), u32>) -> Vec<Opt
     paths
 }
 
+/// What changed in one pair of states.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StateDiff {
+    pub old: usize,
+    pub new: usize,
+    /// The kernel items that only the old state has, then those only the
+    /// new one has.
+    pub kernel: (Vec<String>, Vec<String>),
+    /// What the old state did, what the new one does, and the terminals
+    /// of both grammars for which that changed; no terminals: those that
+    /// both states leave to their default.
+    pub actions: Vec<(String, String, Vec<String>)>,
+    /// Nonterminal, the old target, the new target.
+    pub gotos: Vec<(String, Option<usize>, Option<usize>)>,
+    /// The resolved conflicts that only the old state has, then those only
+    /// the new one has.
+    pub resolved: (Vec<String>, Vec<String>),
+}
+
+impl StateDiff {
+    fn is_empty(&self) -> bool {
+        self.kernel.0.is_empty()
+            && self.kernel.1.is_empty()
+            && self.actions.is_empty()
+            && self.gotos.is_empty()
+            && self.resolved.0.is_empty()
+            && self.resolved.1.is_empty()
+    }
+}
+
+/// A terminal that only one of the grammars has.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lone {
+    pub name: String,
+    /// The states of its own automaton that list it.
+    pub states: Vec<usize>,
+    /// The terminal of both grammars whose states in that automaton are
+    /// most like these (Jaccard index), and how many states it has.
+    pub like: Option<(String, usize)>,
+    /// Its states that are not the other terminal's.
+    pub more: Vec<usize>,
+    /// The other terminal's states that are not its own.
+    pub fewer: Vec<usize>,
+}
+
+/// The comparison of two automata.
+pub struct Diff<'a> {
+    pub old: &'a Automaton,
+    pub new: &'a Automaton,
+    pub matching: Matching,
+    /// The pairs of states that differ, in the new automaton's order.
+    pub changed: Vec<StateDiff>,
+    /// How many pairs are the same.
+    pub same: usize,
+    /// The new states that no old state matched.
+    pub added: Vec<usize>,
+    /// The old states that no new state matched.
+    pub removed: Vec<usize>,
+    /// Terminals only the new grammar has, then those only the old one has.
+    pub terminals: (Vec<Lone>, Vec<Lone>),
+}
+
+/// Compare `old` with `new`.
+pub fn compare<'a>(old: &'a Automaton, new: &'a Automaton) -> Diff<'a> {
+    let matching = match_states(old, new);
+    let old_terminals: BTreeSet<&str> = old.terminals.iter().map(String::as_str).collect();
+    let new_terminals: BTreeSet<&str> = new.terminals.iter().map(String::as_str).collect();
+    let common: Vec<&str> = old_terminals
+        .intersection(&new_terminals)
+        .copied()
+        .collect();
+    let mut changed = Vec::new();
+    let mut same = 0;
+    for (j, old_state) in matching.to_old.iter().enumerate() {
+        let Some(i) = *old_state else { continue };
+        let d = compare_pair(old, new, &matching, i, j, &common);
+        if d.is_empty() {
+            same += 1;
+        } else {
+            changed.push(d);
+        }
+    }
+    let added = (0..new.states.len())
+        .filter(|&j| matching.to_old[j].is_none())
+        .collect();
+    let removed = (0..old.states.len())
+        .filter(|&i| matching.to_new[i].is_none())
+        .collect();
+    let terminals = (
+        lone(new, &new_terminals, &old_terminals),
+        lone(old, &old_terminals, &new_terminals),
+    );
+    Diff {
+        old,
+        new,
+        matching,
+        changed,
+        same,
+        added,
+        removed,
+        terminals,
+    }
+}
+
+/// Compare old state `i` with new state `j`.
+fn compare_pair(
+    old: &Automaton,
+    new: &Automaton,
+    m: &Matching,
+    i: usize,
+    j: usize,
+    common: &[&str],
+) -> StateDiff {
+    let (a, b) = (&old.states[i], &new.states[j]);
+    let mut d = StateDiff {
+        old: i,
+        new: j,
+        ..StateDiff::default()
+    };
+    d.kernel = set_difference(&a.kernel, &b.kernel);
+    d.resolved = set_difference(&a.resolved, &b.resolved);
+
+    let same = |x: Act, y: Act| match (x, y) {
+        (Act::Shift(s), Act::Shift(t)) => m.new_of(s) == Some(t),
+        (Act::Reduce(r), Act::Reduce(q)) => old.rules[r] == new.rules[q],
+        (Act::Error, Act::Error) | (Act::Accept, Act::Accept) => true,
+        _ => false,
+    };
+    let mut groups: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    let mut defaults = None;
+    for &t in common {
+        let ((x, listed_x), (y, listed_y)) = (old.act(i, t), new.act(j, t));
+        if same(x, y) {
+            continue;
+        }
+        let key = (describe(old, x), describe(new, y));
+        if listed_x || listed_y {
+            groups.entry(key).or_default().push(t.to_owned());
+        } else {
+            defaults = Some(key);
+        }
+    }
+    d.actions = groups.into_iter().map(|((x, y), ts)| (x, y, ts)).collect();
+    if let Some((x, y)) = defaults {
+        d.actions.push((x, y, Vec::new()));
+    }
+
+    let nonterminals: BTreeSet<&String> = a.gotos.keys().chain(b.gotos.keys()).collect();
+    for n in nonterminals {
+        let (x, y) = (a.gotos.get(n).copied(), b.gotos.get(n).copied());
+        if x.and_then(|s| m.new_of(s)) != y || (x.is_some() != y.is_some()) {
+            d.gotos.push((n.clone(), x, y));
+        }
+    }
+    d
+}
+
+/// `a`'s items that `b` lacks, then `b`'s that `a` lacks; both sorted.
+fn set_difference(a: &[String], b: &[String]) -> (Vec<String>, Vec<String>) {
+    let (sa, sb): (BTreeSet<&String>, BTreeSet<&String>) = (a.iter().collect(), b.iter().collect());
+    (
+        sa.difference(&sb).map(|s| (*s).clone()).collect(),
+        sb.difference(&sa).map(|s| (*s).clone()).collect(),
+    )
+}
+
+/// An action in words, its state and rule in `a`'s numbering and text.
+fn describe(a: &Automaton, act: Act) -> String {
+    match act {
+        Act::Shift(s) => format!("shift to {s}"),
+        Act::Reduce(r) => format!("reduce `{}`", a.rules[r]),
+        Act::Error => "error".into(),
+        Act::Accept => "accept".into(),
+    }
+}
+
+/// The terminals of `a` (whose set is `own`) that `other` lacks.
+fn lone(a: &Automaton, own: &BTreeSet<&str>, other: &BTreeSet<&str>) -> Vec<Lone> {
+    let by_terminal = a.states_by_terminal();
+    let mut out = Vec::new();
+    for &t in own.difference(other) {
+        let states = by_terminal.get(t).cloned().unwrap_or_default();
+        let mine: BTreeSet<usize> = states.iter().copied().collect();
+        let mut best: Option<(f64, &str, BTreeSet<usize>)> = None;
+        for &u in own.intersection(other) {
+            let Some(theirs) = by_terminal.get(u) else {
+                continue;
+            };
+            let theirs: BTreeSet<usize> = theirs.iter().copied().collect();
+            let shared = mine.intersection(&theirs).count();
+            if shared == 0 {
+                continue;
+            }
+            let score = shared as f64 / mine.union(&theirs).count() as f64;
+            if best.as_ref().is_none_or(|b| score > b.0) {
+                best = Some((score, u, theirs));
+            }
+        }
+        let (like, more, fewer) = match best {
+            Some((_, u, theirs)) => (
+                Some((u.to_owned(), theirs.len())),
+                mine.difference(&theirs).copied().collect(),
+                theirs.difference(&mine).copied().collect(),
+            ),
+            None => (None, states.clone(), Vec::new()),
+        };
+        out.push(Lone {
+            name: t.to_owned(),
+            states,
+            like,
+            more,
+            fewer,
+        });
+    }
+    out
+}
+
+impl Diff<'_> {
+    /// The new automaton's states whose statements show the changes, in
+    /// order, each with its lookaheads (`$default`: the default
+    /// reduction), or `None` for all of them: an added state's; a matched
+    /// one's, those whose action or resolved conflict changed, where the
+    /// new state does not reject them; and a new terminal in the states
+    /// where it acts and the terminal most like it does not. A pair that
+    /// differs only in its kernel or its gotos shows the change in the
+    /// states that it leads to.
+    pub fn targets(&self) -> Vec<(usize, Option<Vec<String>>)> {
+        // A state's lookaheads; `None`: all of them.
+        let mut out: BTreeMap<usize, Option<BTreeSet<String>>> = BTreeMap::new();
+        for d in &self.changed {
+            let state = &self.new.states[d.new];
+            // A terminal the new state lists is its own target; one it
+            // leaves to its default reduction is that reduction's; one it
+            // leaves to no default is rejected, which the errors set shows.
+            let mut lookaheads: BTreeSet<String> = BTreeSet::new();
+            let mut add = |t: &str| {
+                if state.actions.contains_key(t) {
+                    lookaheads.insert(t.to_owned());
+                } else if state.default.is_some() {
+                    lookaheads.insert("$default".into());
+                }
+            };
+            for (_, _, terminals) in &d.actions {
+                if terminals.is_empty() {
+                    add("$default");
+                }
+                for t in terminals {
+                    add(t);
+                }
+            }
+            for r in d.resolved.0.iter().chain(&d.resolved.1) {
+                if let Some((t, _)) = r.split_once(": ") {
+                    add(t);
+                }
+            }
+            if !lookaheads.is_empty() {
+                out.insert(d.new, Some(lookaheads));
+            }
+        }
+        for &s in &self.added {
+            out.insert(s, None);
+        }
+        // A new terminal where the terminal most like it does not act.
+        for l in &self.terminals.0 {
+            for &s in &l.more {
+                if let Some(lookaheads) = out.entry(s).or_insert_with(|| Some(BTreeSet::new())) {
+                    lookaheads.insert(l.name.clone());
+                }
+            }
+        }
+        out.into_iter()
+            .map(|(s, l)| (s, l.map(|l| l.into_iter().collect())))
+            .collect()
+    }
+
+    /// A state of `a` in a line: its first kernel item, and how many more.
+    fn kernel_line(a: &Automaton, state: usize) -> String {
+        let kernel = &a.states[state].kernel;
+        match kernel.len() {
+            0 => String::new(),
+            1 => kernel[0].clone(),
+            n => format!("{} (and {} more)", kernel[0], n - 1),
+        }
+    }
+
+    /// The counts, in a few lines.
+    pub fn summary(&self) -> String {
+        let (old, new) = (self.old, self.new);
+        let mut by_stage: BTreeMap<Stage, usize> = BTreeMap::new();
+        for (_, stage) in self.matching.to_new.iter().flatten() {
+            *by_stage.entry(*stage).or_default() += 1;
+        }
+        let stages: Vec<String> = by_stage
+            .iter()
+            .map(|(s, n)| format!("{} {n}", s.name()))
+            .collect();
+        let (rules_removed, rules_added) = set_difference(&sorted(&old.rules), &sorted(&new.rules));
+        let (nt_removed, nt_added) =
+            set_difference(&sorted(&old.nonterminals), &sorted(&new.nonterminals));
+        let mut out = String::new();
+        let _ = writeln!(
+            out,
+            "  states: {} -> {}: {} the same, {} changed, {} added, {} removed (matched by {})",
+            old.states.len(),
+            new.states.len(),
+            self.same,
+            self.changed.len(),
+            self.added.len(),
+            self.removed.len(),
+            stages.join(", ")
+        );
+        let _ = writeln!(
+            out,
+            "  rules: {} -> {}: {} added, {} removed",
+            old.rules.len(),
+            new.rules.len(),
+            rules_added.len(),
+            rules_removed.len()
+        );
+        let _ = writeln!(
+            out,
+            "  terminals: {} -> {}: {} added, {} removed",
+            old.terminals.len(),
+            new.terminals.len(),
+            self.terminals.0.len(),
+            self.terminals.1.len()
+        );
+        let _ = writeln!(
+            out,
+            "  nonterminals: {} -> {}: {} added, {} removed",
+            old.nonterminals.len(),
+            new.nonterminals.len(),
+            nt_added.len(),
+            nt_removed.len()
+        );
+        let _ = writeln!(
+            out,
+            "  conflicts resolved by precedence: {} -> {}",
+            old.resolved(),
+            new.resolved()
+        );
+        out
+    }
+
+    /// The rules that only one grammar has, each grammar's in its order.
+    pub fn rules(&self) -> String {
+        let (old, new) = (self.old, self.new);
+        let mut out = String::new();
+        let (removed, added) = set_difference(&sorted(&old.rules), &sorted(&new.rules));
+        let in_order = |rules: &[String], keep: &[String]| -> Vec<String> {
+            rules
+                .iter()
+                .filter(|r| keep.binary_search(r).is_ok())
+                .cloned()
+                .collect()
+        };
+        for (title, mark, list) in [
+            ("rules added", '+', in_order(&new.rules, &added)),
+            ("rules removed", '-', in_order(&old.rules, &removed)),
+        ] {
+            if !list.is_empty() {
+                let _ = writeln!(out, "{title}:");
+                for r in list {
+                    let _ = writeln!(out, "  {mark} {r}");
+                }
+            }
+        }
+        out
+    }
+
+    /// The terminals and nonterminals that only one grammar has, each
+    /// terminal with the states that list it.
+    pub fn symbols(&self) -> String {
+        let (old, new) = (self.old, self.new);
+        let mut out = String::new();
+        for (title, mark, lones) in [
+            ("terminals added", '+', &self.terminals.0),
+            ("terminals removed", '-', &self.terminals.1),
+        ] {
+            if lones.is_empty() {
+                continue;
+            }
+            let a = if mark == '+' { new } else { old };
+            let _ = writeln!(out, "{title}, by the states that list each:");
+            for l in lones {
+                let _ = write!(
+                    out,
+                    "  {mark} {}: {}",
+                    l.name,
+                    plural(l.states.len(), "state")
+                );
+                let (more, fewer) = match &l.like {
+                    Some((u, theirs)) => {
+                        let _ = write!(out, ", those of {u} ({theirs})");
+                        if !l.fewer.is_empty() {
+                            let _ = write!(out, " but {}", l.fewer.len());
+                        }
+                        if !l.more.is_empty() {
+                            let _ = write!(out, ", and {} more", l.more.len());
+                        }
+                        (&l.more, &l.fewer)
+                    }
+                    None => (&l.states, &l.fewer),
+                };
+                let _ = writeln!(out);
+                for (word, list) in [("but", fewer), ("more", more)] {
+                    if list.len() > 5 {
+                        let _ = writeln!(out, "      {word:<4}  {}", numbers(list));
+                        continue;
+                    }
+                    for &s in list.iter() {
+                        let _ =
+                            writeln!(out, "      {word:<4} {s:>5}  {}", Self::kernel_line(a, s));
+                    }
+                }
+            }
+        }
+        let (removed, added) =
+            set_difference(&sorted(&old.nonterminals), &sorted(&new.nonterminals));
+        for (title, mark, list) in [
+            ("nonterminals added", '+', added),
+            ("nonterminals removed", '-', removed),
+        ] {
+            if !list.is_empty() {
+                // Wrapped at 80 columns, each line after the first
+                // indented by 2.
+                let mut line = format!("{title}:");
+                for n in list {
+                    if line.len() + n.len() + 2 > 80 {
+                        let _ = writeln!(out, "{line}");
+                        line = " ".into();
+                    }
+                    let _ = write!(line, " {mark}{n}");
+                }
+                let _ = writeln!(out, "{line}");
+            }
+        }
+        out
+    }
+
+    /// Every changed, added and removed state, with what changed.
+    pub fn states(&self) -> String {
+        let mut out = String::new();
+        let stage_of = |old: usize| self.matching.to_new[old].map_or("", |(_, s)| s.name());
+        for d in &self.changed {
+            let _ = writeln!(
+                out,
+                "\nstate {} -> {}, matched by {}",
+                d.old,
+                d.new,
+                stage_of(d.old)
+            );
+            if !d.kernel.0.is_empty() || !d.kernel.1.is_empty() {
+                let _ = writeln!(out, "  kernel");
+                for item in &d.kernel.0 {
+                    let _ = writeln!(out, "    - {item}");
+                }
+                for item in &d.kernel.1 {
+                    let _ = writeln!(out, "    + {item}");
+                }
+            } else if let Some(first) = self.new.states[d.new].kernel.first() {
+                let more = self.new.states[d.new].kernel.len() - 1;
+                let _ = writeln!(
+                    out,
+                    "  kernel  {first}{}",
+                    if more > 0 {
+                        format!(" (and {more} more)")
+                    } else {
+                        String::new()
+                    }
+                );
+            }
+            for (x, y, ts) in &d.actions {
+                let on = if ts.is_empty() {
+                    "$default".to_owned()
+                } else {
+                    ts.join(" ")
+                };
+                let _ = writeln!(out, "  on {on}: {x} -> {y}");
+            }
+            for (n, x, y) in &d.gotos {
+                let target = |s: Option<usize>| s.map_or("-".to_owned(), |s| s.to_string());
+                let _ = writeln!(out, "  goto {n}: {} -> {}", target(*x), target(*y));
+            }
+            for r in &d.resolved.0 {
+                let _ = writeln!(out, "  resolved - {r}");
+            }
+            for r in &d.resolved.1 {
+                let _ = writeln!(out, "  resolved + {r}");
+            }
+        }
+        for (title, a, list) in [
+            ("added", self.new, &self.added),
+            ("removed", self.old, &self.removed),
+        ] {
+            for &s in list.iter() {
+                let state = &a.states[s];
+                let _ = writeln!(out, "\nstate {s}, {title}");
+                for item in &state.kernel {
+                    let _ = writeln!(out, "    {item}");
+                }
+            }
+        }
+        out
+    }
+
+    /// The whole report: summary, rules, symbols and states.
+    pub fn render(&self, from: &str, to: &str) -> String {
+        format!(
+            "gram.y's automaton, from {from} to {to}\n{}{}{}{}",
+            self.summary(),
+            self.rules(),
+            self.symbols(),
+            self.states()
+        )
+    }
+
+    /// The file that `pg-difftest sentences --set actions --states FILE`
+    /// reads: comments, one of them the new gram.y's SHA-256, then a line
+    /// per state of [`Self::targets`], three columns apart by tabs: the
+    /// state, its lookaheads (`*`: all of the state's), and its kernel,
+    /// for the reader.
+    pub fn states_file(&self, from: &str, to: &str, gram_y_sha256: &str) -> String {
+        let mut out = format!(
+            "# The (state, lookahead) actions of {to}'s automaton that differ from\n\
+             # {from}'s (cargo xtask automaton-diff; decision D94), for\n\
+             # `pg-difftest sentences --set actions --states FILE`: a state, its\n\
+             # lookaheads (`*`: all) and its kernel, apart by tabs.\n\
+             # gram.y sha256 {gram_y_sha256}\n"
+        );
+        for (s, lookaheads) in self.targets() {
+            let lookaheads = lookaheads.map_or("*".to_owned(), |l| l.join(" "));
+            let _ = writeln!(out, "{s}\t{lookaheads}\t{}", Self::kernel_line(self.new, s));
+        }
+        out
+    }
+}
+
+/// `n` and a noun, plural unless `n` is 1.
+fn plural(n: usize, noun: &str) -> String {
+    if n == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{n} {noun}s")
+    }
+}
+
+/// `xs`, sorted.
+fn sorted(xs: &[String]) -> Vec<String> {
+    let mut v = xs.to_vec();
+    v.sort();
+    v
+}
+
+/// Up to ten state numbers, then how many more.
+fn numbers(states: &[usize]) -> String {
+    let shown: Vec<String> = states.iter().take(10).map(usize::to_string).collect();
+    let mut out = format!("{} ({})", states.len(), shown.join(" "));
+    if states.len() > 10 {
+        out.insert_str(
+            out.len() - 1,
+            &format!(" ... and {} more", states.len() - 10),
+        );
+    }
+    out
+}
+
+/// The gram.y that an argument names: a major (`18` or `pg18`), whose
+/// vendored gram.y it is, or a path. Also a name for the report.
+fn grammar_of(root: &Path, arg: &str) -> (std::path::PathBuf, String) {
+    let major = arg.strip_prefix("pg").unwrap_or(arg);
+    if !major.is_empty() && major.chars().all(|c| c.is_ascii_digit()) {
+        let feature = format!("pg{major}");
+        let path = root.join(format!(
+            "vendor/postgres/{feature}/src/backend/parser/gram.y"
+        ));
+        // Named as `bump-pin` names a snapshot, so that both write the
+        // same report.
+        let tag = crate::pin::load(root, &feature)
+            .map(|p| {
+                let commit = p.commit.get(..12).unwrap_or(&p.commit);
+                format!("{feature} {} ({commit})", p.tag)
+            })
+            .unwrap_or(feature);
+        (path, tag)
+    } else {
+        (std::path::PathBuf::from(arg), arg.to_owned())
+    }
+}
+
+/// `cargo xtask automaton-diff <old> <new> [--states FILE]`: print how the
+/// automaton of `<new>` differs from that of `<old>`, each a major (`18`)
+/// or a path to a gram.y; with `--states`, write the new or changed
+/// states of `<new>` for `pg-difftest sentences --set actions --states`.
+pub fn run(root: &Path, args: &[String]) -> super::CmdResult {
+    let usage = "usage: cargo xtask automaton-diff <old> <new> [--states FILE], each of <old> \
+                 and <new> a major (18) or a path to a gram.y";
+    let mut grammars = Vec::new();
+    let mut states_file = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        if arg == "--states" {
+            states_file = Some(it.next().ok_or(usage)?);
+        } else if arg.starts_with('-') {
+            return Err(format!("unknown argument {arg:?}; {usage}"));
+        } else {
+            grammars.push(arg);
+        }
+    }
+    let [old, new] = grammars.as_slice() else {
+        return Err(usage.into());
+    };
+    let (old_path, old_name) = grammar_of(root, old);
+    let (new_path, new_name) = grammar_of(root, new);
+    let a = of_grammar(&old_path)?;
+    let b = of_grammar(&new_path)?;
+    let diff = compare(&a, &b);
+    print!("{}", diff.render(&old_name, &new_name));
+    if let Some(file) = states_file {
+        let bytes =
+            std::fs::read(&new_path).map_err(|e| format!("reading {}: {e}", new_path.display()))?;
+        let text = diff.states_file(&old_name, &new_name, &crate::sha256::hex(&bytes));
+        std::fs::write(file, text).map_err(|e| format!("writing {file}: {e}"))?;
+        eprintln!(
+            "automaton-diff: wrote {} states to {file}",
+            diff.targets().len()
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -605,6 +1237,96 @@ mod tests {
         assert!(Automaton::from_report(no_states).is_err());
     }
 
+    /// `new.y` drops `s: D`, adds `s: A C` and `e: '(' e ')'`, which
+    /// renumbers the rules after them, and makes `'+'` right-associative.
+    #[test]
+    fn two_grammars_compare() {
+        let old = Automaton::from_report(OLD).unwrap();
+        let new = Automaton::from_report(NEW).unwrap();
+        let d = compare(&old, &new);
+        assert_eq!(
+            d.summary(),
+            concat!(
+                "  states: 10 -> 13: 7 the same, 2 changed, 4 added, 1 removed ",
+                "(matched by initial 1, kernel 7, path 1)\n",
+                "  rules: 6 -> 7: 2 added, 1 removed\n",
+                "  terminals: 6 -> 8: 3 added, 1 removed\n",
+                "  nonterminals: 3 -> 3: 0 added, 0 removed\n",
+                "  conflicts resolved by precedence: 1 -> 1\n",
+            )
+        );
+        assert_eq!(
+            d.rules(),
+            "rules added:\n  + s: A C\n  + e: '(' e ')'\nrules removed:\n  - s: D\n"
+        );
+        assert_eq!(
+            d.symbols(),
+            concat!(
+                "terminals added, by the states that list each:\n",
+                "  + '(': 4 states, those of B (4)\n",
+                "  + ')': 1 state, those of '+' (3) but 2\n",
+                "      but      5  e: e . '+' e (and 1 more)\n",
+                "      but     12  e: e '+' e . (and 1 more)\n",
+                "  + C: 1 state, those of A (2) but 1\n",
+                "      but      0  $accept: . s $end\n",
+                "terminals removed, by the states that list each:\n",
+                "  - D: 2 states, those of A (2)\n",
+            )
+        );
+        assert_eq!(
+            d.states(),
+            concat!(
+                "\n",
+                "state 1 -> 1, matched by path\n",
+                "  kernel\n",
+                "    + s: A . C\n",
+                "\n",
+                "state 9 -> 12, matched by kernel\n",
+                "  kernel  e: e '+' e . (and 1 more)\n",
+                "  on '+': reduce `e: e '+' e` -> shift to 10\n",
+                "  resolved - '+': e: e '+' e resolved as reduce (%left '+')\n",
+                "  resolved + '+': e: e '+' e resolved as shift (%right '+')\n",
+                "\n",
+                "state 3, added\n",
+                "    e: '(' . e ')'\n",
+                "\n",
+                "state 6, added\n",
+                "    s: A C .\n",
+                "\n",
+                "state 8, added\n",
+                "    e: '(' e . ')'\n",
+                "    e: e . '+' e\n",
+                "\n",
+                "state 11, added\n",
+                "    e: '(' e ')' .\n",
+                "\n",
+                "state 3, removed\n",
+                "    s: D .\n",
+            )
+        );
+        // The pair that changed only its kernel shows no statement; the
+        // states it leads to do.
+        assert_eq!(
+            d.targets(),
+            [
+                (3, None),
+                (6, None),
+                (8, None),
+                (11, None),
+                (12, Some(strings(&["'+'"])))
+            ]
+        );
+        let file = d.states_file("old", "new", "abc");
+        assert!(
+            file.contains("\n# gram.y sha256 abc\n3\t*\te: '(' . e ')'\n"),
+            "{file}"
+        );
+        assert!(
+            file.ends_with("\n12\t'+'\te: e '+' e . (and 1 more)\n"),
+            "{file}"
+        );
+    }
+
     /// A state with the given kernel, shifts and gotos; its kernel sorted,
     /// as [`Automaton::from_report`] leaves it.
     fn state(kernel: &[&str], shifts: &[(&str, usize)], gotos: &[(&str, usize)]) -> State {
@@ -679,5 +1401,33 @@ mod tests {
         for (grammar, expected) in [("old.y", OLD), ("new.y", NEW)] {
             assert_eq!(report(&dir.join(grammar)).unwrap(), expected, "{grammar}");
         }
+    }
+
+    /// LALR(1) gives each kernel one state, so every state of gram.y's
+    /// automaton pairs with itself by its kernel, and nothing differs.
+    #[test]
+    fn gram_y_matches_itself() {
+        if !have_bison() {
+            return;
+        }
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let a = of_grammar(&root.join("vendor/postgres/pg18/src/backend/parser/gram.y")).unwrap();
+        assert_eq!(a.states.len(), 6502);
+        assert_eq!(a.resolved(), 1455);
+        let d = compare(&a, &a);
+        assert_eq!(
+            (d.same, d.changed.len(), d.added.len(), d.removed.len()),
+            (6502, 0, 0, 0)
+        );
+        assert!(m_all_by_kernel(&d.matching));
+        assert!(d.targets().is_empty());
+        assert!(d.rules().is_empty() && d.symbols().is_empty());
+    }
+
+    fn m_all_by_kernel(m: &Matching) -> bool {
+        m.to_new
+            .iter()
+            .skip(1)
+            .all(|p| matches!(p, Some((_, Stage::Kernel))))
     }
 }
