@@ -1,9 +1,9 @@
 # TODO: verification work
 
-This file lists verification that the repository does not have yet,
-proposed on 2026-12-21. [AGENT.md](AGENT.md) (under "Milestone
-dependencies") and the milestone table in [README.md](README.md) describe
-the checks that exist:
+This file lists verification that the repository did not have when it
+was proposed, on 2026-12-21; the table below gives each item's status.
+[AGENT.md](AGENT.md) (under "Milestone dependencies") and the milestone
+table in [README.md](README.md) describe the checks that exist:
 
 - every statement compared with PostgreSQL at levels L0-L3 and in the
   notices;
@@ -72,7 +72,7 @@ part, to agent sessions, with a prompt for each session.
 | 29 | Coverage of rules in context | M | open |
 | 30 | Comments and multibyte text | S | open |
 | 31 | Fragments of statements spliced together | M | open |
-| 32 | A safety check of the tables | S/M | open |
+| 32 | A safety check of the tables | S/M | done |
 | 33 | A reducer for findings | S/M | open |
 | 34 | The automaton's changes at a pin bump | S/M | open |
 
@@ -439,7 +439,8 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   functions in the compiled code, finds the line of source of each from
   the debug information, and compares them with a list of the sites that
   stay, as findpanics does; and the lint settings of the four crates.
-  Item 32 gives the reason for the driver's table lookups.
+  Item 32 gives the reason for the driver's table lookups:
+  `pg-grammar-tables/tests/safety.rs`, which `driver.rs` cites.
 - **Done when:** each site that stays has a reason, and the lints are
   on.
 
@@ -469,6 +470,14 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Where:** `crates/pg-grammar-tables/tests/`.
 - **Done when:** the test runs in `cargo test` for both majors, and item
   10 cites it for the driver's sites.
+- **Done:** commit `9ce4bc5`, `crates/pg-grammar-tables/tests/safety.rs`,
+  which `pg-parser/src/driver.rs` cites for its table lookups (commit
+  `d1741ae`). Both majors pass, in under a second each in a debug
+  build, so the test stays in `cargo test`. In PostgreSQL 18, the walk
+  back from each of the 4,225 (state, rule) reductions ends in 525,732
+  states below them, each with the goto it needs; 207 of the 734
+  nonterminals derive the empty string, and the 702 gotos on them form
+  no cycle. In 19 the numbers are 4,279, 535,149, 212 of 744 and 716.
 
 ## How good the tests are
 

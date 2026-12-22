@@ -709,7 +709,10 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 - **The M1 driver is done** (`pg_parser::driver`, `Parser::recognize`).
   `tests/driver.rs` feeds it hand-tokenized SQL, and
   `tests/driver_vs_yacc.rs` checks it against Bison's own C parser on about
-  9,500 token streams. `pg-difftest recognizer-check` replays the oracle's
+  9,500 token streams. `pg-grammar-tables/tests/safety.rs` shows, for
+  each major's tables, that no input can make it read outside its
+  tables, pop more than it pushed or reduce forever without a shift
+  (TODO.md item 32). `pg-difftest recognizer-check` replays the oracle's
   tokens through it and finds no difference from PostgreSQL's recognizer
   on 52,397 inputs: the golden inputs, 263 chosen statements, the depth at
   which the stack is exhausted for eleven kinds of nesting, and the
@@ -855,11 +858,11 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 
 ### Tasks that can start now
 
-[TODO.md](TODO.md) lists the verification work that is still to build:
-34 numbered items, each with its size, where it goes and what shows that
-it is done. Items 23-34 come from a survey of how other parsers are
-tested, ranked by value for cost, highest first. Item 22 waits for a
-deparser; the others need nothing that is unbuilt.
+[TODO.md](TODO.md) lists verification work to build: 34 numbered items,
+each with its size, where it goes, what shows that it is done and its
+status. Items 23-34 come from a survey of how other parsers are tested,
+ranked by value for cost, highest first. Item 32 is done. Item 22 waits
+for a deparser; the others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
@@ -1021,6 +1024,8 @@ crates/
                             README.md describes them
     tests/tables.rs         the build's major's tables equal Bison's C output for its gram.y
                             (needs Bison 3.8.2)
+    tests/safety.rs         on every input, the driver's table lookups stay in bounds, and its
+                            reductions end (TODO.md item 32)
   pg-lexer/                 lexer.rs (core_yylex), filter.rs (base_yylex), one module per scan.l
                             rule family, keywords.rs, diag.rs (PgError, Notice, the SQLSTATEs),
                             site.rs (Site: where PostgreSQL raises each error; D65), dump.rs
