@@ -11,15 +11,72 @@
 //! literals or computes ([`Cx::const_str`], [`Cx::push_str`],
 //! [`Cx::push_fmt`]; decision D33), and the list functions that can fail
 //! ([`Cx::lappend`], [`Cx::lcons`], [`Cx::list_concat`],
-//! [`Cx::list_copy_tail`], [`Cx::copy_object`]; decision D79).
+//! [`Cx::list_copy_tail`], [`Cx::copy_object`]; decision D79). It also
+//! keeps the arena within its budget of nodes and list cells (decision
+//! D88).
 
-use pg_ast::{ArenaRoom, Ast, ListId, Loc, NodeId, StrId};
+use pg_ast::{ArenaRoom, Ast, ListId, ListPool, Loc, NodeId, StrId};
 use pg_lexer::{Notice, PgError, PgResult, Severity, Sink, Site, SqlState, Token};
 
 use crate::errors::{self, list_too_long, out_of_memory};
 use crate::runtime::gram_private::{
     GroupClause, ImportQual, KeyAction, KeyActions, PrivTarget, SelectLimit,
 };
+
+/// How large a parse's arena may grow: the most nodes, and the most list
+/// cells, it may hold once an action is done (decision D88).
+///
+/// Node ids and positions in the list pool are `u32`s ([`Ast::MAX_NODES`],
+/// [`ListPool::MAX_CELLS`]), and input within `pg_lexer::MAX_INPUT_LEN`
+/// can come near them: `RETURNS TABLE (c t(a+a+…))` makes four nodes per
+/// byte, because `TableFuncTypeName` copies the column's type (gram.y
+/// L19315). So the reducer fails the parse with 53200 "out of memory" once
+/// fewer than [`Budget::ROOM`] ids or cells are left after an action, and
+/// [`Cx::copy_object`] checks before it copies. Outside a copy, one action
+/// makes fewer than `ROOM`: a few nodes and lists, a list operation of at
+/// most 2^27 cells, or at most three nodes and five cells for each element
+/// of a list it walks (`makeRecursiveViewSelect`, gram.y L19673-L19719),
+/// where a list holds at most 2^26 elements (`pg_ast::MAX_LIST_LEN`,
+/// decision D79).
+///
+/// C has no such limit: it pallocs until memory runs out, so where it fails
+/// depends on the machine's memory, as for the string heap's bound
+/// (`pg_ast::StrHeapFull`, decision D33), and no oracle run reaches either
+/// (UNVERIFIED).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Budget {
+    /// The most nodes.
+    pub(crate) nodes: usize,
+    /// The most list cells, spare room and moved lists' cells included
+    /// ([`ListPool::cell_count`]).
+    pub(crate) cells: usize,
+}
+
+impl Budget {
+    /// Ids and cells left free after every action: more than one action
+    /// makes outside `copyObject`.
+    pub(crate) const ROOM: usize = 1 << 29;
+
+    /// Every parse's budget: all but [`Budget::ROOM`] of each.
+    pub(crate) const PARSE: Budget = Budget {
+        nodes: Ast::MAX_NODES - Budget::ROOM,
+        cells: ListPool::MAX_CELLS - Budget::ROOM,
+    };
+
+    /// Whether `nodes` nodes and `cells` cells are within the budget.
+    #[inline]
+    fn fits(self, nodes: usize, cells: usize) -> bool {
+        nodes <= self.nodes && cells <= self.cells
+    }
+}
+
+/// The error for an arena past its [`Budget`]: 53200 "out of memory", as
+/// for a full string heap ([`errors::out_of_memory`]).
+#[cold]
+#[inline(never)]
+fn over_budget() -> Box<PgError> {
+    Box::new(out_of_memory())
+}
 
 /// Action context for one parse.
 pub struct Cx {
@@ -55,6 +112,9 @@ pub struct Cx {
     /// the string heap; kept so that formatting does not allocate once
     /// warmed up.
     pub scratch: String,
+    /// How large the arena may grow ([`Budget::PARSE`]; tests make it
+    /// smaller).
+    pub(crate) budget: Budget,
 }
 
 impl Cx {
@@ -72,6 +132,7 @@ impl Cx {
             group_clauses: Vec::new(),
             key_action_pairs: Vec::new(),
             scratch: String::new(),
+            budget: Budget::PARSE,
         }
     }
 
@@ -290,9 +351,37 @@ impl Cx {
 
     /// `copyObject(node)`: [`pg_ast::Ast::copy_subtree`], with list.c's
     /// error where a list in it is too long to copy (`list_copy_deep`
-    /// stops at 2^26 - 3 cells).
+    /// stops at 2^26 - 3 cells). A copy can be as large as the tree so far,
+    /// more than the room the reducer keeps, so it fails with 53200 "out of
+    /// memory" if it would pass the parse's budget of nodes and list cells,
+    /// before anything is copied (decision D88).
     pub fn copy_object(&mut self, node: NodeId) -> PgResult<NodeId> {
+        let size = self.ast.copy_size(node);
+        let nodes = self.ast.len().saturating_add(size.nodes);
+        let cells = self
+            .ast
+            .lists()
+            .cell_count()
+            .saturating_add(size.list_items);
+        if !self.budget.fits(nodes, cells) {
+            return Err(over_budget());
+        }
         self.ast.copy_subtree(node).map_err(list_too_long)
+    }
+
+    /// The reducer's check after every action: 53200 "out of memory" when
+    /// the arena is past its [`Budget`], which leaves the next action
+    /// [`Budget::ROOM`] ids and cells (decision D88).
+    #[inline]
+    pub(crate) fn check_budget(&self) -> PgResult<()> {
+        if self
+            .budget
+            .fits(self.ast.len(), self.ast.lists().cell_count())
+        {
+            Ok(())
+        } else {
+            Err(over_budget())
+        }
     }
 
     /// [`Cx::push_str`] of text built in [`Cx::scratch`] by `build`, which
@@ -326,8 +415,52 @@ mod tests {
     use pg_lexer::TokenValue;
 
     use super::*;
-    use crate::errors::{ERRCODE_SYNTAX_ERROR, ERRCODE_WARNING};
+    use crate::errors::{ERRCODE_OUT_OF_MEMORY, ERRCODE_SYNTAX_ERROR, ERRCODE_WARNING};
+    use pg_ast::{ColumnRef, PgString};
     use pg_lexer::site::gram_y;
+
+    #[test]
+    fn copy_object_checks_the_budget_before_it_copies() {
+        let mut cx = Cx::new(Ast::new(""));
+        let a = cx.const_str("a");
+        let a = cx.ast.alloc(PgString { sval: a }).node();
+        let fields = cx.ast.lists_mut().list_make(&[Some(a), None]);
+        let col = cx
+            .ast
+            .alloc(ColumnRef {
+                fields,
+                location: Loc(0),
+            })
+            .node();
+        // The copy takes two nodes and two cells.
+        let before = (cx.ast.len(), cx.ast.lists().cell_count());
+        let (nodes, cells) = (before.0 + 2, before.1 + 2);
+        for budget in [
+            Budget {
+                nodes: nodes - 1,
+                cells,
+            },
+            Budget {
+                nodes,
+                cells: cells - 1,
+            },
+        ] {
+            cx.budget = budget;
+            let e = cx.copy_object(col).unwrap_err();
+            assert_eq!(e.sqlstate, ERRCODE_OUT_OF_MEMORY);
+            assert_eq!(e.message, "out of memory");
+            assert_eq!(e.position, None);
+            let now = (cx.ast.len(), cx.ast.lists().cell_count());
+            assert_eq!(now, before, "nothing is copied");
+        }
+        cx.budget = Budget { nodes, cells };
+        assert_ne!(cx.copy_object(col).unwrap(), col);
+        assert_eq!((cx.ast.len(), cx.ast.lists().cell_count()), (nodes, cells));
+        // A full budget is not a passed one.
+        assert!(cx.check_budget().is_ok());
+        cx.budget.cells -= 1;
+        assert!(cx.check_budget().is_err());
+    }
 
     #[test]
     fn errors_and_notices_use_the_arena_source() {

@@ -69,7 +69,7 @@
 //! | Runtime helpers ([`runtime`]: makefuncs, gram.y's epilogue, `exprLocation`, backend helpers) and the services of [`context::Cx`] | M3 | done; unit tests on hand-built trees, and `tests/runtime_oracle.rs` (feature `oracle`) checks every error reachable from SQL against PostgreSQL. `runtime::gram_private`'s slot packing is the actions' |
 //! | Actions ([`actions`]), [`Parser::parse`] and [`parse`] | M3 | done: `cargo xtask gen-actions` translates 2,273 of the 2,279 actions, and `actions/hand/` ports 6 (`tests/action_hashes.rs` ties each to its C). `tests/parse_oracle.rs` (feature `oracle`) finds no difference from PostgreSQL at L0-L3 or in the notices on 52,050 inputs: the golden inputs, the regression scripts and chosen statements. `pg-difftest check` finds none either, class by class, on the regression corpus and the statements derived from the automaton |
 //! | Coverage counters ([`coverage`]) | M3, M4 | done: reductions per rule, and each keyword reduced to its category with the rule that then uses the category ([`coverage::keyword_pairs`]); `pg-difftest coverage` fails when a rule, an error site or a keyword pair it covered before is not (the sites need no counter: each error and notice names its own) |
-//! | Allocation limits: the list functions fail past 2^26 cells ([`errors::list_too_long`]; actions call them through [`context::Cx`], `cx.lappend(..)?`), and a text of an action too long for elog.c to build gives elog.c's error ([`errors::action_error`]) (decisions D79 and D80) | M4 | done, unit-tested; `tests/limits.rs` holds each limit's statements on both sides with the oracle's outcomes, run by hand (134 MB to 1 GiB each) |
+//! | Allocation limits: the list functions fail past 2^26 cells ([`errors::list_too_long`]; actions call them through [`context::Cx`], `cx.lappend(..)?`), and a text of an action too long for elog.c to build gives elog.c's error ([`errors::action_error`]) (decisions D79 and D80); a parse stops with 53200 "out of memory" while 2^29 node ids and list cells are still free, after each action and before a copy, so that neither runs out (`Cx::check_budget`, `Cx::copy_object`; decision D88) | M4 | done, unit-tested; `tests/limits.rs` holds each limit's statements on both sides with the oracle's outcomes, run by hand (134 MB to 1 GiB each) |
 //! | [`ParseOutput::stmt_spans`], [`ParseOutput::max_depth`] | M3 | done, unit-tested on hand-built trees |
 //! | [`ParseOutput::statements`] ([`Statements`]) and each statement's text (`View<RawStmt>::text` in [`pg_ast::view`]): the statements as views, for turso | M6 | done; unit-tested, and `tests/turso_scan.rs` and `tests/turso_compat.rs` read turso's statement lists through it |
 //! | Speed against `raw_parser` | M5 | done: in one process, over the regression corpus, a reused [`Parser`] takes 0.85-0.93 of `raw_parser`'s time and [`parse`] (a new parser per statement) about 1.01-1.05 (`pg-difftest bench` on a shared machine; 1.07-1.21 before decision D85); a [`Parser`] keeps its stacks and its [`context::Cx`] from one statement to the next, and a new one starts with the first 64 entries of its stacks inside it and room for its text: about 7 allocations per statement, 3 fewer than before |
@@ -489,7 +489,43 @@ pub fn parse(sql: &str, opts: &ParseOptions) -> Result<ParseOutput, ParseFailure
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::context::Budget;
     use pg_ast::{AExpr, AExprKind, Integer, Loc, SelectStmt};
+
+    /// A parse that passes its budget of nodes or list cells fails with
+    /// 53200 "out of memory" (decision D88), and a reused parser keeps its
+    /// budget from one parse to the next.
+    #[test]
+    fn a_parse_past_its_budget_runs_out_of_memory() {
+        let opts = ParseOptions::default();
+        let sum = format!("SELECT {}", ["1"; 20].join("+"));
+        let mut parser = Parser::new();
+        let out = parser.parse(&sum, &opts).unwrap();
+        let (nodes, cells) = (out.ast.len(), out.ast.lists().cell_count());
+        assert!(cells > 0);
+        parser.recycle(out);
+        for budget in [
+            Budget {
+                nodes: nodes - 1,
+                cells,
+            },
+            Budget {
+                nodes,
+                cells: cells - 1,
+            },
+        ] {
+            parser.cx.budget = budget;
+            let Err(ParseFailure { error: e, .. }) = parser.parse(&sum, &opts) else {
+                panic!("{budget:?} holds the parse");
+            };
+            assert_eq!(e.sqlstate, errors::ERRCODE_OUT_OF_MEMORY);
+            assert_eq!(e.message, "out of memory");
+            assert_eq!(e.position, None);
+            assert!(parser.parse("SELECT 1", &opts).is_ok());
+        }
+        parser.cx.budget = Budget { nodes, cells };
+        assert!(parser.parse(&sum, &opts).is_ok());
+    }
 
     /// `SELECT 1; SELECT 1 + 1` as `raw_parser` returns it, by hand.
     fn two_statements() -> ParseOutput {
