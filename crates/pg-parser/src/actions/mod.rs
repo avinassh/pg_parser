@@ -156,7 +156,10 @@ impl Reducer for ActionReducer<'_> {
 
     fn reduce(&mut self, rule: u16, values: &[Slot], locs: &[i32], loc: i32) -> PgResult<Slot> {
         let _ = loc;
-        dispatch(rule, self.cx, Rhs { values, locs })
+        let slot = dispatch(rule, self.cx, Rhs { values, locs })?;
+        // Room for the next action's nodes and cells (decision D88).
+        self.cx.check_budget()?;
+        Ok(slot)
     }
 }
 
