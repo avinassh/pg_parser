@@ -58,7 +58,8 @@ impl Lexer<'_> {
             return Ok(self.simple(TokenCode::from(b'$'), start, 1));
         }
         let s = self.bytes();
-        let delimiter = &s[start..=tag_end];
+        // `s[tag_end]` is the closing `$` just read.
+        let delimiter = s.get(start..=tag_end).unwrap_or_default();
         let body_start = tag_end + 1;
         let mut pos = body_start;
         let body_end = loop {
@@ -77,7 +78,7 @@ impl Lexer<'_> {
                 ));
             };
             pos += found;
-            if s[pos..].starts_with(delimiter) {
+            if s.get(pos..).is_some_and(|rest| rest.starts_with(delimiter)) {
                 break pos;
             }
             pos += 1;

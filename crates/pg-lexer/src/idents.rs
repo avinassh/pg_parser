@@ -43,7 +43,7 @@ impl Lexer<'_> {
     /// `src[start..end]`, borrowing the source when that changes nothing.
     #[inline]
     fn identifier_value(&self, start: usize, end: usize, sink: &mut Sink<'_>) -> PgResult<StrSpan> {
-        let text = &self.bytes()[start..end];
+        let text = self.bytes().get(start..end).unwrap_or_default();
         if text.len() < NAMEDATALEN && !text.iter().any(u8::is_ascii_uppercase) {
             return Ok(StrSpan::Source {
                 start: start as u32,
@@ -198,7 +198,7 @@ pub(crate) fn truncate_identifier(
             message: format!(
                 "identifier \"{}\" will be truncated to \"{}\"",
                 String::from_utf8_lossy(text),
-                String::from_utf8_lossy(&text[..len])
+                String::from_utf8_lossy(text.get(..len).unwrap_or(text))
             ),
             detail: None,
             hint: None,

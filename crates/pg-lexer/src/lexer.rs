@@ -273,7 +273,11 @@ impl Literal {
             }
             self.spill(src, buf);
         }
-        buf.extend_from_slice(&src[from..to]);
+        debug_assert!(
+            from <= to && to <= src.len(),
+            "a literal's bytes lie in the source"
+        );
+        buf.extend_from_slice(src.get(from..to).unwrap_or_default());
         self.len += to - from;
         Ok(())
     }
@@ -321,7 +325,14 @@ impl Literal {
     fn spill(&mut self, src: &[u8], buf: &mut Vec<u8>) {
         if !self.in_buf {
             let at = buf.len();
-            buf.extend_from_slice(&src[self.start..self.start + self.len]);
+            debug_assert!(
+                self.start + self.len <= src.len(),
+                "a literal's bytes lie in the source"
+            );
+            buf.extend_from_slice(
+                src.get(self.start..self.start + self.len)
+                    .unwrap_or_default(),
+            );
             self.start = at;
             self.in_buf = true;
         }
@@ -340,7 +351,12 @@ impl Literal {
     /// The value's bytes.
     pub(crate) fn bytes<'a>(&self, src: &'a [u8], buf: &'a [u8]) -> &'a [u8] {
         let base = if self.in_buf { buf } else { src };
-        &base[self.start..self.start + self.len]
+        debug_assert!(
+            self.start + self.len <= base.len(),
+            "a literal's bytes lie in its buffer"
+        );
+        base.get(self.start..self.start + self.len)
+            .unwrap_or_default()
     }
 
     /// The value as a token value.
