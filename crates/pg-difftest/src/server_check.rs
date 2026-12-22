@@ -4,7 +4,7 @@
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- server-check
 //!     [--user NAME] [--golden] [--inputs] [--keywords] [--depth] [--multibyte]
-//!     [--corpus] [--corpus-file FILE]
+//!     [--corpus] [--corpus-file FILE] [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all]
 //!     [--count N] [--seed N] [--timeout SECONDS] [--jobs N] [SCRIPT...]
 //! ```
@@ -108,6 +108,9 @@
 //!   `--count N` sends every statement that the oracle rejects, reports
 //!   a notice for or cannot answer, and a sample of the others, `N` in
 //!   all, drawn with `--seed` (0);
+//! * `--collected DIR`: the inputs that PostgreSQL's own tests gave
+//!   `raw_parser`, which `crates/pg-oracle/scripts/collect-pg.sh` wrote
+//!   down (TODO.md item 2, decision D95);
 //! * `--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all`:
 //!   the automaton-derived statements, the corpus mutations and splices,
 //!   and the walks (decisions D41, D46, D87, D90, D92 and D93);
@@ -286,10 +289,11 @@ pub fn run(args: &[String]) -> super::CmdResult {
         inputs,
         sides,
         corpus,
+        collected,
     } = oracle_sides(&pool, &opts)?;
     let oracle_time = t.elapsed();
-    if let Some(corpus) = corpus {
-        println!("{corpus}");
+    for line in [corpus, collected].into_iter().flatten() {
+        println!("{line}");
     }
 
     let t = Instant::now();
@@ -401,12 +405,15 @@ struct Sample {
     sides: Vec<Side>,
     /// With `--count`, how the corpus was sampled.
     corpus: Option<String>,
+    /// With `--collected`, the collection's summary.
+    collected: Option<String>,
 }
 
 /// The sample (module docs, "The sample") and the oracle's side of each
 /// input.
 fn oracle_sides(pool: &Pool, opts: &Options) -> Result<Sample, String> {
     let read = inputs::read(&opts.selection, Some(&mut pool.oracle()))?;
+    let collected = read.collection.as_ref().map(|c| c.summary());
     let mut list: Vec<Input> = read
         .list
         .into_iter()
@@ -445,6 +452,7 @@ fn oracle_sides(pool: &Pool, opts: &Options) -> Result<Sample, String> {
         inputs: list,
         sides,
         corpus,
+        collected,
     })
 }
 
