@@ -322,7 +322,7 @@ fn read_private_structs(gram: &str) -> Result<BTreeMap<String, Vec<PrivField>>, 
 
 /// The runtime helpers: every `pub fn` in `crates/pg-parser/src/runtime/`
 /// whose doc comment starts by naming a C function in backticks
-/// (`` /// `makeColumnRef` (gram.y L18748-L18805). ``), as the build for
+/// (`` /// `makeColumnRef` (gram.y L18725-L18805). ``), as the build for
 /// `feature` has them: a helper or a parameter behind another major's
 /// `#[cfg]` is left out (decision D72).
 fn read_helpers(root: &Path, feature: &str) -> Result<BTreeMap<String, Helper>, String> {
@@ -575,7 +575,7 @@ mod tests {
 
     #[test]
     fn reads_helper_signatures() {
-        let text = "/// `makeColumnRef` (gram.y L18748-L18805).\n/// More.\npub fn make_column_ref(\n    cx: &mut Cx,\n    colname: StrId,\n    indirection: ListId,\n    location: Loc,\n) -> PgResult<NodeId> {\n    todo()\n}\n\n/// Not a helper.\npub fn other() {}\n";
+        let text = "/// `makeColumnRef` (gram.y L18725-L18805).\n/// More.\npub fn make_column_ref(\n    cx: &mut Cx,\n    colname: StrId,\n    indirection: ListId,\n    location: Loc,\n) -> PgResult<NodeId> {\n    todo()\n}\n\n/// Not a helper.\npub fn other() {}\n";
         let hs = helpers_in(text, "crate::runtime::epilogue", "pg18").unwrap();
         assert_eq!(hs.len(), 1);
         let h = &hs[0];
