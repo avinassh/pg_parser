@@ -180,7 +180,7 @@
 //! `mutations`, a table then shows how many mutants the oracle's automaton
 //! accepts for each pair of categories.
 
-mod automaton;
+pub(crate) mod automaton;
 mod derive;
 mod generate;
 mod mutate;
@@ -196,12 +196,14 @@ use pg_grammar_tables::Active;
 use pg_grammar_tables::Grammar;
 
 pub(crate) use derive::Context;
+pub(crate) use generate::Generator;
 pub use generate::{Sentence, Set, Target};
+pub(crate) use reach::{KINDS, kind};
 pub use render::Mode;
 
 use crate::pool::Pool;
 use automaton::Automaton;
-use generate::{Generator, Miss};
+use generate::Miss;
 
 /// How many entries of a list the summary shows.
 const LIST: usize = 40;

@@ -1,7 +1,8 @@
 //! The coverage gate: on its default inputs, `Parser::parse` reduces
 //! every rule of gram.y, hits every error site of the parser's C with
-//! PostgreSQL's message and site, and sees every keyword in every
-//! position of its category, that
+//! PostgreSQL's message and site, sees every keyword in every position
+//! of its category, and reaches every context of a rule that it can
+//! reach (decision D90), that
 //! `crates/pg-difftest/baselines/<major>-coverage.txt` does not list
 //! (`pg-difftest coverage`).
 //!
@@ -26,4 +27,14 @@ fn everything_covered_before_is_covered() {
     assert!(stdout.contains(": 0 rule(s) lost, "), "{stdout}");
     assert!(stdout.contains(": 0 site(s) lost, "), "{stdout}");
     assert!(stdout.contains(": 0 keyword pair(s) lost, "), "{stdout}");
+    for kind in ["item", "goto", "triple"] {
+        assert!(
+            stdout.contains(&format!(": 0 {kind}(s) lost, ")),
+            "{stdout}"
+        );
+    }
+    assert!(
+        stdout.contains("; 0 reached that the analysis calls unreachable;"),
+        "{stdout}"
+    );
 }

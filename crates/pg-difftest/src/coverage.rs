@@ -1,8 +1,8 @@
 //! `coverage`: which of gram.y's rules `Parser::parse` reduces, which
-//! error sites of the parser's C it hits with PostgreSQL's message, and
-//! which keywords it sees in each position of their category, against the
-//! checked-in record of those it did not before (decisions D50 and
-//! D65-D67).
+//! error sites of the parser's C it hits with PostgreSQL's message, which
+//! keywords it sees in each position of their category, and which
+//! contexts of rules it reaches, against the checked-in record of those
+//! it did not before (decisions D50, D65-D67 and D90).
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features coverage -- coverage \
@@ -34,8 +34,9 @@
 //! `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
 //! position of its category, the regression corpus and the statements
 //! derived from the automaton for every rule ([`DEFAULT_SETS`]), and
-//! compares the rules reduced, the sites hit and the keyword pairs seen
-//! with `baselines/<major>-coverage.txt` (`pg18-coverage.txt`,
+//! compares the rules reduced, the sites hit, the keyword pairs seen and
+//! the contexts reached with
+//! `baselines/<major>-coverage.txt` (`pg18-coverage.txt`,
 //! `pg19-coverage.txt`). That file lists the rules of gram.y that the
 //! default inputs do not reduce, one `not_reduced` line each, in gram.y's
 //! order, by signature (`Grammar::rule_signature`; rule numbers change
@@ -58,6 +59,20 @@
 //! lists the pairs not seen, one `pair_not_seen` line each, by the rule
 //! that uses the category, in gram.y's order, then by keyword, and the
 //! run fails when any other pair is not seen.
+//!
+//! The last three are the contexts of rules ([`contexts`], TODO.md item
+//! 29): the items of the states that each reduction pops, the goto edge
+//! it takes, and the rule that built each nonterminal of the right-hand
+//! side. An analysis of the tables says which of them some input can
+//! reach, and the run fails if an input reaches one that it calls
+//! unreachable: the analysis is wrong. The record gives each kind's
+//! count of targets, of those `Parser::parse` can reach and of those
+//! reached (`items`, `items_reachable`, `items_reached`, and the same for
+//! `gotos` and `triples`), then the targets that `Parser::parse` can
+//! reach and the inputs did not, one `item_not_reached`,
+//! `goto_not_reached` or `triple_not_reached` line each, by the kernel of
+//! the state and the signatures of the rules. The run fails when any
+//! other target is not reached, as for rules.
 
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
@@ -73,8 +88,9 @@ use crate::check::inputs::{self, Input, Selection};
 use crate::check::ours::catching;
 use crate::paths;
 use crate::pool::{Oracle, Pool};
-use crate::sentences::Set;
+use crate::sentences::{KINDS, Set};
 
+mod contexts;
 mod sites;
 
 /// The checked-in record of the build's major, relative to the workspace
@@ -88,8 +104,11 @@ const PATH: &str = "crates/pg-difftest/baselines/pg19-coverage.txt";
 pub const DEFAULT_SETS: &str = "golden, inputs, keywords, corpus, sentences-rules";
 
 /// How many panics, rules not reduced, sites not hit, keyword pairs not
-/// seen and differences the run prints.
+/// seen, contexts not reached and differences the run prints.
 const SHOWN: usize = 20;
+
+/// What follows a kind's name ([`KINDS`]) in the record's count lines.
+const COUNTS: [&str; 3] = ["", "_reachable", "_reached"];
 
 pub fn run(args: &[String]) -> crate::CmdResult {
     if !cfg!(feature = "coverage") {
@@ -239,6 +258,23 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     for line in wrong.iter().chain(&differs).take(SHOWN) {
         let _ = writeln!(out, "{line}");
     }
+    let analysis_started = Instant::now();
+    let contexts = contexts::report()?;
+    contexts::table(&mut out, &contexts);
+    let gaps = || contexts.gaps.iter().flatten();
+    for (_, describe) in gaps().take(SHOWN) {
+        let _ = writeln!(out, "NOT REACHED {describe}");
+    }
+    if gaps().count() > SHOWN {
+        let _ = writeln!(
+            out,
+            "... and {} more not reached ({PATH} lists them all)",
+            gaps().count() - SHOWN
+        );
+    }
+    for line in contexts.unsound.iter().take(SHOWN) {
+        let _ = writeln!(out, "UNSOUND {line}");
+    }
     print!("{out}");
     let sites_hit: Vec<bool> = Site::all().map(|site| hit.contains(&site)).collect();
     println!(
@@ -257,6 +293,20 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         differs.len(),
         panics.len()
     );
+    let [items, gotos, triples] = contexts.counts;
+    println!(
+        "coverage: of the contexts Parser::parse can reach, {} of {} items, {} of {} gotos and \
+         {} of {} triples reached; {} reached that the analysis calls unreachable; analysis \
+         in {:.1?}",
+        items[3],
+        items[2],
+        gotos[3],
+        gotos[2],
+        triples[3],
+        triples[2],
+        contexts.unsound.len(),
+        analysis_started.elapsed()
+    );
     let mut problems = Vec::new();
     if !panics.is_empty() {
         problems.push(format!("our parser panicked on {}", panics.len()));
@@ -267,6 +317,13 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             wrong.len()
         ));
     }
+    if !contexts.unsound.is_empty() {
+        problems.push(format!(
+            "the inputs reached {} context(s) that the analysis of the tables calls \
+             unreachable (decision D90): the analysis is wrong",
+            contexts.unsound.len()
+        ));
+    }
     let path = paths::workspace_root()?.join(PATH);
     if write {
         let (_, tag, commit) = paths::pin()?;
@@ -274,10 +331,13 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             &tag,
             &commit,
             &rules,
-            &reduced,
-            &sites_hit,
-            &pairs,
-            &pairs_seen,
+            &Covered {
+                reduced: &reduced,
+                hit: &sites_hit,
+                pairs: &pairs,
+                seen: &pairs_seen,
+                contexts: &contexts,
+            },
         );
         paths::write_file(&path, text.as_bytes())?;
         println!("wrote {PATH}");
@@ -311,6 +371,19 @@ pub fn run(args: &[String]) -> crate::CmdResult {
                  run `coverage --write` and say why in the commit",
                 change.lost
             ));
+        }
+        for (k, listed) in listed.not_reached.iter().enumerate() {
+            let change = compare_contexts(listed, &contexts, k);
+            print!("{}", change.text);
+            if change.lost > 0 {
+                problems.push(format!(
+                    "{} {}(s) not reached that {PATH} does not list; give an input that \
+                     reaches each or, if none can, the reason in decision D90, then run \
+                     `coverage --write`",
+                    change.lost,
+                    contexts::KINDS_ONE[k]
+                ));
+            }
         }
     } else {
         println!("coverage: some input sets only; not compared with {PATH}");
@@ -424,33 +497,49 @@ fn table(out: &mut String, sets: &[SetRules], reduced: &[bool]) {
     );
 }
 
-/// The text of [`PATH`]. `hit` is by site, in the order of
-/// [`pg_lexer::site::SITES`], and `seen` by pair, in the order of `pairs`.
-fn record(
-    tag: &str,
-    commit: &str,
-    rules: &Rules,
-    reduced: &[bool],
-    hit: &[bool],
-    pairs: &[(u16, u16)],
-    seen: &[bool],
-) -> String {
+/// What a run covered, as [`PATH`] records it.
+struct Covered<'a> {
+    /// By rule, as in [`Rules`].
+    reduced: &'a [bool],
+    /// By site, in the order of [`pg_lexer::site::SITES`].
+    hit: &'a [bool],
+    pairs: &'a [(u16, u16)],
+    /// By pair, in the order of `pairs`.
+    seen: &'a [bool],
+    contexts: &'a contexts::Report,
+}
+
+/// The text of [`PATH`].
+fn record(tag: &str, commit: &str, rules: &Rules, covered: &Covered<'_>) -> String {
+    let Covered {
+        reduced,
+        hit,
+        pairs,
+        seen,
+        contexts,
+    } = *covered;
     let mut out = String::new();
     let flags = paths::cargo_flags(&["coverage"]);
     let _ = write!(
         out,
         "# The rules of gram.y that Parser::parse does not reduce, the error\n\
          # sites of the parser's C (pg_lexer::site::SITES) that it does not hit\n\
-         # with PostgreSQL's message and site, and the keywords it does not see\n\
-         # in a position of their category, on the default inputs of\n\
+         # with PostgreSQL's message and site, the keywords it does not see\n\
+         # in a position of their category, and the contexts of rules it can\n\
+         # reach and does not (decision D90), on the default inputs of\n\
          # `pg-difftest coverage` ({DEFAULT_SETS}).\n\
          # Written by `cargo run --release -p pg-difftest {flags} --\n\
          # coverage --write`; do not edit. One line per rule, in gram.y's order,\n\
          # by signature; then one per site, in the table's order, by file and\n\
          # line, with its context and message; then one per keyword pair, by\n\
-         # the rule that uses the category, in gram.y's order, and the keyword.\n\
-         # `coverage` fails when any other rule is not reduced, site not hit or\n\
-         # pair not seen.\n"
+         # the rule that uses the category, in gram.y's order, and the keyword;\n\
+         # then, for items, gotos and triples, how many there are, how many\n\
+         # Parser::parse can reach and how many it reached, and one line per\n\
+         # context not reached: an item and the kernel of its state, a\n\
+         # nonterminal and the kernel of the state below it, or a rule, a\n\
+         # position in it and the rule there. Decision D90 says why each is\n\
+         # not. `coverage` fails when any other rule is not reduced, site not\n\
+         # hit, pair not seen or context not reached.\n"
     );
     let _ = writeln!(out, "pin\t{tag}\t{commit}");
     let _ = writeln!(out, "rules\t{}", reduced.len());
@@ -477,6 +566,15 @@ fn record(
     for (&pair, &seen) in pairs.iter().zip(seen) {
         if !seen {
             let _ = writeln!(out, "pair_not_seen\t{}", pair_key(pair));
+        }
+    }
+    for (k, kind) in KINDS.iter().enumerate() {
+        let [all, _, reachable, reached] = contexts.counts[k];
+        let _ = writeln!(out, "{kind}\t{all}");
+        let _ = writeln!(out, "{kind}_reachable\t{reachable}");
+        let _ = writeln!(out, "{kind}_reached\t{reached}");
+        for (key, _) in &contexts.gaps[k] {
+            let _ = writeln!(out, "{}\t{key}", contexts::GAP_LINES[k]);
         }
     }
     out
@@ -509,6 +607,8 @@ struct Listed<'a> {
     site_not_hit: Vec<&'a str>,
     /// Keyword pairs not seen, by key ([`pair_key`]).
     pair_not_seen: Vec<&'a str>,
+    /// Items, gotos and triples not reached, by key.
+    not_reached: [Vec<&'a str>; 3],
 }
 
 /// The rules, sites and keyword pairs [`PATH`] lists.
@@ -521,8 +621,17 @@ fn read_record(text: &str) -> Result<Listed<'_>, String> {
         let (key, value) = line
             .split_once('\t')
             .ok_or_else(|| format!("{}: no tab in {line:?}", n + 1))?;
+        if let Some(k) = contexts::GAP_LINES.iter().position(|&line| line == key) {
+            listed.not_reached[k].push(value);
+            continue;
+        }
+        let counts = KINDS.iter().any(|kind| {
+            key.strip_prefix(kind)
+                .is_some_and(|rest| COUNTS.contains(&rest))
+        });
         match key {
             "pin" | "rules" | "reduced" | "sites" | "hit" | "pairs" | "seen" => {}
+            _ if counts => {}
             "not_reduced" => listed.not_reduced.push(value),
             // The key, then the description, which is for the reader.
             "site_not_hit" => listed
@@ -605,6 +714,28 @@ fn compare_pairs(listed: &[&str], pairs: &[(u16, u16)], seen: &[bool]) -> Change
     )
 }
 
+/// [`compare`] for the contexts of kind `k` that `Parser::parse` can
+/// reach.
+fn compare_contexts(listed: &[&str], report: &contexts::Report, k: usize) -> Change {
+    let reached = report.reached[k]
+        .iter()
+        .map(|key| (key.clone(), key.replace('\t', " "), true));
+    let gaps = report.gaps[k]
+        .iter()
+        .map(|(key, describe)| (key.clone(), describe.clone(), false));
+    let one = contexts::KINDS_ONE[k];
+    let article = if one.starts_with('i') { "an" } else { "a" };
+    compare_keyed(
+        listed,
+        reached.chain(gaps),
+        [
+            one,
+            "REACHED NOW",
+            &format!("{article} {one} that Parser::parse can reach"),
+        ],
+    )
+}
+
 /// [`compare`] for a list keyed by text: `items` gives each key, what the
 /// output says of it, and whether the run covered it; `words` names the
 /// thing, what a covered listed one is, and what a listed key no longer
@@ -618,11 +749,11 @@ fn compare_keyed(
         text: String::new(),
         lost: 0,
     };
-    let listed: HashSet<&str> = listed.iter().copied().collect();
+    let set: HashSet<&str> = listed.iter().copied().collect();
     let mut dropped = 0;
     let mut known = HashSet::new();
     for (key, describe, covered) in items {
-        match (covered, listed.contains(key.as_str())) {
+        match (covered, set.contains(key.as_str())) {
             (false, false) => {
                 change.lost += 1;
                 let _ = writeln!(change.text, "LOST {describe}");
@@ -635,6 +766,7 @@ fn compare_keyed(
         }
         known.insert(key);
     }
+    // In the record's order, so that the output is the same in every run.
     for &key in listed.iter().filter(|k| !known.contains(**k)) {
         dropped += 1;
         let _ = writeln!(change.text, "GONE {key}: no longer {gone}");
@@ -697,21 +829,44 @@ mod tests {
             (abort, rule("ColId: unreserved_keyword")),
             (abort, rule("ColLabel: unreserved_keyword")),
         ];
+        // One triple not reached; every item and goto that Parser::parse
+        // can reach is reached.
+        let triple = "a: b\t0\tb: %empty";
+        let contexts = contexts::Report {
+            counts: [[5, 4, 3, 3], [2, 2, 2, 2], [4, 3, 2, 1]],
+            gaps: [
+                Vec::new(),
+                Vec::new(),
+                vec![(
+                    triple.to_string(),
+                    "triple a: b at 0: b: %empty".to_string(),
+                )],
+            ],
+            reached: Default::default(),
+            unsound: Vec::new(),
+        };
         let text = record(
             "REL_18_7",
             "f5c41f66",
             &rules(),
-            &[true, false, true],
-            &hit,
-            &pairs,
-            &[false, true],
+            &Covered {
+                reduced: &[true, false, true],
+                hit: &hit,
+                pairs: &pairs,
+                seen: &[false, true],
+                contexts: &contexts,
+            },
         );
         let first = Site::all().next().expect("a site");
         assert!(
             text.ends_with(&format!(
                 "\npin\tREL_18_7\tf5c41f66\nrules\t3\nreduced\t2\nnot_reduced\ta: %empty\n\
                  sites\t{}\nhit\t{}\nsite_not_hit\t{}\t{}\n\
-                 pairs\t2\nseen\t1\npair_not_seen\tColId: unreserved_keyword\tABORT_P\n",
+                 pairs\t2\nseen\t1\npair_not_seen\tColId: unreserved_keyword\tABORT_P\n\
+                 items\t5\nitems_reachable\t3\nitems_reached\t3\n\
+                 gotos\t2\ngotos_reachable\t2\ngotos_reached\t2\n\
+                 triples\t4\ntriples_reachable\t2\ntriples_reached\t1\n\
+                 triple_not_reached\t{triple}\n",
                 hit.len(),
                 hit.len() - 1,
                 sites::key(first),
@@ -726,10 +881,49 @@ mod tests {
                 not_reduced: vec!["a: %empty"],
                 site_not_hit: vec![key.as_str()],
                 pair_not_seen: vec!["ColId: unreserved_keyword\tABORT_P"],
+                not_reached: [Vec::new(), Vec::new(), vec![triple]],
             })
         );
         assert!(read_record("not_reduced a: b").is_err_and(|e| e.starts_with("1: no tab")));
         assert!(read_record("# x\nreduced_rules\t2").is_err_and(|e| e.starts_with("2: ")));
+        assert!(read_record("items_reachables\t2").is_err_and(|e| e.starts_with("1: ")));
+    }
+
+    #[test]
+    fn contexts_compare_by_key() {
+        let report = contexts::Report {
+            counts: [[0; 4]; 3],
+            gaps: [
+                vec![("lost\tone".to_string(), "item lost".to_string())],
+                vec![("listed\tone".to_string(), "goto listed".to_string())],
+                Vec::new(),
+            ],
+            reached: [vec!["now\tone".to_string()], Vec::new(), Vec::new()],
+            unsound: Vec::new(),
+        };
+        // An item reached now, an item lost, and two listed that are no
+        // longer items that Parser::parse can reach.
+        let change = compare_contexts(&["gone\ttwo", "now\tone", "gone\tone"], &report, 0);
+        assert_eq!(change.lost, 1, "{}", change.text);
+        assert_eq!(
+            change.text,
+            format!(
+                "REACHED NOW now one\n\
+                 LOST item lost\n\
+                 GONE gone\ttwo: no longer an item that Parser::parse can reach\n\
+                 GONE gone\tone: no longer an item that Parser::parse can reach\n\
+                 coverage: against {PATH}: 1 item(s) lost, 3 listed item(s) to drop \
+                 (`coverage --write` drops them)\n"
+            )
+        );
+        // A goto not reached that the record lists is neither lost nor to
+        // drop.
+        let change = compare_contexts(&["listed\tone"], &report, 1);
+        assert_eq!(change.lost, 0);
+        assert_eq!(
+            change.text,
+            format!("coverage: against {PATH}: 0 goto(s) lost, 0 listed goto(s) to drop\n")
+        );
     }
 
     #[test]
