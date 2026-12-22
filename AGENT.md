@@ -762,6 +762,42 @@ the next oldest major's lines, and rename the constants the code names
 vendored files (`c_header.rs`, `gen_ast.rs`, `gen_errors.rs`, `pin.rs`,
 `vendored.rs`) and move to the next oldest's.
 
+### Watching upstream
+
+`.github/workflows/upstream.yml` runs `scripts/upstream-check.sh` every day
+and on request (TODO.md item 21). It reads the GitHub API of
+`postgres/postgres` through `gh`, and opens an issue in this repository for
+each case that holds, or updates the open issue of that case, which is found
+by its title, so that there is one per case and branch. When a case stops
+holding, its open issue gets a comment and is closed. It needs `issues: write`
+and `contents: read`, and nothing else. A run prints the same report to the
+job's summary.
+
+The three cases, and what to do with each:
+
+1. **`PostgreSQL 18 (or 19) has a release tag past its pin`.** The issue
+   lists the tags. Do what "A new release of a major" says, starting with
+   `cargo xtask bump-pin --pg NN <tag>`.
+2. **`REL_18_STABLE (or REL_19_STABLE, or master) changed the port's files
+   since <base>`.** The issue lists each commit that touches a file the port
+   parses (section 6 of `docs/research/verification_and_project.md`, and
+   `vendor/postgres/FILES`). Read the commits before anything else. On a
+   stable branch, a minor release is the next step, once it is tagged (case 1).
+   Work out whether a change alters an action under a hand port (the
+   `sha256` lines of `actions/hand/`), a scanner rule, a site or a keyword:
+   those are the ones that need a port or a check. On `master`, the next
+   major is in development: start the new major with `add-major` against its
+   beta, as "A new major" says, once the beta is tagged.
+3. **`CI failed on main in its weekly run`.** Open the run that the issue
+   links. The failure is ours to fix, or a change upstream of ours (a runner
+   image, a pinned tool) to pin. The scheduled job runs the whole of `ci.yml`
+   weekly, so a failure there was not caused by a push.
+
+To test a change to the workflow from a branch, its push trigger runs the
+check as a dry run: it prints the issues and opens none (`DRY_RUN=1`). Run
+`DRY_RUN=1 scripts/upstream-check.sh` with a token that reads
+`postgres/postgres` to see the same report here.
+
 ## Picking a task
 
 ### Milestone dependencies
