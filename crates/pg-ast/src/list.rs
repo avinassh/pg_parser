@@ -183,8 +183,17 @@ pub struct ListPool {
     items: Vec<Option<NodeId>>,
 }
 
-/// Offsets into the pool are `u32`. An input would need billions of list
-/// elements to overflow them, far beyond the input size limit (decision D19).
+/// Offsets into the pool are `u32`s (decision D19), so it holds at most
+/// [`ListPool::MAX_CELLS`] cells, 16 GiB of them. Input can come near:
+/// `RETURNS TABLE (c t(a,a,…))` makes 2.8 cells per byte, spare room and
+/// moved lists included, so an input of `pg_lexer::MAX_INPUT_LEN` bytes
+/// (decision D25) would fill 70% of them, and nothing shows that no input
+/// makes more. pg-parser fails a parse with "out of memory" before the
+/// rest: it keeps 2^29 cells free after every reduction (decision D88).
+#[allow(
+    clippy::expect_used,
+    reason = "capacity: pg-parser keeps 2^29 cells free after each reduction (decision D88)"
+)]
 fn to_u32(n: usize) -> u32 {
     u32::try_from(n).expect("list pool exceeds u32 offsets")
 }
@@ -490,6 +499,17 @@ impl ListPool {
     /// Number of lists made since the last [`ListPool::clear`].
     pub fn list_count(&self) -> usize {
         self.headers.len()
+    }
+
+    /// The most cells a pool can use: positions in it are `u32`s, so
+    /// 2^32 - 1. A list made or moved past it panics, as a `Vec` does past
+    /// its capacity; pg-parser stops a parse long before (decision D88).
+    pub const MAX_CELLS: usize = u32::MAX as usize;
+
+    /// Number of cells the pool holds: every list's elements, its spare
+    /// room, and the cells that lists left behind when they moved to grow.
+    pub fn cell_count(&self) -> usize {
+        self.items.len()
     }
 }
 
