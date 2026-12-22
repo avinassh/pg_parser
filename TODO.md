@@ -74,7 +74,7 @@ part, to agent sessions, with a prompt for each session.
 | 31 | Fragments of statements spliced together | M | done |
 | 32 | A safety check of the tables | S/M | done |
 | 33 | A reducer for findings | S/M | open; the reducer is built (D91) and waits for a finding |
-| 34 | The automaton's changes at a pin bump | S/M | open |
+| 34 | The automaton's changes at a pin bump | S/M | done |
 
 ## More SQL to compare with PostgreSQL
 
@@ -930,6 +930,25 @@ The port is the branch `pg-parser-experiment` of
   items (`--report=itemset`) for both pins.
 - **Done when:** `add-major --pg 19 REL_19_0`, run in a clone as for
   decision D71, lists the changes from 18.7's automaton to 19.0's.
+- **Done:** decision D94. `cargo xtask automaton-diff` reads Bison's
+  report of each gram.y's states (`--report=state,solved`: the kernel
+  items, from which the rest of each state follows), matches the states
+  as Lrama's `diff` does, and compares each pair by what it does on
+  each lookahead, by the counterpart of the state that a shift goes to
+  and by the text of the rule that a reduction reduces. `bump-pin` and
+  `add-major` print its counts and new symbols, and write every changed
+  state to `target/xtask/<major>-automaton.txt` and the (state,
+  lookahead) actions that changed to `target/xtask/<major>-states.tsv`,
+  for `pg-difftest sentences --set actions --states` to make a
+  statement of each. In a clone, `add-major --pg 19 REL_19_0` rebuilt
+  the committed tree byte for byte, in 26 s, and listed from 18.7 to
+  19.0: 57 states changed, 103 new and 31 gone, 64 rules added and 22
+  removed, and five new keywords, each beside the old keyword whose
+  states are most like its own: `IGNORE` and `RESPECT` act where
+  `ABSOLUTE` does but after an expression, where a bare label can
+  follow, as kwlist.h's `AS_LABEL` says. For the 130 states whose
+  actions changed, `sentences` makes 6,559 statements, and the oracle
+  and our driver agree on every one.
 
 ## Ideas that rank lower
 
