@@ -135,7 +135,7 @@ fn root(name: &str) -> Option<Class> {
 }
 
 /// A function of one of the four crates, or a trait impl for their types.
-fn is_ours(name: &str) -> bool {
+pub(crate) fn is_ours(name: &str) -> bool {
     let name = name.strip_prefix('<').unwrap_or(name);
     CRATE_PATHS.iter().any(|p| name.starts_with(p))
 }
@@ -741,14 +741,15 @@ struct Frame {
     function: String,
 }
 
-/// `llvm-addr2line`: the program `LLVM_ADDR2LINE` names, or the first of
-/// `llvm-addr2line` and `llvm-addr2line-NN` (newest first) that runs.
-fn llvm_addr2line() -> Result<String, String> {
-    if let Ok(p) = std::env::var("LLVM_ADDR2LINE") {
+/// An LLVM tool, such as `llvm-addr2line`: the program that the
+/// environment variable `env` names, or the first of `tool` and
+/// `tool-NN` (newest first) that runs.
+pub(crate) fn llvm_tool(tool: &str, env: &str) -> Result<String, String> {
+    if let Ok(p) = std::env::var(env) {
         return Ok(p);
     }
-    let names = std::iter::once("llvm-addr2line".to_string())
-        .chain((14..=30).rev().map(|v| format!("llvm-addr2line-{v}")));
+    let names =
+        std::iter::once(tool.to_string()).chain((14..=30).rev().map(|v| format!("{tool}-{v}")));
     for name in names {
         let runs = Command::new(&name)
             .arg("--version")
@@ -760,11 +761,9 @@ fn llvm_addr2line() -> Result<String, String> {
             return Ok(name);
         }
     }
-    Err(
-        "no llvm-addr2line: install LLVM (`sudo apt-get install -y llvm` on Ubuntu), or set \
-         LLVM_ADDR2LINE"
-            .into(),
-    )
+    Err(format!(
+        "no {tool}: install LLVM (`sudo apt-get install -y llvm` on Ubuntu), or set {env}"
+    ))
 }
 
 /// Run `llvm-addr2line -i` on `addrs`: for each, its inlined frames in
@@ -773,7 +772,7 @@ fn locate(
     bin: &Path,
     addrs: impl Iterator<Item = u64>,
 ) -> Result<HashMap<u64, Vec<Frame>>, String> {
-    let program = llvm_addr2line()?;
+    let program = llvm_tool("llvm-addr2line", "LLVM_ADDR2LINE")?;
     let mut child = Command::new(&program)
         .args(["-i", "-a", "-f", "-C", "-e"])
         .arg(bin)
