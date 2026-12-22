@@ -329,6 +329,8 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
                         if action > 0 {
                             // Shift. `start` fits in an i32 (checked above).
                             values[depth] = reducer.shift(&last);
+                            #[cfg(feature = "coverage")]
+                            crate::coverage::shifted(depth);
                             locs[depth] = last.start as i32;
                             lookahead = None;
                             state = action as StateId;
@@ -350,6 +352,8 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
             // yyreduce: the right-hand side is the top `len` entries, and
             // the value and location of `$$` take the place of `$1`'s.
             let base = depth - usize::from(G::r2(rule));
+            #[cfg(feature = "coverage")]
+            crate::coverage::reduced(rule, base, &states[base - 1..depth]);
             let rhs_locs = &locs[base..depth];
             // YYLLOC_DEFAULT (gram.y L72-L83): the first right-hand-side
             // location that is not -1; -1 for an empty right-hand side.
