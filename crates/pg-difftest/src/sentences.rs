@@ -626,6 +626,7 @@ fn target_text(a: &Automaton, target: Target) -> String {
         Target::Action(state, None) => format!("state {state} default"),
         Target::Variant(v) => format!("variant {v:?}"),
         Target::Depth(state, n) => format!("depth {state} x{n}"),
+        Target::Error(state, t) => format!("error {state} {}", a.name(t)),
         Target::Mutation {
             statement,
             at,
