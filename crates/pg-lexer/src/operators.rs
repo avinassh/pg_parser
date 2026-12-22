@@ -59,20 +59,25 @@ impl Lexer<'_> {
             .position(|w| w == b"/*" || w == b"--")
             .unwrap_or(yyleng);
         // scan.l L911-L940
-        if nchars > 1
-            && matches!(text[nchars - 1], b'+' | b'-')
-            && !text[..nchars - 1].iter().any(|c| b"~!@#^&|`?%".contains(c))
+        // `nchars <= yyleng`, the length of `text`, throughout.
+        let ends_in_sign = |n: usize| n > 1 && matches!(text.get(n - 1), Some(b'+' | b'-'));
+        if ends_in_sign(nchars)
+            && !text
+                .get(..nchars - 1)
+                .unwrap_or_default()
+                .iter()
+                .any(|c| b"~!@#^&|`?%".contains(c))
         {
             loop {
                 nchars -= 1;
-                if !(nchars > 1 && matches!(text[nchars - 1], b'+' | b'-')) {
+                if !ends_in_sign(nchars) {
                     break;
                 }
             }
         }
         // scan.l L944-L975
         if nchars < yyleng {
-            match text[..nchars] {
+            match *text.get(..nchars).unwrap_or_default() {
                 [c] if is_self(c) => return Ok(self.simple(TokenCode::from(c), start, 1)),
                 [a, b] => {
                     if let Some(code) = fixed_operator(a, b) {

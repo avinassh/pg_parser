@@ -11,15 +11,16 @@
 //! | `sentences-rules`, `sentences-actions`, `sentences-depth` | `--sentences rules\|actions\|depth` | the statements derived from gram.y's automaton (decision D41), accepted and rejected, each in its parse mode |
 //! | `sentences-mutations` | `--sentences mutations` | statements of the regression corpus with one keyword swapped for another (`sentences --set mutations`, with its default seed and count), under the default settings |
 //! | `sentences-errors` | `--sentences errors` | statements that gram.y's automaton rejects: a path to each state, then a token it rejects after the reductions it causes (`sentences --set errors`, decision D87), each in its parse mode |
+//! | `sentences-contexts` | `--sentences contexts` | statements that reach each context of a rule that `Parser::parse` can reach: each item of a state's kernel, goto edge, and rule with the rule that built a nonterminal of it (`sentences --set contexts`, decision D90), each in its parse mode |
 //!
-//! `--sentences all` names the five sets of sentences. Every statement but
+//! `--sentences all` names the six sets of sentences. Every statement but
 //! the sentences and `inputs/modes.txt`'s is parsed in the default mode.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use pg_oracle::Gucs;
-use pg_parser::{ParseOptions, RawParseMode};
+use pg_parser::ParseOptions;
 
 use super::{Item, depth_items, golden_items, input_items, lex_config, path_arg, statement_items};
 use crate::corpus::{self, Corpus};
@@ -30,7 +31,7 @@ use crate::sentences::{self, Mode, Set};
 mod keywords;
 
 /// The sets, in the order they are read and reported.
-pub const SETS: [&str; 11] = [
+pub const SETS: [&str; 12] = [
     "golden",
     "inputs",
     "keywords",
@@ -42,15 +43,17 @@ pub const SETS: [&str; 11] = [
     "sentences-depth",
     "sentences-mutations",
     "sentences-errors",
+    "sentences-contexts",
 ];
 
 /// The sets of sentences, in [`SETS`] order: `--sentences all`.
-pub const SENTENCES: [Set; 5] = [
+pub const SENTENCES: [Set; 6] = [
     Set::Rules,
     Set::Actions,
     Set::Depth,
     Set::Mutations,
     Set::Errors,
+    Set::Contexts,
 ];
 
 /// One statement to parse.
@@ -69,20 +72,9 @@ impl Input {
     /// the scanner settings the oracle gets.
     pub fn parse_options(&self) -> ParseOptions {
         ParseOptions {
-            mode: parser_mode(self.mode),
+            mode: self.mode.parse_mode(),
             lex: lex_config(self.gucs),
         }
-    }
-}
-
-fn parser_mode(mode: Mode) -> RawParseMode {
-    match mode {
-        Mode::Default => RawParseMode::Default,
-        Mode::TypeName => RawParseMode::TypeName,
-        Mode::PlpgsqlExpr => RawParseMode::PlpgsqlExpr,
-        Mode::PlpgsqlAssign1 => RawParseMode::PlpgsqlAssign1,
-        Mode::PlpgsqlAssign2 => RawParseMode::PlpgsqlAssign2,
-        Mode::PlpgsqlAssign3 => RawParseMode::PlpgsqlAssign3,
     }
 }
 
@@ -133,12 +125,12 @@ impl Selection {
                     Some("depth") => &[Set::Depth],
                     Some("mutations") => &[Set::Mutations],
                     Some("errors") => &[Set::Errors],
+                    Some("contexts") => &[Set::Contexts],
                     Some("all") => &SENTENCES,
                     _ => {
-                        return Err(
-                            "--sentences needs rules, actions, depth, mutations, errors or all"
-                                .into(),
-                        );
+                        return Err("--sentences needs rules, actions, depth, mutations, \
+                                    errors, contexts or all"
+                            .into());
                     }
                 };
                 for &set in sets {
@@ -244,6 +236,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
             Set::Depth => "sentences-depth",
             Set::Mutations => "sentences-mutations",
             Set::Errors => "sentences-errors",
+            Set::Contexts => "sentences-contexts",
         };
         for (i, record) in sentences::corpus(set)?.into_iter().enumerate() {
             list.push(Input {
@@ -429,7 +422,7 @@ mod tests {
     #[test]
     fn every_mode_maps_to_the_parser_mode_of_the_same_name() {
         for mode in Mode::ALL {
-            let name = format!("{:?}", parser_mode(mode));
+            let name = format!("{:?}", mode.parse_mode());
             assert_eq!(name, format!("{mode:?}"));
             assert_eq!(format!("{:?}", mode.oracle()), name);
         }

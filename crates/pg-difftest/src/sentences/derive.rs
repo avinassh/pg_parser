@@ -5,7 +5,12 @@
 //! "Shortest" counts tokens, with a tie-breaker: each terminal has a cost
 //! (see [`Yields::compute`]), and the generator makes a keyword cost a
 //! little more than any other token, so that a name is `x` rather than
-//! `current_role` and an expression `x` rather than `default`.
+//! `current_role` and an expression `x` rather than `default`. A rule
+//! whose action always raises ([`Automaton::raises`]) costs [`RAISES`]
+//! more, so that a yield goes through one only where its nonterminal has
+//! no other way: `oper_argtypes` is `( x , x )`, not `( x )`, which
+//! raises "missing argument" and would end every statement that names an
+//! operator with its argument types.
 //!
 //! ```text
 //! yield(A)    min over rules A: X1..Xn of yield(X1) .. yield(Xn)
@@ -41,6 +46,10 @@ use pg_parser::driver::YYMAXDEPTH;
 
 use super::automaton::{Act, Automaton, Item};
 
+/// What a rule whose action always raises costs on top of its symbols:
+/// more than any yield of gram.y without one.
+pub const RAISES: u32 = 1 << 16;
+
 /// The cheapest terminal yield of each nonterminal.
 pub struct Yields {
     ntokens: u16,
@@ -55,7 +64,8 @@ pub struct Yields {
 
 impl Yields {
     /// Knuth's algorithm (module docs), where a yield costs the sum of
-    /// `costs[t]` over its terminals `t`; `$end` costs nothing whatever
+    /// `costs[t]` over its terminals `t`, and [`RAISES`] for each rule in
+    /// it whose action always raises; `$end` costs nothing whatever
     /// `costs` says. Ties go to the rule that became ready first, then to
     /// the lower rule number.
     pub fn compute(a: &Automaton, costs: &[u32]) -> Result<Yields, String> {
@@ -80,6 +90,9 @@ impl Yields {
                     pending[r] += 1;
                     occurs[usize::from(x - ntokens)].push(rule);
                 }
+            }
+            if a.raises(rule) {
+                partial[r] = partial[r].saturating_add(RAISES);
             }
             if pending[r] == 0 {
                 heap.push(Reverse((partial[r], rule)));
@@ -406,6 +419,12 @@ impl First {
         First { ntokens, sets }
     }
 
+    /// The terminals that `nt`'s yields can start with, as a set of
+    /// [`Lookaheads::words`] words.
+    pub fn set(&self, nt: SymbolKind) -> &[u64] {
+        &self.sets[usize::from(nt - self.ntokens)]
+    }
+
     /// Whether `t` can come first in what `symbols` derive, followed by
     /// something that `follow` says can start with `t`.
     pub fn starts(&self, y: &Yields, symbols: &[SymbolKind], t: SymbolKind, follow: bool) -> bool {
@@ -659,6 +678,10 @@ fn complete_from(
 /// `I_or_F_const`. So the state after `OFFSET select_fetch_first_value`
 /// is entered on nothing else, and shifts both. The states further down
 /// the stack are not kept apart, and could rule out more.
+///
+/// With `actions`, a reduction by a rule whose action always raises
+/// ([`Automaton::raises`]) enters nothing, as `Parser::parse` ends there:
+/// the state after `CreateAssertionStmt` decides on no lookahead.
 pub struct Lookaheads {
     words: usize,
     /// For each state, the union over the states below it.
@@ -668,11 +691,13 @@ pub struct Lookaheads {
 impl Lookaheads {
     /// `start`: the tokens an input can start with (mode tokens
     /// included); `follows(prev, next)`: whether `next` can come right
-    /// after `prev`.
+    /// after `prev`; `actions`: whether the parse ends at an action that
+    /// always raises (type docs).
     pub fn compute(
         a: &Automaton,
         start: &[SymbolKind],
         follows: impl Fn(SymbolKind, SymbolKind) -> bool,
+        actions: bool,
     ) -> Lookaheads {
         /// Below state 0, at the start.
         const NONE: StateId = StateId::MAX;
@@ -779,6 +804,9 @@ impl Lookaheads {
                 }
             }
             for (i, &rule) in rules.iter().enumerate() {
+                if actions && a.raises(rule) {
+                    continue;
+                }
                 let lhs = a.lhs(rule);
                 let below: &[StateId] = match a.rhs(rule).len() {
                     0 => std::slice::from_ref(&entries[e].0),
@@ -815,6 +843,18 @@ impl Lookaheads {
         Lookaheads { words, bits }
     }
 
+    /// How many words a set of terminals takes.
+    pub fn words(&self) -> usize {
+        self.words
+    }
+
+    /// The lookaheads `state` can decide on, as a set of [`Self::words`]
+    /// words.
+    pub fn set(&self, state: StateId) -> &[u64] {
+        let at = usize::from(state) * self.words;
+        &self.bits[at..at + self.words]
+    }
+
     /// Whether `state` can decide on `t`.
     pub fn contains(&self, state: StateId, t: SymbolKind) -> bool {
         let at = usize::from(state) * self.words;
@@ -831,7 +871,7 @@ impl Lookaheads {
 }
 
 /// Adds `t` to a set of terminals.
-fn insert(set: &mut [u64], t: SymbolKind) {
+pub(super) fn insert(set: &mut [u64], t: SymbolKind) {
     if let Some(word) = set.get_mut(usize::from(t) / 64) {
         *word |= 1 << (t % 64);
     }
@@ -877,9 +917,27 @@ pub enum Step {
     Rejected,
 }
 
+/// Where a reduction stood (decision D90), as `pg_parser::coverage`
+/// counts it from the driver: an item of a state, a goto edge, or a
+/// triple.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Context {
+    /// A state and one of its items, as `(state, rule, dot)`.
+    Item(StateId, RuleId, u16),
+    /// A state and the nonterminal reduced on top of it.
+    Goto(StateId, SymbolKind),
+    /// A rule, a position in its right-hand side, from 0, and the rule
+    /// that built the nonterminal there.
+    Triple(RuleId, u16, RuleId),
+}
+
 /// Where a [`Machine`] stood ([`Machine::mark`]).
 pub struct Mark {
     states: Vec<StateId>,
+    children: Vec<RuleId>,
+    contexts: usize,
+    ends: usize,
+    raised: bool,
     reductions: usize,
     decisions: usize,
     max_depth: usize,
@@ -896,6 +954,21 @@ pub struct Mark {
 pub struct Machine<'a> {
     a: &'a Automaton,
     states: Vec<StateId>,
+    /// When tracing ([`Machine::tracing`]): the rule that built each entry
+    /// of the stack, 0 for a token, beside `states`.
+    children: Vec<RuleId>,
+    /// When tracing: the [`Context`]s of every reduction, in order. A
+    /// reduction by `A: X1 .. Xn` from the states `s0 .. sn` gives the
+    /// items `(si, A, i)`, the goto edge `(s0, A)` and a triple for each
+    /// nonterminal `Xi`. As `Parser::parse` counts them: none after a
+    /// reduction by a rule whose action always raises
+    /// ([`Automaton::raises`]), where the parse would have ended; the
+    /// replay goes on as the tables do.
+    pub contexts: Option<Vec<Context>>,
+    /// When tracing: how many contexts there are after each reduction.
+    ends: Vec<usize>,
+    /// When tracing: a rule whose action always raises has been reduced.
+    raised: bool,
     /// Every rule reduced, in order.
     pub reductions: Vec<RuleId>,
     /// Every decision: the state and the lookahead it consulted, `None` if
@@ -912,11 +985,34 @@ impl<'a> Machine<'a> {
         Machine {
             a,
             states: vec![0],
+            children: Vec::new(),
+            contexts: None,
+            ends: Vec::new(),
+            raised: false,
             reductions: Vec::new(),
             decisions: Vec::new(),
             max_depth: 1,
             exhausted: false,
         }
+    }
+
+    /// A replay that records the [`Context`]s of its reductions.
+    pub fn tracing(a: &'a Automaton) -> Self {
+        Machine {
+            children: vec![0],
+            contexts: Some(Vec::new()),
+            ..Machine::new(a)
+        }
+    }
+
+    /// When tracing: the contexts of the first `n` reductions.
+    pub fn contexts_of(&self, n: usize) -> &[Context] {
+        let contexts = self.contexts.as_deref().unwrap_or_default();
+        let end = match n.checked_sub(1) {
+            None => 0,
+            Some(last) => self.ends.get(last).copied().unwrap_or(contexts.len()),
+        };
+        contexts.get(..end).unwrap_or_default()
     }
 
     /// The state stack, from state 0 up.
@@ -928,6 +1024,10 @@ impl<'a> Machine<'a> {
     pub fn mark(&self) -> Mark {
         Mark {
             states: self.states.clone(),
+            children: self.children.clone(),
+            contexts: self.contexts.as_ref().map_or(0, Vec::len),
+            ends: self.ends.len(),
+            raised: self.raised,
             reductions: self.reductions.len(),
             decisions: self.decisions.len(),
             max_depth: self.max_depth,
@@ -939,6 +1039,13 @@ impl<'a> Machine<'a> {
     pub fn rewind(&mut self, mark: &Mark) {
         self.states.clear();
         self.states.extend_from_slice(&mark.states);
+        self.children.clear();
+        self.children.extend_from_slice(&mark.children);
+        if let Some(contexts) = &mut self.contexts {
+            contexts.truncate(mark.contexts);
+        }
+        self.ends.truncate(mark.ends);
+        self.raised = mark.raised;
         self.reductions.truncate(mark.reductions);
         self.decisions.truncate(mark.decisions);
         self.max_depth = mark.max_depth;
@@ -963,7 +1070,7 @@ impl<'a> Machine<'a> {
                 self.decisions.push((state, Some(kind)));
                 match a.action_entry(state, kind) {
                     Some(Act::Shift(target)) => {
-                        if self.push(target) {
+                        if self.push(target, 0) {
                             return Step::Rejected;
                         }
                         return if target == a.final_state() {
@@ -984,20 +1091,43 @@ impl<'a> Machine<'a> {
             if len >= self.states.len() {
                 return Step::Rejected;
             }
-            self.states.truncate(self.states.len() - len);
+            let base = self.states.len() - len;
+            if let Some(contexts) = self.contexts.as_mut().filter(|_| !self.raised) {
+                let below = &self.states[base - 1..];
+                for (dot, &s) in (0u16..).zip(below) {
+                    contexts.push(Context::Item(s, rule, dot));
+                }
+                contexts.push(Context::Goto(below[0], a.lhs(rule)));
+                let children = self.children.get(base..).unwrap_or_default();
+                for (position, &child) in (0u16..).zip(children) {
+                    if child != 0 {
+                        contexts.push(Context::Triple(rule, position, child));
+                    }
+                }
+                self.raised = a.raises(rule);
+            }
+            if let Some(contexts) = &self.contexts {
+                self.ends.push(contexts.len());
+                self.children.truncate(base);
+            }
+            self.states.truncate(base);
             self.reductions.push(rule);
             let below = self.states[self.states.len() - 1];
             match a.goto(below, a.lhs(rule)) {
-                Some(target) if self.push(target) => return Step::Rejected,
+                Some(target) if self.push(target, rule) => return Step::Rejected,
                 Some(_) => {}
                 None => return Step::Rejected,
             }
         }
     }
 
-    /// Pushes a state; true if that exhausts the stack, which yacc.c
+    /// Pushes a state, entered on a token (`child` 0) or on the left-hand
+    /// side of rule `child`; true if that exhausts the stack, which yacc.c
     /// checks before it looks at the state (driver.rs docs).
-    fn push(&mut self, state: StateId) -> bool {
+    fn push(&mut self, state: StateId, child: RuleId) -> bool {
+        if self.contexts.is_some() {
+            self.children.push(child);
+        }
         self.states.push(state);
         self.max_depth = self.max_depth.max(self.states.len());
         self.exhausted = self.states.len() >= YYMAXDEPTH;
@@ -1016,7 +1146,7 @@ impl<'a> Machine<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeSet;
 
     use super::super::automaton::tests::{shared, toy};
@@ -1189,7 +1319,7 @@ mod tests {
     fn toy_lookaheads(a: &Automaton) -> Lookaheads {
         let real = |t: SymbolKind| t == 0 || t > 2;
         let start: Vec<SymbolKind> = (0..a.ntokens()).filter(|&t| real(t)).collect();
-        Lookaheads::compute(a, &start, |_, next| real(next))
+        Lookaheads::compute(a, &start, |_, next| real(next), false)
     }
 
     /// The states whose row rejects a token that `la` says they can
@@ -1263,6 +1393,63 @@ mod tests {
         // State 0 too: `S` is never empty.
         assert_eq!(can_reject(&a, &la), [0, 1, 2, 3, 5, 7, 8]);
         assert_eq!(rejecting(&a, &la, 4), [0, 1, 2, 3, 5, 7, 8]);
+    }
+
+    /// A tracing replay records the items, the goto edge and the triples
+    /// of each reduction, as `pg_parser::coverage` counts them from the
+    /// driver, and how many there are after each reduction. After a rule
+    /// whose action always raises it records nothing, since
+    /// `Parser::parse` stops there.
+    #[test]
+    fn toy_machine_traces_contexts() {
+        use Context::{Goto, Item, Triple};
+        let mut a = toy();
+        let (n, plus) = (3, 4);
+        let (s, e) = (7, 8);
+        let all = [
+            // E: 'n' from state 0, then from state 5 after `n +`.
+            Item(0, 6, 0),
+            Item(3, 6, 1),
+            Goto(0, e),
+            Item(5, 6, 0),
+            Item(3, 6, 1),
+            Goto(5, e),
+            // E: E '+' E, whose two E's E: 'n' built.
+            Item(0, 4, 0),
+            Item(2, 4, 1),
+            Item(5, 4, 2),
+            Item(7, 4, 3),
+            Goto(0, e),
+            Triple(4, 0, 6),
+            Triple(4, 2, 6),
+            // S: E.
+            Item(0, 3, 0),
+            Item(2, 3, 1),
+            Goto(0, s),
+            Triple(3, 0, 4),
+        ];
+        let mut m = Machine::tracing(&a);
+        assert!(m.run(&[n, plus, n]));
+        assert_eq!(m.reductions, [6, 6, 4, 3]);
+        assert_eq!(m.contexts.as_deref(), Some(&all[..]));
+        assert!(m.contexts_of(0).is_empty());
+        assert_eq!(m.contexts_of(1), &all[..3]);
+        assert_eq!(m.contexts_of(3), &all[..13]);
+        assert_eq!(m.contexts_of(4), &all[..]);
+        assert_eq!(m.contexts_of(9), &all[..]);
+        // Had E: E '+' E's action raised, the parse would have ended there;
+        // the replay goes on.
+        a.mark_raises(4);
+        let mut m = Machine::tracing(&a);
+        assert!(m.run(&[n, plus, n]));
+        assert_eq!(m.reductions, [6, 6, 4, 3]);
+        assert_eq!(m.contexts.as_deref(), Some(&all[..13]));
+        assert_eq!(m.contexts_of(4), &all[..13]);
+        // An untraced replay records none.
+        let mut m = Machine::new(&a);
+        assert!(m.run(&[n, plus, n]));
+        assert_eq!(m.contexts, None);
+        assert!(m.contexts_of(4).is_empty());
     }
 
     #[test]

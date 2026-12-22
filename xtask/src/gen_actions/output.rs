@@ -334,10 +334,12 @@ fn render_registry(
             Outcome::Hand(_) => "Hand",
             Outcome::Unported(_) => "Unported",
         };
+        // Only a translation knows that every path raises.
+        let raises = matches!(o, Outcome::Generated(code) if code.diverges);
         let _ = writeln!(
             t,
             "    ActionInfo {{ rule: {}, signature: {}, c_hash: \"{}\", gram_line: {}, source: \
-             ActionSource::{source} }},",
+             ActionSource::{source}, raises: {raises} }},",
             r.rule,
             emit::rust_str(r.signature.as_bytes())?,
             r.sha256,
@@ -486,7 +488,7 @@ fn render_slots(
         let _ = writeln!(
             t,
             "    /// `$k` as `{}`.\n    #[inline]\n    pub fn {a}(&self, k: usize) -> {} {{\n        \
-             self.values[k - 1].as_{a}()\n    }}\n",
+             self.slot(k).as_{a}()\n    }}\n",
             m.name, enc.rust
         );
     }

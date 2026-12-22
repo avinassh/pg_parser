@@ -20,7 +20,8 @@
 //!     [--level L0,L1,L2,L3,notices|all] [--class NAME] [--limit N]
 //!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--keywords]
 //!     [--depth] [--corpus] [--corpus-file FILE]
-//!     [--sentences rules|actions|depth|mutations|errors|all] [SCRIPT...]
+//!     [--sentences rules|actions|depth|mutations|errors|contexts|all]
+//!     [SCRIPT...]
 //! ```
 //!
 //! Milestones M3's and M4's gate. Each statement goes to the oracle's
@@ -743,7 +744,7 @@ fn pg_error(m: &Message, source: &str) -> PgError {
     }
 }
 
-fn lex_config(gucs: Gucs) -> LexConfig {
+pub(crate) fn lex_config(gucs: Gucs) -> LexConfig {
     LexConfig {
         standard_conforming_strings: gucs.standard_conforming_strings,
         backslash_quote: match gucs.backslash_quote {
@@ -942,13 +943,19 @@ fn require_oracle(command: &str) -> Result<(), String> {
     }
 }
 
-fn path_arg(args: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<PathBuf, String> {
+pub(crate) fn path_arg(
+    args: &mut std::slice::Iter<'_, String>,
+    flag: &str,
+) -> Result<PathBuf, String> {
     args.next()
         .map(PathBuf::from)
         .ok_or_else(|| format!("{flag} needs a file"))
 }
 
-fn number_arg(args: &mut std::slice::Iter<'_, String>, flag: &str) -> Result<usize, String> {
+pub(crate) fn number_arg(
+    args: &mut std::slice::Iter<'_, String>,
+    flag: &str,
+) -> Result<usize, String> {
     args.next()
         .and_then(|n| n.parse().ok())
         .ok_or_else(|| format!("{flag} needs a number"))

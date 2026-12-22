@@ -25,14 +25,16 @@
 //! The input is read as the `parse` target reads it, so that a corpus of
 //! one is a corpus of the other: the first byte picks the scanner settings
 //! (bits 0-3, as in the `lex` target) and the parse mode (bits 4-6, the
-//! default mode most often); the rest is the SQL, decoded with
-//! `String::from_utf8_lossy`. In a PostgreSQL 19 build, bits 0 and 3 change
-//! nothing: 19 has neither `standard_conforming_strings = off` nor
-//! `escape_string_warning`, so both stay at their defaults, which is also
-//! how the lexer of a pg19 build reads them (decision D70). Its oracle
-//! refuses the values 19 cannot have, so sending them would only make the
-//! input not comparable. To start from the `parse` target's corpus,
-//! name both directories (libFuzzer adds to the first, which must exist):
+//! default mode most often), in `pg_difftest::fuzz::settings`, which
+//! `pg-difftest reduce --artifact` reads it with too; the rest is the SQL,
+//! decoded with `String::from_utf8_lossy`. In a PostgreSQL 19 build, bits
+//! 0 and 3 change nothing: 19 has neither `standard_conforming_strings =
+//! off` nor `escape_string_warning`, so both stay at their defaults, which
+//! is also how the lexer of a pg19 build reads them (decision D70). Its
+//! oracle refuses the values 19 cannot have, so sending them would only
+//! make the input not comparable. To start from the `parse` target's
+//! corpus, name both directories (libFuzzer adds to the first, which must
+//! exist):
 //! `mkdir -p fuzz/corpus/diff`, then
 //! `cargo +nightly fuzz run diff fuzz/corpus/diff fuzz/corpus/parse -- ...`.
 //!
@@ -50,14 +52,25 @@
 //! with the difference as `check` prints it, the input as a golden `INPUT`
 //! line (with its settings) and its parse mode; so does a panic in our
 //! parser or in the comparison. libFuzzer saves the input in
-//! `fuzz/artifacts/diff/`. To minimise it and see the difference again:
+//! `fuzz/artifacts/diff/`. `pg-difftest reduce` makes it small along
+//! gram.y's derivation while the same differences stay (decision D91),
+//! and prints the smallest text it reaches as an `INPUT` line, with its
+//! parse mode:
+//!
+//! ```text
+//! cargo run --release -p pg-difftest --features oracle -- reduce --artifact fuzz/artifacts/diff/<file>
+//! ```
+//!
+//! For a panic in our parser that needs this target's debug assertions or
+//! overflow checks, leave out `--release`. A panic in the comparison
+//! itself is a bug of `pg-difftest`, which `reduce` would meet too;
+//! `cargo fuzz tmin` minimises bytes instead, and keeps any panic:
 //!
 //! ```text
 //! PG_DIFFTEST_WORKER=... cargo +nightly fuzz tmin diff fuzz/artifacts/diff/<file>
-//! PG_DIFFTEST_WORKER=... cargo +nightly fuzz run diff fuzz/artifacts/diff/minimized-from-<hash>
 //! ```
 //!
-//! A minimised difference becomes a test case, whose expected result comes
+//! A reduced difference becomes a test case, whose expected result comes
 //! from the oracle and is never written by hand (AGENT.md rule 2): put its
 //! `INPUT` line alone into a golden file and let the oracle write the
 //! expected line.
@@ -80,7 +93,6 @@ use std::sync::{Mutex, PoisonError};
 
 use libfuzzer_sys::{Corpus, fuzz_target};
 use pg_difftest::fuzz::{Comparison, Diff};
-use pg_parser::{BackslashQuote, LexConfig, RawParseMode};
 
 /// The environment variable that names the worker binary.
 const WORKER: &str = "PG_DIFFTEST_WORKER";
@@ -95,7 +107,7 @@ fuzz_target!(init: init(), |data: &[u8]| -> Corpus {
     let Some((&flags, sql)) = data.split_first() else {
         return Corpus::Reject;
     };
-    let (lex, mode) = settings(flags);
+    let (lex, mode) = pg_difftest::fuzz::settings(flags);
     let text = String::from_utf8_lossy(sql);
     let mut diff = DIFF.lock().unwrap_or_else(PoisonError::into_inner);
     let diff = diff.as_mut().expect("init starts the worker or exits");
@@ -144,28 +156,4 @@ fn init() {
             std::process::exit(2);
         }
     }
-}
-
-/// The first byte of an input, read as the `parse` target reads it. A
-/// PostgreSQL 19 build keeps the two settings 19 lacks at their defaults
-/// (decision D70).
-fn settings(flags: u8) -> (LexConfig, RawParseMode) {
-    let lex = LexConfig {
-        standard_conforming_strings: flags & 1 == 0 || cfg!(not(feature = "pg18")),
-        backslash_quote: match (flags >> 1) & 3 {
-            0 => BackslashQuote::SafeEncoding,
-            1 => BackslashQuote::Off,
-            _ => BackslashQuote::On,
-        },
-        escape_string_warning: flags & 8 == 0 || cfg!(not(feature = "pg18")),
-    };
-    let mode = match (flags >> 4) & 7 {
-        3 => RawParseMode::TypeName,
-        4 => RawParseMode::PlpgsqlExpr,
-        5 => RawParseMode::PlpgsqlAssign1,
-        6 => RawParseMode::PlpgsqlAssign2,
-        7 => RawParseMode::PlpgsqlAssign3,
-        _ => RawParseMode::Default,
-    };
-    (lex, mode)
 }

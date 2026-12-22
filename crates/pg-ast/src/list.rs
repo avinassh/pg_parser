@@ -131,12 +131,21 @@ impl fmt::Display for ListTooLong {
 
 impl std::error::Error for ListTooLong {}
 
-/// Where one list's elements are in [`ListPool::items`].
+/// Where one list's elements are in [`ListPool::items`]: `items[start..
+/// start + cap]`, of which the first `len` are the list's. Every header's
+/// block lies inside `items`.
 #[derive(Clone, Copy, Debug)]
 struct Header {
     start: u32,
     len: u32,
     cap: u32,
+}
+
+impl Header {
+    /// The list's elements' positions in `items`.
+    fn cells(self) -> Range<usize> {
+        self.start as usize..self.start as usize + self.len as usize
+    }
 }
 
 /// Storage for every list of one [`crate::Ast`].
@@ -174,8 +183,17 @@ pub struct ListPool {
     items: Vec<Option<NodeId>>,
 }
 
-/// Offsets into the pool are `u32`. An input would need billions of list
-/// elements to overflow them, far beyond the input size limit (decision D19).
+/// Offsets into the pool are `u32`s (decision D19), so it holds at most
+/// [`ListPool::MAX_CELLS`] cells, 16 GiB of them. Input can come near:
+/// `RETURNS TABLE (c t(a,a,…))` makes 2.8 cells per byte, spare room and
+/// moved lists included, so an input of `pg_lexer::MAX_INPUT_LEN` bytes
+/// (decision D25) would fill 70% of them, and nothing shows that no input
+/// makes more. pg-parser fails a parse with "out of memory" before the
+/// rest: it keeps 2^29 cells free after every reduction (decision D88).
+#[allow(
+    clippy::expect_used,
+    reason = "capacity: pg-parser keeps 2^29 cells free after each reduction (decision D88)"
+)]
 fn to_u32(n: usize) -> u32 {
     u32::try_from(n).expect("list pool exceeds u32 offsets")
 }
@@ -199,26 +217,35 @@ impl ListPool {
         crate::ast::reserve(&mut self.items, items);
     }
 
-    fn header_index(list: ListId) -> Option<usize> {
-        match list.to_raw() {
-            0 => None,
-            raw => Some(raw as usize - 1),
-        }
+    /// `list`'s header and its position, or `None` for `NIL`. Every
+    /// method reads an id that this pool did not make (another pool's, or
+    /// one from before a [`ListPool::clear`]) as `NIL`, so that no id makes
+    /// the pool panic.
+    fn header(&self, list: ListId) -> Option<(usize, Header)> {
+        let i = (list.to_raw() as usize).checked_sub(1)?;
+        self.headers.get(i).map(|&h| (i, h))
+    }
+
+    /// [`ListPool::header`], to change.
+    fn header_mut(&mut self, list: ListId) -> Option<&mut Header> {
+        let i = (list.to_raw() as usize).checked_sub(1)?;
+        self.headers.get_mut(i)
     }
 
     fn range(&self, list: ListId) -> Range<usize> {
-        match Self::header_index(list) {
-            None => 0..0,
-            Some(i) => {
-                let h = self.headers[i];
-                h.start as usize..(h.start + h.len) as usize
-            }
-        }
+        self.header(list).map_or(0..0, |(_, h)| h.cells())
     }
 
     /// `new_list` of `src.len()` cells holding `items[src]`, a range of the
     /// pool itself, with room for exactly that many.
     fn new_list_from_pool(&mut self, src: Range<usize>) -> Result<ListId, ListTooLong> {
+        // `src` is a header's cells, which lie in the pool; checking what
+        // `extend_from_within` checks lets the compiler drop its panic.
+        let in_pool = self.items.get(src.clone()).is_some();
+        debug_assert!(in_pool, "a list's cells lie in the pool");
+        if !in_pool {
+            return Ok(ListId::NIL);
+        }
         check_new_list(src.len())?;
         let start = self.items.len();
         let len = src.len();
@@ -235,15 +262,15 @@ impl ListPool {
         ListId::from_raw(to_u32(self.headers.len()))
     }
 
-    /// Make room for `extra` more elements in list `idx`, failing where
-    /// `enlarge_list` would ask for more than `MaxAllocSize`. Grows in
-    /// place when the list is the last block of the pool, otherwise moves
-    /// it to the end.
-    fn reserve(&mut self, idx: usize, extra: usize) -> Result<(), ListTooLong> {
-        let h = self.headers[idx];
+    /// Make room for `extra` more elements in list `idx`, whose header is
+    /// `h`, failing where `enlarge_list` would ask for more than
+    /// `MaxAllocSize`. Grows in place when the list is the last block of
+    /// the pool, otherwise moves it to the end. Returns the header as it
+    /// is now, with room for `extra` more.
+    fn reserve(&mut self, idx: usize, h: Header, extra: usize) -> Result<Header, ListTooLong> {
         let need = h.len as usize + extra;
         if need <= h.cap as usize {
-            return Ok(());
+            return Ok(h);
         }
         let request = enlarge_request(need);
         if request > MAX_ALLOC_SIZE {
@@ -252,17 +279,36 @@ impl ListPool {
         // Never more room than MAX_LIST_LEN: a list that reaches it is
         // full, so the element after it comes through the check above.
         let new_cap = to_u32(need.max(h.cap as usize * 2).clamp(4, MAX_LIST_LEN));
-        if (h.start + h.cap) as usize == self.items.len() {
+        let mut grown = Header { cap: new_cap, ..h };
+        if h.start as usize + h.cap as usize == self.items.len() {
             self.items.resize(h.start as usize + new_cap as usize, None);
         } else {
             let start = self.items.len();
-            self.items
-                .extend_from_within(h.start as usize..(h.start + h.len) as usize);
+            let cells = h.cells();
+            let in_pool = self.items.get(cells.clone()).is_some();
+            debug_assert!(in_pool, "a list's cells lie in the pool");
+            if in_pool {
+                self.items.extend_from_within(cells);
+            }
             self.items.resize(start + new_cap as usize, None);
-            self.headers[idx].start = to_u32(start);
+            grown.start = to_u32(start);
         }
-        self.headers[idx].cap = new_cap;
-        Ok(())
+        if let Some(slot) = self.headers.get_mut(idx) {
+            *slot = grown;
+        }
+        Ok(grown)
+    }
+
+    /// Store `h`, grown by `reserve` to hold `n` more elements, as list
+    /// `idx`'s header with `n` more elements, and return the positions of
+    /// those elements in `items`.
+    fn extend_header(&mut self, idx: usize, h: Header, n: usize) -> Range<usize> {
+        let start = h.start as usize + h.len as usize;
+        debug_assert!(h.len as usize + n <= h.cap as usize, "reserve made room");
+        if let Some(slot) = self.headers.get_mut(idx) {
+            slot.len = to_u32(h.len as usize + n);
+        }
+        start..start + n
     }
 
     /// `list_make1(x)` .. `list_make5(a, b, c, d, e)` (list.c L235-L292):
@@ -301,13 +347,14 @@ impl ListPool {
     /// (`None`). Fails, leaving the list as it was, when the list already
     /// has [`MAX_LIST_LEN`] elements.
     pub fn lappend(&mut self, list: ListId, item: Option<NodeId>) -> Result<ListId, ListTooLong> {
-        let Some(idx) = Self::header_index(list) else {
+        let Some((idx, h)) = self.header(list) else {
             return Ok(self.list_make(&[item]));
         };
-        self.reserve(idx, 1)?;
-        let h = &mut self.headers[idx];
-        self.items[(h.start + h.len) as usize] = item;
-        h.len += 1;
+        let h = self.reserve(idx, h, 1)?;
+        let new = self.extend_header(idx, h, 1);
+        if let Some(slot) = self.items.get_mut(new.start) {
+            *slot = item;
+        }
         Ok(list)
     }
 
@@ -316,16 +363,17 @@ impl ListPool {
     /// may be NULL (`None`). Fails, leaving the list as it was, when the
     /// list already has [`MAX_LIST_LEN`] elements.
     pub fn lcons(&mut self, item: Option<NodeId>, list: ListId) -> Result<ListId, ListTooLong> {
-        let Some(idx) = Self::header_index(list) else {
+        let Some((idx, h)) = self.header(list) else {
             return Ok(self.list_make(&[item]));
         };
-        self.reserve(idx, 1)?;
-        let h = &mut self.headers[idx];
-        let start = h.start as usize;
-        let end = start + h.len as usize;
-        self.items.copy_within(start..end, start + 1);
-        self.items[start] = item;
-        h.len += 1;
+        let h = self.reserve(idx, h, 1)?;
+        self.extend_header(idx, h, 1);
+        if let Some(cells) = self.items.get_mut(h.start as usize..=h.cells().end) {
+            cells.rotate_right(1);
+            if let Some(first) = cells.first_mut() {
+                *first = item;
+            }
+        }
         Ok(list)
     }
 
@@ -333,10 +381,11 @@ impl ListPool {
     /// elements; `NIL` for `NIL`. Fails from 2^26 - 2 elements
     /// ([`MAX_NEW_LIST_LEN`]).
     pub fn list_copy(&mut self, list: ListId) -> Result<ListId, ListTooLong> {
-        if list.is_nil() {
+        // Only NIL is empty: every list the pool makes has an element.
+        let src = self.range(list);
+        if src.is_empty() {
             return Ok(ListId::NIL);
         }
-        let src = self.range(list);
         self.new_list_from_pool(src)
     }
 
@@ -347,20 +396,29 @@ impl ListPool {
     /// doubles the list. Fails, changing nothing, where `list_copy` does
     /// or where `list1` would get more than [`MAX_LIST_LEN`] elements.
     pub fn list_concat(&mut self, list1: ListId, list2: ListId) -> Result<ListId, ListTooLong> {
-        let Some(idx1) = Self::header_index(list1) else {
+        let Some((idx1, h1)) = self.header(list1) else {
             return self.list_copy(list2);
         };
-        if list2.is_nil() {
-            return Ok(list1);
-        }
         // Read list2's range before `reserve`: moving list1 never touches the
         // slots list2 occupied, even when list2 is list1.
         let src = self.range(list2);
-        self.reserve(idx1, src.len())?;
-        let h = &mut self.headers[idx1];
-        let dst = (h.start + h.len) as usize;
-        h.len += to_u32(src.len());
-        self.items.copy_within(src, dst);
+        if src.is_empty() {
+            return Ok(list1);
+        }
+        let h1 = self.reserve(idx1, h1, src.len())?;
+        let dst = self.extend_header(idx1, h1, src.len());
+        // What `copy_within` checks, so that the compiler drops its panic:
+        // `src` lies in the pool, and `reserve` made room for it at `dst`.
+        let fits = src.start <= src.end
+            && src.end <= self.items.len()
+            && dst.start <= self.items.len() - (src.end - src.start);
+        debug_assert!(
+            fits,
+            "reserve made room, and a list's cells lie in the pool"
+        );
+        if fits {
+            self.items.copy_within(src, dst.start);
+        }
         Ok(list1)
     }
 
@@ -371,8 +429,7 @@ impl ListPool {
         if n <= 0 {
             return ListId::NIL;
         }
-        if let Some(idx) = Self::header_index(list) {
-            let h = &mut self.headers[idx];
+        if let Some(h) = self.header_mut(list) {
             h.len = h.len.min(n as u32);
         }
         list
@@ -398,52 +455,61 @@ impl ListPool {
 
     /// The elements, in order, `None` for a NULL element; empty for NIL.
     pub fn items(&self, list: ListId) -> &[Option<NodeId>] {
-        &self.items[self.range(list)]
+        self.items.get(self.range(list)).unwrap_or_default()
     }
 
     /// The elements, to change in place, as C assigns to a cell
     /// (`linitial(l) = x`); empty for NIL.
     pub fn items_mut(&mut self, list: ListId) -> &mut [Option<NodeId>] {
         let range = self.range(list);
-        &mut self.items[range]
+        self.items.get_mut(range).unwrap_or_default()
     }
 
     /// The elements of `list`, empty for NIL, or `None` if this pool has no
     /// list `list` (an id from another pool). The view reads lists through
-    /// this, so that it never panics.
+    /// this, so that it can tell such an id from NIL.
     pub(crate) fn try_items(&self, list: ListId) -> Option<&[Option<NodeId>]> {
-        match Self::header_index(list) {
-            None => Some(&[]),
-            Some(i) => {
-                let h = self.headers.get(i)?;
-                self.items
-                    .get(h.start as usize..h.start as usize + h.len as usize)
-            }
+        if list.is_nil() {
+            return Some(&[]);
         }
+        let (_, h) = self.header(list)?;
+        self.items.get(h.cells())
     }
 
     /// `list_nth(list, n)` (`linitial` is n = 0, `lsecond` n = 1): the
     /// element, `None` if it is NULL.
     ///
-    /// # Panics
-    /// If `n` is out of range, like C's assertion. gram.y only asks for
-    /// elements the grammar guarantees, so a panic here is an action bug,
-    /// never a property of the input.
+    /// gram.y only asks for elements the grammar guarantees. C asserts
+    /// that `n` is in range; here an `n` out of range, an action's bug,
+    /// fails a debug assertion and reads as NULL.
     pub fn nth(&self, list: ListId, n: usize) -> Option<NodeId> {
-        self.items(list)[n]
+        let item = self.items(list).get(n);
+        debug_assert!(item.is_some(), "list_nth({n}) past the end of the list");
+        item.copied().flatten()
     }
 
-    /// `llast(list)`: the last element, `None` if it is NULL.
-    ///
-    /// # Panics
-    /// On `NIL`, like C's assertion; see [`ListPool::nth`].
+    /// `llast(list)`: the last element, `None` if it is NULL. On `NIL`,
+    /// which C asserts against, as [`ListPool::nth`] out of range.
     pub fn last(&self, list: ListId) -> Option<NodeId> {
-        *self.items(list).last().expect("llast of NIL")
+        let item = self.items(list).last();
+        debug_assert!(item.is_some(), "llast of NIL");
+        item.copied().flatten()
     }
 
     /// Number of lists made since the last [`ListPool::clear`].
     pub fn list_count(&self) -> usize {
         self.headers.len()
+    }
+
+    /// The most cells a pool can use: positions in it are `u32`s, so
+    /// 2^32 - 1. A list made or moved past it panics, as a `Vec` does past
+    /// its capacity; pg-parser stops a parse long before (decision D88).
+    pub const MAX_CELLS: usize = u32::MAX as usize;
+
+    /// Number of cells the pool holds: every list's elements, its spare
+    /// room, and the cells that lists left behind when they moved to grow.
+    pub fn cell_count(&self) -> usize {
+        self.items.len()
     }
 }
 
@@ -549,6 +615,37 @@ mod tests {
         let copy = p.list_copy(b).unwrap();
         assert_ne!(copy, b);
         assert_eq!(ids(&p, copy), [1, 2, 3]);
+    }
+
+    #[test]
+    fn an_id_from_another_pool_reads_as_nil() {
+        // Ids are positions, so a foreign id names a list of this pool
+        // once the pool has made that many: keep it beyond them.
+        let mut other = ListPool::new();
+        for i in 0..9 {
+            let _ = other.list_make(&[n(i)]);
+        }
+        let foreign = other.list_make(&[n(2), n(3)]);
+        let mut p = ListPool::new();
+        let mine = p.list_make(&[n(4)]);
+        assert_eq!(p.len(foreign), 0);
+        assert!(p.items(foreign).is_empty());
+        assert!(p.items_mut(foreign).is_empty());
+        assert_eq!(p.try_items(foreign), None, "the view can tell it from NIL");
+        assert_eq!(p.list_truncate(foreign, 1), foreign);
+        // As onto NIL: a new list, and NIL ++ list2 is a copy of list2.
+        let made = p.lappend(foreign, n(5)).unwrap();
+        assert_ne!(made, foreign);
+        assert_eq!(ids(&p, made), [5]);
+        let consed = p.lcons(n(6), foreign).unwrap();
+        assert_eq!(ids(&p, consed), [6]);
+        assert_eq!(p.list_concat(mine, foreign), Ok(mine));
+        assert_eq!(ids(&p, mine), [4]);
+        assert_eq!(p.list_copy(foreign), Ok(ListId::NIL));
+        assert_eq!(p.list_copy_tail(foreign, 0), Ok(ListId::NIL));
+        // After `clear`, the pool's own ids are foreign too.
+        p.clear();
+        assert!(p.items(mine).is_empty());
     }
 
     #[test]

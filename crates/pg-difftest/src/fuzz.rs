@@ -14,8 +14,8 @@
 
 use std::path::Path;
 
-use pg_lexer::LexConfig;
 use pg_lexer::dump::write_input;
+use pg_lexer::{BackslashQuote, LexConfig};
 use pg_parser::RawParseMode;
 
 use crate::check::compare;
@@ -142,7 +142,35 @@ fn with_whole_input(mut text: String, sql: &str, config: LexConfig) -> String {
     text
 }
 
-fn mode_of(mode: RawParseMode) -> Mode {
+/// The scanner settings and the parse mode that the first byte of a fuzz
+/// input picks: bits 0-3 the settings, as in the `lex` target
+/// (`standard_conforming_strings` off, `backslash_quote` off or on,
+/// `escape_string_warning` off), and bits 4-6 the mode, the default one
+/// most often. A PostgreSQL 19 build keeps the two settings 19 lacks at
+/// their defaults (decision D70). The `diff` target reads its inputs so,
+/// and `reduce --artifact` reads theirs.
+pub fn settings(flags: u8) -> (LexConfig, RawParseMode) {
+    let lex = LexConfig {
+        standard_conforming_strings: flags & 1 == 0 || cfg!(not(feature = "pg18")),
+        backslash_quote: match (flags >> 1) & 3 {
+            0 => BackslashQuote::SafeEncoding,
+            1 => BackslashQuote::Off,
+            _ => BackslashQuote::On,
+        },
+        escape_string_warning: flags & 8 == 0 || cfg!(not(feature = "pg18")),
+    };
+    let mode = match (flags >> 4) & 7 {
+        3 => RawParseMode::TypeName,
+        4 => RawParseMode::PlpgsqlExpr,
+        5 => RawParseMode::PlpgsqlAssign1,
+        6 => RawParseMode::PlpgsqlAssign2,
+        7 => RawParseMode::PlpgsqlAssign3,
+        _ => RawParseMode::Default,
+    };
+    (lex, mode)
+}
+
+pub(crate) fn mode_of(mode: RawParseMode) -> Mode {
     match mode {
         RawParseMode::Default => Mode::Default,
         RawParseMode::TypeName => Mode::TypeName,
@@ -172,6 +200,19 @@ mod tests {
             assert_eq!(format!("{:?}", mode_of(mode)), format!("{mode:?}"));
         }
         assert_eq!(modes.len(), Mode::ALL.len());
+    }
+
+    #[test]
+    fn the_first_byte_picks_the_settings_and_the_mode() {
+        assert_eq!(settings(0), (LexConfig::default(), RawParseMode::Default));
+        let (lex, mode) = settings(0x7f);
+        assert_eq!(mode, RawParseMode::PlpgsqlAssign3);
+        assert_eq!(lex.backslash_quote, BackslashQuote::On);
+        // 19 has neither setting (decision D70).
+        assert_eq!(lex.standard_conforming_strings, !cfg!(feature = "pg18"));
+        assert_eq!(lex.escape_string_warning, !cfg!(feature = "pg18"));
+        assert_eq!(settings(0x12).0.backslash_quote, BackslashQuote::Off);
+        assert_eq!(settings(0x12).1, RawParseMode::Default);
     }
 
     #[test]

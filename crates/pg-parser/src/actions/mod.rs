@@ -60,10 +60,31 @@ pub struct Rhs<'a> {
 }
 
 impl Rhs<'_> {
-    /// `@k`.
+    /// `$k`, for the generated accessors. gen-actions writes `$k` only
+    /// within its rule's length, and the driver passes exactly the rule's
+    /// symbols, so `k` is in range; out of range, a generator's bug, it
+    /// fails a debug assertion and reads as unset.
+    #[inline]
+    pub fn slot(&self, k: usize) -> Slot {
+        let slot = self.values.get(k.wrapping_sub(1)).copied();
+        debug_assert!(
+            slot.is_some(),
+            "${k} of a rule of {} symbols",
+            self.values.len()
+        );
+        slot.unwrap_or(Slot::UNSET)
+    }
+
+    /// `@k`, in range as `$k` is for [`Rhs::slot`]; out of range, -1.
     #[inline]
     pub fn loc(&self, k: usize) -> Loc {
-        Loc(self.locs[k - 1])
+        let loc = self.locs.get(k.wrapping_sub(1)).copied();
+        debug_assert!(
+            loc.is_some(),
+            "@{k} of a rule of {} symbols",
+            self.locs.len()
+        );
+        Loc(loc.unwrap_or(-1))
     }
 
     /// Bison's value of `$$` before the action runs (yacc.c's
@@ -135,7 +156,10 @@ impl Reducer for ActionReducer<'_> {
 
     fn reduce(&mut self, rule: u16, values: &[Slot], locs: &[i32], loc: i32) -> PgResult<Slot> {
         let _ = loc;
-        dispatch(rule, self.cx, Rhs { values, locs })
+        let slot = dispatch(rule, self.cx, Rhs { values, locs })?;
+        // Room for the next action's nodes and cells (decision D88).
+        self.cx.check_budget()?;
+        Ok(slot)
     }
 }
 
@@ -169,6 +193,12 @@ pub mod registry {
         /// Line of the action in the pinned gram.y.
         pub gram_line: u32,
         pub source: ActionSource,
+        /// The action raises an error on every path: its C reaches
+        /// `ereport(ERROR)` or `parser_yyerror` whatever its input, as the
+        /// translator reads it, so no parse goes on after a reduction by
+        /// the rule (`CREATE ASSERTION`, `MATCH PARTIAL`). `false` for a
+        /// hand port and for a rule without an action.
+        pub raises: bool,
     }
 
     /// Every rule with an action, in rule order.
@@ -179,14 +209,19 @@ pub mod registry {
     /// The row of `rule`, with or without an action.
     pub fn info(rule: u16) -> ActionInfo {
         let actions = table();
-        match actions.binary_search_by_key(&rule, |a| a.rule) {
-            Ok(i) => actions[i],
-            Err(_) => ActionInfo {
+        match actions
+            .binary_search_by_key(&rule, |a| a.rule)
+            .ok()
+            .and_then(|i| actions.get(i))
+        {
+            Some(&a) => a,
+            None => ActionInfo {
                 rule,
                 signature: Active::rule_signature(rule),
                 c_hash: "",
                 gram_line: Active::rule_line(rule),
                 source: ActionSource::Default,
+                raises: false,
             },
         }
     }

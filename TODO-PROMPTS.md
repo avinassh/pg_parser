@@ -134,8 +134,10 @@ AGENT.md, which CLAUDE.md loads.
   - leave it for your report. If your item cannot be done until the
     finding is fixed, stop there.
 - Every new loop over a tree uses an explicit stack, never recursion
-  (rule 5). Library code returns errors and never panics (rule 6). No
-  `unsafe` (rule 7). Add no dependency unless your prompt names it, and
+  (rule 5). Library code returns errors and never panics (rule 6): in
+  the four parser crates, clippy refuses indexing, `unwrap` and the like
+  outside tests, and `cargo xtask panics` checks the compiled code
+  (decision D88). No `unsafe` (rule 7). Add no dependency unless your prompt names it, and
   then as rule 8 says.
 - If the network refuses a host that you need (a 403 from a proxy),
   stop and report it. Do not work around it.
@@ -144,7 +146,7 @@ AGENT.md, which CLAUDE.md loads.
     it reads and how long it takes;
   - a new input set in the default run of `check` or `server-check`
     changes the counts that AGENT.md and README.md give for them, such
-    as `check`'s 535,445 statements for PostgreSQL 18: update them;
+    as `check`'s 563,141 statements for PostgreSQL 18: update them;
   - a choice that later work must respect becomes a decision at the end
     of `docs/decisions.md`, with the next free number on main. If
     another branch takes that number first, renumber yours before it
@@ -600,7 +602,10 @@ Steps:
    before you commit them.
 3. Findings: a folder fuzz/findings/<target>/ for minimized inputs that
    once failed. It starts with only a README that says how an input
-   gets there (`cargo fuzz tmin`).
+   gets there: `pg-difftest reduce --artifact` for a difference that
+   `diff` finds (decision D91), its `INPUT` line written back in the
+   target's format, a first byte for the line's settings and mode and
+   then its text; `cargo fuzz tmin` for what `lex` and `parse` find.
 4. A test in pg-difftest that replays every input of fuzz/seeds and
    fuzz/findings through the functions of step 1, for both majors. It
    replays the diff target's inputs only with the oracle feature.

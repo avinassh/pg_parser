@@ -661,6 +661,8 @@ pub fn scan_keywords_hash_func(key: &[u8]) -> i32 {
         a = a.wrapping_mul(HASH_MULT1).wrapping_add(c);
         b = b.wrapping_mul(HASH_MULT2).wrapping_add(c);
     }
-    // `% 989` keeps both indexes in bounds.
-    i32::from(HASH_TABLE[(a % 989) as usize]) + i32::from(HASH_TABLE[(b % 989) as usize])
+    // `% 989` keeps both indexes inside the table, so the fallback is
+    // never taken and the compiler drops the checks.
+    let at = |h: u32| HASH_TABLE.get((h % 989) as usize).map_or(0, |&v| i32::from(v));
+    at(a) + at(b)
 }
