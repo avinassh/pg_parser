@@ -1,0 +1,28 @@
+# Watches PostgreSQL upstream for what this repository must re-port or re-pin,
+# and opens or updates an issue for each case (TODO.md item 21; the cases are
+# in scripts/upstream-check.sh, and AGENT.md says what to do with each).
+name: upstream
+
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+  # TEMPORARY, for testing this branch: a push runs the check as a dry run,
+  # which prints the issues instead of opening them. Removed before the merge.
+  push:
+    branches: [todo-21-upstream]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Report what is new since the pins, and open or update its issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'push' && '1' || '0' }}
+        run: scripts/upstream-check.sh
