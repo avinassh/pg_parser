@@ -499,6 +499,18 @@ impl Automaton {
         self.consistent[usize::from(state)]
     }
 
+    /// Whether `state` rejects the lookahead `terminal`: an error entry,
+    /// or no entry and no default reduction. A state that decides without
+    /// a lookahead rejects none.
+    pub fn rejects(&self, state: StateId, terminal: SymbolKind) -> bool {
+        !self.consistent(state)
+            && match self.action_entry(state, terminal) {
+                Some(Act::Error) => true,
+                Some(_) => false,
+                None => self.defact(state) == 0,
+            }
+    }
+
     /// `goto(state, nt)`, if the automaton has that transition.
     pub fn goto(&self, state: StateId, nt: SymbolKind) -> Option<StateId> {
         let gotos = &self.gotos[usize::from(state)];
@@ -666,6 +678,125 @@ pub(crate) mod tests {
         .expect("the toy automaton is consistent")
     }
 
+    /// A toy grammar with a state that two contexts share, as gram.y's
+    /// `select_fetch_first_value: '+' I_or_F_const .` is shared by `OFFSET`
+    /// and `FETCH FIRST`:
+    ///
+    /// ```text
+    /// S: 'a' Q 'u' | 'a' 'm' E | 'b' Q W ;
+    /// Q: 'm' K ;
+    /// E: 'k' ;
+    /// K: 'k' ;
+    /// W: 'u' | 'v' ;
+    /// ```
+    ///
+    /// Symbols: 0 `$end`, 1 `error`, 2 `$undefined`, 3 `'a'`, 4 `'b'`,
+    /// 5 `'m'`, 6 `'k'`, 7 `'u'`, 8 `'v'`, 9 `$accept`, 10 `S`, 11 `Q`,
+    /// 12 `E`, 13 `K`, 14 `W`. Rules: 1 `$accept: S $end`, 2 `S: 'a' Q
+    /// 'u'`, 3 `S: 'a' 'm' E`, 4 `S: 'b' Q W`, 5 `E: 'k'`, 6 `K: 'k'`,
+    /// 7 `Q: 'm' K`, 8 `W: 'u'`, 9 `W: 'v'`.
+    ///
+    /// ```text
+    /// state 0   $accept: . S $end             'a' shift 2, 'b' shift 3; S goto 1
+    /// state 1   $accept: S . $end             $end shift 4
+    /// state 2   S: 'a' . Q 'u' | 'a' . 'm' E  'm' shift 5; Q goto 6
+    /// state 3   S: 'b' . Q W                  'm' shift 7; Q goto 8
+    /// state 4   $accept: S $end .             accept
+    /// state 5   S: 'a' 'm' . E | Q: 'm' . K   'k' shift 9; E goto 10, K goto 11
+    /// state 6   S: 'a' Q . 'u'                'u' shift 12
+    /// state 7   Q: 'm' . K                    'k' shift 13; K goto 11
+    /// state 8   S: 'b' Q . W                  'u' shift 14, 'v' shift 15; W goto 16
+    /// state 9   E: 'k' . | K: 'k' .           'u' reduce 6; default reduce 5
+    /// state 10  S: 'a' 'm' E .                reduce 3 without a lookahead
+    /// state 11  Q: 'm' K .                    reduce 7 without a lookahead
+    /// state 12  S: 'a' Q 'u' .               reduce 2 without a lookahead
+    /// state 13  K: 'k' .                      reduce 6 without a lookahead
+    /// state 14  W: 'u' .                      reduce 8 without a lookahead
+    /// state 15  W: 'v' .                      reduce 9 without a lookahead
+    /// state 16  S: 'b' Q W .                  reduce 4 without a lookahead
+    /// ```
+    ///
+    /// After `a m k` the tables reduce `K` only on `'u'`, so state 11,
+    /// which both contexts reach, leads to state 6 only on `'u'`, which
+    /// state 6 shifts; after `b m k` they reduce it on any token.
+    pub(crate) fn shared() -> Automaton {
+        let names = [
+            "$end",
+            "error",
+            "$undefined",
+            "'a'",
+            "'b'",
+            "'m'",
+            "'k'",
+            "'u'",
+            "'v'",
+            "$accept",
+            "S",
+            "Q",
+            "E",
+            "K",
+            "W",
+        ];
+        let goto = |state: StateId, nt: SymbolKind| match (state, nt) {
+            (2, 11) => 6,
+            (3, 11) => 8,
+            (5, 12) => 10,
+            (5 | 7, 13) => 11,
+            (8, 14) => 16,
+            _ => 1,
+        };
+        use Act::*;
+        Automaton::build(Spec {
+            names: names.iter().map(|s| s.to_string()).collect(),
+            ntokens: 9,
+            code_of: [0, 0, 0, b'a', b'b', b'm', b'k', b'u', b'v']
+                .iter()
+                .enumerate()
+                .map(|(i, &c)| match i {
+                    0 => Some(0),
+                    1 | 2 => None,
+                    _ => Some(u16::from(c)),
+                })
+                .collect(),
+            rules: vec![
+                (0, vec![]),
+                (9, vec![10, 0]),
+                (10, vec![3, 11, 7]),
+                (10, vec![3, 5, 12]),
+                (10, vec![4, 11, 14]),
+                (12, vec![6]),
+                (13, vec![6]),
+                (11, vec![5, 13]),
+                (14, vec![7]),
+                (14, vec![8]),
+            ],
+            rows: vec![
+                vec![(3, Shift(2)), (4, Shift(3))],
+                vec![(0, Shift(4))],
+                vec![(5, Shift(5))],
+                vec![(5, Shift(7))],
+                vec![],
+                vec![(6, Shift(9))],
+                vec![(7, Shift(12))],
+                vec![(6, Shift(13))],
+                vec![(7, Shift(14)), (8, Shift(15))],
+                vec![(7, Reduce(6))],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            ],
+            defact: vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 3, 7, 2, 6, 8, 9, 4],
+            consistent: (0..17).map(|s| s == 4 || s >= 10).collect(),
+            final_state: 4,
+            goto: &goto,
+        })
+        .expect("the shared toy automaton is consistent")
+    }
+
     #[test]
     fn toy_items() {
         let a = toy();
@@ -688,6 +819,35 @@ pub(crate) mod tests {
         assert_eq!(a.signature(4), "E: E '+' E");
         assert_eq!(a.signature(2), "S: %empty");
         assert_eq!(a.signature(1), "$accept: S $end");
+    }
+
+    #[test]
+    fn shared_items() {
+        let a = shared();
+        let item = |rule, dot| Item { rule, dot };
+        assert_eq!(a.kernel(5), [item(3, 2), item(7, 1)]);
+        assert_eq!(a.kernel(7), [item(7, 1)]);
+        assert_eq!(a.kernel(9), [item(5, 1), item(6, 1)]);
+        assert_eq!(a.kernel(11), [item(7, 2)]);
+        assert_eq!(a.gotos(5), [(12, 10), (13, 11)]);
+        assert_eq!(a.gotos(7), [(13, 11)]);
+        assert!((0..a.nstates()).all(|s| a.reached(s)));
+    }
+
+    /// The tokens a state's row rejects: none in a state that decides
+    /// without a lookahead, and in a state with a default reduction only
+    /// those of its error entries.
+    #[test]
+    fn toy_rejects() {
+        let a = toy();
+        let rejected = |s| -> Vec<SymbolKind> { (0..6).filter(|&t| a.rejects(s, t)).collect() };
+        assert!(rejected(0).is_empty() && rejected(2).is_empty());
+        assert!(rejected(3).is_empty() && rejected(7).is_empty());
+        assert_eq!(rejected(1), [1, 2, 3, 4, 5]);
+        assert_eq!(rejected(5), [0, 1, 2, 4, 5]);
+        // `%nonassoc '<'`: an explicit error entry beside a default
+        // reduction.
+        assert_eq!(rejected(8), [5]);
     }
 
     #[test]
