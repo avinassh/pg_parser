@@ -405,7 +405,7 @@ pub(super) fn core_tokens(sql: &str) -> Option<Vec<Token>> {
 
 /// The grammar's tokens for `sql`, as `pg_lexer::Filter` gives them;
 /// `None` on an error or for a character the grammar has no token for.
-pub(super) fn filtered_kinds(sql: &str) -> Option<Vec<SymbolKind>> {
+pub(crate) fn filtered_kinds(sql: &str) -> Option<Vec<SymbolKind>> {
     let tokens = lex_all(&mut Filter::new(Lexer::new(sql, LexConfig::default())))?;
     tokens
         .iter()

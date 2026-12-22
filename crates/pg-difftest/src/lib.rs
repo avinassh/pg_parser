@@ -66,6 +66,7 @@ mod sentences;
 mod server_check;
 pub mod splice;
 mod stack;
+pub mod walk;
 
 use std::process::ExitCode;
 
