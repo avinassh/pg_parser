@@ -15,13 +15,25 @@ impl NodeId {
     /// The id of the node at `index` in the arena's node vector.
     ///
     /// # Panics
-    /// If `index >= u32::MAX`.
+    /// If `index >= u32::MAX`: an arena holds at most
+    /// [`crate::Ast::MAX_NODES`] nodes, a table of 144 GiB (36 bytes a
+    /// node). Input can come near. `RETURNS TABLE (c t(a+a+…))` makes four
+    /// nodes per byte, because gram.y copies the column's type
+    /// (`TableFuncTypeName`, L19315): an input of `pg_lexer::MAX_INPUT_LEN`
+    /// bytes (decision D25) would come within 200 ids of the limit, and
+    /// nothing shows that no input makes more. pg-parser fails a parse with
+    /// "out of memory" long before: it keeps 2^29 ids free after every
+    /// reduction (decision D88).
+    #[allow(
+        clippy::expect_used,
+        reason = "capacity: pg-parser keeps 2^29 ids free after each reduction (decision D88)"
+    )]
     pub fn from_index(index: usize) -> Self {
-        let raw = u32::try_from(index)
+        u32::try_from(index)
             .ok()
-            .and_then(|i| i.checked_add(1))
-            .expect("too many nodes");
-        NodeId(NonZeroU32::new(raw).expect("index + 1 is never zero"))
+            .and_then(|i| NonZeroU32::MIN.checked_add(i))
+            .map(NodeId)
+            .expect("too many nodes")
     }
 
     /// Position in the arena's node vector.
@@ -134,12 +146,22 @@ impl ListId {
 pub struct StrId(NonZeroU32);
 
 impl StrId {
+    /// The id of the string at `index` in the heap's list of strings.
+    ///
+    /// # Panics
+    /// If `index >= u32::MAX`, which the heap's bound rules out (`strs.rs`,
+    /// "Bound"): [`crate::StrHeap::push`] refuses a string past it, and
+    /// the shares of the lexer and the constants are kept free.
+    #[allow(
+        clippy::expect_used,
+        reason = "capacity: the string heap's bound keeps its count below 2^32 - 1 (decision D88)"
+    )]
     pub(crate) fn from_index(index: usize) -> Self {
-        let raw = u32::try_from(index)
+        u32::try_from(index)
             .ok()
-            .and_then(|i| i.checked_add(1))
-            .expect("too many strings");
-        StrId(NonZeroU32::new(raw).expect("index + 1 is never zero"))
+            .and_then(|i| NonZeroU32::MIN.checked_add(i))
+            .map(StrId)
+            .expect("too many strings")
     }
 
     pub(crate) fn index(self) -> usize {

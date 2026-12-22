@@ -53,9 +53,10 @@ pub struct Ast {
     strs: StrHeap,
 }
 
-/// Room to make in an [`Ast`] before a parse ([`Ast::reserve`]), so that a
-/// new arena does not grow each vector from a few entries, one doubling
-/// (and one reallocation) at a time.
+/// Room in an [`Ast`]: what to make before a parse ([`Ast::reserve`]), so
+/// that a new arena does not grow each vector from a few entries, one
+/// doubling (and one reallocation) at a time, or what a copy takes
+/// ([`Ast::copy_size`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ArenaRoom {
     /// Nodes.
@@ -272,6 +273,13 @@ impl Ast {
         crate::walk::copy(self, id)
     }
 
+    /// What [`Ast::copy_subtree`] of `id` would add to this arena: its
+    /// nodes, and its lists with their elements (no strings, which a copy
+    /// shares). pg-parser checks it before it copies (decision D88).
+    pub fn copy_size(&self, id: NodeId) -> ArenaRoom {
+        crate::walk::copy_size(self, id)
+    }
+
     /// `(Node *) list`: a `List *` stored where C has a `Node *`, such as
     /// `DefElem.arg`, an `IN` list in `A_Expr.rexpr`, or a list element.
     /// In C, NIL is NULL, so `NIL` gives `None`: gram.y's `list_make1(NIL)`
@@ -292,6 +300,11 @@ impl Ast {
             Some(id) => self.try_get::<List>(id).map(|l| l.items),
         }
     }
+
+    /// The most nodes an arena holds: their ids are non-zero `u32`s, so
+    /// 2^32 - 1. [`Ast::alloc`] panics past it, as a `Vec` does past its
+    /// capacity; pg-parser stops a parse long before (decision D88).
+    pub const MAX_NODES: usize = u32::MAX as usize;
 
     /// Number of nodes allocated (including ones no longer reachable).
     pub fn len(&self) -> usize {
