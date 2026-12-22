@@ -491,22 +491,32 @@ mod tests {
     /// state below a right-hand side, so that a parse on another thread,
     /// in a build with the `coverage` feature, sets none of these items
     /// and gotos.
+    /// Runs `body` with this thread's stack shadow empty, as on a thread of
+    /// its own: a thread of its own where there are threads, and this thread,
+    /// with the shadow cleared, where there are none (wasm32-wasip1).
+    fn with_empty_shadow(body: impl FnOnce() + Send + 'static) {
+        #[cfg(not(target_family = "wasm"))]
+        std::thread::spawn(body).join().unwrap();
+        #[cfg(target_family = "wasm")]
+        {
+            SHADOW.with(|shadow| shadow.borrow_mut().clear());
+            body();
+        }
+    }
+
     #[test]
     fn contexts_come_from_the_stacks() {
         let _counters = exclusive();
         let abort = rule("unreserved_keyword: ABORT_P");
         let col_id = rule("ColId: unreserved_keyword");
         let (s0, s1) = (Active::YYFINAL, 0);
-        // On a thread of its own, whose stack shadow starts empty.
-        std::thread::spawn(move || {
+        with_empty_shadow(move || {
             // Depth 0 holds the start state; `ABORT` is shifted into depth
             // 1, reduced to its category there, and the category to ColId.
             shifted(1);
             reduced(abort, 1, &[s0, s1]);
             reduced(col_id, 1, &[s0, s1]);
-        })
-        .join()
-        .unwrap();
+        });
         let ours = [
             (s0, abort, 0),
             (s1, abort, 1),
