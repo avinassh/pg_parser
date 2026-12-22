@@ -50,7 +50,7 @@ part, to agent sessions, with a prompt for each session.
 | 7 | A reused parser after a different statement | S | open |
 | 8 | Every tree read through the view | S | open |
 | 9 | A limit on native stack use | M | open |
-| 10 | Panic paths | M/L | open |
+| 10 | Panic paths | M/L | done |
 | 11 | Citation check | S | open |
 | 12 | Code coverage of both parsers | M | open |
 | 13 | Mutation testing | M | open |
@@ -452,6 +452,18 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   `pg-grammar-tables/tests/safety.rs`, which `driver.rs` cites.
 - **Done when:** each site that stays has a reason, and the lints are
   on.
+- **Done:** decision D88. The four crates deny the lints outside tests.
+  `cargo xtask panics` (`xtask/src/panics.rs`) reads a release build of
+  `crates/pg-parser/examples/panic_probe.rs`, which calls what turso
+  calls, and finds 5,229 calls that can panic in 164 places for
+  PostgreSQL 18, and 5,357 in 163 for 19. Each place matches a reason in
+  `xtask/panics.tsv`, which has 13 lines: one for allocation and one for
+  formatting, in every crate, and one for each of the 11 places that can
+  panic otherwise. CI runs the scan for both majors. Checking the reason
+  for two of those 11, the `u32` ids of nodes and list cells, showed
+  that input can come near them: a `RETURNS TABLE` column's type, which
+  gram.y copies, makes four nodes per byte. So the parser now fails a
+  parse with "out of memory" while 2^29 of each are still free.
 
 ### 11. Citation check (S)
 

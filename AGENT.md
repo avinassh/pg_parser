@@ -82,7 +82,13 @@ working around it.
    values, and the fuzz targets check this. The `unimplemented!` stubs are the
    only exception, and only until their milestone. Code that runs per token or
    per reduction returns `PgResult<T>`, which boxes the error so that the
-   `Ok` path stays small (decision D26).
+   `Ok` path stays small (decision D26). Outside tests, the four parser
+   crates deny clippy's lints for panics (`indexing_slicing`, `unwrap_used`
+   and the others), and `cargo xtask panics` checks the compiled code: each
+   call that can panic must match a line of `xtask/panics.tsv` that says
+   why no input reaches it (decision D88). Make a new one total (`get`,
+   checked arithmetic), or give it a line and an `#[allow]` with the same
+   reason.
 7. **No `unsafe`.** The workspace sets `unsafe_code = "forbid"`. There are
    two exceptions, neither in the parser's crates: the C FFI in
    `crates/pg-oracle/src/ffi.rs`, and the counting allocator in
@@ -163,6 +169,24 @@ changing a generator, its inputs or `xtask/skeleton/rust.m4`:
 
 ```bash
 cargo xtask check-fresh
+```
+
+CI also scans the compiled parser for calls that can panic (the `panics`
+job, decision D88): it builds pg-parser's `panic_probe` example in
+release with line tables, in `target/panics/`, finds each call that can
+reach a panic of the standard library, an allocation failure or
+formatting, and places it in our source. It fails on a place that
+`xtask/panics.tsv` does not explain, and on a line of that file that
+explains nothing. It needs x86-64 Linux, binutils' `objdump` and
+`readelf`, and `llvm-addr2line` ([Environment](#environment)); `--list`
+prints every place, with its lines and calls:
+
+```bash
+cargo xtask panics
+```
+
+```bash
+cargo xtask panics --pg 19
 ```
 
 CI also fuzzes the lexer, the parser and the comparison with PostgreSQL for
@@ -578,8 +602,8 @@ collecting only inside each pass and writing a file after each, in about
 two minutes. File `k` holds the round's `k`th pass: the ten engines in
 the report's order, then each group's `raw_parser`, reused and new
 passes; divide by the statements. They are not the gate's measure: a
-reused `Parser` runs about 1.07 times `raw_parser`'s instructions in 0.9
-of its time:
+reused `Parser` runs about 1.11 times `raw_parser`'s instructions in 0.95
+of its time (1.07 in 0.9 before decision D88's checks):
 
 ```bash
 valgrind --tool=callgrind --collect-atstart=no --toggle-collect='<pg_difftest::bench::Engine>::run' --dump-after='<pg_difftest::bench::Engine>::run' --callgrind-out-file=target/bench.cg target/release/pg-difftest bench --rounds 1 --warmup 0
@@ -811,7 +835,9 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 - **M5 is done** (`pg-difftest bench`, decisions D57-D59, D82-D85). In
   one process, over the regression corpus, with PostgreSQL's side timed
   inside C, a reused `Parser` takes 0.85-0.93 of `raw_parser`'s time,
-  and `pg_parser::parse`, a new parser per statement, 1.01-1.05. A
+  and `pg_parser::parse`, a new parser per statement, 1.01-1.05. The
+  checks that decision D88 added later, so that no input makes the
+  parser panic, add about 3% to the first and 2% to the second. A
   `Parser` keeps one `Cx` and its stacks from one statement to the
   next, the driver keeps the stack depth in a local as yacc.c does, and
   the filter's fast path is inlined; a new parser starts with the first
@@ -875,8 +901,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 [TODO.md](TODO.md) lists verification work to build: 34 numbered items,
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
-ranked by value for cost, highest first. Item 32 is done, and so is the
-first half of item 23. Item 22 waits for a deparser; the others need
+ranked by value for cost, highest first. Items 10 and 32 are done, and
+so is the first half of item 23. Item 22 waits for a deparser; the others need
 nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
@@ -1085,6 +1111,7 @@ crates/
                             each scan against core_yylex (D61)
     tests/limits.rs         PostgreSQL's allocation limits from SQL, both sides of each: 2^26
                             cells per list and texts too long for elog.c (by hand; D79-D81)
+    examples/panic_probe.rs calls what turso calls, for `cargo xtask panics` to read (D88)
   pg-node-text/             nodeToStringWithLocations writer (write.rs, special.rs, token.rs),
                             strict reader (read.rs), first_difference (diff.rs) (done, D35)
     generated/pg18/, pg19/  fields.rs (field access by position) from gen-node-text; README.md
@@ -1123,7 +1150,9 @@ xtask/                      generators (gen_*.rs, all done; gen_actions/ holds t
                             (check-fresh, every generator),
                             bison.rs, vendored.rs, sha256.rs, tmp.rs, pin.rs, bump.rs (bump-pin
                             and add-major; D71), cfg.rs (the version gates the generators read
-                            in hand-written code; D72)
+                            in hand-written code; D72), panics.rs (the scan of the compiled
+                            parser for calls that can panic; D88)
+  panics.tsv                the places that can panic and stay, each with its reason (D88)
 fuzz/                       cargo-fuzz targets: lex, parse and diff, for either major (done; D75);
                             dict/sql.dict
 spike/                      frozen prototype; README.md maps each file to where it goes
@@ -1213,6 +1242,11 @@ sources were copied to `spike/bisonrust2/`.
   ([Commands](#commands)).
 - **Instruction counts** (by hand, [Commands](#commands)) need valgrind
   (`sudo apt-get install -y valgrind` on Ubuntu). Nothing else does.
+- **The scan for panics** (`cargo xtask panics`) needs x86-64 Linux,
+  binutils' `objdump` and `readelf`, and LLVM's `llvm-addr2line`
+  (`sudo apt-get install -y llvm` on Ubuntu; a versioned
+  `llvm-addr2line-NN` also works, or set `LLVM_ADDR2LINE`). GNU
+  addr2line 2.42 gives no line for some of rustc's code.
 - **Generated files:** to see whether they are stale, run
   `cargo xtask check-fresh`. It regenerates into a temporary directory and
   compares byte for byte, so it needs Bison but no git history.
