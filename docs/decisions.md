@@ -3764,3 +3764,139 @@ parser's remaining allocations come from, per text:
   `licenses/postgres-license.md` that turso already ships. turso's port
   at `21d3006` predates this decision. It gets those lines when it moves
   to a later commit.
+
+## D87. The errors set: each state's path, then each token the tables reject after it, one per reductions and rejecting state
+
+**Decision.**
+
+- `sentences --set errors` (TODO.md item 23, first bullet) makes
+  statements that the tables reject. For each state but the final one,
+  it writes out the cheapest path to the state (D41's paths, each
+  nonterminal by its cheapest yield) and replays it. Then it feeds, in
+  turn, each token that has a text, and the end of the input. A token is
+  kept if:
+  - the tables reject it, perhaps after reductions, and not because
+    the stack is exhausted;
+  - the lookahead filter gives the text back as the same tokens.
+
+  An `_LA` token is followed by the first token that the filter needs
+  after it to return it (`not` then `between`). The token is rejected
+  before that one is read.
+
+  The token decides which reductions run first, so the state that
+  rejects it need not be the one that the path leads to. `select x` is
+  the path to `c_expr: columnref .`; after it, `)` is rejected once
+  the statement is complete, in `$accept: parse_toplevel . $end`, and
+  `:=` after `x` is reduced to a function name.
+- Two kept candidates are the same test when the input reduces the same
+  rules, in the same order from the start, and fails in the same state.
+  For each such class, the set keeps one statement. Its last token is
+  the class's token that the statements kept so far end with least
+  often, the lowest kind among equals. The token is not part of the
+  key: two such inputs run the same actions and fail in the same
+  state. Their errors differ only in the token's text and position,
+  "syntax error at or near X".
+- `derive::Lookaheads` works out, for each transition into a state,
+  the tokens on which the tables can take it. Reductions do not change
+  the lookahead, so, for a transition into `s` from the state `q` below
+  it:
+
+  ```text
+  L(0, -)            the tokens an input can start with, mode tokens included
+  L(s, q), a shift   the tokens that can follow s's token (Renderer::can_follow)
+  L(goto(q, A), q) ⊇ {t in L(p, r) : p reduces A: w on t}, for each q
+                     that reaches r by |w| - 1 transitions (q = p if w is empty)
+  ```
+
+  It is a worklist fixpoint over sets of tokens. A state can reject if
+  its row rejects one of the tokens it is entered on: an error entry
+  (`%nonassoc`), or no entry and no default reduction.
+- The command fails, with or without `--check`, if:
+  - the replay rejects a token that the analysis says the state cannot
+    be entered on (the analysis is wrong);
+  - a state that can reject is the rejecting state of no statement.
+
+  A state that no cheapest path makes reject gets a second pass. One
+  node of its path is written another way, with D41's rewrites,
+  cheapest first, up to 400. The pass keeps the classes that fail in
+  that state.
+- The set is a set of `check`, `sentences-errors`, in `--sentences all`.
+  So `check` runs it by default, and so does `server-check`, in the
+  default parse mode. CI runs `sentences --set errors --check` for both
+  majors, all of it. `cargo xtask bump-pin` lists that command among
+  its steps.
+
+**Why.**
+
+- The set is small, so no sample is needed:
+
+  | | PostgreSQL 18 | PostgreSQL 19 |
+  |---|---|---|
+  | (state, token) pairs | 3,458,532 | 3,529,701 |
+  | rejected by the tables | 2,651,246 | 2,706,068 |
+  | of those, read as other tokens by the filter | 4,973 | 5,221 |
+  | statements | 5,682 | 5,739 |
+  | states that reject the last token of one | 2,386 | 2,406 |
+  | of those, by a path written another way | 7 | 7 |
+  | states whose row rejects, but no input brings a token it rejects | 15 | 15 |
+
+  Every state but the final one is reached, and the replay follows
+  every path to its end. Generation takes 0.8 s in a release build
+  (7 s in a debug one), the oracle's check under a second, and `check
+  --sentences errors` 2.2 s. The oracle's automaton and `raw_parser`
+  reject every statement; our driver gives the recognizer's error for
+  every one in the default mode, and agrees with the oracle on
+  `pg_lexer`'s tokens for all of them.
+- The key leaves the token out, so the set is small. Keyed by token as
+  well, it would keep up to one statement for each of the 2.65 million
+  rejected pairs, most of them the same test but for the token. The
+  least used token, rather than the first, varies the token that fails:
+  every token that has a text, 531 in PostgreSQL 18 and 536 in 19, and
+  the end of the input, ends at least one statement.
+- Without the analysis, the set cannot tell a state it misses from a
+  state that no input can make reject. The first version counted every
+  state whose row rejects some token: 2,401 in PostgreSQL 18, of which
+  2,379 rejected the last token of a statement. Of the 22 others:
+  - 15 can never reject. The tables reduce into them only on tokens
+    they shift. After `create`, the tables reduce `OptNoLog`, empty or
+    `unlogged`, only on `MATERIALIZED` (states 13 and 763 for the empty
+    one, and 701 for `unlogged`, in Bison's report of gram.y), and
+    state 704, `CreateMatViewStmt: CREATE OptNoLog . MATERIALIZED VIEW
+    ...`, has no default reduction.
+  - 7 needed a path written another way. `drop database x` writes
+    `opt_with` as nothing, which the tables reduce only on the `(` that
+    the next state shifts. After `drop database x with`, they reduce
+    `opt_with: WITH` on any token, and that state rejects all but `(`.
+- The analysis keeps the state below apart because states are shared.
+  The tables enter state 3510, `select_fetch_first_value: '+'
+  I_or_F_const .`, on any token that can follow `1` after `fetch first
+  + 1`, but only on `ROW` or `ROWS` after `offset + 1`: there, state
+  3511 reduces `1` to an `I_or_F_const` only on those, and to a
+  constant otherwise. So state 2704, `offset_clause: OFFSET
+  select_fetch_first_value . row_or_rows`, which shifts both, is
+  entered on nothing else. A set per state merged both contexts, and
+  claimed that 2704 could reject.
+- The analysis over-approximates:
+  - the tokens an input starts with and the tokens that can follow
+    each token include every token that the lexer and the filter can
+    give;
+  - a reduction leaves the lookahead as it was;
+  - the walk back over every predecessor includes every stack the
+    tables can have.
+
+  So a state that rejects none of the tokens it can be entered on
+  rejects no input. The run checks every rejection it makes against
+  the analysis: none of the 2.65 million was unforeseen. On the two
+  small grammars of the unit tests, the states it says can reject are
+  exactly those that some input of up to four tokens makes reject.
+
+**Consequences.**
+
+- `check` runs 535,445 statements for PostgreSQL 18 and 547,650 for 19,
+  and both sides reject 29,206 and 29,539. `server-check` sends 531,423
+  and 543,583 inputs. None differs.
+- A change to gram.y can leave a state able to reject that no statement
+  reaches, or make the analysis wrong. Either fails the command, so a
+  pin bump finds it.
+- Item 23's second bullet, the corpus's statements cut short and edited
+  by one token, is prompt 23a's (TODO-PROMPTS.md).
