@@ -214,7 +214,7 @@ pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
     if set == Set::Mutations {
         return mutations(mutate::SEED, mutate::default_count());
     }
-    let a = Automaton::from_grammar::<Active>()?;
+    let a = Automaton::gram_y()?;
     let g = Generator::new(&a)?;
     Ok(to_records(&a, &g.generate(set).sentences))
 }
@@ -222,7 +222,7 @@ pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
 /// `count` mutants of the regression corpus, made with `seed`
 /// (`--set mutations --seed N --count N`).
 pub fn mutations(seed: u64, count: usize) -> Result<Vec<Record>, String> {
-    let a = Automaton::from_grammar::<Active>()?;
+    let a = Automaton::gram_y()?;
     let statements = crate::corpus::regress()?.statements;
     let m = mutate::generate(&a, &statements, seed, count)?;
     Ok(to_records(&a, &m.sentences))
@@ -301,7 +301,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
     }
 
     let started = Instant::now();
-    let a = Automaton::from_grammar::<Active>()?;
+    let a = Automaton::gram_y()?;
     // With `--out -` the records go to stdout, so the summary goes to stderr.
     let mut summary = String::new();
     // The errors set's promise, broken: reported after the check.
@@ -704,14 +704,12 @@ fn target_text(a: &Automaton, target: Target) -> String {
 pub(crate) mod fixture {
     use std::sync::OnceLock;
 
-    use pg_grammar_tables::Active;
-
     use super::automaton::Automaton;
     use super::generate::{Generated, Generator, Set};
 
     pub(crate) fn gram_y() -> &'static Automaton {
         static A: OnceLock<Automaton> = OnceLock::new();
-        A.get_or_init(|| Automaton::from_grammar::<Active>().expect("gram.y's tables"))
+        A.get_or_init(|| Automaton::gram_y().expect("gram.y's tables"))
     }
 
     pub(crate) fn rules() -> &'static Generated {
