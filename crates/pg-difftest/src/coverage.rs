@@ -7,7 +7,8 @@
 //! ```text
 //! cargo run --release -p pg-difftest --features coverage -- coverage \
 //!     [--write] [--jobs N] [--golden] [--inputs] [--keywords] [--corpus]
-//!     [--corpus-file FILE] [--sentences rules|actions|depth|mutations|errors|all]
+//!     [--corpus-file FILE]
+//!     [--sentences rules|actions|depth|mutations|errors|contexts|all]
 //!     [SCRIPT...]
 //! ```
 //!
@@ -33,9 +34,9 @@
 //! Without flags it parses its default inputs, the golden inputs,
 //! `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
 //! position of its category, the regression corpus and the statements
-//! derived from the automaton for every rule ([`DEFAULT_SETS`]), and
-//! compares the rules reduced, the sites hit, the keyword pairs seen and
-//! the contexts reached with
+//! derived from the automaton for every rule and for the contexts of
+//! rules ([`DEFAULT_SETS`]), and compares the rules reduced, the sites
+//! hit, the keyword pairs seen and the contexts reached with
 //! `baselines/<major>-coverage.txt` (`pg18-coverage.txt`,
 //! `pg19-coverage.txt`). That file lists the rules of gram.y that the
 //! default inputs do not reduce, one `not_reduced` line each, in gram.y's
@@ -101,7 +102,8 @@ const PATH: &str = "crates/pg-difftest/baselines/pg18-coverage.txt";
 const PATH: &str = "crates/pg-difftest/baselines/pg19-coverage.txt";
 
 /// The input sets of a run without flags, whose rules [`PATH`] records.
-pub const DEFAULT_SETS: &str = "golden, inputs, keywords, corpus, sentences-rules";
+pub const DEFAULT_SETS: &str =
+    "golden, inputs, keywords, corpus, sentences-rules, sentences-contexts";
 
 /// How many panics, rules not reduced, sites not hit, keyword pairs not
 /// seen, contexts not reached and differences the run prints.
@@ -152,12 +154,14 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             inputs: true,
             keywords: true,
             corpus: true,
-            sentences: vec![Set::Rules],
+            sentences: vec![Set::Rules, Set::Contexts],
             ..Selection::default()
         };
     }
     let started = Instant::now();
     let read = inputs::read(&selection, None)?;
+    // Making the contexts sentences parsed statements that are not inputs.
+    pg_parser::coverage::reset();
     let pool = Pool::new(jobs)?;
     let mut sets = Vec::new();
     let mut panics = Vec::new();
