@@ -80,7 +80,6 @@ use std::sync::{Mutex, PoisonError};
 
 use libfuzzer_sys::{Corpus, fuzz_target};
 use pg_difftest::fuzz::{Comparison, Diff};
-use pg_parser::{BackslashQuote, LexConfig, RawParseMode};
 
 /// The environment variable that names the worker binary.
 const WORKER: &str = "PG_DIFFTEST_WORKER";
@@ -95,7 +94,7 @@ fuzz_target!(init: init(), |data: &[u8]| -> Corpus {
     let Some((&flags, sql)) = data.split_first() else {
         return Corpus::Reject;
     };
-    let (lex, mode) = settings(flags);
+    let (lex, mode) = pg_difftest::fuzz::settings(flags);
     let text = String::from_utf8_lossy(sql);
     let mut diff = DIFF.lock().unwrap_or_else(PoisonError::into_inner);
     let diff = diff.as_mut().expect("init starts the worker or exits");
@@ -146,26 +145,3 @@ fn init() {
     }
 }
 
-/// The first byte of an input, read as the `parse` target reads it. A
-/// PostgreSQL 19 build keeps the two settings 19 lacks at their defaults
-/// (decision D70).
-fn settings(flags: u8) -> (LexConfig, RawParseMode) {
-    let lex = LexConfig {
-        standard_conforming_strings: flags & 1 == 0 || cfg!(not(feature = "pg18")),
-        backslash_quote: match (flags >> 1) & 3 {
-            0 => BackslashQuote::SafeEncoding,
-            1 => BackslashQuote::Off,
-            _ => BackslashQuote::On,
-        },
-        escape_string_warning: flags & 8 == 0 || cfg!(not(feature = "pg18")),
-    };
-    let mode = match (flags >> 4) & 7 {
-        3 => RawParseMode::TypeName,
-        4 => RawParseMode::PlpgsqlExpr,
-        5 => RawParseMode::PlpgsqlAssign1,
-        6 => RawParseMode::PlpgsqlAssign2,
-        7 => RawParseMode::PlpgsqlAssign3,
-        _ => RawParseMode::Default,
-    };
-    (lex, mode)
-}
