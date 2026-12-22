@@ -285,6 +285,27 @@ pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> Result<NodeId, ListTooLong> {
     Ok(nodes.pop().unwrap_or(root))
 }
 
+/// Runs `f` with a 256 KiB native stack (decision D21), on a thread of that
+/// size, joined, so that a panic in `f` fails the test. Where there are no
+/// threads (wasm32-wasip1), `f` runs on the test's own thread, whose stack
+/// `.cargo/config.toml` sets to the same 256 KiB at link time: the same bound.
+#[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
+    std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(f)
+        .expect("spawn")
+        .join()
+        .expect("a deep tree overflowed the stack");
+}
+
+#[cfg(test)]
+#[cfg(target_family = "wasm")]
+pub(crate) fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
+    f();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -573,26 +594,21 @@ mod tests {
     #[test]
     fn deep_trees_do_not_use_the_native_stack() {
         const LEVELS: usize = 1_000_000;
-        std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(|| {
-                let mut a = Ast::new("");
-                let x = chain(&mut a, LEVELS);
-                assert_eq!(depth(&a, x), LEVELS);
-                // Every level has its A_Expr and the shared `1`.
-                assert_eq!(count(&a, x), 2 * LEVELS - 1);
-                let mut b = Ast::new("");
-                let y = chain(&mut b, LEVELS);
-                assert!(equal(&a, x, &b, y));
-                assert!(equal_exact(&a, x, &b, y));
-                let c = a.copy_subtree(x).unwrap();
-                assert!(equal_exact(&a, x, &a, c));
-                assert_eq!(depth(&a, c), LEVELS);
-                drop(a);
-                drop(b);
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+        on_small_stack(|| {
+            let mut a = Ast::new("");
+            let x = chain(&mut a, LEVELS);
+            assert_eq!(depth(&a, x), LEVELS);
+            // Every level has its A_Expr and the shared `1`.
+            assert_eq!(count(&a, x), 2 * LEVELS - 1);
+            let mut b = Ast::new("");
+            let y = chain(&mut b, LEVELS);
+            assert!(equal(&a, x, &b, y));
+            assert!(equal_exact(&a, x, &b, y));
+            let c = a.copy_subtree(x).unwrap();
+            assert!(equal_exact(&a, x, &a, c));
+            assert_eq!(depth(&a, c), LEVELS);
+            drop(a);
+            drop(b);
+        });
     }
 }

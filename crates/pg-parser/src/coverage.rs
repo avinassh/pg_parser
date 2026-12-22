@@ -186,8 +186,10 @@ mod tests {
         assert_eq!(role(rule("ColId: IDENT")), Role::Other);
 
         // On another thread, so that no other test's reductions come
-        // between these.
-        std::thread::spawn(move || {
+        // between these (the previous rule is per thread). Where there are
+        // no threads (wasm32-wasip1), on this one, which runs no other test
+        // at the same time.
+        let reductions = move || {
             hit_rule(abort);
             hit_rule(col_id);
             // A keyword of another category, or another rule in between,
@@ -197,9 +199,11 @@ mod tests {
             hit_rule(abort);
             hit_rule(3);
             hit_rule(col_id);
-        })
-        .join()
-        .unwrap();
+        };
+        #[cfg(not(target_family = "wasm"))]
+        std::thread::spawn(reductions).join().unwrap();
+        #[cfg(target_family = "wasm")]
+        reductions();
         let seen = pairs_snapshot();
         assert!(seen.contains(&((abort, col_id), 1)), "{seen:?}");
         assert!(!seen.iter().any(|&((_, user), _)| user == col_label));

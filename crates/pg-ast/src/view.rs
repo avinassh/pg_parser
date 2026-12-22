@@ -846,33 +846,28 @@ mod tests {
     /// a 256 KiB stack (decision D21).
     #[test]
     fn descendants_need_no_native_stack() {
-        std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(|| {
-                let mut ast = Ast::new("");
-                let mut top = ast
-                    .alloc(AConst {
-                        val: Some(Value::Integer(Integer { ival: 1 })),
-                        location: Loc(0),
+        crate::walk::on_small_stack(|| {
+            let mut ast = Ast::new("");
+            let mut top = ast
+                .alloc(AConst {
+                    val: Some(Value::Integer(Integer { ival: 1 })),
+                    location: Loc(0),
+                })
+                .node();
+            for _ in 0..1_000_000 {
+                top = ast
+                    .alloc(AExpr {
+                        lexpr: Some(top),
+                        ..AExpr::default()
                     })
                     .node();
-                for _ in 0..1_000_000 {
-                    top = ast
-                        .alloc(AExpr {
-                            lexpr: Some(top),
-                            ..AExpr::default()
-                        })
-                        .node();
-                }
-                let root = ast.view(top).unwrap();
-                assert_eq!(root.descendants().count(), 1_000_001);
-                assert_eq!(
-                    root.descendants().last().map(NodeRef::tag),
-                    Some(NodeTag::AConst)
-                );
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+            }
+            let root = ast.view(top).unwrap();
+            assert_eq!(root.descendants().count(), 1_000_001);
+            assert_eq!(
+                root.descendants().last().map(NodeRef::tag),
+                Some(NodeTag::AConst)
+            );
+        });
     }
 }
