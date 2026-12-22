@@ -20,7 +20,8 @@
 //!     [--level L0,L1,L2,L3,notices|all] [--class NAME] [--limit N]
 //!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--keywords]
 //!     [--depth] [--corpus] [--corpus-file FILE]
-//!     [--sentences rules|actions|depth|mutations|errors|all] [SCRIPT...]
+//!     [--sentences rules|actions|depth|mutations|errors|contexts|all]
+//!     [SCRIPT...]
 //! ```
 //!
 //! Milestones M3's and M4's gate. Each statement goes to the oracle's
