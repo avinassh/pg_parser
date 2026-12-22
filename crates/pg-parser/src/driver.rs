@@ -226,6 +226,12 @@ impl Reducer for Recognizer {
 /// never pops more than the states its right-hand side pushed, the state
 /// below them has a goto on the rule's left-hand side, and no run of
 /// reductions goes on without a shift.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "in bounds on every input: each push checks the depth against the stacks' \
+              length, and pg-grammar-tables/tests/safety.rs checks the tables' indices \
+              and the pops (decision D88)"
+)]
 pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
     stacks: &mut Stacks,
     tokens: &mut T,

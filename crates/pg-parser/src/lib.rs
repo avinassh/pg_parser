@@ -85,8 +85,28 @@
 //!   boxed; the public entry points return a plain [`PgError`] (decision
 //!   D26).
 //! * No `unsafe` (workspace lint `unsafe_code = "forbid"`).
+//! * No panic on any input: clippy's lints for panics are denied outside
+//!   tests, and `cargo xtask panics` lists every call in the compiled
+//!   code that can panic, each with the reason no input reaches it
+//!   (decision D88).
 //! * Generated code (`pg-grammar-tables/generated`, `actions/generated`) is
 //!   never edited by hand.
+
+// Rule 6: no panic on any input. Outside tests the constructs that can
+// panic are refused, and each one that stays says why it cannot (decision
+// D88); `cargo xtask panics` checks the compiled code as well.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
 
 pub mod actions;
 pub mod context;
