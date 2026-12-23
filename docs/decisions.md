@@ -5940,7 +5940,7 @@ faults and 226 MB with copies.
   `pg-difftest reduce` makes it small, and it becomes a golden case
   whose expected result comes from the oracle.
 
-## D103. More corpus sets: contrib's, the procedural languages' and `src/test/modules`' scripts, each with its manifest and baseline, outside `check`'s default run
+## D104. More corpus sets: contrib's, the procedural languages' and `src/test/modules`' scripts, each with its manifest and baseline, outside `check`'s default run
 
 **Decision.**
 

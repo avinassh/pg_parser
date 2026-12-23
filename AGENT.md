@@ -560,7 +560,7 @@ fails unless the checked-in manifest
 `--write` replaces the manifest, which is a corpus bump. It needs no
 `oracle` feature. `--set contrib`, `--set pl` and `--set modules` build
 the other corpora of PostgreSQL's tests that pg_regress runs (TODO.md
-item 1, decision D103), from every `*.sql` in a directory named `sql`
+item 1, decision D104), from every `*.sql` in a directory named `sql`
 under `contrib`, `src/pl` and `src/test/modules`, into
 `<major>-<set>.jsonl` with the manifest `corpus/<major>-<set>.tsv`:
 10,497 statements from 201 scripts, 2,476 from 61 and 2,579 from 63
@@ -694,7 +694,7 @@ cargo run --release -p pg-difftest --features oracle -- check
 
 `--corpus-set contrib`, `--corpus-set pl` and `--corpus-set modules`,
 which the run without flags leaves out, check the other corpora of
-`corpus --set` (TODO.md item 1, decision D103), as sets
+`corpus --set` (TODO.md item 1, decision D104), as sets
 `corpus-contrib`, `corpus-pl` and `corpus-modules`, each held to its
 baseline as the regression corpus is: the three take 15,552 statements
 (17,197 for PostgreSQL 19) in under a second:
@@ -1200,7 +1200,7 @@ c-coverage`, decision D99), item 4's queries of ORMs, collected
 from the test suites of client drivers and ORMs (`clients-pg.sh`,
 decision D100), and item 1's first part, the corpora of contrib, the
 procedural languages and `src/test/modules` (`corpus --set`, decision
-D103). Item 33's reducer is built
+D104). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
 nightly workflow. Item 22 waits for a deparser; the others need nothing
