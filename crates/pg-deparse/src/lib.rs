@@ -55,7 +55,7 @@
 //! |---|---|
 //! | Expressions and SELECT, PL/pgSQL's expressions and assignments, type names | printed |
 //! | DML: INSERT, UPDATE and DELETE | printed |
-//! | MERGE and WITH | WITH printed; MERGE unsupported (TODO-TASKS 10) |
+//! | MERGE and WITH | printed |
 //! | Table DDL, other DDL, utility statements | unsupported (TODO-TASKS 10) |
 //! | JSON and XML | XML's expressions printed; SQL/JSON, XMLTABLE and JSON_TABLE unsupported (TODO-TASKS 10) |
 
