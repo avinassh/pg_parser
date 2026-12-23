@@ -933,7 +933,7 @@ fn statement_items(set: &'static str, statements: &[Statement], items: &mut Vec<
     }));
 }
 
-fn require_oracle(command: &str) -> Result<(), String> {
+pub(crate) fn require_oracle(command: &str) -> Result<(), String> {
     if cfg!(feature = "oracle") {
         Ok(())
     } else {
