@@ -82,6 +82,7 @@ mod json;
 mod machine;
 mod merge;
 mod object;
+mod opclass;
 mod out;
 mod parts;
 mod prec;
