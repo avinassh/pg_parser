@@ -106,10 +106,18 @@ pub(crate) enum Role {
     ExclusionElem,
     /// A `PartitionElem` of PARTITION BY.
     PartElem,
+    /// An `AlterTableCmd` of ALTER TABLE, INDEX, SEQUENCE, VIEW,
+    /// MATERIALIZED VIEW or FOREIGN TABLE.
+    AlterTableCmd,
+    /// An `AlterTableCmd` of ALTER TYPE.
+    AlterTypeCmd,
     /// A `DefElem` of `definition`: `name [= value]`.
     DefElem,
     /// A sequence option, a `DefElem`.
     SeqOption,
+    /// A `DefElem` of an identity column's ALTER: `SET` and a sequence
+    /// option, `RESTART`, or `SET GENERATED`.
+    IdentityOption,
     /// A `DefElem` of a foreign-data option list.
     GenericOption,
     /// A `DefElem` of an `OPTIONS` list that ALTER changes.
@@ -358,8 +366,11 @@ impl<'a> Printer<'a> {
             Role::ColConstraint => table::col_constraint(self, node),
             Role::ExclusionElem => table::exclusion_elem(self, node),
             Role::PartElem => table::part_elem(self, node),
+            Role::AlterTableCmd => table::alter_table_cmd(self, node),
+            Role::AlterTypeCmd => table::alter_type_cmd(self, node),
             Role::DefElem => parts::def_elem(self, node),
             Role::SeqOption => parts::seq_option(self, node),
+            Role::IdentityOption => table::identity_option(self, node),
             Role::GenericOption => parts::generic_option(self, node),
             Role::AlterGenericOption => parts::alter_generic_option(self, node),
             Role::RoleSpec => parts::role_spec(self, node),

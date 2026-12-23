@@ -19,16 +19,18 @@
 
 use pg_ast::view::{ListRef, NodeRef, View};
 use pg_ast::{
-    Ast, ColumnDef, ConstrType, Constraint, CreateForeignTableStmt, CreateStmt, CreateTableAsStmt,
-    ExecuteStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_ACTION_NOACTION, FKCONSTR_ACTION_RESTRICT,
-    FKCONSTR_ACTION_SETDEFAULT, FKCONSTR_ACTION_SETNULL, FKCONSTR_MATCH_FULL,
-    FKCONSTR_MATCH_SIMPLE, Id, IndexStmt, IntoClause, NodeId, NodeKind, NodeTag, ObjectType,
-    OnCommitAction, PartitionBoundSpec, PartitionSpec, PartitionStrategy, RangeVar,
-    TableLikeClause, TableLikeOption, TypeName,
+    AlterTableCmd, AlterTableMoveAllStmt, AlterTableStmt, AlterTableType as At, Ast,
+    AtAlterConstraint, ColumnDef, ConstrType, Constraint, CreateForeignTableStmt, CreateStmt,
+    CreateTableAsStmt, DropBehavior, ExecuteStmt, FKCONSTR_ACTION_CASCADE,
+    FKCONSTR_ACTION_NOACTION, FKCONSTR_ACTION_RESTRICT, FKCONSTR_ACTION_SETDEFAULT,
+    FKCONSTR_ACTION_SETNULL, FKCONSTR_MATCH_FULL, FKCONSTR_MATCH_SIMPLE, Id, IndexStmt, IntoClause,
+    NodeId, NodeKind, NodeTag, ObjectType, OnCommitAction, PartitionBoundSpec, PartitionSpec,
+    PartitionStrategy, RangeVar, ReplicaIdentityStmt, TableLikeClause, TableLikeOption, TypeName,
 };
 use pg_parser::actions::support::{
     ATTRIBUTE_GENERATED_STORED, ATTRIBUTE_GENERATED_VIRTUAL, ATTRIBUTE_IDENTITY_ALWAYS,
-    ATTRIBUTE_IDENTITY_BY_DEFAULT, DEFAULT_INDEX_TYPE,
+    ATTRIBUTE_IDENTITY_BY_DEFAULT, DEFAULT_INDEX_TYPE, REPLICA_IDENTITY_DEFAULT,
+    REPLICA_IDENTITY_FULL, REPLICA_IDENTITY_INDEX, REPLICA_IDENTITY_NOTHING,
 };
 
 use crate::DeparseError;
@@ -1399,6 +1401,873 @@ pub(crate) fn index_stmt<'a>(p: &mut Printer<'a>, s: View<'a, IndexStmt>) -> R {
     if let Some(w) = s.where_clause() {
         p.kw("WHERE");
         p.node(w, Role::Expr(Ex::TOP));
+    }
+    Ok(())
+}
+
+// ALTER TABLE and the statements that share its commands.
+
+/// ALTER TABLE, INDEX, SEQUENCE, VIEW, MATERIALIZED VIEW and FOREIGN
+/// TABLE (`AlterTableStmt`, gram.y L2094-L2317), and ALTER TYPE's
+/// attribute commands (`AlterCompositeTypeStmt`, L3265-L3276).
+pub(crate) fn alter_table_stmt<'a>(p: &mut Printer<'a>, s: View<'a, AlterTableStmt>) -> R {
+    let tag = NodeTag::AlterTableStmt;
+    let rel = s
+        .relation()
+        .ok_or_else(|| invalid(Some(tag), "ALTER without a relation"))?;
+    let cmds = s.cmds();
+    if cmds.is_empty() {
+        return Err(invalid(Some(tag), "ALTER without commands"));
+    }
+    if s.objtype() == ObjectType::ObjectType {
+        // makeRangeVarFromAnyName (gram.y L19330-L19365) leaves `inh`
+        // false, and the rule has no IF EXISTS.
+        if rel.inh() || rel.relpersistence() != PERMANENT || rel.alias().is_some() || s.missing_ok()
+        {
+            return Err(invalid(Some(tag), "ALTER TYPE as gram.y does not build it"));
+        }
+        p.kw("ALTER TYPE");
+        select::qualified_name(p, rel)?;
+        p.list(cmds, Sep::Comma, Role::AlterTypeCmd);
+        return Ok(());
+    }
+    let (word, any_rel) = match s.objtype() {
+        ObjectType::ObjectTable => ("ALTER TABLE", true),
+        ObjectType::ObjectIndex => ("ALTER INDEX", false),
+        ObjectType::ObjectSequence => ("ALTER SEQUENCE", false),
+        ObjectType::ObjectView => ("ALTER VIEW", false),
+        ObjectType::ObjectMatview => ("ALTER MATERIALIZED VIEW", false),
+        ObjectType::ObjectForeignTable => ("ALTER FOREIGN TABLE", true),
+        _ => {
+            return Err(invalid(
+                Some(tag),
+                "ALTER of an object that ALTER TABLE's rules do not take",
+            ));
+        }
+    };
+    // A partition's command stands alone (`partition_cmd` and
+    // `index_partition_cmd`, gram.y L2324-L2382).
+    let partition = match (cmds.len(), cmds.first()) {
+        (1, Some(Some(NodeRef::AlterTableCmd(c))))
+            if matches!(
+                c.subtype(),
+                At::AtAttachPartition | At::AtDetachPartition | At::AtDetachPartitionFinalize
+            ) =>
+        {
+            Some(c)
+        }
+        _ => None,
+    };
+    p.kw(word);
+    if s.missing_ok() {
+        p.kw("IF EXISTS");
+    }
+    if any_rel {
+        relation_expr(p, rel)?;
+    } else {
+        if !rel.inh() {
+            return Err(invalid(
+                Some(tag),
+                "ONLY where gram.y takes a qualified_name",
+            ));
+        }
+        relation_expr(p, rel)?;
+    }
+    match partition {
+        Some(c) => partition_cmd(p, c, s.objtype(), s.missing_ok()),
+        None => {
+            p.list(cmds, Sep::Comma, Role::AlterTableCmd);
+            Ok(())
+        }
+    }
+}
+
+/// `partition_cmd` and `index_partition_cmd` (gram.y L2324-L2382):
+/// ATTACH PARTITION and DETACH PARTITION. Only ALTER TABLE takes the
+/// first, and only ALTER INDEX, without IF EXISTS, the second (L2115,
+/// L2125, L2179).
+fn partition_cmd<'a>(
+    p: &mut Printer<'a>,
+    c: View<'a, AlterTableCmd>,
+    objtype: ObjectType,
+    missing_ok: bool,
+) -> R {
+    let tag = NodeTag::AlterTableCmd;
+    let n: AlterTableCmd = raw(p.ast, c.id().node(), tag)?;
+    let gram = AlterTableCmd {
+        subtype: n.subtype,
+        def: n.def,
+        ..Default::default()
+    };
+    built(
+        &n,
+        &gram,
+        tag,
+        "a partition's command with what its rule does not set",
+    )?;
+    let Some(NodeRef::PartitionCmd(pc)) = c.def() else {
+        return Err(invalid(
+            Some(tag),
+            "a partition's command without a PartitionCmd",
+        ));
+    };
+    let name = pc
+        .name()
+        .ok_or_else(|| invalid(Some(NodeTag::PartitionCmd), "a partition without a name"))?;
+    let table = objtype == ObjectType::ObjectTable;
+    let index = objtype == ObjectType::ObjectIndex;
+    match (n.subtype, pc.bound()) {
+        (At::AtAttachPartition, Some(bound)) if table && !pc.concurrent() => {
+            p.kw("ATTACH PARTITION");
+            p.node(NodeRef::RangeVar(name), Role::Rel);
+            partition_bound(p, bound)?;
+        }
+        (At::AtAttachPartition, None) if index && !missing_ok && !pc.concurrent() => {
+            p.kw("ATTACH PARTITION");
+            p.node(NodeRef::RangeVar(name), Role::Rel);
+        }
+        (At::AtDetachPartition, None) if table => {
+            p.kw("DETACH PARTITION");
+            p.node(NodeRef::RangeVar(name), Role::Rel);
+            if pc.concurrent() {
+                p.kw("CONCURRENTLY");
+            }
+        }
+        (At::AtDetachPartitionFinalize, None) if table && !pc.concurrent() => {
+            p.kw("DETACH PARTITION");
+            p.node(NodeRef::RangeVar(name), Role::Rel);
+            p.kw("FINALIZE");
+        }
+        _ => {
+            return Err(invalid(
+                Some(NodeTag::PartitionCmd),
+                "a partition's command that its rule does not build",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The fields of an `AlterTableCmd` that a command of `alter_table_cmd`
+/// or `alter_type_cmd` may set, besides its subtype.
+#[derive(Clone, Copy, Default)]
+struct Fields {
+    name: bool,
+    num: bool,
+    newowner: bool,
+    def: bool,
+    behavior: bool,
+    missing_ok: bool,
+}
+
+const NOTHING: Fields = Fields {
+    name: false,
+    num: false,
+    newowner: false,
+    def: false,
+    behavior: false,
+    missing_ok: false,
+};
+const NAME: Fields = Fields {
+    name: true,
+    ..NOTHING
+};
+const DEF: Fields = Fields {
+    def: true,
+    ..NOTHING
+};
+const NAME_DEF: Fields = Fields {
+    name: true,
+    def: true,
+    ..NOTHING
+};
+
+/// The command, if it sets no field but `fields`.
+fn cmd_fields<'a>(p: &Printer<'a>, c: View<'a, AlterTableCmd>, f: Fields) -> R {
+    let tag = NodeTag::AlterTableCmd;
+    let n: AlterTableCmd = raw(p.ast, c.id().node(), tag)?;
+    let gram = AlterTableCmd {
+        subtype: n.subtype,
+        name: if f.name { n.name } else { None },
+        num: if f.num { n.num } else { 0 },
+        newowner: if f.newowner { n.newowner } else { None },
+        def: if f.def { n.def } else { None },
+        behavior: if f.behavior {
+            n.behavior
+        } else {
+            DropBehavior::DropRestrict
+        },
+        missing_ok: if f.missing_ok { n.missing_ok } else { false },
+        recurse: false,
+    };
+    built(&n, &gram, tag, "a command with what its rule does not set")
+}
+
+/// `opt_drop_behavior` (gram.y L1138-L1142): RESTRICT is the default.
+fn drop_behavior(p: &mut Printer<'_>, b: DropBehavior) {
+    if b == DropBehavior::DropCascade {
+        p.kw("CASCADE");
+    }
+}
+
+/// `IF EXISTS`, when the command has it.
+fn if_exists(p: &mut Printer<'_>, missing_ok: bool) {
+    if missing_ok {
+        p.kw("IF EXISTS");
+    }
+}
+
+/// `ALTER COLUMN name`, for a command on a column (`opt_column`, gram.y
+/// L9974-L9976, always written).
+fn alter_column<'a>(p: &mut Printer<'a>, c: View<'a, AlterTableCmd>) -> R {
+    p.kw("ALTER COLUMN");
+    p.req_name(c.name(), NodeTag::AlterTableCmd, Class::ColId)
+}
+
+/// A list that a command's `def` holds: reloptions, sequence options or
+/// generic options.
+fn def_list<'a>(c: View<'a, AlterTableCmd>) -> Result<ListRef<'a>, DeparseError> {
+    match c.def() {
+        Some(NodeRef::List(l)) if !l.items().is_empty() => Ok(l.items()),
+        _ => Err(invalid(
+            Some(NodeTag::AlterTableCmd),
+            "a command without the list of options that it takes",
+        )),
+    }
+}
+
+/// A command of ALTER TABLE and the statements that share it
+/// (`alter_table_cmd`, gram.y L2384-L3008).
+pub(crate) fn alter_table_cmd<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let tag = NodeTag::AlterTableCmd;
+    let NodeRef::AlterTableCmd(c) = node else {
+        return Err(invalid(
+            Some(node.tag()),
+            "a command that is not an AlterTableCmd",
+        ));
+    };
+    let fields = match c.subtype() {
+        At::AtAddColumn => Fields {
+            def: true,
+            missing_ok: true,
+            ..NOTHING
+        },
+        At::AtColumnDefault
+        | At::AtSetExpression
+        | At::AtSetOptions
+        | At::AtResetOptions
+        | At::AtSetStorage
+        | At::AtSetCompression
+        | At::AtAddIdentity
+        | At::AtSetIdentity
+        | At::AtAlterColumnType
+        | At::AtAlterColumnGenericOptions => NAME_DEF,
+        At::AtDropNotNull
+        | At::AtSetNotNull
+        | At::AtValidateConstraint
+        | At::AtClusterOn
+        | At::AtEnableTrig
+        | At::AtEnableAlwaysTrig
+        | At::AtEnableReplicaTrig
+        | At::AtDisableTrig
+        | At::AtEnableRule
+        | At::AtEnableAlwaysRule
+        | At::AtEnableReplicaRule
+        | At::AtDisableRule
+        | At::AtSetAccessMethod
+        | At::AtSetTableSpace => NAME,
+        At::AtDropExpression | At::AtDropIdentity => Fields {
+            name: true,
+            missing_ok: true,
+            ..NOTHING
+        },
+        At::AtSetStatistics => Fields {
+            name: true,
+            num: true,
+            def: true,
+            ..NOTHING
+        },
+        At::AtDropColumn | At::AtDropConstraint => Fields {
+            name: true,
+            behavior: true,
+            missing_ok: true,
+            ..NOTHING
+        },
+        At::AtAddConstraint
+        | At::AtAlterConstraint
+        | At::AtAddInherit
+        | At::AtDropInherit
+        | At::AtAddOf
+        | At::AtSetRelOptions
+        | At::AtResetRelOptions
+        | At::AtReplicaIdentity
+        | At::AtGenericOptions => DEF,
+        At::AtChangeOwner => Fields {
+            newowner: true,
+            ..NOTHING
+        },
+        At::AtDropOids
+        | At::AtDropCluster
+        | At::AtSetLogged
+        | At::AtSetUnLogged
+        | At::AtEnableTrigAll
+        | At::AtEnableTrigUser
+        | At::AtDisableTrigAll
+        | At::AtDisableTrigUser
+        | At::AtDropOf
+        | At::AtEnableRowSecurity
+        | At::AtDisableRowSecurity
+        | At::AtForceRowSecurity
+        | At::AtNoForceRowSecurity => NOTHING,
+        _ => {
+            return Err(invalid(
+                Some(tag),
+                "a command that alter_table_cmd does not build",
+            ));
+        }
+    };
+    cmd_fields(p, c, fields)?;
+    match c.subtype() {
+        At::AtAddColumn => {
+            let Some(NodeRef::ColumnDef(def)) = c.def() else {
+                return Err(invalid(Some(tag), "ADD COLUMN without a column"));
+            };
+            p.kw("ADD COLUMN");
+            if c.missing_ok() {
+                p.kw("IF NOT EXISTS");
+            }
+            column_def(p, def)?;
+        }
+        At::AtColumnDefault => {
+            // `alter_column_default` (gram.y L3010-L3013).
+            alter_column(p, c)?;
+            match c.def() {
+                Some(e) => {
+                    p.kw("SET DEFAULT");
+                    p.node(e, Role::Expr(Ex::TOP));
+                }
+                None => p.kw("DROP DEFAULT"),
+            }
+        }
+        At::AtDropNotNull => {
+            alter_column(p, c)?;
+            p.kw("DROP NOT NULL");
+        }
+        At::AtSetNotNull => {
+            alter_column(p, c)?;
+            p.kw("SET NOT NULL");
+        }
+        At::AtSetExpression => {
+            alter_column(p, c)?;
+            p.kw("SET EXPRESSION AS");
+            p.p(Punct::Open);
+            p.req(c.def(), tag, Role::Expr(Ex::TOP))?;
+            p.p(Punct::Close);
+        }
+        At::AtDropExpression => {
+            alter_column(p, c)?;
+            p.kw("DROP EXPRESSION");
+            if_exists(p, c.missing_ok());
+        }
+        At::AtSetStatistics => {
+            // A column by name, or by number (1 to 32767, gram.y
+            // L2483-L2507).
+            match (c.name(), c.num()) {
+                (Some(name), 0) => {
+                    p.kw("ALTER COLUMN");
+                    p.name(name, Class::ColId)?;
+                }
+                (None, num) if num > 0 => {
+                    p.kw("ALTER COLUMN");
+                    p.int(i64::from(num));
+                }
+                _ => {
+                    return Err(invalid(
+                        Some(tag),
+                        "SET STATISTICS without one column's name or number",
+                    ));
+                }
+            }
+            p.kw("SET STATISTICS");
+            // `set_statistics_value` (gram.y L3135-L3138).
+            match c.def() {
+                None => p.kw("DEFAULT"),
+                Some(NodeRef::Integer(i)) if i.ival() != i32::MIN => p.int(i64::from(i.ival())),
+                Some(_) => {
+                    return Err(invalid(
+                        Some(tag),
+                        "a statistics target that is no SignedIconst",
+                    ));
+                }
+            }
+        }
+        At::AtSetOptions | At::AtResetOptions => {
+            let list = def_list(c)?;
+            alter_column(p, c)?;
+            p.kw(if c.subtype() == At::AtSetOptions {
+                "SET"
+            } else {
+                "RESET"
+            });
+            parts::reloptions(p, list);
+        }
+        At::AtSetStorage | At::AtSetCompression => {
+            let Some(NodeRef::String(s)) = c.def() else {
+                return Err(invalid(
+                    Some(tag),
+                    "SET STORAGE or COMPRESSION without a name",
+                ));
+            };
+            alter_column(p, c)?;
+            p.kw(if c.subtype() == At::AtSetStorage {
+                "SET STORAGE"
+            } else {
+                "SET COMPRESSION"
+            });
+            default_or_name(p, s.sval())?;
+        }
+        At::AtAddIdentity => {
+            let Some(NodeRef::Constraint(k)) = c.def() else {
+                return Err(invalid(Some(tag), "ADD GENERATED without its Constraint"));
+            };
+            let n: Constraint = raw(p.ast, k.id().node(), NodeTag::Constraint)?;
+            let gram = Constraint {
+                contype: ConstrType::ConstrIdentity,
+                generated_when: n.generated_when,
+                options: n.options,
+                location: n.location,
+                ..Default::default()
+            };
+            built(
+                &n,
+                &gram,
+                NodeTag::Constraint,
+                "ADD GENERATED with what its rule does not set",
+            )?;
+            alter_column(p, c)?;
+            p.kw("ADD");
+            identity(p, k.generated_when(), k.options())?;
+        }
+        At::AtSetIdentity => {
+            let list = def_list(c)?;
+            alter_column(p, c)?;
+            p.list(list, Sep::Nothing, Role::IdentityOption);
+        }
+        At::AtDropIdentity => {
+            alter_column(p, c)?;
+            p.kw("DROP IDENTITY");
+            if_exists(p, c.missing_ok());
+        }
+        At::AtDropColumn => {
+            p.kw("DROP COLUMN");
+            if_exists(p, c.missing_ok());
+            p.req_name(c.name(), tag, Class::ColId)?;
+            drop_behavior(p, c.behavior());
+        }
+        At::AtAlterColumnType => {
+            alter_column(p, c)?;
+            alter_type(p, c, true)?;
+        }
+        At::AtAlterColumnGenericOptions => {
+            let list = def_list(c)?;
+            alter_column(p, c)?;
+            alter_generic_options(p, list);
+        }
+        At::AtAddConstraint => {
+            let Some(NodeRef::Constraint(k)) = c.def() else {
+                return Err(invalid(Some(tag), "ADD without a constraint"));
+            };
+            p.kw("ADD");
+            table_constraint(p, k)?;
+        }
+        At::AtAlterConstraint => {
+            let Some(NodeRef::AtalterConstraint(a)) = c.def() else {
+                return Err(invalid(Some(tag), "ALTER CONSTRAINT without its node"));
+            };
+            alter_constraint(p, a)?;
+        }
+        At::AtValidateConstraint => {
+            p.kw("VALIDATE CONSTRAINT");
+            p.req_name(c.name(), tag, Class::ColId)?;
+        }
+        At::AtDropConstraint => {
+            p.kw("DROP CONSTRAINT");
+            if_exists(p, c.missing_ok());
+            p.req_name(c.name(), tag, Class::ColId)?;
+            drop_behavior(p, c.behavior());
+        }
+        At::AtDropOids => p.kw("SET WITHOUT OIDS"),
+        At::AtClusterOn => {
+            p.kw("CLUSTER ON");
+            p.req_name(c.name(), tag, Class::ColId)?;
+        }
+        At::AtDropCluster => p.kw("SET WITHOUT CLUSTER"),
+        At::AtSetLogged => p.kw("SET LOGGED"),
+        At::AtSetUnLogged => p.kw("SET UNLOGGED"),
+        At::AtEnableTrig
+        | At::AtEnableAlwaysTrig
+        | At::AtEnableReplicaTrig
+        | At::AtDisableTrig
+        | At::AtEnableRule
+        | At::AtEnableAlwaysRule
+        | At::AtEnableReplicaRule
+        | At::AtDisableRule => {
+            p.kw(match c.subtype() {
+                At::AtEnableTrig => "ENABLE TRIGGER",
+                At::AtEnableAlwaysTrig => "ENABLE ALWAYS TRIGGER",
+                At::AtEnableReplicaTrig => "ENABLE REPLICA TRIGGER",
+                At::AtDisableTrig => "DISABLE TRIGGER",
+                At::AtEnableRule => "ENABLE RULE",
+                At::AtEnableAlwaysRule => "ENABLE ALWAYS RULE",
+                At::AtEnableReplicaRule => "ENABLE REPLICA RULE",
+                _ => "DISABLE RULE",
+            });
+            p.req_name(c.name(), tag, Class::ColId)?;
+        }
+        At::AtEnableTrigAll => p.kw("ENABLE TRIGGER ALL"),
+        At::AtEnableTrigUser => p.kw("ENABLE TRIGGER USER"),
+        At::AtDisableTrigAll => p.kw("DISABLE TRIGGER ALL"),
+        At::AtDisableTrigUser => p.kw("DISABLE TRIGGER USER"),
+        At::AtAddInherit | At::AtDropInherit => {
+            let Some(rel @ NodeRef::RangeVar(_)) = c.def() else {
+                return Err(invalid(Some(tag), "INHERIT without a table"));
+            };
+            p.kw(if c.subtype() == At::AtAddInherit {
+                "INHERIT"
+            } else {
+                "NO INHERIT"
+            });
+            p.node(rel, Role::Rel);
+        }
+        At::AtAddOf => {
+            let Some(NodeRef::TypeName(t)) = c.def() else {
+                return Err(invalid(Some(tag), "OF without a type"));
+            };
+            p.kw("OF");
+            any_name_type(p, t)?;
+        }
+        At::AtDropOf => p.kw("NOT OF"),
+        At::AtChangeOwner => {
+            let owner = c
+                .newowner()
+                .ok_or_else(|| invalid(Some(tag), "OWNER TO without a role"))?;
+            p.kw("OWNER TO");
+            p.node(NodeRef::RoleSpec(owner), Role::RoleSpec);
+        }
+        At::AtSetAccessMethod => {
+            // `set_access_method_name` (gram.y L3140-L3143).
+            p.kw("SET ACCESS METHOD");
+            match c.name() {
+                Some(name) => p.name(name, Class::ColId)?,
+                None => p.kw("DEFAULT"),
+            }
+        }
+        At::AtSetTableSpace => {
+            p.kw("SET TABLESPACE");
+            p.req_name(c.name(), tag, Class::ColId)?;
+        }
+        At::AtSetRelOptions | At::AtResetRelOptions => {
+            let list = def_list(c)?;
+            p.kw(if c.subtype() == At::AtSetRelOptions {
+                "SET"
+            } else {
+                "RESET"
+            });
+            parts::reloptions(p, list);
+        }
+        At::AtReplicaIdentity => {
+            let Some(NodeRef::ReplicaIdentityStmt(r)) = c.def() else {
+                return Err(invalid(Some(tag), "REPLICA IDENTITY without its node"));
+            };
+            p.kw("REPLICA IDENTITY");
+            replica_identity(p, r)?;
+        }
+        At::AtEnableRowSecurity => p.kw("ENABLE ROW LEVEL SECURITY"),
+        At::AtDisableRowSecurity => p.kw("DISABLE ROW LEVEL SECURITY"),
+        At::AtForceRowSecurity => p.kw("FORCE ROW LEVEL SECURITY"),
+        At::AtNoForceRowSecurity => p.kw("NO FORCE ROW LEVEL SECURITY"),
+        At::AtGenericOptions => {
+            let list = def_list(c)?;
+            alter_generic_options(p, list);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// `[SET DATA] TYPE type [COLLATE x] [USING expr]`, which ALTER COLUMN
+/// and ALTER ATTRIBUTE keep in a `ColumnDef` of those fields alone
+/// (gram.y L2621-L2635, L3317-L3332). ALTER TYPE's has no USING.
+fn alter_type<'a>(p: &mut Printer<'a>, c: View<'a, AlterTableCmd>, using: bool) -> R {
+    let tag = NodeTag::ColumnDef;
+    let Some(NodeRef::ColumnDef(def)) = c.def() else {
+        return Err(invalid(
+            Some(NodeTag::AlterTableCmd),
+            "TYPE without its ColumnDef",
+        ));
+    };
+    let n: ColumnDef = raw(p.ast, def.id().node(), tag)?;
+    let gram = ColumnDef {
+        type_name: n.type_name,
+        coll_clause: n.coll_clause,
+        raw_default: if using { n.raw_default } else { None },
+        location: n.location,
+        ..Default::default()
+    };
+    built(
+        &n,
+        &gram,
+        tag,
+        "TYPE's ColumnDef with what its rule does not set",
+    )?;
+    let ty = def
+        .type_name()
+        .ok_or_else(|| invalid(Some(tag), "TYPE without a type"))?;
+    p.kw("TYPE");
+    typename(p, ty)?;
+    if let Some(coll) = def.coll_clause() {
+        // `opt_collate_clause` (gram.y L3015-L3026).
+        if coll.arg().is_some() {
+            return Err(invalid(
+                Some(NodeTag::CollateClause),
+                "COLLATE with an argument",
+            ));
+        }
+        p.kw("COLLATE");
+        p.dotted(coll.collname(), Class::ColId, NodeTag::CollateClause)?;
+    }
+    if let Some(e) = def.raw_default() {
+        // `alter_using` (gram.y L3028-L3031).
+        p.kw("USING");
+        p.node(e, Role::Expr(Ex::TOP));
+    }
+    Ok(())
+}
+
+/// `alter_generic_options` (gram.y L5523-L5525): `OPTIONS (...)`.
+fn alter_generic_options<'a>(p: &mut Printer<'a>, list: ListRef<'a>) {
+    p.kw("OPTIONS");
+    p.paren_list(list, Role::AlterGenericOption);
+}
+
+/// ALTER CONSTRAINT (gram.y L2656-L2699). Its first form keeps which of
+/// the attributes it was given, and what processCASbits made of them;
+/// `INHERIT`, the second, sets `alterInheritability` alone.
+fn alter_constraint<'a>(p: &mut Printer<'a>, a: View<'a, AtAlterConstraint>) -> R {
+    let tag = NodeTag::AtalterConstraint;
+    p.kw("ALTER CONSTRAINT");
+    p.req_name(a.conname(), tag, Class::ColId)?;
+    if a.alter_inheritability() && !a.noinherit() {
+        if a.alter_enforceability()
+            || a.is_enforced()
+            || a.alter_deferrability()
+            || a.deferrable()
+            || a.initdeferred()
+        {
+            return Err(invalid(Some(tag), "INHERIT with other attributes"));
+        }
+        p.kw("INHERIT");
+        return Ok(());
+    }
+    if a.noinherit() != a.alter_inheritability()
+        || (!a.alter_enforceability() && !a.is_enforced())
+        || (!a.alter_deferrability() && (a.deferrable() || a.initdeferred()))
+    {
+        return Err(invalid(
+            Some(tag),
+            "ALTER CONSTRAINT's flags without the attributes that set them",
+        ));
+    }
+    if a.alter_deferrability() {
+        if a.deferrable() {
+            deferrable(p, true, a.initdeferred())?;
+        } else if a.initdeferred() {
+            return Err(invalid(Some(tag), "INITIALLY DEFERRED without DEFERRABLE"));
+        } else {
+            p.kw("NOT DEFERRABLE");
+        }
+    }
+    if a.alter_enforceability() {
+        p.kw(if a.is_enforced() {
+            "ENFORCED"
+        } else {
+            "NOT ENFORCED"
+        });
+    }
+    no_inherit(p, a.noinherit());
+    Ok(())
+}
+
+/// `replica_identity` (gram.y L3033-L3066).
+fn replica_identity<'a>(p: &mut Printer<'a>, r: View<'a, ReplicaIdentityStmt>) -> R {
+    let tag = NodeTag::ReplicaIdentityStmt;
+    match (r.identity_type(), r.name()) {
+        (REPLICA_IDENTITY_NOTHING, None) => p.kw("NOTHING"),
+        (REPLICA_IDENTITY_FULL, None) => p.kw("FULL"),
+        (REPLICA_IDENTITY_DEFAULT, None) => p.kw("DEFAULT"),
+        (REPLICA_IDENTITY_INDEX, Some(name)) => {
+            p.kw("USING INDEX");
+            p.name(name, Class::ColId)?;
+        }
+        _ => {
+            return Err(invalid(
+                Some(tag),
+                "a replica identity that gram.y does not build",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// An option of an identity column's ALTER (`alter_identity_column_option`,
+/// gram.y L3109-L3133): `RESTART [WITH n]`, `SET GENERATED ...`, or `SET`
+/// and a sequence option but AS, RESTART and OWNED BY.
+pub(crate) fn identity_option<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let tag = NodeTag::DefElem;
+    let NodeRef::DefElem(d) = node else {
+        return Err(invalid(
+            Some(node.tag()),
+            "an identity option that is not a DefElem",
+        ));
+    };
+    match (d.defname(), d.arg()) {
+        (Some("restart"), None) => {
+            check_plain(d)?;
+            p.kw("RESTART");
+        }
+        (Some("restart"), Some(n)) => {
+            check_plain(d)?;
+            p.kw("RESTART WITH");
+            parts::numeric_only(p, n)?;
+        }
+        (Some("generated"), Some(NodeRef::Integer(i))) => {
+            check_plain(d)?;
+            let when = u8::try_from(i.ival())
+                .map_err(|_| invalid(Some(tag), "SET GENERATED neither ALWAYS nor BY DEFAULT"))?;
+            p.kw("SET GENERATED");
+            generated_when(p, when)?;
+        }
+        (Some("as" | "owned_by" | "generated"), _) => {
+            return Err(invalid(Some(tag), "an option that SET does not take here"));
+        }
+        _ => {
+            p.kw("SET");
+            parts::seq_option(p, node)?;
+        }
+    }
+    Ok(())
+}
+
+/// A `DefElem` that `makeDefElem` made: no namespace, no action.
+fn check_plain(d: View<'_, pg_ast::DefElem>) -> R {
+    if d.defnamespace().is_some() || d.defaction() != pg_ast::DefElemAction::DefelemUnspec {
+        return Err(invalid(
+            Some(NodeTag::DefElem),
+            "an option with a namespace or an action",
+        ));
+    }
+    Ok(())
+}
+
+/// A command of ALTER TYPE (`alter_type_cmd`, gram.y L3283-L3333): ADD,
+/// DROP and ALTER of an attribute.
+pub(crate) fn alter_type_cmd<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let tag = NodeTag::AlterTableCmd;
+    let NodeRef::AlterTableCmd(c) = node else {
+        return Err(invalid(
+            Some(node.tag()),
+            "a command that is not an AlterTableCmd",
+        ));
+    };
+    match c.subtype() {
+        At::AtAddColumn => {
+            cmd_fields(
+                p,
+                c,
+                Fields {
+                    def: true,
+                    behavior: true,
+                    ..NOTHING
+                },
+            )?;
+            let def = c
+                .def()
+                .ok_or_else(|| invalid(Some(tag), "ADD ATTRIBUTE without a column"))?;
+            p.kw("ADD ATTRIBUTE");
+            p.node(def, Role::ColDef);
+        }
+        At::AtDropColumn => {
+            cmd_fields(
+                p,
+                c,
+                Fields {
+                    name: true,
+                    behavior: true,
+                    missing_ok: true,
+                    ..NOTHING
+                },
+            )?;
+            p.kw("DROP ATTRIBUTE");
+            if_exists(p, c.missing_ok());
+            p.req_name(c.name(), tag, Class::ColId)?;
+        }
+        At::AtAlterColumnType => {
+            cmd_fields(
+                p,
+                c,
+                Fields {
+                    name: true,
+                    def: true,
+                    behavior: true,
+                    ..NOTHING
+                },
+            )?;
+            p.kw("ALTER ATTRIBUTE");
+            p.req_name(c.name(), tag, Class::ColId)?;
+            alter_type(p, c, false)?;
+        }
+        _ => {
+            return Err(invalid(
+                Some(tag),
+                "a command that alter_type_cmd does not build",
+            ));
+        }
+    }
+    drop_behavior(p, c.behavior());
+    Ok(())
+}
+
+/// ALTER TABLE, INDEX or MATERIALIZED VIEW `ALL IN TABLESPACE`
+/// (`AlterTableMoveAllStmt`, gram.y L2135-L2158, L2189-L2212,
+/// L2273-L2296).
+pub(crate) fn alter_table_move_all_stmt<'a>(
+    p: &mut Printer<'a>,
+    s: View<'a, AlterTableMoveAllStmt>,
+) -> R {
+    let tag = NodeTag::AlterTableMoveAllStmt;
+    p.kw(match s.objtype() {
+        ObjectType::ObjectTable => "ALTER TABLE",
+        ObjectType::ObjectIndex => "ALTER INDEX",
+        ObjectType::ObjectMatview => "ALTER MATERIALIZED VIEW",
+        _ => {
+            return Err(invalid(
+                Some(tag),
+                "ALL IN TABLESPACE of an object that its rules do not take",
+            ));
+        }
+    });
+    p.kw("ALL IN TABLESPACE");
+    p.req_name(s.orig_tablespacename(), tag, Class::ColId)?;
+    if !s.roles().is_empty() {
+        // `role_list` (gram.y L17544-L17548).
+        p.kw("OWNED BY");
+        p.list(s.roles(), Sep::Comma, Role::RoleSpec);
+    }
+    p.kw("SET TABLESPACE");
+    p.req_name(s.new_tablespacename(), tag, Class::ColId)?;
+    // `opt_nowait` (gram.y L12479-L12481).
+    if s.nowait() {
+        p.kw("NOWAIT");
     }
     Ok(())
 }
