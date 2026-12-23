@@ -1184,6 +1184,205 @@ fn casts_transforms_and_languages() {
 }
 
 #[test]
+fn aggregates_and_their_arguments() {
+    expect(&[
+        (
+            "create aggregate a(*) (sfunc = f, stype = int)",
+            "CREATE AGGREGATE a(*) (sfunc = f, stype = pg_catalog.int4)",
+        ),
+        (
+            "create or replace aggregate s.a(int, text) (sfunc = f, stype = int, initcond = '0')",
+            "CREATE OR REPLACE AGGREGATE s.a(pg_catalog.int4, text) (sfunc = f, stype = pg_catalog.int4, initcond = '0')",
+        ),
+        (
+            "create aggregate a(order by int) (sfunc = f, stype = int)",
+            "CREATE AGGREGATE a(ORDER BY pg_catalog.int4) (sfunc = f, stype = pg_catalog.int4)",
+        ),
+        (
+            "create aggregate a(int, int order by text, int) (sfunc = f, stype = int)",
+            "CREATE AGGREGATE a(pg_catalog.int4, pg_catalog.int4 ORDER BY text, pg_catalog.int4) (sfunc = f, stype = pg_catalog.int4)",
+        ),
+        // After a VARIADIC argument, ORDER BY takes one VARIADIC
+        // argument of the same type, which makeOrderedSetArgs drops
+        // with its name.
+        (
+            "create aggregate a(variadic x \"any\" order by variadic y \"any\") (sfunc = f, stype = internal, finalfunc_extra, hypothetical)",
+            "CREATE AGGREGATE a(VARIADIC x \"any\" ORDER BY VARIADIC \"any\") (sfunc = f, stype = internal, finalfunc_extra, hypothetical)",
+        ),
+        (
+            "create aggregate a(in x int, variadic y int[]) (sfunc = f, stype = int)",
+            "CREATE AGGREGATE a(IN x pg_catalog.int4, VARIADIC y pg_catalog.int4[]) (sfunc = f, stype = pg_catalog.int4)",
+        ),
+        // The form before 8.2, whose names are identifiers: a keyword
+        // is quoted.
+        (
+            "create aggregate a (basetype = int, sfunc = f, stype = int, \"Initcond\" = '0', \"select\" = select)",
+            "CREATE AGGREGATE a (basetype = pg_catalog.int4, sfunc = f, stype = pg_catalog.int4, \"Initcond\" = '0', \"select\" = 'select')",
+        ),
+        (
+            "create aggregate cube(int) (sfunc = f, stype = int)",
+            "CREATE AGGREGATE \"cube\"(pg_catalog.int4) (sfunc = f, stype = pg_catalog.int4)",
+        ),
+        // An operator, a func_type and numbers as values.
+        (
+            "create aggregate a(int) (sfunc = f, stype = int, sortop = >)",
+            "CREATE AGGREGATE a(pg_catalog.int4) (sfunc = f, stype = pg_catalog.int4, sortop = OPERATOR(>))",
+        ),
+        (
+            "create aggregate a(a.b%type) (sfunc = f, stype = setof int, sspace = -100, minitcond = 1.5)",
+            "CREATE AGGREGATE a(a.b%TYPE) (sfunc = f, stype = SETOF pg_catalog.int4, sspace = -100, minitcond = 1.5)",
+        ),
+    ]);
+}
+
+#[test]
+fn operators_types_text_search_and_collations() {
+    expect(&[
+        (
+            "create operator s.=== (leftarg = int, rightarg = int, function = f, commutator = ===, negator = operator(s.!==), hashes, merges)",
+            "CREATE OPERATOR s.=== (leftarg = pg_catalog.int4, rightarg = pg_catalog.int4, function = f, commutator = OPERATOR(===), negator = OPERATOR(s.!==), hashes, merges)",
+        ),
+        (
+            "create operator - (rightarg = int, function = f)",
+            "CREATE OPERATOR - (rightarg = pg_catalog.int4, function = f)",
+        ),
+        ("create type t", "CREATE TYPE t"),
+        // A reserved keyword and NONE give the strings that their text
+        // gives.
+        (
+            "create type s.t (input = f, output = g, internallength = variable, passedbyvalue, preferred = true, receive = none, like = int)",
+            "CREATE TYPE s.t (input = f, output = g, internallength = variable, passedbyvalue, preferred = 'true', receive = 'none', like = pg_catalog.int4)",
+        ),
+        (
+            "create text search parser p (start = f, gettoken = g, end = h, lextypes = i)",
+            "CREATE TEXT SEARCH PARSER p (start = f, gettoken = g, end = h, lextypes = i)",
+        ),
+        (
+            "create text search dictionary d (template = snowball, language = english)",
+            "CREATE TEXT SEARCH DICTIONARY d (template = snowball, language = english)",
+        ),
+        (
+            "create text search template t (lexize = f)",
+            "CREATE TEXT SEARCH TEMPLATE t (lexize = f)",
+        ),
+        (
+            "create text search configuration c (parser = default)",
+            "CREATE TEXT SEARCH CONFIGURATION c (parser = 'default')",
+        ),
+        (
+            "create collation if not exists c (provider = icu, locale = 'und')",
+            "CREATE COLLATION IF NOT EXISTS c (provider = icu, locale = 'und')",
+        ),
+        (
+            "create collation c from \"C\"",
+            "CREATE COLLATION c FROM \"C\"",
+        ),
+        // FROM builds what `from` with an operator's name does.
+        (
+            "create collation c (from = operator(s.+))",
+            "CREATE COLLATION c FROM s.\"+\"",
+        ),
+        (
+            "create collation c (from = x)",
+            "CREATE COLLATION c (from = x)",
+        ),
+    ]);
+}
+
+#[test]
+fn composite_enum_and_range_types() {
+    expect(&[
+        (
+            "create type c.s.t as (a int, b text collate \"C\")",
+            "CREATE TYPE c.s.t AS (a pg_catalog.int4, b text COLLATE \"C\")",
+        ),
+        ("create type t as ()", "CREATE TYPE t AS ()"),
+        (
+            "create type t as enum ('a', 'it''s')",
+            "CREATE TYPE t AS ENUM ('a', 'it''s')",
+        ),
+        ("create type t as enum ()", "CREATE TYPE t AS ENUM ()"),
+        (
+            "create type t as range (subtype = float8, subtype_diff = float8mi)",
+            "CREATE TYPE t AS RANGE (subtype = float8, subtype_diff = float8mi)",
+        ),
+        ("alter type t add value 'x'", "ALTER TYPE t ADD VALUE 'x'"),
+        (
+            "alter type t add value if not exists 'x' before 'y'",
+            "ALTER TYPE t ADD VALUE IF NOT EXISTS 'x' BEFORE 'y'",
+        ),
+        (
+            "alter type t add value 'x' after 'y'",
+            "ALTER TYPE t ADD VALUE 'x' AFTER 'y'",
+        ),
+        (
+            "alter type t rename value 'a' to 'b'",
+            "ALTER TYPE t RENAME VALUE 'a' TO 'b'",
+        ),
+        // NONE and a name alone give an option without a value.
+        (
+            "alter type t set (receive = none, send = s.f, analyze)",
+            "ALTER TYPE t SET (receive = NONE, send = s.f, analyze = NONE)",
+        ),
+        (
+            "alter operator s.- (none, int) set (restrict = none, commutator = -, hashes = select)",
+            "ALTER OPERATOR s.- (NONE, pg_catalog.int4) SET (restrict = NONE, commutator = OPERATOR(-), hashes = 'select')",
+        ),
+    ]);
+}
+
+#[test]
+fn domains_and_their_constraints() {
+    expect(&[
+        // SplitColQualList takes COLLATE out of the constraints,
+        // wherever it stands.
+        (
+            "create domain d int not null collate \"C\" check (value > 0) default 1",
+            "CREATE DOMAIN d AS pg_catalog.int4 COLLATE \"C\" NOT NULL CHECK (value > 0) DEFAULT 1",
+        ),
+        (
+            "create domain d as text constraint c check (value <> '') deferrable initially deferred",
+            "CREATE DOMAIN d AS text CONSTRAINT c CHECK (value <> '') DEFERRABLE INITIALLY DEFERRED",
+        ),
+        (
+            "create domain d as numeric(10,2)[]",
+            "CREATE DOMAIN d AS pg_catalog.numeric(10, 2)[]",
+        ),
+        (
+            "alter domain d set default 1",
+            "ALTER DOMAIN d SET DEFAULT 1",
+        ),
+        ("alter domain d drop default", "ALTER DOMAIN d DROP DEFAULT"),
+        (
+            "alter domain d drop not null",
+            "ALTER DOMAIN d DROP NOT NULL",
+        ),
+        ("alter domain d set not null", "ALTER DOMAIN d SET NOT NULL"),
+        (
+            "alter domain d add constraint c check (value > 0) no inherit not valid",
+            "ALTER DOMAIN d ADD CONSTRAINT c CHECK (value > 0) NO INHERIT NOT VALID",
+        ),
+        // NOT DEFERRABLE and INITIALLY IMMEDIATE set nothing.
+        (
+            "alter domain d add check (value > 0) not deferrable initially immediate",
+            "ALTER DOMAIN d ADD CHECK (value > 0)",
+        ),
+        (
+            "alter domain d add constraint nn not null",
+            "ALTER DOMAIN d ADD CONSTRAINT nn NOT NULL",
+        ),
+        (
+            "alter domain d drop constraint if exists c cascade",
+            "ALTER DOMAIN d DROP CONSTRAINT IF EXISTS c CASCADE",
+        ),
+        (
+            "alter domain d validate constraint c",
+            "ALTER DOMAIN d VALIDATE CONSTRAINT c",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
