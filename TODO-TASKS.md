@@ -38,7 +38,7 @@ the `cost` fuzz target (decision D97).
 | 7 | An optional limit on a parse's memory | S/M | open |
 | 8 | A PL/pgSQL parser | L | open |
 | 9 | A jsonpath parser | M | open |
-| 10 | A deparser | L | open; expressions, SELECT, DML, MERGE, table DDL, the statements on any object, functions, types, operator classes, sequences, views, rules, schemas, triggers, roles, policies and statistics print (D101) |
+| 10 | A deparser | L | open; expressions, SELECT, DML, MERGE, table DDL, the statements on any object, functions, types, operator classes, sequences, views, rules, schemas, triggers, roles, policies, statistics, extensions and foreign data print (D101) |
 | 11 | A warmed-up parser that allocates nothing | S | open |
 | 12 | Runs of operator characters in linear time | S/M | open |
 
@@ -364,11 +364,14 @@ vendored; they are in the oracle's source tree in the cache.
   TRIGGER, and CREATE and ALTER EVENT TRIGGER), roles, policies and
   statistics (CREATE, ALTER and DROP ROLE, USER and GROUP, with ALTER
   ROLE's SET and RESET, CREATE and ALTER POLICY, and CREATE and ALTER
-  STATISTICS), PL/pgSQL's expressions and assignments, type names and
-  XML's expressions, and `pg-difftest deparse` finds no failure on any
-  set for either major. Left: the rest of the other DDL, the utility
-  statements, SQL/JSON, XMLTABLE and JSON_TABLE, each class in a module
-  of its own, or in several.
+  STATISTICS), extensions and foreign data (CREATE EXTENSION, ALTER
+  EXTENSION's UPDATE, CREATE ACCESS METHOD, CREATE and ALTER FOREIGN
+  DATA WRAPPER and SERVER, CREATE, ALTER and DROP USER MAPPING, and
+  IMPORT FOREIGN SCHEMA), PL/pgSQL's expressions and assignments, type
+  names and XML's expressions, and `pg-difftest deparse` finds no
+  failure on any set for either major. Left: the rest of the other DDL,
+  the utility statements, SQL/JSON, XMLTABLE and JSON_TABLE, each class
+  in a module of its own, or in several.
 
 ## Recorded elsewhere
 
