@@ -32,7 +32,7 @@ use crate::expr;
 use crate::machine::{Printer, R, Role, Sep, invalid};
 use crate::object::{self, Param};
 use crate::out::{Class, Punct};
-use crate::parts::{self, built, drop_behavior, plain_def_elem, raw, typename};
+use crate::parts::{self, built, definition, drop_behavior, plain_def_elem, raw, typename};
 use crate::prec::Ex;
 use crate::select::{self, PERMANENT};
 use crate::table;
@@ -127,16 +127,6 @@ pub(crate) fn define_stmt<'a>(p: &mut Printer<'a>, s: View<'a, DefineStmt>) -> R
             "an object type that DefineStmt does not create",
         )),
     }
-}
-
-/// `definition` (gram.y L6522-L6537): `(name [= value], ...)`, with one
-/// element at least.
-fn definition<'a>(p: &mut Printer<'a>, list: ListRef<'a>, tag: NodeTag) -> R {
-    if list.is_empty() {
-        return Err(invalid(Some(tag), "an empty definition"));
-    }
-    p.paren_list(list, Role::DefElem);
-    Ok(())
 }
 
 /// What `CREATE COLLATION name FROM any_name` (gram.y L6499-L6519)
