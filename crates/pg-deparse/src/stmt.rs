@@ -56,6 +56,7 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::AlterOpFamilyStmt(s) => opclass::alter_op_family_stmt(p, s),
         NodeRef::CreateSeqStmt(s) => relation::create_seq_stmt(p, s),
         NodeRef::AlterSeqStmt(s) => relation::alter_seq_stmt(p, s),
+        NodeRef::ViewStmt(s) => relation::view_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
