@@ -189,7 +189,7 @@ pub fn scan_line(line: &str) -> Vec<Cite> {
         .collect()
 }
 
-/// [`scan_line`], with the byte index where each citation's text ends.
+/// Every citation on one line, with the byte index where its text ends.
 fn scan_line_ends(line: &str) -> Vec<(Cite, usize)> {
     let b = line.as_bytes();
     let mut out = Vec::new();
