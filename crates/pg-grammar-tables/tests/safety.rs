@@ -36,6 +36,9 @@
 //! 4. `no_cycle_of_derivations` and
 //!    `no_cycle_of_gotos_on_nullable_nonterminals`: the driver ends
 //!    (below).
+//! 5. `yacc_c_lookups_stay_in_bounds_without_their_checks`: three bounds
+//!    checks of yacc.c's never fail on these tables, which the record of
+//!    PostgreSQL's C coverage cites (TODO.md item 12).
 //!
 //! The tables are Bison's (decision D23), so all of this holds if Bison is
 //! right. The tests check the automaton that Bison made, not Bison, for
@@ -804,6 +807,49 @@ fn no_cycle_of_gotos_on_nullable_nonterminals() {
             "{FEATURE}: gotos on nonterminals that derive the empty string go around states {}",
             states.join(", ")
         );
+    }
+}
+
+/// Three checks of yacc.c's that these tables never fail, which the record
+/// of the C coverage gives as the reason that no input takes them (TODO.md
+/// item 12, decision D99; gram.c's lines at PostgreSQL 18's pin). The
+/// driver keeps the same checks, so nothing here keeps it in bounds:
+///
+/// - yybackup skips `yycheck` when `yypact[state] + token` is below 0
+///   (L30845). That needs a `yypact` below 0 other than `YYPACT_NINF`,
+///   since `$end` is token 0.
+/// - A goto reads `yytable` only if `yypgoto[nt] + state` is at most
+///   `YYLAST` (L53557). Every goto that the driver takes is one that the
+///   state's items predict (check 3).
+/// - `yyerrlab` tests whether it has a lookahead (L53571). Only a state
+///   that reads none, whose `yypact` is `YYPACT_NINF`, could err without
+///   one, and each such state has a default reduction.
+#[test]
+fn yacc_c_lookups_stay_in_bounds_without_their_checks() {
+    let a = gram_y();
+    for state in 0..G::YYNSTATES {
+        let pact = G::pact(state);
+        if pact == G::YYPACT_NINF {
+            assert_ne!(
+                G::defact(state),
+                0,
+                "{FEATURE}: state {state} reads no lookahead and has no default reduction"
+            );
+        } else {
+            assert!(
+                pact >= 0,
+                "{FEATURE}: state {state}: yypact is {pact}, so yybackup's index is below 0 on \
+                 $end"
+            );
+        }
+        for nt in a.predicted(state) {
+            let i = G::pgoto(nt - G::YYNTOKENS) + i32::from(state);
+            assert!(
+                i <= G::YYLAST,
+                "{FEATURE}: state {state}'s goto on {} indexes {i}, past YYLAST",
+                a.name(nt)
+            );
+        }
     }
 }
 

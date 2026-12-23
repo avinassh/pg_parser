@@ -40,7 +40,7 @@ impl<'src> Lexer<'src> {
     /// longer than [`MAX_INPUT_LEN`] after truncation makes the first
     /// [`Lexer::next_token`] fail with [`input_too_long`] (decision D25).
     pub fn new(src: &'src str, cfg: LexConfig) -> Self {
-        let len = src.bytes().position(|b| b == 0).unwrap_or(src.len());
+        let len = find_nul(src.as_bytes()).unwrap_or(src.len());
         Lexer {
             // A NUL is a whole character, so the cut is a char boundary.
             src: src.get(..len).unwrap_or(src),
@@ -191,7 +191,7 @@ impl<'src> Lexer<'src> {
     ) -> Box<PgError> {
         Box::new(scanner_yyerror(
             site,
-            self.src,
+            self.src.as_bytes(),
             message,
             location as u32,
             match_end as u32,
@@ -227,6 +227,29 @@ impl TokenSource for Lexer<'_> {
     fn source(&self) -> &str {
         self.src
     }
+}
+
+/// The position of the first NUL in `bytes`: `strlen`, which C's
+/// `scanner_init` runs over the whole input before it lexes a token.
+///
+/// It tests 64 bytes at a time, with no early exit inside the 64, which the
+/// compiler turns into vector compares. An input rejected at its first
+/// token costs this search and the arena's copy of the source, as C's
+/// costs `strlen` and `memcpy`. A loop over the bytes made such an input
+/// take 11 times as long as `raw_parser` at 100 KB, and `str::find`, a
+/// word at a time, twice as long (TODO.md item 24).
+fn find_nul(bytes: &[u8]) -> Option<usize> {
+    const CHUNK: usize = 64;
+    let mut start = 0;
+    for chunk in bytes.chunks_exact(CHUNK) {
+        if chunk.iter().fold(false, |nul, &b| nul | (b == 0)) {
+            break;
+        }
+        start += CHUNK;
+    }
+    // The chunk with the NUL, or the bytes after the last whole chunk.
+    let rest = bytes.get(start..)?;
+    rest.iter().position(|&b| b == 0).map(|i| start + i)
 }
 
 /// A literal's value as `addlit`/`addlitchar` build it (scan.l L1310-L1343):
@@ -405,5 +428,27 @@ mod tests {
         }
         assert_eq!(lit.len(), MAX_LITERAL_LEN);
         assert!(buf.is_empty());
+    }
+
+    /// The first NUL is found at every offset of a chunk of 64 and of the
+    /// bytes after the last whole chunk, with a later NUL as well or not.
+    #[test]
+    fn find_nul_finds_the_first_nul_wherever_it_is() {
+        for len in [0, 1, 63, 64, 65, 127, 128, 129, 200] {
+            let mut bytes = vec![b'x'; len];
+            assert_eq!(find_nul(&bytes), None, "len {len}");
+            for at in 0..len {
+                bytes[at] = 0;
+                assert_eq!(find_nul(&bytes), Some(at), "len {len}, at {at}");
+                if let Some(later) = bytes.get_mut(at + 64) {
+                    *later = 0;
+                    assert_eq!(find_nul(&bytes), Some(at), "len {len}, at {at}");
+                    bytes[at + 64] = b'x';
+                }
+                bytes[at] = b'x';
+            }
+        }
+        let lexer = Lexer::new("SELECT 1\0; SELECT 2", LexConfig::default());
+        assert_eq!(lexer.source(), "SELECT 1");
     }
 }

@@ -1,12 +1,16 @@
-//! The timing entry point (`pg_oracle::bench`): it runs the statements it
-//! is given, under their own settings, and its checksums say so.
+//! The timing entry points (`pg_oracle::bench`, `time_parse`): they run
+//! the statements they are given, under their own settings, and their
+//! checksums and verdicts say so.
 //!
 //! `cargo test -p pg-oracle --features oracle`
 
 #![cfg(feature = "oracle")]
 
+use std::time::Duration;
+
 use pg_oracle::{
-    BenchBatch, BenchError, BenchTarget, Gucs, LexLevel, bench, bench_memory, lex, on_oracle_thread,
+    BenchBatch, BenchError, BenchTarget, Gucs, LexLevel, ParseVerdict, RawParseMode, bench,
+    bench_memory, lex, on_oracle_thread, parse, time_parse,
 };
 
 const STATEMENTS: &[&str] = &[
@@ -177,4 +181,65 @@ fn bench_memory_counts_what_each_statement_asks_of_its_context() {
     let err = bench_memory(&batch(&["SELECT 1", "SELECT 1 +"], Gucs::default())).unwrap_err();
     assert_eq!(err.statement, 1);
     assert_eq!(err.error.message, "syntax error at end of input");
+}
+
+#[test]
+fn time_parse_times_one_call_in_any_mode_through_an_error() {
+    let pg = Gucs::default();
+    let t = time_parse("SELECT 1", RawParseMode::Default, pg);
+    assert!(t.accepted && t.elapsed > Duration::ZERO, "{t:?}");
+    // An ERROR is timed, not raised, and leaves elog.c as it found it.
+    assert!(!time_parse("SELECT 1 +", RawParseMode::Default, pg).accepted);
+    let ParseVerdict::Reject { error, notices } = parse("SELECT 1 +", RawParseMode::Default, pg)
+    else {
+        panic!("a syntax error");
+    };
+    assert_eq!(error.message, "syntax error at end of input");
+    assert_eq!(notices, []);
+    // Any parse mode.
+    assert!(time_parse("int[]", RawParseMode::TypeName, pg).accepted);
+    assert!(!time_parse("int[]", RawParseMode::Default, pg).accepted);
+    assert!(time_parse("a.b := 1", RawParseMode::PlpgsqlAssign2, pg).accepted);
+    // The call's settings: with backslash_quote off, `E'a\'b'` is an error.
+    let off = Gucs {
+        backslash_quote: pg_oracle::BackslashQuote::Off,
+        ..pg
+    };
+    assert!(time_parse("SELECT E'a\\'b'", RawParseMode::Default, pg).accepted);
+    assert!(!time_parse("SELECT E'a\\'b'", RawParseMode::Default, off).accepted);
+    // The text ends at its first NUL (decision D6).
+    assert!(time_parse("SELECT 1\0 +", RawParseMode::Default, pg).accepted);
+    // The time is the parse's: 20,000 constants take far longer than one,
+    // on the fastest of five calls each.
+    let long = format!("SELECT 1 IN ({})", vec!["1"; 20_000].join(", "));
+    let fastest = |sql: &str| {
+        (0..5)
+            .map(|_| time_parse(sql, RawParseMode::Default, pg).elapsed)
+            .min()
+            .unwrap_or_default()
+    };
+    let (short, long) = (fastest("SELECT 1"), fastest(&long));
+    assert!(long > 20 * short, "{short:?} {long:?}");
+}
+
+/// A WARNING raised while timing is not captured: the next call's notices
+/// are its own (PostgreSQL 18's scanner warns of `\` in a literal when
+/// standard_conforming_strings is off).
+#[test]
+#[cfg(feature = "pg18")]
+fn time_parse_captures_no_notice() {
+    let off = Gucs {
+        standard_conforming_strings: false,
+        ..Gucs::default()
+    };
+    assert!(time_parse("SELECT 'a\\nb'", RawParseMode::Default, off).accepted);
+    let ParseVerdict::Accept { notices, .. } = parse("SELECT 1", RawParseMode::Default, off) else {
+        panic!("SELECT 1 is accepted");
+    };
+    assert_eq!(notices, []);
+    let ParseVerdict::Accept { notices, .. } = parse("SELECT 'a\\nb'", RawParseMode::Default, off)
+    else {
+        panic!("accepted with a WARNING");
+    };
+    assert_eq!(notices.len(), 1, "{notices:?}");
 }

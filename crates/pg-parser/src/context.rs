@@ -208,7 +208,7 @@ impl Cx {
     ) -> PgError {
         errors::action_error(
             site,
-            self.ast.source(),
+            self.ast.source_bytes(),
             sqlstate,
             message,
             detail,
@@ -241,7 +241,7 @@ impl Cx {
     ) -> PgResult<()> {
         let notice = errors::action_notice(
             site,
-            self.ast.source(),
+            self.ast.source_bytes(),
             severity,
             sqlstate,
             message,
@@ -257,7 +257,12 @@ impl Cx {
     /// the driver fetched ([`Cx::last_token`]); see
     /// [`crate::errors::parser_yyerror`].
     pub fn parser_yyerror(&self, site: Site, message: &str) -> PgError {
-        errors::parser_yyerror(site, self.ast.source(), message, self.last_token.as_ref())
+        errors::parser_yyerror(
+            site,
+            self.ast.source_bytes(),
+            message,
+            self.last_token.as_ref(),
+        )
     }
 
     /// What C's `%s` prints for a `char *` in a message: the string, or
@@ -408,6 +413,30 @@ impl Cx {
         self.scratch = scratch;
         id
     }
+
+    /// `psprintf("%s...", prefix, ...)`: [`Cx::push_built`] of a string
+    /// that starts with `prefix` (`(null)` for NULL, as [`Cx::percent_s`]
+    /// prints it) and goes on with what `build` writes. When the heap can
+    /// make it on `prefix`'s own bytes ([`pg_ast::StrHeap::extend`]), only
+    /// the rest is written. `var_name` formats the whole name again at
+    /// each dot (gram.y L1809), and a name of `k` parts then costs its
+    /// length rather than about `k / 2` copies of it (decision D96).
+    pub fn push_after(
+        &mut self,
+        prefix: Option<StrId>,
+        build: impl FnOnce(&pg_ast::StrHeap, &mut String),
+    ) -> PgResult<StrId> {
+        let mut scratch = std::mem::take(&mut self.scratch);
+        scratch.clear();
+        build(self.ast.strs(), &mut scratch);
+        let shared = prefix.and_then(|p| self.ast.strs_mut().extend(p, &scratch));
+        let id = shared.unwrap_or_else(|| {
+            scratch.insert_str(0, self.percent_s(prefix));
+            self.ast.strs_mut().push(&scratch)
+        });
+        self.scratch = scratch;
+        id.map_err(|_| out_of_memory().into())
+    }
 }
 
 #[cfg(test)]
@@ -415,6 +444,7 @@ mod tests {
     use pg_lexer::TokenValue;
 
     use super::*;
+    use crate::actions::support::percent_s;
     use crate::errors::{ERRCODE_OUT_OF_MEMORY, ERRCODE_SYNTAX_ERROR, ERRCODE_WARNING};
     use pg_ast::{ColumnRef, PgString};
     use pg_lexer::site::gram_y;
@@ -568,5 +598,32 @@ mod tests {
         assert_eq!(cx.ast.strs().get(ab), "a.b");
         assert_eq!(cx.ast.strs().get(p), "$12");
         assert!(cx.scratch.capacity() >= 3);
+    }
+
+    #[test]
+    fn a_dotted_name_is_written_once() {
+        let mut cx = Cx::new(Ast::new("SET a.b.c = 1"));
+        let [a, b, c] = [4, 6, 8].map(|at| cx.ast.strs_mut().span(at, 1));
+        let dot = |cx: &mut Cx, name, part| {
+            cx.push_after(name, |strs, out| {
+                out.push('.');
+                out.push_str(percent_s(strs, Some(part)));
+            })
+            .unwrap()
+        };
+        // The first is a copy of "a", from the source; the next shares it.
+        let ab = dot(&mut cx, Some(a), b);
+        let abc = dot(&mut cx, Some(ab), c);
+        let strs = cx.ast.strs();
+        assert_eq!((strs.get(ab), strs.get(abc)), ("a.b", "a.b.c"));
+        assert_eq!(strs.bytes(ab).as_ptr(), strs.bytes(abc).as_ptr());
+        // "a.b" is not last any more: a copy, as `psprintf` makes.
+        let abb = dot(&mut cx, Some(ab), b);
+        let strs = cx.ast.strs();
+        assert_eq!(strs.get(abb), "a.b.b");
+        assert_ne!(strs.bytes(ab).as_ptr(), strs.bytes(abb).as_ptr());
+        // `%s` of NULL.
+        let null = dot(&mut cx, None, a);
+        assert_eq!(cx.ast.strs().get(null), "(null).a");
     }
 }

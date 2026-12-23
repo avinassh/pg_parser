@@ -4,8 +4,8 @@
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- server-check
 //!     [--user NAME] [--golden] [--inputs] [--keywords] [--depth] [--multibyte]
-//!     [--corpus] [--corpus-file FILE]
-//!     [--sentences rules|actions|depth|mutations|errors|contexts|all]
+//!     [--corpus] [--corpus-file FILE] [--collected DIR]
+//!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all]
 //!     [--count N] [--seed N] [--timeout SECONDS] [--jobs N] [SCRIPT...]
 //! ```
 //!
@@ -108,9 +108,12 @@
 //!   `--count N` sends every statement that the oracle rejects, reports
 //!   a notice for or cannot answer, and a sample of the others, `N` in
 //!   all, drawn with `--seed` (0);
-//! * `--sentences rules|actions|depth|mutations|errors|contexts|all`:
-//!   the automaton-derived statements and the corpus mutations
-//!   (decisions D41, D46, D87 and D90);
+//! * `--collected DIR`: the inputs that PostgreSQL's own tests gave
+//!   `raw_parser`, which `crates/pg-oracle/scripts/collect-pg.sh` wrote
+//!   down (TODO.md item 2, decision D95);
+//! * `--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all`:
+//!   the automaton-derived statements, the corpus mutations and splices,
+//!   and the walks (decisions D41, D46, D87, D90, D92 and D93);
 //! * psql scripts given as arguments, split as the corpus is.
 //!
 //! Of every set, only the inputs in the default parse mode go: it is the
@@ -148,6 +151,7 @@ use crate::check::inputs::{self, Input, Selection};
 use crate::golden;
 use crate::paths;
 use crate::pool::{Crash, Oracle, Pool};
+use crate::rng::Rng;
 use crate::sentences::Mode;
 use protocol::{Connection, Failure, ParseReply, QueryReply, Report};
 use server::{RunAs, Server};
@@ -285,10 +289,11 @@ pub fn run(args: &[String]) -> super::CmdResult {
         inputs,
         sides,
         corpus,
+        collected,
     } = oracle_sides(&pool, &opts)?;
     let oracle_time = t.elapsed();
-    if let Some(corpus) = corpus {
-        println!("{corpus}");
+    for line in [corpus, collected].into_iter().flatten() {
+        println!("{line}");
     }
 
     let t = Instant::now();
@@ -400,12 +405,15 @@ struct Sample {
     sides: Vec<Side>,
     /// With `--count`, how the corpus was sampled.
     corpus: Option<String>,
+    /// With `--collected`, the collection's summary.
+    collected: Option<String>,
 }
 
 /// The sample (module docs, "The sample") and the oracle's side of each
 /// input.
 fn oracle_sides(pool: &Pool, opts: &Options) -> Result<Sample, String> {
     let read = inputs::read(&opts.selection, Some(&mut pool.oracle()))?;
+    let collected = read.collection.as_ref().map(|c| c.summary());
     let mut list: Vec<Input> = read
         .list
         .into_iter()
@@ -444,6 +452,7 @@ fn oracle_sides(pool: &Pool, opts: &Options) -> Result<Sample, String> {
         inputs: list,
         sides,
         corpus,
+        collected,
     })
 }
 
@@ -473,7 +482,7 @@ fn sample(
     let others = corpus.len() - plain.len();
     let k = count.saturating_sub(others).min(plain.len());
     let all = plain.len();
-    Rng(seed).shuffle(&mut plain);
+    Rng::new(seed).shuffle(&mut plain);
     for &i in &plain[k..] {
         keep[i] = false;
     }
@@ -484,29 +493,6 @@ fn sample(
         corpus.len(),
     );
     (keep, Some(line))
-}
-
-/// SplitMix64 (Steele, Lea and Flood, "Fast splittable pseudorandom
-/// number generators", 2014), as `sentences --set mutations` draws with
-/// it: small, and the same numbers everywhere.
-struct Rng(u64);
-
-impl Rng {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    /// Fisher-Yates. The modulo's bias is below 2^-40 for these lengths.
-    fn shuffle<T>(&mut self, items: &mut [T]) {
-        for i in (1..items.len()).rev() {
-            let j = (self.next() % (i as u64 + 1)) as usize;
-            items.swap(i, j);
-        }
-    }
 }
 
 /// Errors and notices after characters of two, three and four bytes,
@@ -1372,12 +1358,6 @@ mod tests {
         assert_eq!(sample(&list, &verdicts, Some(4), 7).0, keep);
         assert!(sample(&list, &verdicts, None, 7).0.iter().all(|&k| k));
         assert!(sample(&list, &verdicts, Some(0), 7).0[1]);
-    }
-
-    #[test]
-    fn the_generator_is_splitmix64() {
-        // The first output of SplitMix64 for seed 0.
-        assert_eq!(Rng(0).next(), 0xe220_a839_7b1d_cdaf);
     }
 
     #[test]
