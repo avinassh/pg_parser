@@ -711,10 +711,10 @@ Where the oracle rejects, the server's error must be the same (SQLSTATE,
 message, detail, hint, cursor) and so must its notices, in order; where
 the oracle accepts, the server's raw parser must accept with the same
 notices. Without flags it sends `check`'s sets in the default parse mode
-but `multi`, whose strings of several statements a Parse message cannot
-hold, and 15 multibyte inputs, 565,351 (577,662 for PostgreSQL 19) in
-about a minute (release build, 4 CPUs);
-it takes `check`'s set flags but `--multi` and scripts, `--multibyte`, `--count N` and
+but `multi`, whose inputs are several statements each where a Parse
+message may hold one, and 15 multibyte inputs, 565,351 (577,662 for
+PostgreSQL 19) in about a minute (release build, 4 CPUs);
+it takes `check`'s set flags (not `--multi`) and scripts, `--multibyte`, `--count N` and
 `--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
 A difference prints the input as an `INPUT` line, then both outcomes. As
 root, pass `--user NAME` ([Environment](#environment)):
