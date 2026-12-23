@@ -1,7 +1,8 @@
 # The four checks every change must pass (AGENT.md, "Definition of done"),
 # plus a build with the oldest supported Rust, the generated files'
 # freshness, a scan of the compiled parser for calls that can panic, the
-# comparisons with the oracle, the most native stack the parser uses and a
+# comparisons with the oracle, the lines and branches of PostgreSQL's
+# parser C that they run, the most native stack the parser uses and a
 # minute of fuzzing per target. The bench runs on demand instead
 # (bench.yml).
 #
@@ -355,6 +356,41 @@ jobs:
           echo "COLLECTED=$collected" >> "$GITHUB_ENV"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check --collected "$COLLECTED"
+
+  c-coverage:
+    # The lines and branches of PostgreSQL's parser C that `check` runs,
+    # one row per major (TODO.md item 12, decision D99). coverage-pg.sh
+    # builds a copy of the oracle's tree with gcc's gcov counters
+    # (--enable-coverage, -O0) and call graphs, in about 40 s;
+    # pg-difftest is built against it in target/c-coverage/, `check` runs
+    # its default sets, and lcov gathers the counts. Each line of the C
+    # that raw_parser reaches that never runs, and each branch on a line
+    # that runs that is never taken, must be listed as it is, with a
+    # reason, in the major's record,
+    # crates/pg-difftest/baselines/<major>-c-coverage.tsv. gcov's counts
+    # belong to the compiler, and the record names gcc 13, the runner's.
+    # The oracle's build comes from the oracle job's cache, which this job
+    # only reads.
+    name: c-coverage (${{ matrix.major }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            pg: "18"
+          - major: pg19
+            pg: "19"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bison flex lcov
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      - run: cargo xtask c-coverage --pg ${{ matrix.pg }}
 
   stack:
     # The most native stack that pg_parser::parse, a reused Parser and
