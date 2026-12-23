@@ -91,6 +91,7 @@ mod schema;
 mod select;
 mod stmt;
 mod table;
+mod trigger;
 
 use std::fmt;
 
