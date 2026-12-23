@@ -1,8 +1,10 @@
-//! Triggers: CREATE [CONSTRAINT] TRIGGER.
+//! Triggers: CREATE [CONSTRAINT] TRIGGER, and CREATE and ALTER EVENT
+//! TRIGGER.
 
 use pg_ast::view::{NodeRef, View};
-use pg_ast::{CreateTrigStmt, NodeTag};
+use pg_ast::{AlterEventTrigStmt, CreateEventTrigStmt, CreateTrigStmt, NodeTag};
 use pg_parser::actions::support::{
+    TRIGGER_DISABLED, TRIGGER_FIRES_ALWAYS, TRIGGER_FIRES_ON_ORIGIN, TRIGGER_FIRES_ON_REPLICA,
     TRIGGER_TYPE_AFTER, TRIGGER_TYPE_BEFORE, TRIGGER_TYPE_DELETE, TRIGGER_TYPE_INSERT,
     TRIGGER_TYPE_INSTEAD, TRIGGER_TYPE_TRUNCATE, TRIGGER_TYPE_UPDATE,
 };
@@ -10,6 +12,7 @@ use pg_parser::actions::support::{
 use crate::expr;
 use crate::machine::{Printer, R, Role, Sep, invalid};
 use crate::out::{Class, Punct};
+use crate::parts::plain_def_elem;
 use crate::prec::Ex;
 use crate::select;
 use crate::table::deferrable;
@@ -181,5 +184,79 @@ fn transitions<'a>(p: &mut Printer<'a>, s: View<'a, CreateTrigStmt>) -> R {
         p.kw("AS");
         p.req_name(t.name(), NodeTag::TriggerTransition, Class::ColId)?;
     }
+    Ok(())
+}
+
+/// `CREATE EVENT TRIGGER name ON event [WHEN tag IN ('a', ...) AND ...]
+/// EXECUTE FUNCTION func_name()` (`CreateEventTrigStmt`, gram.y
+/// L6263-L6287). Each item of WHEN is a `DefElem` whose argument is a
+/// `List` of the strings (`event_trigger_when_item`, L6296-L6299;
+/// `event_trigger_value_list`, L6301-L6306).
+pub(crate) fn create_event_trig_stmt<'a>(
+    p: &mut Printer<'a>,
+    s: View<'a, CreateEventTrigStmt>,
+) -> R {
+    let tag = NodeTag::CreateEventTrigStmt;
+    p.kw("CREATE EVENT TRIGGER");
+    p.req_name(s.trigname(), tag, Class::ColId)?;
+    p.kw("ON");
+    p.req_name(s.eventname(), tag, Class::ColLabel)?;
+    for (i, item) in s.whenclause().iter().enumerate() {
+        p.kw(if i == 0 { "WHEN" } else { "AND" });
+        let item = item.ok_or_else(|| invalid(Some(tag), "a WHEN item that is NULL"))?;
+        let d = plain_def_elem(item, "a WHEN item that is not a DefElem")?;
+        let values = match d.arg() {
+            Some(NodeRef::List(l)) if !l.items().is_empty() => l.items(),
+            _ => {
+                return Err(invalid(
+                    Some(NodeTag::DefElem),
+                    "a WHEN item without a list of strings",
+                ));
+            }
+        };
+        p.req_name(d.defname(), NodeTag::DefElem, Class::ColId)?;
+        p.kw("IN");
+        p.p(Punct::Open);
+        for (j, v) in values.iter().enumerate() {
+            if j > 0 {
+                p.p(Punct::Comma);
+            }
+            let Some(NodeRef::String(v)) = v else {
+                return Err(invalid(
+                    Some(NodeTag::DefElem),
+                    "a WHEN item's value that is not a String",
+                ));
+            };
+            p.string(v.sval());
+        }
+        p.p(Punct::Close);
+    }
+    p.kw("EXECUTE FUNCTION");
+    expr::func_name(p, s.funcname(), tag)?;
+    p.p(Punct::Call);
+    p.p(Punct::Close);
+    Ok(())
+}
+
+/// `ALTER EVENT TRIGGER name {ENABLE [REPLICA | ALWAYS] | DISABLE}`
+/// (`AlterEventTrigStmt`, gram.y L6308-L6317; `enable_trigger`,
+/// L6319-L6324).
+pub(crate) fn alter_event_trig_stmt<'a>(p: &mut Printer<'a>, s: View<'a, AlterEventTrigStmt>) -> R {
+    let tag = NodeTag::AlterEventTrigStmt;
+    let state = match s.tgenabled() {
+        TRIGGER_FIRES_ON_ORIGIN => "ENABLE",
+        TRIGGER_FIRES_ON_REPLICA => "ENABLE REPLICA",
+        TRIGGER_FIRES_ALWAYS => "ENABLE ALWAYS",
+        TRIGGER_DISABLED => "DISABLE",
+        _ => {
+            return Err(invalid(
+                Some(tag),
+                "an event trigger's state that is no ENABLE, ENABLE REPLICA, ENABLE ALWAYS or DISABLE",
+            ));
+        }
+    };
+    p.kw("ALTER EVENT TRIGGER");
+    p.req_name(s.trigname(), tag, Class::ColId)?;
+    p.kw(state);
     Ok(())
 }
