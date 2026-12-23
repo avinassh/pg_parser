@@ -5939,3 +5939,96 @@ faults and 226 MB with copies.
 - A difference in what a client sent is a finding like any other:
   `pg-difftest reduce` makes it small, and it becomes a golden case
   whose expected result comes from the oracle.
+
+## D103. More corpus sets: contrib's, the procedural languages' and `src/test/modules`' scripts, each with its manifest and baseline, outside `check`'s default run
+
+**Decision.**
+
+- `pg-difftest corpus --set NAME` builds a corpus from one of four
+  sets of scripts that pg_regress runs in PostgreSQL's own tests
+  (`corpus::Source`; TODO.md item 1, first part):
+
+  | Set | Scripts | 18.7 | 19.0 |
+  |---|---|---|---|
+  | `regress` (the default) | `src/test/regress/sql/*.sql` | 51,936 from 237 | 55,130 from 245 |
+  | `contrib` | `*.sql` in every directory named `sql` under `contrib` | 10,497 from 201 | 11,756 from 215 |
+  | `pl` | the same under `src/pl` | 2,476 from 61 | 2,503 from 61 |
+  | `modules` | the same under `src/test/modules` | 2,579 from 63 | 2,938 from 70 |
+
+  The scripts are sorted by path, and links are not followed. Each set
+  is split as D36 splits the regression scripts, with one change: the
+  paths that pg_regress puts in `PG_ABS_SRCDIR`, `PG_ABS_BUILDDIR` and
+  `PG_LIBDIR` are the script's own test directory, the parent of its
+  `sql` directory, under `/postgres` (`/postgres/contrib/dblink`),
+  where the regression corpus has `/postgres/src/test/regress`. psql's
+  variables are the regression corpus's in every set.
+- Each set has its own files, named `<major>-<set>` as D69 names the
+  regression corpus's: the corpus `target/pg-difftest/corpus/<major>-<set>.jsonl`
+  and its manifest `crates/pg-difftest/corpus/<major>-<set>.tsv`, and
+  `baseline --set NAME`'s outcomes and summary
+  `crates/pg-difftest/baselines/<major>-<set>.tsv` (D37). The
+  regression corpus's manifest and summary did not change, byte for
+  byte.
+- `check --corpus-set contrib|pl|modules` (repeated for more than
+  one) checks a corpus as sets `corpus-contrib`, `corpus-pl` and
+  `corpus-modules`, after set `corpus`, and holds each to its baseline
+  as D37 holds the regression corpus: its digest and the oracle's
+  outcomes on it must be the summary's. `server-check`, `stack` and
+  `coverage` take the flag too, as they take `check`'s other set
+  flags; `server-check` sends such a corpus whole, whatever `--count`
+  says. `--corpus-set regress` is refused: `--corpus` names it.
+- No default run changes: `check`, `server-check`, `stack`, `coverage`
+  and `c-coverage` without flags read the corpora they read before.
+  CI's `oracle` job runs `check` and `server-check` on the three sets
+  for both majors, in steps of their own, and its `cargo test` step
+  checks each set's manifest and baseline (`tests/corpus.rs`,
+  `tests/baseline.rs`) and runs `check` on the three
+  (`tests/check.rs`).
+
+**Why.**
+
+- These are more real SQL, written by PostgreSQL's developers for
+  features that the regression scripts use less: extensions' types and
+  operators, function bodies in four languages, the hooks of the test
+  modules (TODO.md item 1; corpus tiers T2 and T3 of
+  `docs/research/verification_and_project.md`, section 3).
+- Separate sets rather than one larger corpus keep the regression
+  corpus, its baseline and everything built from it as they were: the
+  mutations and splices, the `diff` fuzz target's fragments and the
+  bench. A change to contrib's scripts at a pin bump then moves only
+  contrib's files, which a reviewer reads as that set's counts.
+- They stay out of the default runs, as prompt 1a of TODO-PROMPTS.md
+  asks of `check`, because the default sets are also what `coverage`
+  and `c-coverage` record and what `stack` measures: adding inputs
+  there moves those records, which is a change of its own. A step of
+  their own costs CI seconds: 0.7 s for 18's 15,552 statements in
+  `check` and about 2 s in `server-check` once its server runs, and a
+  first run found no difference in any of them.
+- The test directory is where pg_regress points `PG_ABS_SRCDIR` and
+  `PG_ABS_BUILDDIR` for those tests (pg_regress.c L734-L737): its
+  `--inputdir`, which the make rules set to the test's own directory
+  (`pg_regress_check` and `pg_regress_installcheck` in
+  src/Makefile.global.in at the pin), and its output directory, by
+  default the one it runs in. `PG_LIBDIR` takes the same path, as in
+  D36. Only file names inside string literals change, which the parser
+  does not look into, as D36 says of the fixed paths.
+- No script is left out. Every script of the three sets at both pins
+  is UTF-8, and one that is not would still be split as the regression
+  corpus's `collate.windows.win1252.sql` is, under the encoding that
+  it sets. The manifests list what the splitter did not model: an
+  `\if` on a value that only a server can give in 11 scripts (12 in
+  19), the `*_utf8` and `*_unicode` tests and three others, which take
+  the branch where the test runs, as D36 does; `\gexec` in two; and
+  `pgcrypto/sql/pgp-zlib-DISABLED.sql`, a comment without statements.
+
+**Consequences.**
+
+- Prompt 1b of TODO-PROMPTS.md adds the isolation specs and the
+  documentation's examples as sets in the same way: a variant of
+  `Source` with its own way of finding scripts, a name for `check`'s
+  set, and manifests and baselines written by `--write`.
+- A pin bump runs `corpus --set NAME --write` and `baseline --set NAME
+  --write` for each set whose scripts changed, as it runs them for the
+  regression corpus.
+- `recognizer-check` and `lexcheck` still read only the regression
+  scripts.

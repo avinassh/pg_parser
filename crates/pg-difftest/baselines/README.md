@@ -4,7 +4,10 @@
 a corpus and records its outcome: the tuple of levels L0-L3 described in
 `crates/pg-difftest/src/check.rs`. What is checked in here is one summary per
 (PostgreSQL version, corpus), such as `pg18-regress.tsv` and
-`pg19-regress.tsv` for the regression corpora of `crates/pg-difftest/corpus/`.
+`pg19-regress.tsv` for the regression corpora of `crates/pg-difftest/corpus/`,
+and `pg18-contrib.tsv`, `pg18-pl.tsv` and `pg18-modules.tsv` (and 19's) for
+the corpora of contrib's, the procedural languages' and `src/test/modules`'
+scripts (`corpus --set`, `baseline --set`; TODO.md item 1).
 
 The outcomes themselves, one JSON line per statement (about 9 MB for the
 regression corpus), go to `target/pg-difftest/baselines/<name>.jsonl`, like
@@ -18,7 +21,8 @@ cargo run --release -p pg-difftest --features oracle -- baseline
 ```
 
 fails if a fresh run differs from the summary, and prints the lines that
-changed; `--write` replaces it. Any change must be explained in the commit: a
+changed; `--write` replaces it. `--set contrib`, `--set pl` and `--set
+modules` do the same for the other corpora. Any change must be explained in the commit: a
 new pin, a corpus bump, or a change to the oracle.
 
 ## The outcomes

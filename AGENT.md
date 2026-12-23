@@ -558,20 +558,36 @@ in the cache or from `--tree DIR`. It writes
 fails unless the checked-in manifest
 `crates/pg-difftest/corpus/pg18-regress.tsv` still describes it;
 `--write` replaces the manifest, which is a corpus bump. It needs no
-`oracle` feature:
+`oracle` feature. `--set contrib`, `--set pl` and `--set modules` build
+the other corpora of PostgreSQL's tests that pg_regress runs (TODO.md
+item 1, decision D103), from every `*.sql` in a directory named `sql`
+under `contrib`, `src/pl` and `src/test/modules`, into
+`<major>-<set>.jsonl` with the manifest `corpus/<major>-<set>.tsv`:
+10,497 statements from 201 scripts, 2,476 from 61 and 2,579 from 63
+(11,756 from 215, 2,503 from 61 and 2,938 from 70 for PostgreSQL 19), in
+under 0.1 s each:
 
 ```bash
 cargo run --release -p pg-difftest -- corpus
+```
+
+```bash
+cargo run --release -p pg-difftest -- corpus --set contrib
 ```
 
 Record the oracle's outcome (levels L0-L3) for every corpus statement in
 `target/pg-difftest/baselines/pg18-regress.jsonl`, and compare their
 summary with the checked-in `crates/pg-difftest/baselines/pg18-regress.tsv`
 (`--write` replaces it). Both commands take about a second in a release
-build:
+build. `--set NAME` does the same for another corpus, in under a
+second, with the summary `baselines/<major>-<set>.tsv`:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- baseline
+```
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- baseline --set contrib
 ```
 
 Replay the oracle's filtered tokens through `Parser::recognize`, then
@@ -676,6 +692,17 @@ difference prints the input as an `INPUT` line:
 cargo run --release -p pg-difftest --features oracle -- check
 ```
 
+`--corpus-set contrib`, `--corpus-set pl` and `--corpus-set modules`,
+which the run without flags leaves out, check the other corpora of
+`corpus --set` (TODO.md item 1, decision D103), as sets
+`corpus-contrib`, `corpus-pl` and `corpus-modules`, each held to its
+baseline as the regression corpus is: the three take 15,552 statements
+(17,197 for PostgreSQL 19) in under a second:
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- check --corpus-set contrib --corpus-set pl --corpus-set modules
+```
+
 Count what `Parser::parse` covers on the golden inputs,
 `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
 position of its category, the regression corpus and the sentences of the
@@ -712,6 +739,9 @@ and 15 multibyte inputs, 565,351 (577,662 for PostgreSQL 19) in about a
 minute (release build, 4 CPUs);
 it takes `check`'s set flags and scripts, `--multibyte`, `--count N` and
 `--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
+`--corpus-set NAME` sends one of the other corpora whole, whatever
+`--count` says: the three take 15,552 inputs (17,197 for PostgreSQL 19)
+in about two seconds once the server runs.
 A difference prints the input as an `INPUT` line, then both outcomes. As
 root, pass `--user NAME` ([Environment](#environment)):
 
@@ -1166,9 +1196,11 @@ ranked by value for cost, highest first. Items 2, 9, 10, 29, 31, 32
 and 34 are done. So are the first half of item 23, the first bullet of
 item 24 (the `cost` target), the third bullet of item 28 (the `walk`
 target's guards), item 12's coverage of PostgreSQL's C (`cargo xtask
-c-coverage`, decision D99) and item 4's queries of ORMs, collected
+c-coverage`, decision D99), item 4's queries of ORMs, collected
 from the test suites of client drivers and ORMs (`clients-pg.sh`,
-decision D100). Item 33's reducer is built
+decision D100), and item 1's first part, the corpora of contrib, the
+procedural languages and `src/test/modules` (`corpus --set`, decision
+D103). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
 nightly workflow. Item 22 waits for a deparser; the others need nothing
