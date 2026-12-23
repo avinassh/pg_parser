@@ -791,6 +791,205 @@ fn statements_that_share_alter_tables_commands() {
 }
 
 #[test]
+fn drop_takes_a_list_of_objects_or_one() {
+    expect(&[
+        (
+            "drop table if exists a, b.c cascade",
+            "DROP TABLE IF EXISTS a, b.c CASCADE",
+        ),
+        (
+            "drop index concurrently if exists i restrict",
+            "DROP INDEX CONCURRENTLY IF EXISTS i",
+        ),
+        ("drop procedural language l", "DROP LANGUAGE l"),
+        ("drop foreign data wrapper w", "DROP FOREIGN DATA WRAPPER w"),
+        (
+            "drop policy if exists p on s.t",
+            "DROP POLICY IF EXISTS p ON s.t",
+        ),
+        (
+            "drop type if exists t, s.u[], int",
+            "DROP TYPE IF EXISTS t, s.u[], pg_catalog.int4",
+        ),
+        (
+            "drop cast if exists (int as text) cascade",
+            "DROP CAST IF EXISTS (pg_catalog.int4 AS text) CASCADE",
+        ),
+        (
+            "drop operator class if exists c using btree",
+            "DROP OPERATOR CLASS IF EXISTS c USING btree",
+        ),
+        (
+            "drop transform for int language sql",
+            "DROP TRANSFORM FOR pg_catalog.int4 LANGUAGE sql",
+        ),
+        (
+            "drop text search configuration a.b",
+            "DROP TEXT SEARCH CONFIGURATION a.b",
+        ),
+    ]);
+}
+
+#[test]
+fn signatures_of_functions_aggregates_and_operators() {
+    expect(&[
+        // A name alone, of any keyword that is not reserved.
+        (
+            "drop function f, int, left, s.g",
+            "DROP FUNCTION f, int, left, s.g",
+        ),
+        (
+            "drop function g(), h(int, out x text, in out y int, variadic z int[])",
+            "DROP FUNCTION g(), h(pg_catalog.int4, OUT x text, INOUT y pg_catalog.int4, VARIADIC z pg_catalog.int4[])",
+        ),
+        // The mode goes before the name.
+        (
+            "drop procedure p(a in int, b t.c%type)",
+            "DROP PROCEDURE p(IN a pg_catalog.int4, b t.c%TYPE)",
+        ),
+        (
+            "drop function \"S\".f(\"out\" int)",
+            "DROP FUNCTION \"S\".f(\"out\" pg_catalog.int4)",
+        ),
+        // ORDER BY joins an aggregate's parameters, or drops a VARIADIC
+        // one (makeOrderedSetArgs).
+        (
+            "drop aggregate a(*), b(order by int), c(int order by text), d(variadic a int order by variadic int)",
+            "DROP AGGREGATE a(*), b(pg_catalog.int4), c(pg_catalog.int4, text), d(VARIADIC a pg_catalog.int4)",
+        ),
+        (
+            "drop operator +(int, int), s.@ (none, int), !! (int, none)",
+            "DROP OPERATOR + (pg_catalog.int4, pg_catalog.int4), s.@ (NONE, pg_catalog.int4), !! (pg_catalog.int4, NONE)",
+        ),
+    ]);
+}
+
+#[test]
+fn comment_and_security_label_name_any_object() {
+    expect(&[
+        (
+            "comment on column a.b.c is null",
+            "COMMENT ON COLUMN a.b.c IS NULL",
+        ),
+        (
+            "comment on type int is 'i'",
+            "COMMENT ON TYPE pg_catalog.int4 IS 'i'",
+        ),
+        (
+            "comment on constraint c on t is 'c'",
+            "COMMENT ON CONSTRAINT c ON t IS 'c'",
+        ),
+        (
+            "comment on constraint c on domain s.d is 'c'",
+            "COMMENT ON CONSTRAINT c ON DOMAIN s.d IS 'c'",
+        ),
+        (
+            "comment on trigger g on s.t is 'g'",
+            "COMMENT ON TRIGGER g ON s.t IS 'g'",
+        ),
+        (
+            "comment on operator family f using btree is 'f'",
+            "COMMENT ON OPERATOR FAMILY f USING btree IS 'f'",
+        ),
+        (
+            "comment on large object -5 is 'lo'",
+            "COMMENT ON LARGE OBJECT -5 IS 'lo'",
+        ),
+        (
+            "comment on cast (int as text) is 'c'",
+            "COMMENT ON CAST (pg_catalog.int4 AS text) IS 'c'",
+        ),
+        (
+            "comment on schema s is e'a\\\\b'",
+            "COMMENT ON SCHEMA s IS E'a\\\\b'",
+        ),
+        // The provider is written as a string, which the scanner neither
+        // folds nor cuts.
+        (
+            "security label for dummy on role r is null",
+            "SECURITY LABEL FOR 'dummy' ON ROLE r IS NULL",
+        ),
+        (
+            "security label on large object 1 is 'x'",
+            "SECURITY LABEL ON LARGE OBJECT 1 IS 'x'",
+        ),
+        (
+            "alter extension e add operator class c using btree",
+            "ALTER EXTENSION e ADD OPERATOR CLASS c USING btree",
+        ),
+        (
+            "alter extension e drop transform for int language sql",
+            "ALTER EXTENSION e DROP TRANSFORM FOR pg_catalog.int4 LANGUAGE sql",
+        ),
+    ]);
+}
+
+#[test]
+fn alter_renames_moves_and_gives_away_objects() {
+    expect(&[
+        ("alter domain d rename to e", "ALTER DOMAIN d RENAME TO e"),
+        (
+            "alter domain s.d rename constraint c to e",
+            "ALTER DOMAIN s.d RENAME CONSTRAINT c TO e",
+        ),
+        // GROUP, ROLE and USER build the same tree.
+        ("alter group g rename to h", "ALTER ROLE g RENAME TO h"),
+        (
+            "alter user \"current_user\" rename to \"Public\"",
+            "ALTER ROLE \"current_user\" RENAME TO \"Public\"",
+        ),
+        (
+            "alter table if exists t* rename to u",
+            "ALTER TABLE IF EXISTS t RENAME TO u",
+        ),
+        (
+            "alter foreign table only f rename a to b",
+            "ALTER FOREIGN TABLE ONLY f RENAME COLUMN a TO b",
+        ),
+        (
+            "alter materialized view if exists v rename a to b",
+            "ALTER MATERIALIZED VIEW IF EXISTS v RENAME COLUMN a TO b",
+        ),
+        (
+            "alter table only t rename constraint a to b",
+            "ALTER TABLE ONLY t RENAME CONSTRAINT a TO b",
+        ),
+        (
+            "alter policy if exists p on s.t rename to q",
+            "ALTER POLICY IF EXISTS p ON s.t RENAME TO q",
+        ),
+        (
+            "alter type s.t rename attribute a to b cascade",
+            "ALTER TYPE s.t RENAME ATTRIBUTE a TO b CASCADE",
+        ),
+        (
+            "alter aggregate a(*) set schema s",
+            "ALTER AGGREGATE a(*) SET SCHEMA s",
+        ),
+        (
+            "alter table if exists only t set schema s",
+            "ALTER TABLE IF EXISTS ONLY t SET SCHEMA s",
+        ),
+        (
+            "alter operator -(none, int) owner to current_user",
+            "ALTER OPERATOR - (NONE, pg_catalog.int4) OWNER TO CURRENT_USER",
+        ),
+        (
+            "alter large object 12 owner to \"Bob\"",
+            "ALTER LARGE OBJECT 12 OWNER TO \"Bob\"",
+        ),
+        (
+            "alter trigger g on t no depends on extension e",
+            "ALTER TRIGGER g ON t NO DEPENDS ON EXTENSION e",
+        ),
+        (
+            "alter index s.i depends on extension e",
+            "ALTER INDEX s.i DEPENDS ON EXTENSION e",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
