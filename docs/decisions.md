@@ -5939,3 +5939,115 @@ faults and 226 MB with copies.
 - A difference in what a client sent is a finding like any other:
   `pg-difftest reduce` makes it small, and it becomes a golden case
   whose expected result comes from the oracle.
+
+## D107. Growth with the input's size: `pg-difftest scale` doubles 15 shapes of input and compares each side's growth in times, allocations and instructions
+
+**Decision.**
+
+- `pg-difftest scale` (TODO.md item 15) runs `pg_parser::parse` and
+  `raw_parser` on inputs of growing size, a command beside `bench` that
+  runs on request and not in CI. Each of its 15 shapes is a statement
+  in which one part repeats n times:
+  - TODO.md's: an IN list, a VALUES, a UNION chain, a literal, many
+    statements in one string, and a dotted name, in `SET` (libpg_query
+    #374's `var_name`) and in a column reference;
+  - lexer inputs that nearly match a longer token: `1.`, a number with
+    an `e` and no exponent, `$1`, `$a` inside a `$$` string, `U&` with
+    no quote, a `U&'` string with no end, `/*` nested n deep, and runs
+    of `+`.
+
+  `1e` alone is not a shape. It is an error at its first occurrence on
+  both sides (scan.l L1054-L1069), so n of them cost what one does. The
+  `exponent` shape makes the near-match long instead: n digits, then
+  `e`.
+- n doubles from the shape's first size, 64 or 2^10, until a side's
+  parse takes `--seconds`, or until the shape's last size. The budget
+  is 2 s, and 10 s under callgrind. Each last size keeps one process
+  within about 6.5 GB:
+  - the literal reaches 2^27 bytes, past TODO.md's 100 MB, and the
+    statements 2^21, past its million;
+  - `SET`'s name stops at 2^16 dots, where PostgreSQL asks for 4.3 GB,
+    since it formats the name so far at each dot.
+- Before anything is measured, both sides parse each input and must
+  agree at every level that `check` compares, L0-L3 and the notices,
+  through `check::compare`. An error is fine if both raise the same
+  one. This is stronger than `bench`'s check (the verdict and the
+  statement spans). Where PostgreSQL accepts but its writer cannot print
+  the tree, L2 is left out, every other level is compared, and the
+  report marks the outcome with `*`. That happens when the tree is too
+  deep (54001, as `check` treats it, D35), or when its text would pass
+  1 GB (54000, from stringinfo.c), which an IN list of 2^25 items
+  reaches. `check`'s own rule is unchanged, since none of its inputs
+  makes such a text.
+- Three measures, one for each way the command runs:
+  - **Times**, in the timing build: each side's fastest of three runs,
+    alternating, on the oracle's thread, with `raw_parser` timed inside
+    C (`fuzz::time`, as the `cost` target times, D97).
+  - **Allocations**, in the `count-allocations` build. Ours are the
+    calls and bytes at the global allocator for `pg_parser::parse` and
+    the drop of its output, as `bench` counts a new parser (D83).
+    PostgreSQL's are the pallocs and their bytes at `raw_parser`'s
+    memory context, from a new entry point, `pg_oracle::memory_parse`.
+    It counts through an ERROR, where `bench_memory` stops at one, so
+    the two error shapes are counted too.
+  - **Instructions**, with `--callgrind`, in the timing build. The
+    command runs itself under callgrind twice, once a side, collecting
+    only inside an out-of-line function that runs our parse, or inside
+    C's `pgo_time_parse`, with a dump after each call. The parent then
+    joins the two runs' rows by size.
+- Growth is printed for each size: each side's value against its value
+  at n / 2, where ×2.00 is linear. A row is marked `faster` when our
+  value grew more than 2.5 times and more than 1.25 times PostgreSQL's
+  growth, once ours passes a floor: 1 ms, 10^6 instructions, 1,000
+  calls or 1 MB. A shape whose last row is marked is a finding, and
+  the run fails. A row in the middle that is marked is reported but
+  does not fail.
+
+**Why.**
+
+- TODO.md item 15 asks that our time and memory grow as PostgreSQL's
+  do, and names counts as the measure, since they do not move with the
+  load as wall time does (D83, D84). Growth is a property of each side
+  alone, so the two sides need not count the same thing: a palloc and a
+  `malloc` are not the same call (D83), but each one's growth per
+  doubling is comparable.
+- Doubling until a time limit finds each shape's largest size on the
+  machine at hand without a table of sizes to keep. The last sizes only
+  stop the shapes whose parse stays fast at sizes that memory cannot
+  hold.
+- The full comparison catches more than `bench`'s check could, on inputs
+  that no other command makes. Leaving L2 out where the oracle cannot
+  print keeps the largest sizes comparable at every other level.
+- Callgrind 3.22, given two `--toggle-collect` functions with a
+  `--dump-after` for each, writes every dump empty. With no dumps it
+  collects both, so the toggles work but the dumps do not, and one
+  function per run avoids it. Collecting PostgreSQL's side in a Rust
+  function instead would have counted pg-oracle's copy of the text into
+  a C string, about six instructions a byte. That is three quarters of
+  what `raw_parser` spends on a byte of a long literal: with the copy,
+  ours looked 0.75 times PostgreSQL's on a 128 MB literal, and without
+  it, 1.29 times.
+- Only the last row fails a run, since a middle row's wall time can jump
+  once, for instance on the first touch of new memory, and the next
+  doubling gives it back. The counts at the same sizes do not jump.
+
+**Consequences.**
+
+- No shape grows faster on our side, in any measure, for either major
+  (`docs/research/speed_and_allocations.md`, section 7).
+  - On 12 shapes both sides grow linearly.
+  - On `set-name` and `comments`, PostgreSQL's cost grows with the
+    square of n and ours linearly: at 2^16 dots, PostgreSQL takes 0.70 s
+    and 4.3 GB, and ours 6 ms and 2.8 MB.
+  - On `plus-signs`, both are quadratic, as D97 found.
+- What the runs show that is not growth, recorded in the note and not
+  fixed:
+  - on long lists, our bytes are 1.5 to 6 times PostgreSQL's;
+  - on runs of `+`, ours takes about twice `raw_parser`'s time in the
+    workspace's release profile (fat LTO, one codegen unit), but 1.2-1.3
+    times in cargo's default one;
+  - D97's 78 ms for 9,000 signs does not reproduce.
+- `pg_oracle::memory_parse` and `ParseMemory` are part of pg-oracle's
+  API, with a test in `tests/bench.rs`.
+- A new shape is a line of `scale::SHAPES`, with a first and a last
+  size; its doubling, check and measures come with it.
