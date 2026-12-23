@@ -28,7 +28,7 @@ use pg_lexer::NAMEDATALEN;
 
 use crate::out::{Class, Out, Punct};
 use crate::prec::Ex;
-use crate::{DeparseError, ErrorKind, dml, expr, merge, parts, select, stmt};
+use crate::{DeparseError, ErrorKind, dml, expr, merge, parts, select, stmt, table};
 
 /// A printer's result.
 pub(crate) type R = Result<(), DeparseError>;
@@ -92,6 +92,20 @@ pub(crate) enum Role {
     RelOption,
     /// A `MergeWhenClause`: `WHEN ... THEN` and its action.
     MergeWhen,
+    /// An element of CREATE TABLE's list (`TableElement`): a column, a
+    /// LIKE clause or a table constraint.
+    TableElement,
+    /// An element of a typed table's or a partition's list
+    /// (`TypedTableElement`): a column's options or a table constraint.
+    TypedTableElement,
+    /// A `Constraint` in a column's list (`ColConstraint`), or a
+    /// `ConstraintAttr`.
+    ColConstraint,
+    /// An element of an EXCLUDE constraint: an index element and the
+    /// operator it takes, a two-element `List`.
+    ExclusionElem,
+    /// A `PartitionElem` of PARTITION BY.
+    PartElem,
     /// A `DefElem` of `definition`: `name [= value]`.
     DefElem,
     /// A sequence option, a `DefElem`.
@@ -339,6 +353,11 @@ impl<'a> Printer<'a> {
             Role::IndexElem => parts::index_elem(self, node),
             Role::RelOption => parts::reloption(self, node),
             Role::MergeWhen => merge::merge_when(self, node),
+            Role::TableElement => table::table_element(self, node),
+            Role::TypedTableElement => table::typed_table_element(self, node),
+            Role::ColConstraint => table::col_constraint(self, node),
+            Role::ExclusionElem => table::exclusion_elem(self, node),
+            Role::PartElem => table::part_elem(self, node),
             Role::DefElem => parts::def_elem(self, node),
             Role::SeqOption => parts::seq_option(self, node),
             Role::GenericOption => parts::generic_option(self, node),
