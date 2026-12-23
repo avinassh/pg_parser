@@ -39,6 +39,12 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::CreateTransformStmt(s) => func::create_transform_stmt(p, s),
         NodeRef::CreatePlangStmt(s) => func::create_plang_stmt(p, s),
         NodeRef::DefineStmt(s) => define::define_stmt(p, s),
+        NodeRef::CompositeTypeStmt(s) => define::composite_type_stmt(p, s),
+        NodeRef::CreateEnumStmt(s) => define::create_enum_stmt(p, s),
+        NodeRef::CreateRangeStmt(s) => define::create_range_stmt(p, s),
+        NodeRef::AlterEnumStmt(s) => define::alter_enum_stmt(p, s),
+        NodeRef::AlterTypeStmt(s) => define::alter_type_stmt(p, s),
+        NodeRef::AlterOperatorStmt(s) => define::alter_operator_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
