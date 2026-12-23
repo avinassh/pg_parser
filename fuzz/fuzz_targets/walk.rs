@@ -41,6 +41,10 @@
 //! becomes a test. A walker error also panics: it means the walker chose
 //! a token that the tables do not shift, or found no completion, a bug of
 //! `pg_difftest::walk`.
+//!
+//! libFuzzer runs some inputs twice in a row, to look for a leak; the
+//! second run is compared, and not counted (`pg_difftest::fuzz::Reruns`,
+//! decision D98).
 #![no_main]
 
 use std::collections::BTreeMap;
@@ -48,7 +52,7 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use libfuzzer_sys::{Corpus, fuzz_target};
-use pg_difftest::fuzz::{Comparison, Diff};
+use pg_difftest::fuzz::{Comparison, Diff, Reruns};
 use pg_difftest::walk::Walker;
 use pg_lexer::LexConfig;
 
@@ -69,10 +73,12 @@ static WALKER: OnceLock<Walker> = OnceLock::new();
 
 struct State {
     diff: Diff,
-    /// The walks compared.
+    /// The walks compared, each once.
     walks: u64,
     /// `raw_parser`'s errors, by [`kind`].
     rejected: BTreeMap<String, u64>,
+    /// The input of the call before, which libFuzzer may run again.
+    reruns: Reruns,
 }
 
 fuzz_target!(init: init(), |data: &[u8]| -> Corpus {
@@ -83,6 +89,11 @@ fuzz_target!(init: init(), |data: &[u8]| -> Corpus {
     };
     let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let state = state.as_mut().expect("init starts the worker or exits");
+    // libFuzzer runs an input again, at once, when its run allocated more
+    // than it freed, as a run does after which `Diff` keeps an error that
+    // it did not have before (`Reruns`, decision D98). The walk is compared
+    // again, and counted once.
+    let rerun = state.reruns.again(data);
     match state.diff.compare(&walk.sql, walk.mode, LexConfig::default()) {
         Comparison::Agree => {}
         Comparison::NotComparable(why) => {
@@ -98,6 +109,9 @@ fuzz_target!(init: init(), |data: &[u8]| -> Corpus {
                 state.diff.pin()
             )
         }
+    }
+    if rerun {
+        return Corpus::Keep;
     }
     state.walks += 1;
     if let Some(error) = state.diff.rejected() {
@@ -163,6 +177,7 @@ fn init() {
                 diff,
                 walks: 0,
                 rejected: BTreeMap::new(),
+                reruns: Reruns::default(),
             });
         }
         Err(e) => {
