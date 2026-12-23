@@ -23,6 +23,10 @@
 //! (decision D57). [`Cost::judge`] says whether an input is slow: our
 //! parse takes at least [`Cost::FLOOR`] and [`Cost::RATIO`] times as long
 //! as `raw_parser`'s, in two timings (decision D97).
+//!
+//! A target that counts what it saw, as the `walk` target counts what
+//! PostgreSQL rejects, has to know when libFuzzer runs an input again
+//! ([`Reruns`], decision D98).
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -162,6 +166,35 @@ impl Diff {
         } else {
             Comparison::Differs(with_whole_input(text, &input.sql, config))
         }
+    }
+}
+
+/// Tells a fuzz target that libFuzzer is running the input of the call
+/// before (decision D98). libFuzzer runs an input a second time, at once,
+/// when the first run allocated more than it freed, to look for a leak
+/// (its `-detect_leaks`, on whenever LeakSanitizer is linked, as it is in
+/// `cargo fuzz`'s AddressSanitizer builds). A target that keeps state from
+/// one input to the next often does: [`Diff`] allocates when it keeps an
+/// error that it did not have before. A count that the target keeps would
+/// count that input twice: of 2,048 inputs of 64 random bytes, libFuzzer
+/// ran 410 to 421 twice, and the `walk` target, counting every run, found
+/// 61% of its walks accepted by PostgreSQL, not 73%.
+#[derive(Debug, Default)]
+pub struct Reruns {
+    last: Option<Vec<u8>>,
+}
+
+impl Reruns {
+    /// Whether `data` is the input of the call before; `data` becomes the
+    /// input that the next call compares with.
+    pub fn again(&mut self, data: &[u8]) -> bool {
+        if self.last.as_deref() == Some(data) {
+            return true;
+        }
+        let last = self.last.get_or_insert_with(Vec::new);
+        last.clear();
+        last.extend_from_slice(data);
+        false
     }
 }
 
@@ -636,6 +669,20 @@ mod tests {
             with_whole_input(cut.into(), "SELECT 1", off),
             format!("{cut}the whole input:\nINPUT \"SELECT 1\" standard_conforming_strings=off\n")
         );
+    }
+
+    #[test]
+    fn a_rerun_is_the_input_of_the_call_before() {
+        let mut reruns = Reruns::default();
+        // libFuzzer's first input is empty; nothing ran before it.
+        assert!(!reruns.again(b""));
+        assert!(reruns.again(b""));
+        assert!(!reruns.again(b"select"));
+        assert!(reruns.again(b"select"));
+        assert!(reruns.again(b"select"));
+        assert!(!reruns.again(b"select 1"));
+        // Only the call before counts: an input seen earlier is new again.
+        assert!(!reruns.again(b"select"));
     }
 
     fn timing(ours_us: u64, theirs_us: u64) -> Timing {
