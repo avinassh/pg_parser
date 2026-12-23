@@ -257,7 +257,6 @@ use pg_grammar_tables::Grammar;
 pub(crate) use derive::{Context, Machine, Step, Yields, complete, complete_via};
 pub(crate) use generate::Generator;
 pub use generate::{Sentence, Set, Target};
-#[cfg(test)]
 pub(crate) use mutate::filtered_kinds;
 pub(crate) use reach::{KINDS, kind};
 pub use render::Mode;

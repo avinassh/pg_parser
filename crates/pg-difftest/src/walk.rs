@@ -78,6 +78,11 @@
 //! Two things walk: `sentences --set walks`, a seeded set that `check`
 //! and `sentences --check` read (the `sentences::walks` module), and the
 //! `walk` fuzz target, whose input bytes are the walk's.
+//!
+//! The target compares each walk with PostgreSQL, and that comparison
+//! passes a statement other than the walk's as long as both parsers read
+//! it alike. So the target also checks each walk with [`Walker::check`]
+//! (decision D98).
 
 use pg_grammar_tables::{RuleId, StateId, SymbolKind};
 use pg_parser::RawParseMode;
@@ -85,7 +90,9 @@ use pg_parser::driver::YYMAXDEPTH;
 
 use crate::rng::Rng;
 use crate::sentences::automaton::{Act, Automaton};
-use crate::sentences::{Machine, Mode, Renderer, Step, Yields, complete, complete_via};
+use crate::sentences::{
+    Machine, Mode, Renderer, Step, Yields, complete, complete_via, filtered_kinds,
+};
 
 /// The bytes before the first choice: the parse mode and the swarm seed.
 pub const HEADER: usize = 9;
@@ -363,6 +370,42 @@ impl Walker {
                 }
             }
         }
+    }
+
+    /// Checks what [`Walker::walk`] promises of `walk` (module docs): the
+    /// tables accept its tokens; the first is the token that `raw_parser`
+    /// injects for its parse mode, if that mode has one; and `pg_lexer`'s
+    /// lexer and filter, under the default settings, read the others back
+    /// from its text. An error is a bug of the walker that no comparison
+    /// with PostgreSQL shows: both parsers read the text in that mode as
+    /// the same statement, but not as the walk's.
+    pub fn check(&self, walk: &Walk) -> Result<(), String> {
+        let a = &self.a;
+        if !Machine::new(a).run(&walk.tokens) {
+            return Err("the tables reject the walk's tokens".to_owned());
+        }
+        let (mode, written) = self.r.mode(&walk.tokens);
+        if mode.parse_mode() != walk.mode {
+            return Err(format!(
+                "the walk's tokens are the {} mode's, and its mode is {:?}",
+                mode.name(),
+                walk.mode
+            ));
+        }
+        let Some(read) = filtered_kinds(&walk.sql) else {
+            return Err("pg_lexer cannot lex the walk's text".to_owned());
+        };
+        if read == written {
+            return Ok(());
+        }
+        let at = read.iter().zip(written).take_while(|(r, w)| r == w).count();
+        let name = |t: Option<&SymbolKind>| t.map_or("the end", |&t| a.name(t));
+        Err(format!(
+            "at token {} of its text, the walk has {} and pg_lexer reads {}",
+            at + 1,
+            name(written.get(at)),
+            name(read.get(at))
+        ))
     }
 
     /// A machine in state 0 that has shifted the mode token, if any.
@@ -701,7 +744,6 @@ mod tests {
 
     use super::*;
     use crate::paths;
-    use crate::sentences::filtered_kinds;
 
     fn walker() -> &'static Walker {
         static WALKER: std::sync::OnceLock<Walker> = std::sync::OnceLock::new();
@@ -803,7 +845,6 @@ mod tests {
     #[test]
     fn every_walk_is_a_statement_of_its_tokens() {
         let w = walker();
-        let a = w.automaton();
         let mut chosen = 0;
         for i in 0..300u64 {
             let mode_byte = if i % 3 == 0 {
@@ -813,17 +854,94 @@ mod tests {
             };
             let bytes = bytes(i, mode_byte);
             let walk = w.walk(&bytes).unwrap();
-            assert!(Machine::new(a).run(&walk.tokens), "{walk:?}");
+            // The tables accept the tokens, the first is the walk's mode
+            // token, if any, and pg_lexer's filter gives back the others.
+            assert_eq!(w.check(&walk), Ok(()), "{walk:?}");
             assert!(w.r.filter_ok(&walk.tokens, None), "{walk:?}");
-            // pg_lexer's filter gives back the tokens, after the mode
-            // token that raw_parser injects.
-            let (mode, body) = w.r.mode(&walk.tokens);
-            assert_eq!(mode.parse_mode(), walk.mode);
-            assert_eq!(filtered_kinds(&walk.sql).as_deref(), Some(body), "{walk:?}");
             assert_eq!(w.walk(&bytes).unwrap(), walk);
             chosen += walk.chosen;
         }
         assert!(chosen > 10_000, "{chosen}");
+    }
+
+    #[test]
+    fn the_check_finds_a_walk_that_is_not_its_statement() {
+        let w = walker();
+        let a = w.automaton();
+        // The header alone walks to the default mode's cheapest statement,
+        // the empty one.
+        let empty = w.walk(&[0]).unwrap();
+        assert_eq!((empty.tokens.as_slice(), empty.sql.as_str()), (&[][..], ""));
+        assert_eq!(w.check(&empty), Ok(()));
+        let with = |tokens: &[&str], sql: &str| Walk {
+            tokens: tokens.iter().map(|t| a.symbol(t).unwrap()).collect(),
+            sql: sql.to_owned(),
+            ..empty.clone()
+        };
+        assert_eq!(w.check(&with(&["SELECT", "ICONST"], "select 1")), Ok(()));
+        // Tokens that the tables reject.
+        assert_eq!(
+            w.check(&with(&["FROM"], "from")),
+            Err("the tables reject the walk's tokens".to_owned())
+        );
+        // A text that pg_lexer cannot lex.
+        assert_eq!(
+            w.check(&with(&["SELECT"], "select '")),
+            Err("pg_lexer cannot lex the walk's text".to_owned())
+        );
+        // A text of other tokens: another, one more, one fewer.
+        let at = |n: usize, walk: &str, read: &str| {
+            Err(format!(
+                "at token {n} of its text, the walk has {walk} and pg_lexer reads {read}"
+            ))
+        };
+        let select_1 = ["SELECT", "ICONST"];
+        assert_eq!(
+            w.check(&with(&select_1, "select x")),
+            at(2, "ICONST", "IDENT")
+        );
+        assert_eq!(
+            w.check(&with(&select_1, "select 1 ;")),
+            at(3, "the end", "';'")
+        );
+        assert_eq!(
+            w.check(&with(&select_1, "select")),
+            at(2, "ICONST", "the end")
+        );
+        // A mode's token comes from its mode, not from the text, and is
+        // the walk's mode's.
+        let type_name = Walk {
+            mode: RawParseMode::TypeName,
+            ..with(&["MODE_TYPE_NAME", "INT_P"], "int")
+        };
+        assert_eq!(w.check(&type_name), Ok(()));
+        assert_eq!(
+            w.check(&Walk {
+                mode: RawParseMode::Default,
+                ..type_name.clone()
+            }),
+            Err("the walk's tokens are the type_name mode's, and its mode is Default".to_owned())
+        );
+        assert_eq!(
+            w.check(&with(&["INT_P"], "int")),
+            Err("the tables reject the walk's tokens".to_owned())
+        );
+        // A statement sent in a mode whose token it lacks, as OSS-Fuzz's
+        // harness sends every input as a type name (TODO.md item 28).
+        assert_eq!(
+            w.check(&Walk {
+                mode: RawParseMode::TypeName,
+                ..with(&select_1, "select 1")
+            }),
+            Err("the walk's tokens are the default mode's, and its mode is TypeName".to_owned())
+        );
+        assert_eq!(
+            w.check(&Walk {
+                sql: "int x".to_owned(),
+                ..type_name
+            }),
+            at(2, "the end", "IDENT")
+        );
     }
 
     #[test]
