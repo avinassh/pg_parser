@@ -6211,10 +6211,10 @@ would change every key of a pg19 record at each bump of 19's pin, and
 - `recognizer-check` and `lexcheck` still read only the regression
   scripts.
 
-## D104. The nightly fuzzing: each target for an hour a day for both majors, with its corpus kept as an asset of the pre-release `fuzz-corpora`
+## D105. The nightly fuzzing: each target for an hour a day for both majors, with its corpus kept as an asset of the pre-release `fuzz-corpora`
 
-The numbers D101 to D103 are taken by open branches (TODO-PROMPTS.md
-prompts 11, 3 and 1a), so this decision is D104.
+D101 is main's deparser, and D102 to D104 are taken by open branches
+(TODO-PROMPTS.md prompts 11, 3 and 1a), so this decision is D105.
 
 **Decision.**
 
