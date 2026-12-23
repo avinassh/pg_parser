@@ -1094,7 +1094,7 @@ part, to agent sessions: 28 prompts, each for one session on its own
 branch, with the rules that every prompt follows, the order in which
 prompts that change the same files run, and the status of each.
 
-[TODO-TASKS.md](TODO-TASKS.md) lists the other work in the same way: 11
+[TODO-TASKS.md](TODO-TASKS.md) lists the other work in the same way: 12
 numbered items, such as published crates and a reused parser for turso.
 Items 1-10 are ranked by value for cost, highest first. Items 8 and 9
 wait until turso needs them, and item 10, the deparser, was planned for
