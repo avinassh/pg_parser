@@ -1003,9 +1003,10 @@ The port is the branch `pg-parser-experiment` of
   kin: CREATE TYPE and DOMAIN, CREATE AGGREGATE, OPERATOR and
   COLLATION, CREATE TEXT SEARCH PARSER, DICTIONARY, TEMPLATE and
   CONFIGURATION, ALTER TYPE, DOMAIN and OPERATOR, ALTER TEXT SEARCH
-  DICTIONARY and CONFIGURATION, and ALTER COLLATION; and operator
-  classes and families: CREATE OPERATOR CLASS and FAMILY, and ALTER
-  OPERATOR FAMILY.
+  DICTIONARY and CONFIGURATION, and ALTER COLLATION; operator classes
+  and families: CREATE OPERATOR CLASS and FAMILY, and ALTER OPERATOR
+  FAMILY; and sequences, views and rules: CREATE and ALTER SEQUENCE,
+  CREATE VIEW and CREATE RULE.
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the
