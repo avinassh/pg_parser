@@ -1,12 +1,13 @@
 //! A field's value as the generated `get` and `make` hand it over
-//! (`generated/pg18/fields.rs`).
+//! (`generated/pg18/fields.rs`); [`crate::field`] gives `get` to other
+//! crates.
 
 use pg_ast::{Ast, Id, ListId, Loc, NodeId, NodeKind, NodeTag, StrId};
 
 /// One field of a node, by its Rust shape. Which `WRITE_*_FIELD` macro
 /// writes it is in [`pg_ast::NODES`]; the shape alone decides the text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Field {
+pub enum Field {
     /// A `Node *` or `T *` field.
     Node(Option<NodeId>),
     /// A `List *` field.
