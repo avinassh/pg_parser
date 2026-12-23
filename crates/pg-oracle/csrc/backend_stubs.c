@@ -462,4 +462,14 @@ SplitGUCList(char *rawstring, char separator, List **namelist)
 	UNREACHABLE();
 }
 
+/*
+ * PostgreSQL 19's tableam.h defines table_beginscan_common as a static
+ * function, not an inline one, so a build without optimization, such as
+ * scripts/coverage-pg.sh's at -O0, keeps it in every file that includes
+ * the header, and it reads these two. No parse starts a table scan; the
+ * values are a backend's when no logical decoding runs.
+ */
+TransactionId CheckXidAlive = InvalidTransactionId;	/* xact.c */
+bool		bsysscan = false;	/* xact.c */
+
 #endif							/* PG_VERSION_NUM >= 190000 */
