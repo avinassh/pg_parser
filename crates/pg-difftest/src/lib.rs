@@ -46,9 +46,12 @@
 //! [`run`], so that the `diff` fuzz target (`fuzz/fuzz_targets/diff.rs`)
 //! can compare one input at a time as `check` does, with the oracle in a
 //! worker process of this binary ([`fuzz`]), and splice fragments of the
-//! regression corpus into its inputs ([`splice`]), and the `walk` target
+//! regression corpus into its inputs ([`splice`]), the `walk` target
 //! (`fuzz/fuzz_targets/walk.rs`) can compare the statements that walks of
-//! gram.y's tables write ([`walk`]). Nothing else is public.
+//! gram.y's tables write ([`walk`]), and the `cost` target
+//! (`fuzz/fuzz_targets/cost.rs`) can time `pg_parser::parse` against
+//! `raw_parser` in the same worker ([`fuzz::Cost`], decision D97).
+//! Nothing else is public.
 
 mod bench;
 mod check;
