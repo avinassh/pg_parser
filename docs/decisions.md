@@ -5611,3 +5611,141 @@ faults and 226 MB with copies.
   each fuzz target runs first and a count of the inputs that are not
   comparable in each command of the pool, are prompt 28's
   (TODO-PROMPTS.md).
+
+## D99. Coverage of PostgreSQL's parser C: gcov on a copy of the oracle's tree, and a reason for each line and branch that `check` does not run
+
+**Decision.**
+
+- `cargo xtask c-coverage [--pg NN] [--write] [--no-run]`
+  (`xtask/src/c_coverage.rs`) measures which lines and branches of
+  PostgreSQL's parser C `pg-difftest check` runs (TODO.md item 12, for
+  PostgreSQL's side):
+  - `crates/pg-oracle/scripts/coverage-pg.sh` builds a copy of the
+    oracle's tree with PostgreSQL's `--enable-coverage` (gcc's gcov),
+    at `-O0` and with `-fcallgraph-info`, in a cache of its own, once
+    per pin;
+  - pg-difftest is built with the oracle against that copy, in
+    `target/c-coverage/`;
+  - `check` runs its default sets, and lcov 2.0 gathers the counts.
+- The scope is the C that `raw_parser` reaches: the functions that the
+  objects' call graphs reach from it by direct calls, in PostgreSQL's
+  tree, outside the runtime the parser runs on (memory contexts,
+  elog.c, the stack check, formatting, and the functions that copy,
+  compare and print nodes). A line of gram.y's or scan.l's rules
+  belongs to its rule, which `base_yyparse` or `core_yylex` runs. The
+  `%%` that ends scan.l's rules is a rule of its own: flex gives that
+  line to its default rule.
+- A gap is a line of the scope that never runs, or a branch never taken
+  on a line that runs. The first two branches of a line that starts an
+  `ereport`, `elog`, `errsave` or `ereturn` are not counted.
+- Each major has a record,
+  `crates/pg-difftest/baselines/<major>-c-coverage.tsv`: the pin, gcc's
+  major version, the totals, then a line per function or rule with
+  gaps, with its lines, its branches and a reason written by hand. A
+  reason cites the pin's lines. The command fails on gaps that the
+  record does not list as they are, on an entry with no gaps, and on an
+  entry without a reason. `--write` rewrites the record and keeps the
+  reason of each function or rule that still has gaps.
+- Each gap that some input can reach got one: 99 statements in
+  `inputs/recognizer.txt`, which `check`, `recognizer-check`,
+  `server-check` and `coverage` read. Every other gap has a reason.
+- A CI job, `c-coverage`, runs the command for each major.
+- Three changes outside the command came with it:
+  - pg-oracle's `build.rs` writes a `#line` directive before each
+    function that it copies out of PostgreSQL's files
+    (`NameListToString`, `defGetInt32`), so that gcov counts each at
+    its own file's lines;
+  - `pg-grammar-tables/tests/safety.rs` checks that three bounds checks
+    of yacc.c never fail on either major's tables:
+    `yacc_c_lookups_stay_in_bounds_without_their_checks`;
+  - `csrc/backend_stubs.c` defines PostgreSQL 19's `CheckXidAlive` and
+    `bsysscan`, with a backend's values.
+
+**Why.**
+
+- `coverage` counts the rules reduced and the error sites hit (D50,
+  D65). It cannot see the branches inside an action or a helper, which
+  the port reproduces one by one. A branch that no input runs is one
+  that `check` never compares. Item 12 asks for an input or a reason
+  for each, as D67 gives for error sites.
+- gcov, not one llvm-cov report of the C and the Rust, TODO.md's first
+  choice. One report needs the C built by a clang that writes the raw
+  profiles that rustc's LLVM writes, and Ubuntu 24.04 packages none:
+  Rust 1.100.1's LLVM is 23.1.5, whose raw profiles are version 11;
+  Ubuntu's default clang is 18.1.3, whose `llvm-profdata merge` refuses
+  them ("raw profile version mismatch ... expected version = 9"), and
+  its newest is 20.1.2. gcov needs only gcc and lcov, both Ubuntu's
+  packages, and PostgreSQL builds for it itself (`--enable-coverage`,
+  `make coverage-html`). Nothing in the C's reasons needs the Rust
+  report, which prompt 12a makes (TODO-PROMPTS.md).
+- `check` alone. It runs `raw_parser`, which is what the record covers,
+  on every input set that compares a parse, in about 22 s under gcov. A
+  gap that only some setting of the scanner reaches gets an input with
+  that setting in `recognizer.txt`, which `check` runs with it.
+- The scope. Without it, the counts include the runtime that the
+  oracle links and the node functions that print a tree for level L2,
+  which our parser does not port. Calls through pointers are not
+  followed: in the parser's C they go to the memory contexts' methods
+  and, through `pg_wchar_table`, to the database encoding's functions.
+- The first two branches of a report are errstart's answer (or
+  errsave_start's): yes for every error, and for every notice that the
+  oracle reports, and no for a soft error, on every input. Counted,
+  they would make each error site a gap with that same reason.
+- Reasons by function or rule, not by line. One cause usually leaves
+  several lines and branches of a function untaken, and the key
+  survives a change elsewhere in the file, so `--write` keeps the
+  reason. The lines that a reason cites move with the pin, though, so
+  after a bump each kept reason needs reading again.
+- gcc's major in the record. Which branches gcov counts on a line, and
+  in which order, belongs to the compiler, so a record compares only
+  with counts from the same gcc. The command refuses another; CI's
+  runner has gcc 13.
+- `#line` for the copied functions. Without it, gcov counts the copies
+  at the lines of pg-oracle's own file, and the record would cite that
+  file instead of namespace.c and define.c.
+- yacc.c's checks. Three of `base_yyparse`'s untaken branches are tests
+  that never fail on these tables: yybackup's index below 0 (no state's
+  yypact is negative but YYPACT_NINF), a goto's index past YYLAST, and
+  yyerrlab's test for a lookahead (each state that reads none has a
+  default reduction). A test shows each for both majors, so the reason
+  cites it, and a pin whose tables break one fails the test.
+- PostgreSQL 19's tableam.h defines `table_beginscan_common` as a
+  static function that reads `CheckXidAlive` and `bsysscan`, not an
+  inline one. gcc at `-O0` keeps it in every object that includes the
+  header, and the copy's link failed on the two; an optimized build
+  drops it. No parse starts a table scan.
+
+**Consequences.**
+
+- PostgreSQL 18's scope is 14,067 lines and 3,903 branches. Before the
+  99 inputs, `check` ran 13,442 of the lines and took 3,484 of the
+  branches, in 93 functions and rules with gaps. Now it runs 13,606
+  and takes 3,596, and 70 have gaps: the inputs closed 23, 11 of them
+  scan.l's rules and helpers. PostgreSQL 19's scope is 14,277 lines and
+  3,939 branches, of which `check` runs 13,814 and takes 3,626, with
+  70 entries. A run takes about 30 s once its builds are made, and
+  coverage-pg.sh about 40 s and 380 MB per pin.
+- The 99 inputs found no difference from PostgreSQL, but they compare
+  paths that nothing compared before. Before them, `exprLocation`'s
+  switch took 3 of its 85 branches, through the errors for a second
+  ORDER BY or WITH, so the location of most kinds of raw expression
+  went unchecked; it now takes 33. In scan.l, 19 rules and functions
+  had gaps, among them the operators, comments, escapes and literals
+  long enough to grow the buffer; 8 have them now.
+- The reasons fall in a few kinds: flex's skeleton (each `raw_parser`
+  call scans one C string from `yy_scan_buffer`, so the paths that
+  read files, refill or grow buffers and handle a NUL inside the text
+  never run, and palloc raises rather than return NULL); yacc.c's error
+  recovery (`base_yyerror` raises, so it never starts) and its bounds
+  checks; the oracle's database encoding, UTF8, which leaves the paths
+  for single-byte and other encodings unrun; lists that the grammar
+  never leaves empty; switch cases and defaults that no value reaches;
+  and checks that every caller has already made.
+- A new input that takes a listed branch, or a change in the inputs
+  that `check` makes or in PostgreSQL's C, fails the command until
+  `--write` and a look at the reasons. So does a pin bump: `bump-pin` and `add-major` leave the
+  record for `c-coverage --write`, whose kept reasons cite the old
+  pin's lines.
+- Item 12 is done for PostgreSQL's C. The report of our crates, and an
+  input or a reason for each of their gaps, remain (prompt 12a and what
+  follows it).
