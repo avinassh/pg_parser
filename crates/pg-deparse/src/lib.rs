@@ -85,6 +85,7 @@ mod object;
 mod opclass;
 mod out;
 mod parts;
+mod policy;
 mod prec;
 mod relation;
 mod role;
