@@ -1215,9 +1215,9 @@ SELECT, INSERT, UPDATE, DELETE, MERGE, table DDL and, of the other DDL,
 the statements on an object of any type (DROP, COMMENT ON, RENAME and
 the like), functions with their kin (CREATE FUNCTION, CREATE CAST and
 the like), types with theirs (CREATE TYPE, CREATE DOMAIN, CREATE
-AGGREGATE and the like), operator classes and families, and sequences,
-views and rules, and the rest is left. The others need nothing that is
-unbuilt.
+AGGREGATE and the like), operator classes and families, sequences,
+views and rules, and schemas and triggers, and the rest is left. The
+others need nothing that is unbuilt.
 
 ### All work, by milestone
 
@@ -1436,12 +1436,13 @@ crates/
                             and ALTER TYPE, DOMAIN, OPERATOR, TEXT SEARCH DICTIONARY and
                             CONFIGURATION and COLLATION), opclass.rs (CREATE OPERATOR CLASS and
                             FAMILY, ALTER OPERATOR FAMILY), relation.rs (CREATE and ALTER
-                            SEQUENCE, CREATE VIEW, CREATE RULE), json.rs, sent there by
-                            stmt.rs, and parts.rs, what more than one class takes (index
-                            elements, options, role names, relations, SET and RESET);
-                            expressions, SELECT, DML, MERGE, table DDL, and object.rs's,
-                            func.rs's, define.rs's, opclass.rs's and relation.rs's statements
-                            so far
+                            SEQUENCE, CREATE VIEW, CREATE RULE), schema.rs (CREATE SCHEMA),
+                            trigger.rs (CREATE TRIGGER, CREATE and ALTER EVENT TRIGGER),
+                            json.rs, sent there by stmt.rs, and parts.rs, what more than one
+                            class takes (index elements, options, role names, relations, SET
+                            and RESET); expressions, SELECT, DML, MERGE, table DDL, and
+                            object.rs's, func.rs's, define.rs's, opclass.rs's, relation.rs's,
+                            schema.rs's and trigger.rs's statements so far
     tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
                             trees on a 256 KiB thread, and nestings at Bison's stack limit),
                             invalid.rs (trees that no parse makes, which the printer refuses)
