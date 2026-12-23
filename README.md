@@ -146,6 +146,9 @@ Some later steps need more tools:
 - The scan of the compiled parser for calls that can panic
   (`cargo xtask panics`, a CI job) needs x86-64 Linux, binutils and
   `llvm-addr2line` (Ubuntu's `llvm` package).
+- The coverage of PostgreSQL's parser C (`cargo xtask c-coverage`, a CI
+  job) needs what the oracle needs, with gcc, and lcov (Ubuntu's `lcov`
+  package).
 
 ## Repository layout
 
@@ -159,7 +162,7 @@ Some later steps need more tools:
 | `crates/pg-oracle` | Vanilla PostgreSQL's parser and lexer behind a C FFI (dev-only; the `oracle` feature) |
 | `crates/pg-psql-split` | Splits psql scripts into statements the way psql does, for the test corpus |
 | `crates/pg-difftest` | The differential test runner: corpus, baselines, L0-L3 checks, coverage, benchmark, a reducer for findings |
-| `xtask` | `cargo xtask ...`: code generators, freshness check, vendoring, `bump-pin` and `add-major`, and `automaton-diff`, what a move changes in gram.y's automaton |
+| `xtask` | `cargo xtask ...`: code generators, freshness check, vendoring, `bump-pin` and `add-major`, `automaton-diff`, what a move changes in gram.y's automaton, and checks of the compiled parser (`panics`, `stack-sizes`) and of which lines of PostgreSQL's C the tests run (`c-coverage`) |
 | `fuzz` | cargo-fuzz targets (nightly; outside the workspace) |
 | `vendor/postgres` | The subset of PostgreSQL sources the generators and ports read, at the pinned commit |
 | `LICENSE`, `NOTICE.md` | The MIT License, and which parts come from PostgreSQL, under its license (decision D86) |
