@@ -1383,6 +1383,109 @@ fn domains_and_their_constraints() {
 }
 
 #[test]
+fn operator_classes_and_families() {
+    expect(&[
+        (
+            "create operator class c default for type int4 using btree family f as operator 1 <, operator 2 <= (int4, int4), function 1 btint4cmp(int4, int4), function 2 (int4, int4) f(internal), storage int4",
+            "CREATE OPERATOR CLASS c DEFAULT FOR TYPE int4 USING btree FAMILY f AS OPERATOR 1 <, OPERATOR 2 <= (int4, int4), FUNCTION 1 btint4cmp(int4, int4), FUNCTION 2 (int4, int4) f(internal), STORAGE int4",
+        ),
+        // FOR SEARCH builds what no purpose does.
+        (
+            "create operator class s.c for type int4 using gist as operator 1 <-> for order by s.f, operator 2 && for search, function 1 f, storage text",
+            "CREATE OPERATOR CLASS s.c FOR TYPE int4 USING gist AS OPERATOR 1 <-> FOR ORDER BY s.f, OPERATOR 2 &&, FUNCTION 1 f, STORAGE text",
+        ),
+        // NONE stands for the type that a prefix operator does not
+        // take.
+        (
+            "create operator class c for type int4 using btree as operator 1 - (none, int4), operator 2 s.! (int4, none)",
+            "CREATE OPERATOR CLASS c FOR TYPE int4 USING btree AS OPERATOR 1 - (NONE, int4), OPERATOR 2 s.! (int4, NONE)",
+        ),
+        // A function's name alone, keywords among them.
+        (
+            "create operator class \"select\" for type int4[] using gin as function 4 (int4, text) f, function 2147483647 left, function 0 \"cube\", function 1 a.b.c",
+            "CREATE OPERATOR CLASS \"select\" FOR TYPE int4[] USING gin AS FUNCTION 4 (int4, text) f, FUNCTION 2147483647 left, FUNCTION 0 cube, FUNCTION 1 a.b.c",
+        ),
+        (
+            "create operator class c for type setof int4 using btree as function 1 f(variadic int4[]), function 2 f(out int4, in text)",
+            "CREATE OPERATOR CLASS c FOR TYPE SETOF int4 USING btree AS FUNCTION 1 f(VARIADIC int4[]), FUNCTION 2 f(OUT int4, IN text)",
+        ),
+        (
+            "create operator family \"family\" using \"using\"",
+            "CREATE OPERATOR FAMILY family USING \"using\"",
+        ),
+        (
+            "alter operator family f using btree add operator 1 < (int4, int8), function 1 (int4, int8) btint48cmp(int4, int8), storage int4",
+            "ALTER OPERATOR FAMILY f USING btree ADD OPERATOR 1 < (int4, int8), FUNCTION 1 (int4, int8) btint48cmp(int4, int8), STORAGE int4",
+        ),
+        (
+            "alter operator family f using gist add operator 15 <-> (point, point) for order by pg_catalog.float_ops",
+            "ALTER OPERATOR FAMILY f USING gist ADD OPERATOR 15 <-> (point, point) FOR ORDER BY pg_catalog.float_ops",
+        ),
+        (
+            "alter operator family s.f using btree drop operator 1 (int4, int8), function 1 (int4)",
+            "ALTER OPERATOR FAMILY s.f USING btree DROP OPERATOR 1 (int4, int8), FUNCTION 1 (int4)",
+        ),
+    ]);
+}
+
+#[test]
+fn conversions_text_search_and_collations() {
+    expect(&[
+        (
+            "create conversion c for 'LATIN1' to 'UTF8' from iso8859_1_to_utf8",
+            "CREATE CONVERSION c FOR 'LATIN1' TO 'UTF8' FROM iso8859_1_to_utf8",
+        ),
+        (
+            "create default conversion s.\"conversion\" for 'it''s' to e'\\x' from \"select\"",
+            "CREATE DEFAULT CONVERSION s.conversion FOR 'it''s' TO 'x' FROM \"select\"",
+        ),
+        (
+            "alter text search dictionary d (stopwords = 'english', accept = false, dictfile, n = -2.5, t = int4)",
+            "ALTER TEXT SEARCH DICTIONARY d (stopwords = 'english', accept = 'false', dictfile, n = -2.5, t = int4)",
+        ),
+        (
+            "alter text search configuration c add mapping for asciiword, word with english_stem, s.simple",
+            "ALTER TEXT SEARCH CONFIGURATION c ADD MAPPING FOR asciiword, word WITH english_stem, s.simple",
+        ),
+        (
+            "alter text search configuration c alter mapping for asciiword with simple",
+            "ALTER TEXT SEARCH CONFIGURATION c ALTER MAPPING FOR asciiword WITH simple",
+        ),
+        (
+            "alter text search configuration c alter mapping replace english_stem with simple",
+            "ALTER TEXT SEARCH CONFIGURATION c ALTER MAPPING REPLACE english_stem WITH simple",
+        ),
+        (
+            "alter text search configuration c alter mapping for asciiword replace a with s.b",
+            "ALTER TEXT SEARCH CONFIGURATION c ALTER MAPPING FOR asciiword REPLACE a WITH s.b",
+        ),
+        (
+            "alter text search configuration c drop mapping for email, url",
+            "ALTER TEXT SEARCH CONFIGURATION c DROP MAPPING FOR email, url",
+        ),
+        (
+            "alter text search configuration c drop mapping if exists for email",
+            "ALTER TEXT SEARCH CONFIGURATION c DROP MAPPING IF EXISTS FOR email",
+        ),
+        // WITH before TIME or ORDINALITY is WITH_LA, which any_with
+        // takes too; the printer quotes such a name after WITH all the
+        // same, as it does everywhere.
+        (
+            "alter text search configuration c add mapping for replace with time, ordinality",
+            "ALTER TEXT SEARCH CONFIGURATION c ADD MAPPING FOR replace WITH \"time\", ordinality",
+        ),
+        (
+            "alter text search configuration c alter mapping for \"with\", replace replace replace with replace",
+            "ALTER TEXT SEARCH CONFIGURATION c ALTER MAPPING FOR \"with\", replace REPLACE replace WITH replace",
+        ),
+        (
+            "alter collation s.\"C\" refresh version",
+            "ALTER COLLATION s.\"C\" REFRESH VERSION",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
