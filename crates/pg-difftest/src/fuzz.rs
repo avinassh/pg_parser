@@ -1,7 +1,9 @@
 //! The comparison of the `diff` and `walk` fuzz targets
 //! (`fuzz/fuzz_targets/diff.rs`, `walk.rs`): one input at a time, compared
 //! as `check` compares a statement, at levels L0-L3 and in the notices
-//! (decision D48).
+//! (decision D48). And the timing of the `cost` target
+//! (`fuzz/fuzz_targets/cost.rs`, TODO.md item 24): how long our parser
+//! and PostgreSQL's take on one input.
 //!
 //! The fuzzer must not run PostgreSQL in its own address space: the oracle
 //! longjmps out of its errors, keeps its state in process globals, and can
@@ -12,13 +14,20 @@
 //! worker when one dies. Our parser runs in the fuzzer's process, and a
 //! panic in it, or in the comparison, is not caught: it reaches libFuzzer,
 //! which saves the input.
+//!
+//! The same worker times both parsers on one input ([`time`], its op 6):
+//! a fuzzer's own build of our parser carries its coverage counters, and
+//! often a sanitizer, which would swamp the time that matters, while the
+//! worker is a release build, as `bench`'s is. Both run on the oracle's
+//! thread, one after the other, as in `bench` (decision D57).
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use pg_lexer::dump::write_input;
 use pg_lexer::{BackslashQuote, LexConfig};
 use pg_oracle::ParseVerdict;
-use pg_parser::RawParseMode;
+use pg_parser::{ParseOptions, RawParseMode};
 
 use crate::check::compare;
 use crate::check::inputs::Input;
@@ -143,6 +152,86 @@ impl Diff {
             Comparison::Differs(with_whole_input(text, &input.sql, config))
         }
     }
+}
+
+/// How long each parser took on one input, from [`time`]: the fastest of
+/// its runs on each side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timing {
+    /// `pg_parser::parse`, the call that turso makes, with the drop of
+    /// what it returned, timed with [`Instant`].
+    pub ours: Duration,
+    /// `raw_parser` with the reset of its memory context, timed inside C
+    /// (`pg_oracle::time_parse`).
+    pub theirs: Duration,
+    /// Our parser accepted the input.
+    pub ours_accepted: bool,
+    /// `raw_parser` accepted the input.
+    pub theirs_accepted: bool,
+    /// The worker was built with debug assertions, as a debug build is, so
+    /// that its times say little about the parser's.
+    pub debug: bool,
+}
+
+impl Timing {
+    /// Our time over `raw_parser`'s.
+    pub fn ratio(&self) -> f64 {
+        self.ours.as_secs_f64() / self.theirs.max(Duration::from_nanos(1)).as_secs_f64()
+    }
+}
+
+/// Our time against `raw_parser`'s, and their ratio:
+/// `2000.0 µs against 400.0 µs, 5.00 times`.
+impl std::fmt::Display for Timing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let micros = |d: Duration| d.as_secs_f64() * 1e6;
+        write!(
+            f,
+            "{:.1} µs against {:.1} µs, {:.2} times",
+            micros(self.ours),
+            micros(self.theirs),
+            self.ratio()
+        )
+    }
+}
+
+/// Times `pg_parser::parse` and the oracle's `raw_parser` on `sql`, in
+/// `mode` and under the scanner settings `config`, `runs` times each (at
+/// least once), and keeps each side's fastest run. The runs alternate
+/// between the two sides, and so does which side goes first, so that a
+/// slow moment of the machine falls on both. They run on the oracle's
+/// thread, as in `bench`. Both sides read the text up to its first NUL
+/// (decision D6). The worker's op 6 (`pool.rs`) runs it.
+pub fn time(sql: &str, mode: RawParseMode, config: LexConfig, runs: u8) -> Timing {
+    let sql = sql.split('\0').next().unwrap_or("").to_owned();
+    let theirs_mode = mode_of(mode).oracle();
+    let gucs = golden::gucs(config);
+    pg_oracle::on_oracle_thread(move || {
+        let opts = ParseOptions { mode, lex: config };
+        let mut timing = Timing {
+            ours: Duration::MAX,
+            theirs: Duration::MAX,
+            ours_accepted: false,
+            theirs_accepted: false,
+            debug: cfg!(debug_assertions),
+        };
+        for run in 0..runs.max(1) {
+            for side in [run % 2, 1 - run % 2] {
+                if side == 0 {
+                    let start = Instant::now();
+                    let parsed = pg_parser::parse(&sql, &opts);
+                    timing.ours_accepted = parsed.is_ok();
+                    drop(parsed);
+                    timing.ours = timing.ours.min(start.elapsed());
+                } else {
+                    let theirs = pg_oracle::time_parse(&sql, theirs_mode, gucs);
+                    timing.theirs_accepted = theirs.accepted;
+                    timing.theirs = timing.theirs.min(theirs.elapsed);
+                }
+            }
+        }
+        timing
+    })
 }
 
 /// `text`, and the whole `INPUT` line if the report cut it short (it shows

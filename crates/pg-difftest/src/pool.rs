@@ -31,12 +31,15 @@
 //! | 3 recognize | gucs, sql | `Result<(), Message>` |
 //! | 4 pin | | the pin |
 //! | 5 lex each | `u32` count, then per call: level, gucs, `u32` length, sql | `u32` count, then a [`LexRun`] per call |
+//! | 6 time | mode `u8`, gucs, runs `u8`, sql | [`Timing`]: our time and `raw_parser`'s in nanoseconds (`u64` each), then a `u8` of flags: 1 we accept, 2 `raw_parser` accepts, 4 a debug build |
 //!
 //! `gucs` is three bytes: `standard_conforming_strings`, `backslash_quote`
 //! (0 off, 1 on, 2 safe_encoding) and `escape_string_warning`; `sql` is the
-//! rest of the request. A reply is `PGO1`, a `u32` length and the payload,
-//! whose encoding [`Encoder`] and [`Decoder`] define. The magic catches
-//! anything else that writes to the worker's stdout.
+//! rest of the request. Op 6 times our parser and `raw_parser` in the
+//! worker, the fastest of `runs` each (`crate::fuzz::time`), for the `cost`
+//! fuzz target. A reply is `PGO1`, a `u32` length and the payload, whose
+//! encoding [`Encoder`] and [`Decoder`] define. The magic catches anything
+//! else that writes to the worker's stdout.
 //!
 //! ## Many calls in one request
 //!
@@ -74,6 +77,9 @@ use pg_oracle::{
     BackslashQuote, Gucs, LexLevel, LexRun, Message, ParseVerdict, RawParseMode, Token, TokenValue,
 };
 
+use crate::fuzz::Timing;
+use crate::sentences::Mode;
+
 /// The hidden command that runs a worker (`lib.rs`, [`crate::run`]).
 pub const WORKER_COMMAND: &str = "oracle-worker";
 
@@ -87,6 +93,7 @@ const OP_LEX: u8 = 2;
 const OP_RECOGNIZE: u8 = 3;
 const OP_PIN: u8 = 4;
 const OP_LEX_EACH: u8 = 5;
+const OP_TIME: u8 = 6;
 
 /// How much of a worker's stderr is kept for the crash report.
 const STDERR_TAIL: usize = 16 * 1024;
@@ -254,6 +261,17 @@ impl Oracle {
     /// `pg_oracle::pin`.
     pub fn pin(&mut self) -> Result<String, Crash> {
         self.call(&[OP_PIN], |d| d.string())
+    }
+
+    /// `crate::fuzz::time`: both parsers' times on `sql`, in the worker.
+    pub fn time(&mut self, sql: &str, mode: Mode, gucs: Gucs, runs: u8) -> Result<Timing, Crash> {
+        let mut request = Encoder::default();
+        request.u8(OP_TIME);
+        request.u8(mode.oracle() as u8);
+        request.gucs(gucs);
+        request.u8(runs);
+        request.raw(sql.as_bytes());
+        self.call(&request.0, |d| d.timing())
     }
 
     fn call<T>(
@@ -487,15 +505,7 @@ fn serve(request: &[u8], abort_on: Option<&str>) -> Result<Vec<u8>, String> {
     let mut out = Encoder::default();
     match r.u8()? {
         OP_PARSE => {
-            let mode = match r.u8()? {
-                0 => RawParseMode::Default,
-                1 => RawParseMode::TypeName,
-                2 => RawParseMode::PlpgsqlExpr,
-                3 => RawParseMode::PlpgsqlAssign1,
-                4 => RawParseMode::PlpgsqlAssign2,
-                5 => RawParseMode::PlpgsqlAssign3,
-                other => return Err(format!("unknown parse mode {other}")),
-            };
+            let mode = r.mode()?.oracle();
             let gucs = r.gucs()?;
             let sql = r.rest_str()?;
             check(sql);
@@ -537,6 +547,15 @@ fn serve(request: &[u8], abort_on: Option<&str>) -> Result<Vec<u8>, String> {
             r.end()?;
             out.str(pg_oracle::pin());
         }
+        OP_TIME => {
+            let mode = r.mode()?;
+            let gucs = r.gucs()?;
+            let runs = r.u8()?;
+            let sql = r.rest_str()?;
+            check(sql);
+            let config = crate::check::lex_config(gucs);
+            out.timing(&crate::fuzz::time(sql, mode.parse_mode(), config, runs));
+        }
         other => return Err(format!("unknown request {other}")),
     }
     Ok(out.0)
@@ -556,6 +575,10 @@ impl Encoder {
     }
 
     fn u32(&mut self, v: u32) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+
+    fn u64(&mut self, v: u64) {
         self.0.extend_from_slice(&v.to_le_bytes());
     }
 
@@ -656,6 +679,16 @@ impl Encoder {
         }
     }
 
+    /// An op 6 reply. A time of 2^64 ns or more, 584 years, is sent as the
+    /// largest `u64`.
+    pub fn timing(&mut self, t: &Timing) {
+        self.u64(u64::try_from(t.ours.as_nanos()).unwrap_or(u64::MAX));
+        self.u64(u64::try_from(t.theirs.as_nanos()).unwrap_or(u64::MAX));
+        self.u8(u8::from(t.ours_accepted)
+            | u8::from(t.theirs_accepted) << 1
+            | u8::from(t.debug) << 2);
+    }
+
     /// An op 5 request: `lex` for each call.
     pub fn lex_each(&mut self, calls: &[(&str, LexLevel, Gucs)]) {
         self.u8(OP_LEX_EACH);
@@ -736,6 +769,43 @@ impl<'a> Decoder<'a> {
     fn len(&mut self) -> Result<usize, String> {
         let b = self.take(4)?;
         Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+    }
+
+    fn u64(&mut self) -> Result<u64, String> {
+        let b = self.take(8)?;
+        Ok(u64::from_le_bytes([
+            b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+        ]))
+    }
+
+    /// A parse mode, as `RawParseMode`'s value in C.
+    fn mode(&mut self) -> Result<Mode, String> {
+        match self.u8()? {
+            0 => Ok(Mode::Default),
+            1 => Ok(Mode::TypeName),
+            2 => Ok(Mode::PlpgsqlExpr),
+            3 => Ok(Mode::PlpgsqlAssign1),
+            4 => Ok(Mode::PlpgsqlAssign2),
+            5 => Ok(Mode::PlpgsqlAssign3),
+            other => Err(format!("unknown parse mode {other}")),
+        }
+    }
+
+    /// An op 6 reply.
+    pub fn timing(&mut self) -> Result<Timing, String> {
+        let ours = Duration::from_nanos(self.u64()?);
+        let theirs = Duration::from_nanos(self.u64()?);
+        let flags = self.u8()?;
+        if flags > 7 {
+            return Err(format!("bad timing flags {flags}"));
+        }
+        Ok(Timing {
+            ours,
+            theirs,
+            ours_accepted: flags & 1 != 0,
+            theirs_accepted: flags & 2 != 0,
+            debug: flags & 4 != 0,
+        })
     }
 
     fn bytes(&mut self) -> Result<&'a [u8], String> {
@@ -1051,6 +1121,52 @@ mod tests {
         assert_eq!(Decoder::new(&e.0).lex_runs(3), Ok(runs));
         // A reply for another number of calls is not one.
         assert!(Decoder::new(&e.0).lex_runs(2).is_err());
+    }
+
+    #[test]
+    fn a_timing_goes_whole_and_strange_flags_are_refused() {
+        let timing = Timing {
+            ours: Duration::from_nanos(1_234_567),
+            theirs: Duration::from_nanos(89),
+            ours_accepted: true,
+            theirs_accepted: false,
+            debug: true,
+        };
+        let mut e = Encoder::default();
+        e.timing(&timing);
+        assert_eq!(e.0.len(), 17);
+        assert_eq!(Decoder::new(&e.0).timing(), Ok(timing));
+        for cut in 0..e.0.len() {
+            assert!(Decoder::new(&e.0[..cut]).timing().is_err(), "{cut}");
+        }
+        e.0[16] = 8;
+        assert!(Decoder::new(&e.0).timing().is_err());
+    }
+
+    /// Op 6 carries the mode, the settings and the runs, and the worker
+    /// times both parsers on the text: here they agree that a type name
+    /// is one only in its mode.
+    #[cfg(feature = "oracle")]
+    #[test]
+    fn the_worker_times_both_parsers() {
+        for (mode, accepted) in [(Mode::TypeName, true), (Mode::Default, false)] {
+            let mut request = Encoder::default();
+            request.u8(OP_TIME);
+            request.u8(mode.oracle() as u8);
+            request.gucs(Gucs::default());
+            request.u8(3);
+            request.raw(b"int[]");
+            let reply = serve(&request.0, None).expect("a reply");
+            let timing = Decoder::new(&reply).timing().expect("a timing");
+            assert_eq!(timing.ours_accepted, accepted, "{mode:?}");
+            assert_eq!(timing.theirs_accepted, accepted, "{mode:?}");
+            assert_eq!(timing.debug, cfg!(debug_assertions));
+            assert!(timing.ours > Duration::ZERO && timing.theirs > Duration::ZERO);
+        }
+        let mut odd = Encoder::default();
+        odd.u8(OP_TIME);
+        odd.u8(6);
+        assert!(serve(&odd.0, None).is_err());
     }
 
     /// The worker answers op 5 as it answers op 2, call by call.
