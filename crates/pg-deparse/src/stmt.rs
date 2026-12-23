@@ -60,6 +60,8 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::RuleStmt(s) => relation::rule_stmt(p, s),
         NodeRef::CreateSchemaStmt(s) => schema::create_schema_stmt(p, s),
         NodeRef::CreateTrigStmt(s) => trigger::create_trig_stmt(p, s),
+        NodeRef::CreateEventTrigStmt(s) => trigger::create_event_trig_stmt(p, s),
+        NodeRef::AlterEventTrigStmt(s) => trigger::alter_event_trig_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
