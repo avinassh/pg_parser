@@ -42,9 +42,9 @@ part, to agent sessions, with a prompt for each session.
 | # | Item | Size | Status |
 |---|---|---|---|
 | 1 | PostgreSQL's other test SQL | S | open |
-| 2 | Everything PostgreSQL parses during its own tests | M | done; the suites of client drivers and ORMs are left for later |
+| 2 | Everything PostgreSQL parses during its own tests | M | done |
 | 3 | Several statements in one string | S | open |
-| 4 | SQL from outside PostgreSQL | S/M | open |
+| 4 | SQL from outside PostgreSQL | S/M | open; the queries of ORMs done (D100) |
 | 5 | Nightly fuzzing in CI | S | open |
 | 6 | A fuzz target that writes valid SQL | M | open; the target is built and ran for an hour (D93), and waits for item 5's workflow |
 | 7 | A reused parser after a different statement | S | open |
@@ -117,8 +117,8 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   - PostgreSQL's test suites: `make check`, and the suites of contrib,
     the procedural languages and the isolation tests;
   - a pg_dump of the regression database, restored into it;
-  - later, the test suites of client drivers and ORMs, as CockroachDB
-    runs such suites against its own server.
+  - the test suites of client drivers and ORMs, as CockroachDB runs
+    such suites against its own server.
 
   Keep each distinct input once.
 - **Why:** it collects inputs that no file holds:
@@ -150,8 +150,15 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   Neither command finds a difference on either major. Inputs from
   databases in another encoding are left out, since the oracle reads
   UTF8 only: 612 distinct inputs for 18 that no UTF8 database parsed.
-  The suites of client drivers and ORMs would run against the same
-  installation, and are left for later, with item 4's queries of ORMs.
+  The test suites of client drivers and ORMs run against another such
+  copy, with contrib (decision D100): `clients-pg.sh` runs the seven
+  that `clients.tsv` pins at a release each, psycopg, SQLAlchemy,
+  Django, pgx, GORM, node-postgres and Sequel, each with a recipe of
+  its own, and CI's `clients` job runs both commands on what they
+  sent. For PostgreSQL 18, 1,002,842 records give 106,581 distinct
+  inputs, 106,473 of them neither in D95's collection nor statements of
+  the regression corpus (105,918 of 19's 106,018). Neither command finds
+  a difference on either major.
 
 ### 3. Several statements in one string (S)
 
@@ -175,7 +182,8 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   - the test SQL of other engines, such as DuckDB's `test/sql` and
     SQLite's sqllogictest. PostgreSQL rejects some of it, and the errors
     get compared too;
-  - logs of the queries that ORMs send;
+  - the queries that ORMs send (done: decision D100, which collects
+    them from the test suites of ORMs and of the drivers under them);
   - the queries of TPC-H and TPC-DS.
 - **Why:** other people wrote this SQL for other uses. PostgreSQL still
   gives the expected results. The tests of libpg_query and of other
