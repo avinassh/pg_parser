@@ -136,7 +136,7 @@ fn main() {
         .arg(tree.join("src/backend/parser/gram.y"));
     run(&mut bison);
     let gram_y = read(&tree.join("src/backend/parser/gram.y"));
-    let base_yyerror = extract_function(&gram_y, "base_yyerror")
+    let (_, base_yyerror) = extract_function(&gram_y, "base_yyerror")
         .unwrap_or_else(|e| panic!("pg-oracle: gram.y: {e}"));
     write(
         &noact.join("pgo_noact.c"),
@@ -156,10 +156,20 @@ fn main() {
         extracted.push_str(&format!("#include \"{include}\"\n"));
     }
     for (file, name) in EXTRACTED {
-        let source = read(&tree.join(file));
-        let body =
+        let path = tree.join(file);
+        let source = read(&path);
+        let (line, body) =
             extract_function(&source, name).unwrap_or_else(|e| panic!("pg-oracle: {file}: {e}"));
-        extracted.push_str(&format!("\n/* {file} */\n{body}"));
+        // The copy keeps its own file and lines, for __FILE__ and __LINE__
+        // in its errors, which name their site by them, and for gcov.
+        let quoted = path
+            .display()
+            .to_string()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"");
+        extracted.push_str(&format!(
+            "\n/* {file} */\n#line {line} \"{quoted}\"\n{body}"
+        ));
     }
     write(&out.join("pgo_extracted.c"), &extracted);
 
@@ -398,11 +408,11 @@ fn link_check(flags: &Flags, csrc: &Path, out: &Path) {
     }
 }
 
-/// Copies one function definition out of PostgreSQL C source. pgindent puts
-/// the return type on its own line, the function name at the start of the
-/// next, and the closing brace alone in column 0; a declaration ends in `;`
-/// instead.
-fn extract_function(source: &str, name: &str) -> Result<String, String> {
+/// Copies one function definition out of PostgreSQL C source, with the
+/// line it starts on, from 1. pgindent puts the return type on its own
+/// line, the function name at the start of the next, and the closing brace
+/// alone in column 0; a declaration ends in `;` instead.
+fn extract_function(source: &str, name: &str) -> Result<(usize, String), String> {
     let lines: Vec<&str> = source.lines().collect();
     let starts: Vec<usize> = lines
         .iter()
@@ -438,7 +448,7 @@ fn extract_function(source: &str, name: &str) -> Result<String, String> {
         body.push_str(line);
     }
     body.push('\n');
-    Ok(body)
+    Ok((start, body))
 }
 
 /// Runs `cmd`, returning its stdout, or panics with its stderr.
