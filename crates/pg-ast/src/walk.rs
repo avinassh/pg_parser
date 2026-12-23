@@ -122,14 +122,49 @@ pub fn depth(ast: &Ast, root: NodeId) -> usize {
 /// fields or fields marked `equal_ignore`, so `a+b` at offset 7 equals
 /// `a+b` at offset 0. Use [`equal_exact`] to compare those too.
 pub fn equal(a: &Ast, x: NodeId, b: &Ast, y: NodeId) -> bool {
-    equal_trees(a, x, b, y, false)
+    equal_trees(a, x, b, y, EqualMode::Equal)
+}
+
+/// Like [`equal`], but every field counts but the locations (`ParseLoc`
+/// fields and `A_Const`'s): `CoercionForm` fields and those marked
+/// `equal_ignore` too. Two parses of texts that differ only in spacing,
+/// in how names are quoted or in parentheses that change nothing are
+/// equal this way, and `substring(a, 1)` is not equal to `substring(a
+/// FROM 1)`, whose `FuncCall` says that it was written in SQL's syntax
+/// (`funcformat`). A deparsed text must parse back to a tree that is
+/// equal to its own this way.
+pub fn equal_except_locations(a: &Ast, x: NodeId, b: &Ast, y: NodeId) -> bool {
+    equal_trees(a, x, b, y, EqualMode::ExceptLocations)
 }
 
 /// Like [`equal`], but every field counts, locations included: the trees
 /// would print the same `nodeToStringWithLocations` text. A copy made with
 /// [`Ast::copy_subtree`] is `equal_exact` to its original.
 pub fn equal_exact(a: &Ast, x: NodeId, b: &Ast, y: NodeId) -> bool {
-    equal_trees(a, x, b, y, true)
+    equal_trees(a, x, b, y, EqualMode::Exact)
+}
+
+/// Which fields a comparison reads: [`equal`]'s, [`equal_except_locations`]'s
+/// or [`equal_exact`]'s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EqualMode {
+    Equal,
+    ExceptLocations,
+    Exact,
+}
+
+impl EqualMode {
+    /// Whether locations are compared.
+    pub(crate) fn compares_locations(self) -> bool {
+        self == EqualMode::Exact
+    }
+
+    /// Whether the fields that `equal()` leaves out besides locations are
+    /// compared: `CoercionForm` fields, `equal_ignore` fields, and
+    /// `equal_ignore_if_zero` fields when one is zero.
+    pub(crate) fn compares_ignored(self) -> bool {
+        self != EqualMode::Equal
+    }
 }
 
 /// Two children still to compare.
@@ -138,7 +173,7 @@ pub(crate) enum Pair {
     Lists(ListId, ListId),
 }
 
-fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, exact: bool) -> bool {
+fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, mode: EqualMode) -> bool {
     let same_arena = std::ptr::eq(a, b);
     let mut pairs = vec![Pair::Nodes(Some(x), Some(y))];
     while let Some(pair) = pairs.pop() {
@@ -150,7 +185,7 @@ fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, exact: bool) -> bool {
             Pair::Nodes(Some(x), Some(y)) if same_arena && x == y => {}
             Pair::Nodes(Some(x), Some(y)) => {
                 let (nx, ny) = (a.node(x), b.node(y));
-                if nx.tag() != ny.tag() || !equal_node(a, nx, b, ny, exact, &mut pairs) {
+                if nx.tag() != ny.tag() || !equal_node(a, nx, b, ny, mode, &mut pairs) {
                     return false;
                 }
             }
@@ -180,8 +215,8 @@ pub(crate) fn str_eq(a: &Ast, x: Option<StrId>, b: &Ast, y: Option<StrId>) -> bo
 }
 
 /// `_equalA_Const` (equalfuncs.c): `isnull`, then the value unless null;
-/// the location only when `exact`.
-pub(crate) fn a_const_eq(a: &Ast, p: &AConst, b: &Ast, q: &AConst, exact: bool) -> bool {
+/// the location only in [`EqualMode::Exact`].
+pub(crate) fn a_const_eq(a: &Ast, p: &AConst, b: &Ast, q: &AConst, mode: EqualMode) -> bool {
     let values = match (&p.val, &q.val) {
         (None, None) => true,
         (Some(v), Some(w)) => match (v, w) {
@@ -196,7 +231,7 @@ pub(crate) fn a_const_eq(a: &Ast, p: &AConst, b: &Ast, q: &AConst, exact: bool) 
         },
         _ => false,
     };
-    values && (!exact || p.location == q.location)
+    values && (!mode.compares_locations() || p.location == q.location)
 }
 
 /// How the generated `copy_node` replaces children, called in the order of
@@ -316,7 +351,9 @@ mod tests {
     use super::*;
     use crate::ids::{Id, Loc};
     use crate::values::{Integer, List, PgString};
-    use crate::{AExpr, AExprKind, ColumnRef, NodeTag, ResTarget, SelectStmt};
+    use crate::{
+        AExpr, AExprKind, CoercionForm, ColumnRef, FuncCall, NodeTag, ResTarget, SelectStmt,
+    };
 
     /// `SELECT a, 1 + x` by hand: a big node, lists, strings, a NIL list.
     fn select(ast: &mut Ast, offset: i32) -> NodeId {
@@ -419,6 +456,53 @@ mod tests {
         assert!(!equal(&a, x, &c, w));
         // Different tags.
         assert!(!equal(&a, x, &a, first_target(&a, x)));
+    }
+
+    #[test]
+    fn equal_except_locations_compares_coercion_forms_but_not_locations() {
+        // `substring(x, 1)` and `substring(x FROM 1)`: one `FuncCall`, with
+        // `COERCE_EXPLICIT_CALL` and `COERCE_SQL_SYNTAX`.
+        fn call(ast: &mut Ast, form: CoercionForm, at: i32) -> NodeId {
+            let name = ast.strs_mut().push("substring").unwrap();
+            let name = ast.alloc(PgString { sval: name }).node();
+            let funcname = ast.lists_mut().list_make(&[Some(name)]);
+            ast.alloc(FuncCall {
+                funcname,
+                funcformat: form,
+                location: Loc(at),
+                ..FuncCall::default()
+            })
+            .node()
+        }
+        let mut a = Ast::new("");
+        let x = call(&mut a, CoercionForm::CoerceExplicitCall, 0);
+        let mut b = Ast::new("");
+        let y = call(&mut b, CoercionForm::CoerceExplicitCall, 7);
+        let z = call(&mut b, CoercionForm::CoerceSqlSyntax, 0);
+        // Another location.
+        assert!(equal(&a, x, &b, y));
+        assert!(equal_except_locations(&a, x, &b, y));
+        assert!(!equal_exact(&a, x, &b, y));
+        // Another form.
+        assert!(equal(&a, x, &b, z));
+        assert!(!equal_except_locations(&a, x, &b, z));
+        assert!(!equal_exact(&a, x, &b, z));
+        // `A_Const`'s location is a location too, and so are those of a
+        // whole tree's nodes.
+        let one = |ast: &mut Ast, at: i32| {
+            ast.alloc(AConst {
+                val: Some(Value::Integer(Integer { ival: 1 })),
+                location: Loc(at),
+            })
+            .node()
+        };
+        let mut c = Ast::new("");
+        let (p, q) = (one(&mut c, 0), one(&mut c, 5));
+        assert!(equal_except_locations(&c, p, &c, q));
+        assert!(!equal_exact(&c, p, &c, q));
+        let (s, t) = (select(&mut c, 0), select(&mut c, 100));
+        assert!(equal_except_locations(&c, s, &c, t));
+        assert!(!equal_exact(&c, s, &c, t));
     }
 
     fn first_target(ast: &Ast, s: NodeId) -> NodeId {

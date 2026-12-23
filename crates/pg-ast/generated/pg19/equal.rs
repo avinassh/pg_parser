@@ -14,20 +14,21 @@
 
 use super::node_enum::Node;
 use crate::ast::Ast;
-use crate::walk::{Pair, a_const_eq, str_eq};
+use crate::walk::{EqualMode, Pair, a_const_eq, str_eq};
 
 /// Compare two nodes' fields: scalars and strings here, children pushed
-/// onto `pairs`. With `exact` false this is `equal()`: locations,
+/// onto `pairs`. With `EqualMode::Equal` this is `equal()`: locations,
 /// `CoercionForm` fields and `equal_ignore` fields are not compared, and
-/// `equal_ignore_if_zero` fields only when both are non-zero. With `exact`
-/// true every field is compared.
-pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pairs: &mut Vec<Pair>) -> bool {
+/// `equal_ignore_if_zero` fields only when both are non-zero.
+/// `EqualMode::ExceptLocations` compares every field but locations, and
+/// `EqualMode::Exact` every field.
+pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, mode: EqualMode, pairs: &mut Vec<Pair>) -> bool {
     match (x, y) {
         (Node::List(p), Node::List(q)) => {
             pairs.push(Pair::Lists(p.items, q.items));
             true
         }
-        (Node::AConst(p), Node::AConst(q)) => a_const_eq(a, p, b, q, exact),
+        (Node::AConst(p), Node::AConst(q)) => a_const_eq(a, p, b, q, mode),
         (Node::Integer(p), Node::Integer(q)) => p.ival == q.ival,
         (Node::Float(p), Node::Float(q)) => str_eq(a, Some(p.fval), b, Some(q.fval)),
         (Node::Boolean(p), Node::Boolean(q)) => p.boolval == q.boolval,
@@ -46,7 +47,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && str_eq(a, p.relname, b, q.relname)
                 && p.inh == q.inh
                 && p.relpersistence == q.relpersistence
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.alias.map(|c| c.node()), q.alias.map(|c| c.node())));
@@ -67,7 +68,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::GroupingFunc(p), Node::GroupingFunc(q)) => {
             if !(p.agglevelsup == q.agglevelsup
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.args, q.args));
@@ -78,17 +79,17 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::MergeSupportFunc(p), Node::MergeSupportFunc(q)) => {
             p.msftype == q.msftype
                 && p.msfcollid == q.msfcollid
-                && (!exact || p.location == q.location)
+                && (!mode.compares_locations() || p.location == q.location)
         }
         (Node::FuncExpr(p), Node::FuncExpr(q)) => {
             if !(p.funcid == q.funcid
                 && p.funcresulttype == q.funcresulttype
                 && p.funcretset == q.funcretset
                 && p.funcvariadic == q.funcvariadic
-                && (!exact || p.funcformat == q.funcformat)
+                && (!mode.compares_ignored() || p.funcformat == q.funcformat)
                 && p.funccollid == q.funccollid
                 && p.inputcollid == q.inputcollid
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.args, q.args));
@@ -97,7 +98,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::NamedArgExpr(p), Node::NamedArgExpr(q)) => {
             if !(str_eq(a, p.name, b, q.name)
                 && p.argnumber == q.argnumber
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.arg, q.arg));
@@ -105,7 +106,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::BoolExpr(p), Node::BoolExpr(q)) => {
             if !(p.boolop == q.boolop
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.args, q.args));
@@ -114,7 +115,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::SubLink(p), Node::SubLink(q)) => {
             if !(p.sub_link_type == q.sub_link_type
                 && p.sub_link_id == q.sub_link_id
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.testexpr, q.testexpr));
@@ -125,7 +126,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::CaseExpr(p), Node::CaseExpr(q)) => {
             if !(p.casetype == q.casetype
                 && p.casecollid == q.casecollid
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.arg, q.arg));
@@ -134,7 +135,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::CaseWhen(p), Node::CaseWhen(q)) => {
-            if !(!exact || p.location == q.location) {
+            if !(!mode.compares_locations() || p.location == q.location) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.expr, q.expr));
@@ -143,8 +144,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::RowExpr(p), Node::RowExpr(q)) => {
             if !(p.row_typeid == q.row_typeid
-                && (!exact || p.row_format == q.row_format)
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_ignored() || p.row_format == q.row_format)
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.args, q.args));
@@ -154,7 +155,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::CoalesceExpr(p), Node::CoalesceExpr(q)) => {
             if !(p.coalescetype == q.coalescetype
                 && p.coalescecollid == q.coalescecollid
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.args, q.args));
@@ -165,7 +166,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && p.minmaxcollid == q.minmaxcollid
                 && p.inputcollid == q.inputcollid
                 && p.op == q.op
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.args, q.args));
@@ -175,7 +176,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             p.op == q.op
                 && p.r#type == q.r#type
                 && p.typmod == q.typmod
-                && (!exact || p.location == q.location)
+                && (!mode.compares_locations() || p.location == q.location)
         }
         (Node::XmlExpr(i), Node::XmlExpr(j)) => {
             let Some(p) = a.big().xml_expr.get(*i as usize) else { return false; };
@@ -186,7 +187,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && p.indent == q.indent
                 && p.r#type == q.r#type
                 && p.typmod == q.typmod
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.named_args, q.named_args));
@@ -197,7 +198,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::JsonFormat(p), Node::JsonFormat(q)) => {
             p.format_type == q.format_type
                 && p.encoding == q.encoding
-                && (!exact || p.location == q.location)
+                && (!mode.compares_locations() || p.location == q.location)
         }
         (Node::JsonReturning(p), Node::JsonReturning(q)) => {
             if !(p.typid == q.typid
@@ -208,7 +209,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::JsonValueExpr(p), Node::JsonValueExpr(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Nodes(p.raw_expr, q.raw_expr));
             pairs.push(Pair::Nodes(p.formatted_expr, q.formatted_expr));
             pairs.push(Pair::Nodes(p.format.map(|c| c.node()), q.format.map(|c| c.node())));
@@ -218,7 +219,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             if !(p.item_type == q.item_type
                 && p.unique_keys == q.unique_keys
                 && p.expr_base_type == q.expr_base_type
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.expr, q.expr));
@@ -228,7 +229,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::JsonBehavior(p), Node::JsonBehavior(q)) => {
             if !(p.btype == q.btype
                 && p.coerce == q.coerce
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.expr, q.expr));
@@ -237,7 +238,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::NullTest(p), Node::NullTest(q)) => {
             if !(p.nulltesttype == q.nulltesttype
                 && p.argisrow == q.argisrow
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.arg, q.arg));
@@ -245,7 +246,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::BooleanTest(p), Node::BooleanTest(q)) => {
             if !(p.booltesttype == q.booltesttype
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.arg, q.arg));
@@ -255,7 +256,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             p.type_id == q.type_id
                 && p.type_mod == q.type_mod
                 && p.collation == q.collation
-                && (!exact || p.location == q.location)
+                && (!mode.compares_locations() || p.location == q.location)
         }
         (Node::CurrentOfExpr(p), Node::CurrentOfExpr(q)) => {
             p.cvarno == q.cvarno
@@ -279,7 +280,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::FromExpr(p), Node::FromExpr(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Lists(p.fromlist, q.fromlist));
             pairs.push(Pair::Nodes(p.quals, q.quals));
             true
@@ -305,7 +306,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             let Some(q) = b.big().query.get(*j as usize) else { return false; };
             if !(p.command_type == q.command_type
                 && p.query_source == q.query_source
-                && (!exact || p.query_id == q.query_id)
+                && (!mode.compares_ignored() || p.query_id == q.query_id)
                 && p.can_set_tag == q.can_set_tag
                 && p.result_relation == q.result_relation
                 && p.has_aggs == q.has_aggs
@@ -325,8 +326,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && str_eq(a, p.returning_new_alias, b, q.returning_new_alias)
                 && p.group_distinct == q.group_distinct
                 && p.limit_option == q.limit_option
-                && (!exact || p.stmt_location == q.stmt_location)
-                && (!exact || p.stmt_len == q.stmt_len)) {
+                && (!mode.compares_locations() || p.stmt_location == q.stmt_location)
+                && (!mode.compares_locations() || p.stmt_len == q.stmt_len)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.utility_stmt, q.utility_stmt));
@@ -358,7 +359,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && p.setof == q.setof
                 && p.pct_type == q.pct_type
                 && p.typemod == q.typemod
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.names, q.names));
@@ -367,7 +368,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::ColumnRef(p), Node::ColumnRef(q)) => {
-            if !(!exact || p.location == q.location) {
+            if !(!mode.compares_locations() || p.location == q.location) {
                 return false;
             }
             pairs.push(Pair::Lists(p.fields, q.fields));
@@ -375,13 +376,13 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::ParamRef(p), Node::ParamRef(q)) => {
             p.number == q.number
-                && (!exact || p.location == q.location)
+                && (!mode.compares_locations() || p.location == q.location)
         }
         (Node::AExpr(p), Node::AExpr(q)) => {
             if !(p.kind == q.kind
-                && (!exact || p.rexpr_list_start == q.rexpr_list_start)
-                && (!exact || p.rexpr_list_end == q.rexpr_list_end)
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.rexpr_list_start == q.rexpr_list_start)
+                && (!mode.compares_locations() || p.rexpr_list_end == q.rexpr_list_end)
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.name, q.name));
@@ -390,7 +391,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::TypeCast(p), Node::TypeCast(q)) => {
-            if !(!exact || p.location == q.location) {
+            if !(!mode.compares_locations() || p.location == q.location) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.arg, q.arg));
@@ -398,7 +399,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::CollateClause(p), Node::CollateClause(q)) => {
-            if !(!exact || p.location == q.location) {
+            if !(!mode.compares_locations() || p.location == q.location) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.arg, q.arg));
@@ -408,7 +409,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::RoleSpec(p), Node::RoleSpec(q)) => {
             p.roletype == q.roletype
                 && str_eq(a, p.rolename, b, q.rolename)
-                && (!exact || p.location == q.location)
+                && (!mode.compares_locations() || p.location == q.location)
         }
         (Node::FuncCall(i), Node::FuncCall(j)) => {
             let Some(p) = a.big().func_call.get(*i as usize) else { return false; };
@@ -418,8 +419,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && p.agg_star == q.agg_star
                 && p.agg_distinct == q.agg_distinct
                 && p.func_variadic == q.func_variadic
-                && (!exact || p.funcformat == q.funcformat)
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_ignored() || p.funcformat == q.funcformat)
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.funcname, q.funcname));
@@ -430,7 +431,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::AStar(p), Node::AStar(q)) => {
-            let _ = (p, q, exact);
+            let _ = (p, q, mode);
             true
         }
         (Node::AIndices(p), Node::AIndices(q)) => {
@@ -442,15 +443,15 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::AIndirection(p), Node::AIndirection(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Nodes(p.arg, q.arg));
             pairs.push(Pair::Lists(p.indirection, q.indirection));
             true
         }
         (Node::AArrayExpr(p), Node::AArrayExpr(q)) => {
-            if !((!exact || p.list_start == q.list_start)
-                && (!exact || p.list_end == q.list_end)
-                && (!exact || p.location == q.location)) {
+            if !((!mode.compares_locations() || p.list_start == q.list_start)
+                && (!mode.compares_locations() || p.list_end == q.list_end)
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.elements, q.elements));
@@ -458,7 +459,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::ResTarget(p), Node::ResTarget(q)) => {
             if !(str_eq(a, p.name, b, q.name)
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.indirection, q.indirection));
@@ -476,7 +477,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::SortBy(p), Node::SortBy(q)) => {
             if !(p.sortby_dir == q.sortby_dir
                 && p.sortby_nulls == q.sortby_nulls
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.node, q.node));
@@ -487,7 +488,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             if !(str_eq(a, p.name, b, q.name)
                 && str_eq(a, p.refname, b, q.refname)
                 && p.frame_options == q.frame_options
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.partition_clause, q.partition_clause));
@@ -517,7 +518,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::RangeTableFunc(p), Node::RangeTableFunc(q)) => {
             if !(p.lateral == q.lateral
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.docexpr, q.docexpr));
@@ -531,7 +532,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             if !(str_eq(a, p.colname, b, q.colname)
                 && p.for_ordinality == q.for_ordinality
                 && p.is_not_null == q.is_not_null
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.type_name.map(|c| c.node()), q.type_name.map(|c| c.node())));
@@ -540,7 +541,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::RangeTableSample(p), Node::RangeTableSample(q)) => {
-            if !(!exact || p.location == q.location) {
+            if !(!mode.compares_locations() || p.location == q.location) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.relation, q.relation));
@@ -563,7 +564,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && p.identity == q.identity
                 && p.generated == q.generated
                 && p.coll_oid == q.coll_oid
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.type_name.map(|c| c.node()), q.type_name.map(|c| c.node())));
@@ -590,7 +591,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && str_eq(a, p.indexcolname, b, q.indexcolname)
                 && p.ordering == q.ordering
                 && p.nulls_ordering == q.nulls_ordering
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.expr, q.expr));
@@ -603,7 +604,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             if !(str_eq(a, p.defnamespace, b, q.defnamespace)
                 && str_eq(a, p.defname, b, q.defname)
                 && p.defaction == q.defaction
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.arg, q.arg));
@@ -620,7 +621,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::XmlSerialize(p), Node::XmlSerialize(q)) => {
             if !(p.xmloption == q.xmloption
                 && p.indent == q.indent
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.expr, q.expr));
@@ -629,7 +630,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::PartitionElem(p), Node::PartitionElem(q)) => {
             if !(str_eq(a, p.name, b, q.name)
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.expr, q.expr));
@@ -639,7 +640,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::PartitionSpec(p), Node::PartitionSpec(q)) => {
             if !(p.strategy == q.strategy
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.part_params, q.part_params));
@@ -650,7 +651,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && p.is_default == q.is_default
                 && p.modulus == q.modulus
                 && p.remainder == q.remainder
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.listdatums, q.listdatums));
@@ -668,7 +669,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::GroupingSet(p), Node::GroupingSet(q)) => {
             if !(p.kind == q.kind
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.content, q.content));
@@ -676,7 +677,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::WithClause(p), Node::WithClause(q)) => {
             if !(p.recursive == q.recursive
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.ctes, q.ctes));
@@ -684,7 +685,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::InferClause(p), Node::InferClause(q)) => {
             if !(str_eq(a, p.conname, b, q.conname)
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.index_elems, q.index_elems));
@@ -694,7 +695,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::OnConflictClause(p), Node::OnConflictClause(q)) => {
             if !(p.action == q.action
                 && p.lock_strength == q.lock_strength
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.infer.map(|c| c.node()), q.infer.map(|c| c.node())));
@@ -705,7 +706,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::CtesearchClause(p), Node::CtesearchClause(q)) => {
             if !(p.search_breadth_first == q.search_breadth_first
                 && str_eq(a, p.search_seq_column, b, q.search_seq_column)
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.search_col_list, q.search_col_list));
@@ -716,7 +717,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             let Some(q) = b.big().cte_cycle_clause.get(*j as usize) else { return false; };
             if !(str_eq(a, p.cycle_mark_column, b, q.cycle_mark_column)
                 && str_eq(a, p.cycle_path_column, b, q.cycle_path_column)
-                && (!exact || p.location == q.location)
+                && (!mode.compares_locations() || p.location == q.location)
                 && p.cycle_mark_type == q.cycle_mark_type
                 && p.cycle_mark_typmod == q.cycle_mark_typmod
                 && p.cycle_mark_collation == q.cycle_mark_collation
@@ -733,7 +734,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             let Some(q) = b.big().common_table_expr.get(*j as usize) else { return false; };
             if !(str_eq(a, p.ctename, b, q.ctename)
                 && p.ctematerialized == q.ctematerialized
-                && (!exact || p.location == q.location)
+                && (!mode.compares_locations() || p.location == q.location)
                 && p.cterecursive == q.cterecursive
                 && p.cterefcount == q.cterefcount) {
                 return false;
@@ -762,10 +763,10 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::ReturningOption(p), Node::ReturningOption(q)) => {
             p.option == q.option
                 && str_eq(a, p.value, b, q.value)
-                && (!exact || p.location == q.location)
+                && (!mode.compares_locations() || p.location == q.location)
         }
         (Node::ReturningClause(p), Node::ReturningClause(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Lists(p.options, q.options));
             pairs.push(Pair::Lists(p.exprs, q.exprs));
             true
@@ -776,7 +777,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && p.is_table == q.is_table
         }
         (Node::JsonOutput(p), Node::JsonOutput(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Nodes(p.type_name.map(|c| c.node()), q.type_name.map(|c| c.node())));
             pairs.push(Pair::Nodes(p.returning.map(|c| c.node()), q.returning.map(|c| c.node())));
             true
@@ -795,7 +796,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && str_eq(a, p.column_name, b, q.column_name)
                 && p.wrapper == q.wrapper
                 && p.quotes == q.quotes
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.context_item.map(|c| c.node()), q.context_item.map(|c| c.node())));
@@ -808,8 +809,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::JsonTablePathSpec(p), Node::JsonTablePathSpec(q)) => {
             if !(str_eq(a, p.name, b, q.name)
-                && (!exact || p.name_location == q.name_location)
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.name_location == q.name_location)
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.string, q.string));
@@ -817,7 +818,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::JsonTable(p), Node::JsonTable(q)) => {
             if !(p.lateral == q.lateral
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.context_item.map(|c| c.node()), q.context_item.map(|c| c.node())));
@@ -835,7 +836,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && str_eq(a, p.name, b, q.name)
                 && p.wrapper == q.wrapper
                 && p.quotes == q.quotes
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.type_name.map(|c| c.node()), q.type_name.map(|c| c.node())));
@@ -847,14 +848,14 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::JsonKeyValue(p), Node::JsonKeyValue(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Nodes(p.key, q.key));
             pairs.push(Pair::Nodes(p.value.map(|c| c.node()), q.value.map(|c| c.node())));
             true
         }
         (Node::JsonParseExpr(p), Node::JsonParseExpr(q)) => {
             if !(p.unique_keys == q.unique_keys
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.expr.map(|c| c.node()), q.expr.map(|c| c.node())));
@@ -862,7 +863,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::JsonScalarExpr(p), Node::JsonScalarExpr(q)) => {
-            if !(!exact || p.location == q.location) {
+            if !(!mode.compares_locations() || p.location == q.location) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.expr, q.expr));
@@ -870,7 +871,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::JsonSerializeExpr(p), Node::JsonSerializeExpr(q)) => {
-            if !(!exact || p.location == q.location) {
+            if !(!mode.compares_locations() || p.location == q.location) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.expr.map(|c| c.node()), q.expr.map(|c| c.node())));
@@ -880,7 +881,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::JsonObjectConstructor(p), Node::JsonObjectConstructor(q)) => {
             if !(p.absent_on_null == q.absent_on_null
                 && p.unique == q.unique
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.exprs, q.exprs));
@@ -889,7 +890,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::JsonArrayConstructor(p), Node::JsonArrayConstructor(q)) => {
             if !(p.absent_on_null == q.absent_on_null
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.exprs, q.exprs));
@@ -898,7 +899,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::JsonArrayQueryConstructor(p), Node::JsonArrayQueryConstructor(q)) => {
             if !(p.absent_on_null == q.absent_on_null
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.query, q.query));
@@ -907,7 +908,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::JsonAggConstructor(p), Node::JsonAggConstructor(q)) => {
-            if !(!exact || p.location == q.location) {
+            if !(!mode.compares_locations() || p.location == q.location) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.output.map(|c| c.node()), q.output.map(|c| c.node())));
@@ -934,8 +935,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::RawStmt(p), Node::RawStmt(q)) => {
-            if !((!exact || p.stmt_location == q.stmt_location)
-                && (!exact || p.stmt_len == q.stmt_len)) {
+            if !((!mode.compares_locations() || p.stmt_location == q.stmt_location)
+                && (!mode.compares_locations() || p.stmt_len == q.stmt_len)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.stmt, q.stmt));
@@ -954,7 +955,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::DeleteStmt(p), Node::DeleteStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Nodes(p.relation.map(|c| c.node()), q.relation.map(|c| c.node())));
             pairs.push(Pair::Lists(p.using_clause, q.using_clause));
             pairs.push(Pair::Nodes(p.where_clause, q.where_clause));
@@ -963,7 +964,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::UpdateStmt(p), Node::UpdateStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Nodes(p.relation.map(|c| c.node()), q.relation.map(|c| c.node())));
             pairs.push(Pair::Lists(p.target_list, q.target_list));
             pairs.push(Pair::Nodes(p.where_clause, q.where_clause));
@@ -973,7 +974,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::MergeStmt(p), Node::MergeStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Nodes(p.relation.map(|c| c.node()), q.relation.map(|c| c.node())));
             pairs.push(Pair::Nodes(p.source_relation, q.source_relation));
             pairs.push(Pair::Nodes(p.join_condition, q.join_condition));
@@ -1010,14 +1011,14 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::ReturnStmt(p), Node::ReturnStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Nodes(p.returnval, q.returnval));
             true
         }
         (Node::PlassignStmt(p), Node::PlassignStmt(q)) => {
             if !(str_eq(a, p.name, b, q.name)
                 && p.nnames == q.nnames
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.indirection, q.indirection));
@@ -1070,7 +1071,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && str_eq(a, p.name, b, q.name)
         }
         (Node::AlterCollationStmt(p), Node::AlterCollationStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Lists(p.collname, q.collname));
             true
         }
@@ -1127,7 +1128,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::AlterDefaultPrivilegesStmt(p), Node::AlterDefaultPrivilegesStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Lists(p.options, q.options));
             pairs.push(Pair::Nodes(p.action.map(|c| c.node()), q.action.map(|c| c.node())));
             true
@@ -1150,7 +1151,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && str_eq(a, p.name, b, q.name)
                 && p.jumble_args == q.jumble_args
                 && p.is_local == q.is_local
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.args, q.args));
@@ -1205,7 +1206,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && p.fk_upd_action == q.fk_upd_action
                 && p.fk_del_action == q.fk_del_action
                 && p.old_pktable_oid == q.old_pktable_oid
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.raw_expr, q.raw_expr));
@@ -1509,7 +1510,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::CreateDomainStmt(p), Node::CreateDomainStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Lists(p.domainname, q.domainname));
             pairs.push(Pair::Nodes(p.type_name.map(|c| c.node()), q.type_name.map(|c| c.node())));
             pairs.push(Pair::Nodes(p.coll_clause.map(|c| c.node()), q.coll_clause.map(|c| c.node())));
@@ -1608,7 +1609,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && str_eq(a, p.portalname, b, q.portalname)
                 && p.ismove == q.ismove
                 && p.direction_keyword == q.direction_keyword
-                && (!exact || p.location == q.location)
+                && (!mode.compares_locations() || p.location == q.location)
         }
         (Node::IndexStmt(i), Node::IndexStmt(j)) => {
             let Some(p) = a.big().index_stmt.get(*i as usize) else { return false; };
@@ -1685,7 +1686,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::FunctionParameter(p), Node::FunctionParameter(q)) => {
             if !(str_eq(a, p.name, b, q.name)
                 && p.mode == q.mode
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.arg_type.map(|c| c.node()), q.arg_type.map(|c| c.node())));
@@ -1701,12 +1702,12 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::DoStmt(p), Node::DoStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Lists(p.args, q.args));
             true
         }
         (Node::CallStmt(p), Node::CallStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Nodes(p.funccall.map(|c| c.node()), q.funccall.map(|c| c.node())));
             pairs.push(Pair::Nodes(p.funcexpr.map(|c| c.node()), q.funcexpr.map(|c| c.node())));
             pairs.push(Pair::Lists(p.outargs, q.outargs));
@@ -1755,13 +1756,13 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::AlterOperatorStmt(p), Node::AlterOperatorStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Nodes(p.opername.map(|c| c.node()), q.opername.map(|c| c.node())));
             pairs.push(Pair::Lists(p.options, q.options));
             true
         }
         (Node::AlterTypeStmt(p), Node::AlterTypeStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Lists(p.type_name, q.type_name));
             pairs.push(Pair::Lists(p.options, q.options));
             true
@@ -1793,26 +1794,26 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 && str_eq(a, p.savepoint_name, b, q.savepoint_name)
                 && str_eq(a, p.gid, b, q.gid)
                 && p.chain == q.chain
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.options, q.options));
             true
         }
         (Node::CompositeTypeStmt(p), Node::CompositeTypeStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Nodes(p.typevar.map(|c| c.node()), q.typevar.map(|c| c.node())));
             pairs.push(Pair::Lists(p.coldeflist, q.coldeflist));
             true
         }
         (Node::CreateEnumStmt(p), Node::CreateEnumStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Lists(p.type_name, q.type_name));
             pairs.push(Pair::Lists(p.vals, q.vals));
             true
         }
         (Node::CreateRangeStmt(p), Node::CreateRangeStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Lists(p.type_name, q.type_name));
             pairs.push(Pair::Lists(p.params, q.params));
             true
@@ -1875,7 +1876,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::AlterSystemStmt(p), Node::AlterSystemStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Nodes(p.setstmt.map(|c| c.node()), q.setstmt.map(|c| c.node())));
             true
         }
@@ -1906,7 +1907,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::ExplainStmt(p), Node::ExplainStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Nodes(p.query, q.query));
             pairs.push(Pair::Lists(p.options, q.options));
             true
@@ -1930,7 +1931,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::CheckPointStmt(p), Node::CheckPointStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Lists(p.options, q.options));
             true
         }
@@ -2009,7 +2010,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::DeallocateStmt(p), Node::DeallocateStmt(q)) => {
             str_eq(a, p.name, b, q.name)
                 && p.isall == q.isall
-                && (!exact || p.location == q.location)
+                && (!mode.compares_locations() || p.location == q.location)
         }
         (Node::DropOwnedStmt(p), Node::DropOwnedStmt(q)) => {
             if !(p.behavior == q.behavior) {
@@ -2019,13 +2020,13 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
             true
         }
         (Node::ReassignOwnedStmt(p), Node::ReassignOwnedStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Lists(p.roles, q.roles));
             pairs.push(Pair::Nodes(p.newrole.map(|c| c.node()), q.newrole.map(|c| c.node())));
             true
         }
         (Node::AlterTsdictionaryStmt(p), Node::AlterTsdictionaryStmt(q)) => {
-            let _ = exact;
+            let _ = mode;
             pairs.push(Pair::Lists(p.dictname, q.dictname));
             pairs.push(Pair::Lists(p.options, q.options));
             true
@@ -2054,7 +2055,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         (Node::PublicationObjSpec(p), Node::PublicationObjSpec(q)) => {
             if !(p.pubobjtype == q.pubobjtype
                 && str_eq(a, p.name, b, q.name)
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Nodes(p.pubtable.map(|c| c.node()), q.pubtable.map(|c| c.node())));
@@ -2062,7 +2063,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::PublicationAllObjSpec(p), Node::PublicationAllObjSpec(q)) => {
             if !(p.pubobjtype == q.pubobjtype
-                && (!exact || p.location == q.location)) {
+                && (!mode.compares_locations() || p.location == q.location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.except_tables, q.except_tables));
@@ -2117,7 +2118,7 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
         }
         (Node::WaitStmt(p), Node::WaitStmt(q)) => {
             if !(str_eq(a, p.lsn_literal, b, q.lsn_literal)
-                && (!exact || p.lsn_location == q.lsn_location)) {
+                && (!mode.compares_locations() || p.lsn_location == q.lsn_location)) {
                 return false;
             }
             pairs.push(Pair::Lists(p.options, q.options));
