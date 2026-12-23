@@ -1,0 +1,260 @@
+//! CREATE AGGREGATE, OPERATOR, TYPE, TEXT SEARCH PARSER, DICTIONARY,
+//! TEMPLATE and CONFIGURATION, and COLLATION, which gram.y builds as one
+//! node (`DefineStmt`).
+//!
+//! An aggregate's arguments leave a `List` of two: the parameters, NIL
+//! for `*`, and how many come before ORDER BY, -1 for an aggregate that
+//! is not ordered-set. After a VARIADIC direct argument, ORDER BY takes
+//! one VARIADIC argument of the same type, which makeOrderedSetArgs
+//! drops, so the printer writes it again.
+//!
+//! ```text
+//!   CREATE AGGREGATE a(*)                       [NIL, -1]
+//!   CREATE AGGREGATE a(int, text)               [[int, text], -1]
+//!   CREATE AGGREGATE a(ORDER BY int)            [[int], 0]
+//!   CREATE AGGREGATE a(int ORDER BY text)       [[int, text], 1]
+//!   CREATE AGGREGATE a(VARIADIC "any" ORDER BY VARIADIC "any")
+//!                                               [[VARIADIC "any"], 1]
+//! ```
+
+use pg_ast::view::{ListRef, NodeRef, View};
+use pg_ast::{DefElemAction, DefineStmt, FunctionParameterMode as Mode, NodeTag, ObjectType};
+
+use crate::expr;
+use crate::machine::{Printer, R, Role, invalid};
+use crate::object::{self, Param};
+use crate::out::{Class, Punct};
+use crate::parts::{self, plain_def_elem};
+
+/// `DefineStmt` (gram.y L6353-L6520): CREATE AGGREGATE, OPERATOR, TYPE,
+/// TEXT SEARCH PARSER, DICTIONARY, TEMPLATE and CONFIGURATION, and
+/// COLLATION. Only an aggregate takes OR REPLACE, arguments and the
+/// definition of before 8.2, and only a collation IF NOT EXISTS.
+pub(crate) fn define_stmt<'a>(p: &mut Printer<'a>, s: View<'a, DefineStmt>) -> R {
+    use ObjectType as O;
+    let tag = NodeTag::DefineStmt;
+    let kind = s.kind();
+    let aggregate = kind == O::ObjectAggregate;
+    if (s.replace() || s.oldstyle()) && !aggregate {
+        return Err(invalid(
+            Some(tag),
+            "OR REPLACE or an old-style definition of what is not an aggregate",
+        ));
+    }
+    if s.if_not_exists() && kind != O::ObjectCollation {
+        return Err(invalid(
+            Some(tag),
+            "IF NOT EXISTS of what is not a collation",
+        ));
+    }
+    if !s.args().is_empty() && (!aggregate || s.oldstyle()) {
+        return Err(invalid(Some(tag), "arguments where gram.y takes none"));
+    }
+    let names = s.defnames();
+    let def = s.definition();
+    p.kw("CREATE");
+    if s.replace() {
+        p.kw("OR REPLACE");
+    }
+    match kind {
+        O::ObjectAggregate => {
+            p.kw("AGGREGATE");
+            expr::func_name(p, names, tag)?;
+            if s.oldstyle() {
+                old_aggr_definition(p, def)
+            } else {
+                aggr_args(p, s.args())?;
+                definition(p, def, tag)
+            }
+        }
+        O::ObjectOperator => {
+            p.kw("OPERATOR");
+            object::any_operator(p, names, tag)?;
+            definition(p, def, tag)
+        }
+        O::ObjectType => {
+            p.kw("TYPE");
+            p.dotted(names, Class::ColId, tag)?;
+            // A shell type has no definition (L6401-L6412).
+            if def.is_empty() {
+                Ok(())
+            } else {
+                definition(p, def, tag)
+            }
+        }
+        O::ObjectTsparser | O::ObjectTsdictionary | O::ObjectTstemplate => {
+            p.kw("TEXT SEARCH");
+            p.kw(match kind {
+                O::ObjectTsparser => "PARSER",
+                O::ObjectTsdictionary => "DICTIONARY",
+                _ => "TEMPLATE",
+            });
+            p.dotted(names, Class::ColId, tag)?;
+            definition(p, def, tag)
+        }
+        O::ObjectTsconfiguration => {
+            p.kw("TEXT SEARCH CONFIGURATION");
+            p.dotted(names, Class::ColId, tag)?;
+            definition(p, def, tag)
+        }
+        O::ObjectCollation => {
+            p.kw("COLLATION");
+            if s.if_not_exists() {
+                p.kw("IF NOT EXISTS");
+            }
+            p.dotted(names, Class::ColId, tag)?;
+            match collation_from(def) {
+                Some(from) => {
+                    p.kw("FROM");
+                    p.dotted(from, Class::ColId, tag)
+                }
+                None => definition(p, def, tag),
+            }
+        }
+        _ => Err(invalid(
+            Some(tag),
+            "an object type that DefineStmt does not create",
+        )),
+    }
+}
+
+/// `definition` (gram.y L6522-L6537): `(name [= value], ...)`, with one
+/// element at least.
+fn definition<'a>(p: &mut Printer<'a>, list: ListRef<'a>, tag: NodeTag) -> R {
+    if list.is_empty() {
+        return Err(invalid(Some(tag), "an empty definition"));
+    }
+    p.paren_list(list, Role::DefElem);
+    Ok(())
+}
+
+/// What `CREATE COLLATION name FROM any_name` (gram.y L6499-L6519)
+/// builds: a definition of one `from`, whose value is the name's `List`.
+/// `(from = OPERATOR(...))` builds such a definition too, but of an
+/// operator's name only, so FROM prints every one.
+fn collation_from(list: ListRef<'_>) -> Option<ListRef<'_>> {
+    match (list.len(), list.first()) {
+        (1, Some(Some(NodeRef::DefElem(d))))
+            if d.defname() == Some("from")
+                && d.defnamespace().is_none()
+                && d.defaction() == DefElemAction::DefelemUnspec =>
+        {
+            match d.arg() {
+                Some(NodeRef::List(l)) => Some(l.items()),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// `old_aggr_definition` (gram.y L6548-L6564): CREATE AGGREGATE's form
+/// before 8.2, `(name = value, ...)`, whose names are identifiers, not
+/// keywords, and each with a value.
+fn old_aggr_definition<'a>(p: &mut Printer<'a>, list: ListRef<'a>) -> R {
+    let tag = NodeTag::DefElem;
+    if list.is_empty() {
+        return Err(invalid(Some(NodeTag::DefineStmt), "an empty definition"));
+    }
+    p.p(Punct::Open);
+    for (i, node) in list.iter().enumerate() {
+        if i > 0 {
+            p.p(Punct::Comma);
+        }
+        let node = node.ok_or_else(|| invalid(Some(tag), "a NULL element of a definition"))?;
+        let d = plain_def_elem(node, "an element of a definition that is not a DefElem")?;
+        let arg = d.arg().ok_or_else(|| {
+            invalid(
+                Some(tag),
+                "an option of an old-style aggregate without a value",
+            )
+        })?;
+        p.req_name(d.defname(), tag, Class::Ident)?;
+        p.op("=");
+        parts::def_arg(p, arg)?;
+    }
+    p.p(Punct::Close);
+    Ok(())
+}
+
+/// `aggr_args` (gram.y L8671-L8693): `(*)`, `(args)`, `(ORDER BY args)`
+/// or `(args ORDER BY args)`, which keep the parameters, NIL for `*`, and
+/// an `Integer`: -1, 0 after ORDER BY alone, or how many come before
+/// ORDER BY (makeOrderedSetArgs, L18985-L19018).
+fn aggr_args<'a>(p: &mut Printer<'a>, args: ListRef<'a>) -> R {
+    let tag = NodeTag::DefineStmt;
+    let bad = || {
+        invalid(
+            Some(tag),
+            "an aggregate's arguments that aggr_args does not build",
+        )
+    };
+    let (params, n) = match (args.len(), args.get(0), args.get(1)) {
+        (2, Some(params), Some(Some(NodeRef::Integer(n)))) => (params, n.ival()),
+        _ => return Err(bad()),
+    };
+    let params = match params {
+        None => None,
+        Some(NodeRef::List(l)) if !l.items().is_empty() => Some(l.items()),
+        Some(_) => return Err(bad()),
+    };
+    p.p(Punct::Call);
+    match (params, n) {
+        (None, -1) => p.p(Punct::Star),
+        (Some(params), -1) => aggr_arg_list(p, params, 0, params.len())?,
+        (Some(params), 0) => {
+            p.kw("ORDER BY");
+            aggr_arg_list(p, params, 0, params.len())?;
+        }
+        (Some(params), n) => {
+            let direct = usize::try_from(n)
+                .ok()
+                .filter(|&n| n <= params.len())
+                .ok_or_else(bad)?;
+            let last = match direct.checked_sub(1).and_then(|i| params.get(i)) {
+                Some(Some(NodeRef::FunctionParameter(f))) => f,
+                _ => return Err(bad()),
+            };
+            let variadic = last.mode() == Mode::FuncParamVariadic;
+            aggr_arg_list(p, params, 0, direct)?;
+            p.kw("ORDER BY");
+            match (variadic, direct < params.len()) {
+                (false, true) => aggr_arg_list(p, params, direct, params.len())?,
+                // The argument that makeOrderedSetArgs dropped, of the
+                // type that it compared.
+                (true, false) => {
+                    let t = last.arg_type().ok_or_else(bad)?;
+                    p.kw("VARIADIC");
+                    p.node(NodeRef::TypeName(t), Role::Type);
+                }
+                (true, true) => {
+                    return Err(invalid(
+                        Some(tag),
+                        "arguments after ORDER BY that makeOrderedSetArgs drops",
+                    ));
+                }
+                (false, false) => {
+                    return Err(invalid(
+                        Some(tag),
+                        "an ordered-set aggregate without arguments after ORDER BY",
+                    ));
+                }
+            }
+        }
+        (None, _) => return Err(bad()),
+    }
+    p.p(Punct::Close);
+    Ok(())
+}
+
+/// The parameters `from..to`, commas between them (`aggr_args_list`,
+/// gram.y L8690-L8693).
+fn aggr_arg_list<'a>(p: &mut Printer<'a>, params: ListRef<'a>, from: usize, to: usize) -> R {
+    for (i, node) in params.iter().enumerate().take(to).skip(from) {
+        if i > from {
+            p.p(Punct::Comma);
+        }
+        object::func_arg(p, node, Param::Aggregate)?;
+    }
+    Ok(())
+}
