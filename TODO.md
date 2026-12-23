@@ -994,7 +994,10 @@ The port is the branch `pg-parser-experiment` of
   INSERT, UPDATE, DELETE and MERGE, and table DDL (`deparse --class
   select,dml,merge_with,table_ddl`, in CI), and fails on none of the
   other classes' statements, most of which the deparser cannot print
-  yet.
+  yet. Of the other DDL it prints the statements on an object of any
+  type: DROP, COMMENT ON, SECURITY LABEL, ALTER EXTENSION's ADD and
+  DROP, and ALTER's RENAME, SET SCHEMA, OWNER TO and DEPENDS ON
+  EXTENSION.
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the
