@@ -676,6 +676,29 @@ difference prints the input as an `INPUT` line:
 cargo run --release -p pg-difftest --features oracle -- check
 ```
 
+Print each statement of `check`'s sets that the oracle accepts with
+`pg_deparse::deparse`, and parse the text again (TODO.md item 22,
+decision D101). `Parser::parse` must give back the same tree, every
+field but the locations (`walk::equal_except_locations`), under the
+statement's settings and under the defaults; the new tree must print
+as the same text; and the oracle's parse of the text must equal ours at
+every level. It takes `check`'s set flags and scripts, `--limit N` and
+`--failures FILE`, and fails on a failure. A statement whose tree holds
+a node that the deparser cannot print yet is counted as unsupported,
+by the node's type, and fails only in the class that `--class NAME`
+names: `deparse --class select` passing means that expressions and
+SELECT print in full. A text that Bison's stack limit stops is counted
+as too deep when its statement needs a third of that stack itself. In
+about 30 s for either major (release build, 4 CPUs):
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- deparse
+```
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- deparse --class select
+```
+
 Count what `Parser::parse` covers on the golden inputs,
 `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
 position of its category, the regression corpus and the sentences of the
@@ -1171,8 +1194,9 @@ from the test suites of client drivers and ORMs (`clients-pg.sh`,
 decision D100). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
-nightly workflow. Item 22 waits for a deparser; the others need nothing
-that is unbuilt.
+nightly workflow. Item 22's round trip runs (`pg-difftest deparse`,
+decision D101) and waits for the deparser to print the other classes;
+the others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
@@ -1182,8 +1206,10 @@ prompts that change the same files run, and the status of each.
 [TODO-TASKS.md](TODO-TASKS.md) lists the other work in the same way: 12
 numbered items, such as published crates and a reused parser for turso.
 Items 1-10 are ranked by value for cost, highest first. Items 8 and 9
-wait until turso needs them, and item 10, the deparser, was planned for
-later on 2026-12-21; the others need nothing that is unbuilt.
+wait until turso needs them. Item 10, the deparser, started on
+2026-12-23 (`pg-deparse`, decision D101): it prints expressions and
+SELECT, and the other classes are left. The others need nothing that
+is unbuilt.
 
 ### All work, by milestone
 
@@ -1389,6 +1415,14 @@ crates/
     tests/                  oracle_roundtrip.rs (L2 without actions, feature `oracle`),
                             golden/<major>/node_text.txt (from the oracle), depth.rs (256 KiB
                             thread)
+  pg-deparse/               a raw parse tree printed as SQL that parses back to the same tree
+                            (D101): machine.rs (a stack of work, no recursion), prec.rs
+                            (parentheses from gram.y's precedence), out.rs (tokens, spaces,
+                            quotes), then a module per statement class: expr.rs, select.rs,
+                            json.rs, sent there by stmt.rs; expressions and SELECT so far
+    tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
+                            trees on a 256 KiB thread, and nestings at Bison's stack limit),
+                            invalid.rs (trees that no parse makes, which the printer refuses)
   pg-oracle/                vanilla PostgreSQL at the build's major's pin (done, D27):
                             scripts/build-pg.sh, build.rs, csrc/ (entry points, the timing
                             loops, stubs for unreachable code), lib.rs (safe API);
@@ -1422,8 +1456,9 @@ crates/
                             `splices` set and the `diff` target's mutator splice (D92), walk.rs,
                             walks of the tables that the `walks` set and the `walk` target take
                             (D93), with the target's checks of each walk and of its run (D98),
-                            and collected.rs, the inputs that collect-pg.sh collected, for
-                            `check --collected` (D95) (done);
+                            collected.rs, the inputs that collect-pg.sh collected, for
+                            `check --collected` (D95), and deparse (the deparser's round trip
+                            on every set, D101) (done);
                             corpus/ and baselines/ hold
                             each major's checked-in summaries and coverage records
                             (pg18-regress.tsv, pg18-coverage.txt, pg18-c-coverage.tsv, ...;
@@ -1675,7 +1710,9 @@ Settle these with evidence, then update the test or doc that cites them.
    elements run from one `CREATE` or `GRANT` to the next, and a policy's
    condition is the text between its clause's brackets.
    `crates/pg-parser/tests/turso_slices.rs` does each and checks that the
-   slice parses back to the tree turso deparses today.
+   slice parses back to the tree turso deparses today. A deparser of our
+   own is being written all the same, for the round trip of TODO.md item
+   22 and for a turso that no longer links libpg_query (decision D101).
 13. **Node end positions.** Answered: not needed (decision D54). The
    statement's span, pg-lexer's tokens and node locations find every text
    turso needs, so the parser gets no output beyond PostgreSQL's.
