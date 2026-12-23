@@ -82,6 +82,7 @@ mod parts;
 mod prec;
 mod select;
 mod stmt;
+mod table;
 
 use std::fmt;
 
