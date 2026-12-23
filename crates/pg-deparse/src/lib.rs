@@ -57,7 +57,7 @@
 //! | DML: INSERT, UPDATE and DELETE | printed |
 //! | MERGE and WITH | printed |
 //! | Table DDL: CREATE TABLE, CREATE FOREIGN TABLE, CREATE TABLE AS and MATERIALIZED VIEW, CREATE INDEX, ALTER TABLE and the ALTERs that share its commands | printed |
-//! | Other DDL | the statements on an object of any type printed: DROP, COMMENT ON, SECURITY LABEL, ALTER EXTENSION's ADD and DROP, and ALTER's RENAME, SET SCHEMA, OWNER TO and DEPENDS ON EXTENSION; the rest unsupported (TODO-TASKS 10) |
+//! | Other DDL | printed: the statements on an object of any type (DROP, COMMENT ON, SECURITY LABEL, ALTER EXTENSION's ADD and DROP, and ALTER's RENAME, SET SCHEMA, OWNER TO and DEPENDS ON EXTENSION), and functions and their kin (CREATE and ALTER FUNCTION, PROCEDURE and ROUTINE, with their SET and RESET, CREATE CAST, CREATE TRANSFORM and CREATE LANGUAGE); the rest unsupported (TODO-TASKS 10) |
 //! | Utility statements | unsupported (TODO-TASKS 10) |
 //! | JSON and XML | XML's expressions printed; SQL/JSON, XMLTABLE and JSON_TABLE unsupported (TODO-TASKS 10) |
 

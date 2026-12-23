@@ -1215,8 +1215,9 @@ wait until turso needs them. Item 10, the deparser, started on
 2026-12-23 (`pg-deparse`, decision D101): it prints expressions,
 SELECT, INSERT, UPDATE, DELETE, MERGE, table DDL and, of the other
 DDL, the statements on an object of any type (DROP, COMMENT ON,
-RENAME and the like), and the rest is left. The others need nothing
-that is unbuilt.
+RENAME and the like) and functions with their kin (CREATE FUNCTION,
+CREATE CAST and the like), and the rest is left. The others need
+nothing that is unbuilt.
 
 ### All work, by milestone
 
@@ -1428,10 +1429,12 @@ crates/
                             quotes), then a module per statement class, or several for a large
                             one: expr.rs, select.rs, dml.rs, merge.rs, table.rs, object.rs
                             (other DDL's statements on an object of any type: DROP, COMMENT ON,
-                            RENAME and the like), json.rs, sent there by stmt.rs, and parts.rs,
-                            what more than one class takes (index elements, options, role
-                            names, relations); expressions, SELECT, DML, MERGE, table DDL and
-                            object.rs's statements so far
+                            RENAME and the like), func.rs (CREATE FUNCTION and its kin: ALTER
+                            FUNCTION, CREATE CAST, CREATE TRANSFORM, CREATE LANGUAGE),
+                            json.rs, sent there by stmt.rs, and parts.rs, what more than one
+                            class takes (index elements, options, role names, relations, SET
+                            and RESET); expressions, SELECT, DML, MERGE, table DDL, object.rs's
+                            and func.rs's statements so far
     tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
                             trees on a 256 KiB thread, and nestings at Bison's stack limit),
                             invalid.rs (trees that no parse makes, which the printer refuses)
