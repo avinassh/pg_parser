@@ -774,12 +774,18 @@ parser's C it hits with PostgreSQL's message and site (decision D65), the
 keywords it sees in each position of their category (decision D66), and
 the contexts of rules it reaches, the items, goto edges and rules that
 built each nonterminal of a rule, against an analysis of the tables that
-says which some input can reach (decision D90). It fails if a rule, a site,
-a keyword pair or a context is not covered that the major's record,
-`crates/pg-difftest/baselines/<major>-coverage.txt`, does not list, if a
-message equal to PostgreSQL's names another site, or if an input reaches a
-context that the analysis calls unreachable; `--write` rewrites that list.
-It needs the `coverage` feature, which links the oracle too: the oracle
+says which some input can reach (decision D90), and the fields of each
+node type that hold a value other than their default in its trees, with
+the values that each enum field holds (decision D105). It fails if a
+rule, a site, a keyword pair or a context is not covered that the
+major's record, `crates/pg-difftest/baselines/<major>-coverage.txt`,
+does not list, if a message equal to PostgreSQL's names another site, or
+if an input reaches a context that the analysis calls unreachable. It
+also fails unless the fields and enum values that no tree sets are
+exactly the gaps of `baselines/<major>-field-coverage.txt`, which gives
+each a reason: a gap that the list does not have fails, and so does a
+listed one that an input fills. `--write` rewrites both lists, and keeps
+the reasons of the gaps that stay. It needs the `coverage` feature, which links the oracle too: the oracle
 parses every input whose parse raises an error or a notice:
 
 ```bash
@@ -1263,11 +1269,13 @@ from the test suites of client drivers and ORMs (`clients-pg.sh`,
 decision D100), item 1's first part, the corpora of contrib, the
 procedural languages and `src/test/modules` (`corpus --set`, decision
 D104), and item 13's measurements, the numbers to plan a run of
-cargo-mutants (`docs/research/mutation_testing.md`). Item 33's reducer
-is built (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
-target is built (`walk`, decision D93) and runs in item 5's nightly
-workflow (`fuzz.yml`, decision D105). Item 22 waits for a deparser;
-the others need nothing that is unbuilt.
+cargo-mutants (`docs/research/mutation_testing.md`). Item 26's list of
+the fields and enum values that no input sets is built (`coverage`,
+decision D105), and waits for an input or a reason for each gap. Item
+33's reducer is built (`pg-difftest reduce`) and waits for a finding to
+reduce. Item 6's target is built (`walk`, decision D93) and runs in
+item 5's nightly workflow (`fuzz.yml`, decision D105). Item 22 waits
+for a deparser; the others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
@@ -1504,7 +1512,8 @@ crates/
   pg-difftest/              a library (lib.rs; main.rs only calls it): golden, lexcheck, corpus,
                             baseline, recognizer-check, sentences, check (L0-L3 by statement
                             class, known-differences/), coverage (rules, error sites,
-                            keyword positions and rules in context), server-check
+                            keyword positions, rules in context and the fields of trees;
+                            coverage/fields.rs, D105), server-check
                             (server_check/: protocol.rs, a protocol 3.0 client; server.rs, the
                             throwaway server), bench (same-run ratios against the C parser and
                             scanners, by class, by size and on deep expressions; allocation
@@ -1523,8 +1532,8 @@ crates/
                             `check --collected` (D95) (done);
                             corpus/ and baselines/ hold
                             each major's checked-in summaries and coverage records
-                            (pg18-regress.tsv, pg18-coverage.txt, pg18-c-coverage.tsv, ...;
-                            baselines/README.md describes each), known-differences/ each
+                            (pg18-regress.tsv, pg18-coverage.txt, pg18-field-coverage.txt,
+                            pg18-c-coverage.tsv, ...; baselines/README.md describes each), known-differences/ each
                             major's known differences (pg18.tsv, pg19.tsv), and inputs/ the
                             statements every major shares: the chosen ones (recognizer.txt) and
                             those in the other parse modes (modes.txt); paths.rs names each
