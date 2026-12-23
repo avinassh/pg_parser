@@ -671,9 +671,9 @@ fn range_function<'a>(p: &mut Printer<'a>, f: View<'a, pg_ast::RangeFunction>) -
     Ok(())
 }
 
-/// A column definition of a function in FROM: `name type [COLLATE x]`
-/// (`TableFuncElement`, gram.y L14111-L14130), whose type is a
-/// `Typename`, without `%TYPE`.
+/// A column definition of a function in FROM, or of a composite type:
+/// `name type [COLLATE x]` (`TableFuncElement`, gram.y L14111-L14130),
+/// whose type is a `Typename`, without `%TYPE`.
 pub(crate) fn col_def<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     let tag = NodeTag::ColumnDef;
     let NodeRef::ColumnDef(c) = node else {

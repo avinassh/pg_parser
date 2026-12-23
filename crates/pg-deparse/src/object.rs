@@ -556,6 +556,12 @@ pub(crate) fn function_with_argtypes<'a>(p: &mut Printer<'a>, o: View<'a, Object
     with_args(p, Form::Function, o)
 }
 
+/// An operator's signature (`operator_with_argtypes`, gram.y
+/// L9125-L9134), as ALTER OPERATOR names an operator.
+pub(crate) fn operator_with_argtypes<'a>(p: &mut Printer<'a>, o: View<'a, ObjectWithArgs>) -> R {
+    with_args(p, Form::Operator, o)
+}
+
 /// `extractArgTypes` (gram.y L18948-L18968): `objargs` holds the type of
 /// each parameter but the OUT and TABLE ones. The parse shares the
 /// nodes; a tree read back from text has equal ones.

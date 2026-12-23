@@ -1,6 +1,8 @@
 //! CREATE AGGREGATE, OPERATOR, TYPE, TEXT SEARCH PARSER, DICTIONARY,
 //! TEMPLATE and CONFIGURATION, and COLLATION, which gram.y builds as one
-//! node (`DefineStmt`).
+//! node (`DefineStmt`); the other CREATE TYPEs (composite, enum and
+//! range); ALTER TYPE's enum values and options, and ALTER OPERATOR's
+//! options.
 //!
 //! An aggregate's arguments leave a `List` of two: the parameters, NIL
 //! for `*`, and how many come before ORDER BY, -1 for an aggregate that
@@ -18,13 +20,18 @@
 //! ```
 
 use pg_ast::view::{ListRef, NodeRef, View};
-use pg_ast::{DefElemAction, DefineStmt, FunctionParameterMode as Mode, NodeTag, ObjectType};
+use pg_ast::{
+    AlterEnumStmt, AlterOperatorStmt, AlterTypeStmt, CompositeTypeStmt, CreateEnumStmt,
+    CreateRangeStmt, DefElemAction, DefineStmt, FunctionParameterMode as Mode, NodeTag, ObjectType,
+    RangeVar,
+};
 
 use crate::expr;
 use crate::machine::{Printer, R, Role, invalid};
 use crate::object::{self, Param};
 use crate::out::{Class, Punct};
-use crate::parts::{self, plain_def_elem};
+use crate::parts::{self, built, plain_def_elem, raw};
+use crate::select::{self, PERMANENT};
 
 /// `DefineStmt` (gram.y L6353-L6520): CREATE AGGREGATE, OPERATOR, TYPE,
 /// TEXT SEARCH PARSER, DICTIONARY, TEMPLATE and CONFIGURATION, and
@@ -256,5 +263,171 @@ fn aggr_arg_list<'a>(p: &mut Printer<'a>, params: ListRef<'a>, from: usize, to: 
         }
         object::func_arg(p, node, Param::Aggregate)?;
     }
+    Ok(())
+}
+
+/// `CREATE TYPE any_name AS (columns)` (gram.y L6413-L6421): a
+/// `RangeVar` that makeRangeVarFromAnyName (L19330-L19365) makes of the
+/// name with `makeNode`, so that `inh` stays false, and the columns of
+/// `OptTableFuncElementList` (L14095-L14130), which may be none.
+pub(crate) fn composite_type_stmt<'a>(p: &mut Printer<'a>, s: View<'a, CompositeTypeStmt>) -> R {
+    let tag = NodeTag::RangeVar;
+    let rel = s.typevar().ok_or_else(|| {
+        invalid(
+            Some(NodeTag::CompositeTypeStmt),
+            "a composite type without a name",
+        )
+    })?;
+    let node: RangeVar = raw(p.ast, rel.id().node(), tag)?;
+    let gram = RangeVar {
+        catalogname: node.catalogname,
+        schemaname: node.schemaname,
+        relname: node.relname,
+        relpersistence: PERMANENT,
+        location: node.location,
+        ..Default::default()
+    };
+    built(
+        &node,
+        &gram,
+        tag,
+        "a type's name with what makeRangeVarFromAnyName does not set",
+    )?;
+    p.kw("CREATE TYPE");
+    select::qualified_name(p, rel)?;
+    p.kw("AS");
+    p.paren_list(s.coldeflist(), Role::ColDef);
+    Ok(())
+}
+
+/// `CREATE TYPE any_name AS ENUM (labels)` (gram.y L6422-L6429, with
+/// `opt_enum_val_list`, L6566-L6575): string constants, or none.
+pub(crate) fn create_enum_stmt<'a>(p: &mut Printer<'a>, s: View<'a, CreateEnumStmt>) -> R {
+    let tag = NodeTag::CreateEnumStmt;
+    p.kw("CREATE TYPE");
+    p.dotted(s.type_name(), Class::ColId, tag)?;
+    p.kw("AS ENUM");
+    p.p(Punct::Open);
+    for (i, label) in s.vals().iter().enumerate() {
+        if i > 0 {
+            p.p(Punct::Comma);
+        }
+        let Some(NodeRef::String(label)) = label else {
+            return Err(invalid(Some(tag), "an enum's label that is not a String"));
+        };
+        p.string(label.sval());
+    }
+    p.p(Punct::Close);
+    Ok(())
+}
+
+/// `CREATE TYPE any_name AS RANGE definition` (gram.y L6430-L6437).
+pub(crate) fn create_range_stmt<'a>(p: &mut Printer<'a>, s: View<'a, CreateRangeStmt>) -> R {
+    let tag = NodeTag::CreateRangeStmt;
+    p.kw("CREATE TYPE");
+    p.dotted(s.type_name(), Class::ColId, tag)?;
+    p.kw("AS RANGE");
+    definition(p, s.params(), tag)
+}
+
+/// ALTER TYPE's ADD VALUE and RENAME VALUE (`AlterEnumStmt`, gram.y
+/// L6583-L6659): ADD VALUE without BEFORE sets `newValIsAfter`, and
+/// RENAME VALUE sets no more than the two labels.
+pub(crate) fn alter_enum_stmt<'a>(p: &mut Printer<'a>, s: View<'a, AlterEnumStmt>) -> R {
+    let tag = NodeTag::AlterEnumStmt;
+    let new = s
+        .new_val()
+        .ok_or_else(|| invalid(Some(tag), "an enum's change without a new label"))?;
+    p.kw("ALTER TYPE");
+    p.dotted(s.type_name(), Class::ColId, tag)?;
+    match (
+        s.old_val(),
+        s.new_val_neighbor(),
+        s.new_val_is_after(),
+        s.skip_if_new_val_exists(),
+    ) {
+        (Some(old), None, false, false) => {
+            p.kw("RENAME VALUE");
+            p.string(old);
+            p.kw("TO");
+            p.string(new);
+        }
+        (None, neighbor, after, skip) => {
+            p.kw("ADD VALUE");
+            if skip {
+                p.kw("IF NOT EXISTS");
+            }
+            p.string(new);
+            match (neighbor, after) {
+                (None, true) => {}
+                (Some(neighbor), after) => {
+                    p.kw(if after { "AFTER" } else { "BEFORE" });
+                    p.string(neighbor);
+                }
+                (None, false) => {
+                    return Err(invalid(
+                        Some(tag),
+                        "ADD VALUE that is neither AFTER a label nor at the end",
+                    ));
+                }
+            }
+        }
+        (Some(_), ..) => {
+            return Err(invalid(
+                Some(tag),
+                "RENAME VALUE with what only ADD VALUE sets",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `ALTER TYPE any_name SET (options)` (`AlterTypeStmt`, gram.y
+/// L10381-L10390).
+pub(crate) fn alter_type_stmt<'a>(p: &mut Printer<'a>, s: View<'a, AlterTypeStmt>) -> R {
+    let tag = NodeTag::AlterTypeStmt;
+    p.kw("ALTER TYPE");
+    p.dotted(s.type_name(), Class::ColId, tag)?;
+    p.kw("SET");
+    operator_def_list(p, s.options(), tag)
+}
+
+/// `ALTER OPERATOR op (types) SET (options)` (`AlterOperatorStmt`,
+/// gram.y L10341-L10350).
+pub(crate) fn alter_operator_stmt<'a>(p: &mut Printer<'a>, s: View<'a, AlterOperatorStmt>) -> R {
+    let tag = NodeTag::AlterOperatorStmt;
+    let o = s
+        .opername()
+        .ok_or_else(|| invalid(Some(tag), "ALTER OPERATOR without an operator"))?;
+    p.kw("ALTER OPERATOR");
+    object::operator_with_argtypes(p, o)?;
+    p.kw("SET");
+    operator_def_list(p, s.options(), tag)
+}
+
+/// `operator_def_list` (gram.y L10352-L10371): `(name = value, ...)`.
+/// `name = NONE` and `name` alone both give a `DefElem` without a value,
+/// which prints as the first; a value prints as `def_arg` prints it,
+/// which takes everything that `operator_def_arg` does.
+fn operator_def_list<'a>(p: &mut Printer<'a>, list: ListRef<'a>, tag: NodeTag) -> R {
+    if list.is_empty() {
+        return Err(invalid(Some(tag), "SET without options"));
+    }
+    p.p(Punct::Open);
+    for (i, node) in list.iter().enumerate() {
+        if i > 0 {
+            p.p(Punct::Comma);
+        }
+        let node =
+            node.ok_or_else(|| invalid(Some(NodeTag::DefElem), "a NULL element of a definition"))?;
+        let d = plain_def_elem(node, "an option that is not a DefElem")?;
+        p.req_name(d.defname(), NodeTag::DefElem, Class::ColLabel)?;
+        p.op("=");
+        match d.arg() {
+            None => p.kw("NONE"),
+            Some(arg) => parts::def_arg(p, arg)?,
+        }
+    }
+    p.p(Punct::Close);
     Ok(())
 }
