@@ -1,7 +1,7 @@
 # The fields of node types that never hold a value other than their
 # default in the trees that Parser::parse builds for the default inputs
 # of `pg-difftest coverage`, and the values that enum fields never hold
-# (TODO.md item 26, decision D105). The inputs are the sets
+# (TODO.md item 26, decision D106). The inputs are the sets
 #     golden, inputs, keywords, corpus, sentences-rules, sentences-contexts
 # A node type's fields are pg_ast::NODES', locations left out. A
 # field's default is its value in the type's Default, which is
