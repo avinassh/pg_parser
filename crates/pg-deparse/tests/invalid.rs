@@ -156,6 +156,14 @@ fn names_must_survive_the_scanner() {
 }
 
 #[test]
+fn a_column_definition_list_takes_typenames() {
+    // A function's columns in FROM are TableFuncElements, whose type is
+    // a Typename, which takes no %TYPE (gram.y L14111-L14130).
+    let pct = with_nth::<TypeName>("SELECT * FROM f() AS (a int)", 0, |t| t.pct_type = true);
+    refused(&pct, "a column's type with %TYPE");
+}
+
+#[test]
 fn dml_tables_must_be_what_gram_y_builds() {
     // INSERT's table is a `qualified_name`, which takes no ONLY.
     let only = with_nth::<RangeVar>("INSERT INTO t VALUES (1)", 0, |r| r.inh = false);
