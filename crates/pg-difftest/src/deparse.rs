@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- deparse \
-//!     [--class NAME] [--limit N] [--failures FILE] [--jobs N]
+//!     [--class NAME[,NAME...]] [--limit N] [--failures FILE] [--jobs N]
 //!     [--golden] [--inputs] [--keywords] [--depth] [--corpus]
 //!     [--corpus-file FILE] [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all]
@@ -59,7 +59,9 @@
 //! `--failures FILE` writes every failure as a JSON line. The run fails on
 //! a failure. `--class NAME` counts that class alone, and fails on an
 //! unsupported statement of it too, so `deparse --class NAME` passing is
-//! what "the round trip of class NAME is at 100%" means.
+//! what "the round trip of class NAME is at 100%" means. It takes several
+//! classes, comma-separated (`--class select,dml`), for the classes that
+//! are done, which CI checks in one run.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
@@ -104,7 +106,7 @@ const TOO_DEEP_SOURCE: usize = YYMAXDEPTH / 3;
 pub fn run(args: &[String]) -> crate::CmdResult {
     require_oracle("deparse")?;
     let mut selection = Selection::default();
-    let mut class = None;
+    let mut only = None;
     let mut limit = LIMIT;
     let mut failures = None;
     let mut jobs = Pool::default_jobs();
@@ -114,14 +116,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             continue;
         }
         match arg.as_str() {
-            "--class" => {
-                let name = args.next().map(String::as_str).unwrap_or("");
-                let names: Vec<&str> = Class::ALL.into_iter().map(Class::name).collect();
-                class = Some(
-                    Class::from_name(name)
-                        .ok_or_else(|| format!("--class needs one of {}", names.join(", ")))?,
-                );
-            }
+            "--class" => only = Some(classes_arg(args.next().map(String::as_str))?),
             "--limit" => limit = number_arg(&mut args, "--limit")?,
             "--failures" => failures = Some(path_arg(&mut args, "--failures")?),
             "--jobs" => jobs = number_arg(&mut args, "--jobs")?,
@@ -149,7 +144,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         println!("{}", collection.summary());
     }
     let results = pool.map(&read.list, round_trip);
-    let report = Report::new(&read.list, &results, class, limit);
+    let report = Report::new(&read.list, &results, only.as_deref(), limit);
     print!("{}", report.text);
     if let Some(path) = &failures {
         let mut text = report.failure_lines.join("\n");
@@ -171,23 +166,54 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         report.total.unsupported,
         report.total.too_deep,
         report.total.failing,
-        class.map_or(String::new(), |c| format!(" (class {})", c.name())),
+        only.as_deref()
+            .map_or(String::new(), |only| format!(" ({})", class_names(only))),
     );
     let mut problems = Vec::new();
     if report.total.failing > 0 {
         problems.push(format!("{} statement(s) fail", report.total.failing));
     }
-    if let (Some(class), true) = (class, report.total.unsupported > 0) {
+    if let (Some(only), true) = (only.as_deref(), report.total.unsupported > 0) {
         problems.push(format!(
-            "{} statement(s) of class {} are unsupported",
+            "{} statement(s) of {} are unsupported",
             report.total.unsupported,
-            class.name()
+            class_names(only)
         ));
     }
     if problems.is_empty() {
         Ok(())
     } else {
         Err(problems.join("; "))
+    }
+}
+
+/// `--class`'s classes, one name or several comma-separated, in
+/// [`Class::ALL`]'s order.
+fn classes_arg(arg: Option<&str>) -> Result<Vec<Class>, String> {
+    let names: Vec<&str> = Class::ALL.into_iter().map(Class::name).collect();
+    let needs = || {
+        format!(
+            "--class needs one of {}, or several, comma-separated",
+            names.join(", ")
+        )
+    };
+    let mut wanted = [false; Class::ALL.len()];
+    for name in arg.ok_or_else(needs)?.split(',') {
+        let class = Class::from_name(name).ok_or_else(needs)?;
+        wanted[class as usize] = true;
+    }
+    Ok(Class::ALL
+        .into_iter()
+        .filter(|c| wanted[*c as usize])
+        .collect())
+}
+
+/// `class select` or `classes select, dml`, for the summary.
+fn class_names(classes: &[Class]) -> String {
+    let names: Vec<&str> = classes.iter().map(|c| c.name()).collect();
+    match names.as_slice() {
+        [one] => format!("class {one}"),
+        _ => format!("classes {}", names.join(", ")),
     }
 }
 
@@ -553,13 +579,13 @@ fn class_of(verdict: &Verdict) -> Option<Class> {
 struct Report {
     text: String,
     failure_lines: Vec<String>,
-    /// The statements of the class `--class` names, or all of them, the
+    /// The statements of the classes `--class` names, or all of them, the
     /// left out ones but in a run with `--class`.
     total: Row,
 }
 
 impl Report {
-    fn new(inputs: &[Input], verdicts: &[Verdict], only: Option<Class>, limit: usize) -> Report {
+    fn new(inputs: &[Input], verdicts: &[Verdict], only: Option<&[Class]>, limit: usize) -> Report {
         let mut by_class = [Row::default(); Class::ALL.len()];
         let mut by_set: Vec<(&str, Row)> = Vec::new();
         let mut unsupported: BTreeMap<String, [usize; Class::ALL.len()]> = BTreeMap::new();
@@ -569,7 +595,7 @@ impl Report {
         let mut too_deep = String::new();
         for (input, verdict) in inputs.iter().zip(verdicts) {
             let class = class_of(verdict);
-            if only.is_some() && class != only {
+            if only.is_some_and(|only| !class.is_some_and(|c| only.contains(&c))) {
                 continue;
             }
             total.add(verdict);
@@ -814,6 +840,26 @@ mod tests {
                 cut(&text)
             );
         }
+    }
+
+    #[test]
+    fn classes_are_one_or_a_list() {
+        assert_eq!(classes_arg(Some("dml")), Ok(vec![Class::Dml]));
+        assert_eq!(
+            classes_arg(Some("dml,select,dml")),
+            Ok(vec![Class::Select, Class::Dml])
+        );
+        for bad in [Some("dql"), Some("select,"), Some(""), None] {
+            assert!(
+                classes_arg(bad).is_err_and(|e| e.contains("select, dml")),
+                "{bad:?}"
+            );
+        }
+        assert_eq!(class_names(&[Class::Select]), "class select");
+        assert_eq!(
+            class_names(&[Class::Select, Class::Dml]),
+            "classes select, dml"
+        );
     }
 
     #[test]
