@@ -1512,3 +1512,344 @@ fn normal_form(node: NodeRef<'_>) -> Option<&'static str> {
         _ => None,
     }
 }
+
+fn xml_expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, x: View<'a, pg_ast::XmlExpr>, ex: Ex) -> R {
+    let tag = NodeTag::XmlExpr;
+    let bad = || invalid(Some(tag), "an XML expression gram.y does not build");
+    let args = x.args();
+    let top = Role::Expr(Ex::TOP);
+    if x.op() == XmlExprOp::IsDocument {
+        let (1, Some(Some(arg))) = (args.len(), args.get(0)) else {
+            return Err(bad());
+        };
+        if wrap(p, node, ex, Form::postfix(IS, Cat::B))? {
+            return Ok(());
+        }
+        p.node(arg, Role::Expr(ex.at(ex.left, IS)));
+        p.kw("IS DOCUMENT");
+        return Ok(());
+    }
+    if wrap(p, node, ex, Form::FUNC)? {
+        return Ok(());
+    }
+    match x.op() {
+        XmlExprOp::IsXmlconcat => {
+            p.kw("XMLCONCAT");
+            call_args(p, args, tag)?;
+        }
+        XmlExprOp::IsXmlelement => {
+            p.kw("XMLELEMENT");
+            p.p(Punct::Call);
+            p.kw("NAME");
+            p.req_name(x.name(), tag, Class::ColLabel)?;
+            if !x.named_args().is_empty() {
+                p.p(Punct::Comma);
+                p.kw("XMLATTRIBUTES");
+                p.p(Punct::Call);
+                p.list(x.named_args(), Sep::Comma, Role::XmlAttr);
+                p.p(Punct::Close);
+            }
+            if !args.is_empty() {
+                p.p(Punct::Comma);
+                p.list(args, Sep::Comma, top);
+            }
+            p.p(Punct::Close);
+        }
+        XmlExprOp::IsXmlforest => {
+            if x.named_args().is_empty() {
+                return Err(bad());
+            }
+            p.kw("XMLFOREST");
+            p.p(Punct::Call);
+            p.list(x.named_args(), Sep::Comma, Role::XmlAttr);
+            p.p(Punct::Close);
+        }
+        XmlExprOp::IsXmlparse => {
+            // args: the text, and `PRESERVE WHITESPACE` as a boolean
+            // constant (gram.y L16073-L16082).
+            let (2, Some(Some(text)), Some(Some(NodeRef::AConst(ws)))) =
+                (args.len(), args.get(0), args.get(1))
+            else {
+                return Err(bad());
+            };
+            let Some(Val::Boolval(preserve)) = ws.val() else {
+                return Err(bad());
+            };
+            p.kw("XMLPARSE");
+            p.p(Punct::Call);
+            p.kw(document_or_content(x.xmloption()));
+            p.node(text, top);
+            if preserve {
+                p.kw("PRESERVE WHITESPACE");
+            }
+            p.p(Punct::Close);
+        }
+        XmlExprOp::IsXmlpi => {
+            p.kw("XMLPI");
+            p.p(Punct::Call);
+            p.kw("NAME");
+            p.req_name(x.name(), tag, Class::ColLabel)?;
+            match (args.len(), args.get(0)) {
+                (0, _) => {}
+                (1, Some(Some(a))) => {
+                    p.p(Punct::Comma);
+                    p.node(a, top);
+                }
+                _ => return Err(bad()),
+            }
+            p.p(Punct::Close);
+        }
+        XmlExprOp::IsXmlroot => {
+            // args: the XML, the version (a NULL constant for NO VALUE),
+            // and the standalone option as an integer constant (gram.y
+            // L16091-L16095, L16278-L16292).
+            let (3, Some(Some(xml)), Some(Some(version)), Some(Some(NodeRef::AConst(sa)))) =
+                (args.len(), args.get(0), args.get(1), args.get(2))
+            else {
+                return Err(bad());
+            };
+            let Some(Val::Ival(standalone)) = sa.val() else {
+                return Err(bad());
+            };
+            p.kw("XMLROOT");
+            p.p(Punct::Call);
+            p.node(xml, top);
+            p.p(Punct::Comma);
+            p.kw("VERSION");
+            match version {
+                NodeRef::AConst(v) if v.val().is_none() => p.kw("NO VALUE"),
+                _ => p.node(version, top),
+            }
+            // `opt_xml_root_standalone` (gram.y L16284-L16292), whose
+            // values are `XmlStandaloneType`'s (xml.h L25-L31 at the pin,
+            // not vendored).
+            let standalone = match standalone {
+                0 => Some("STANDALONE YES"),
+                1 => Some("STANDALONE NO"),
+                2 => Some("STANDALONE NO VALUE"),
+                3 => None,
+                _ => return Err(bad()),
+            };
+            if let Some(kw) = standalone {
+                p.p(Punct::Comma);
+                p.kw(kw);
+            }
+            p.p(Punct::Close);
+        }
+        _ => return Err(bad()),
+    }
+    Ok(())
+}
+
+/// A function's argument (`func_arg_expr`, gram.y L16715-L16739):
+/// `name => value`, or an expression.
+pub(crate) fn func_arg<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    match node {
+        NodeRef::NamedArgExpr(a) => {
+            if a.argnumber() != -1 {
+                return Err(invalid(
+                    Some(NodeTag::NamedArgExpr),
+                    "an argument number gram.y does not set",
+                ));
+            }
+            p.req_name(a.name(), NodeTag::NamedArgExpr, Class::TypeFunc)?;
+            p.op("=>");
+            p.req(a.arg(), NodeTag::NamedArgExpr, Role::Expr(Ex::TOP))
+        }
+        _ => expr(p, node, Ex::TOP),
+    }
+}
+
+/// An element of an indirection (`indirection_el`, gram.y L16938-L16965).
+pub(crate) fn indirection_el<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    match node {
+        NodeRef::String(s) => {
+            p.p(Punct::Dot);
+            p.name(s.sval(), Class::ColLabel)
+        }
+        NodeRef::AStar(_) => {
+            p.p(Punct::Dot);
+            p.p(Punct::Star);
+            Ok(())
+        }
+        NodeRef::AIndices(i) => {
+            p.p(Punct::LBracket);
+            if i.is_slice() {
+                if let Some(l) = i.lidx() {
+                    p.node(l, Role::Expr(Ex::TOP));
+                }
+                p.p(Punct::Colon);
+                if let Some(u) = i.uidx() {
+                    p.node(u, Role::Expr(Ex::TOP));
+                }
+            } else {
+                if i.lidx().is_some() {
+                    return Err(invalid(
+                        Some(NodeTag::AIndices),
+                        "a lower bound without a slice",
+                    ));
+                }
+                p.req(i.uidx(), NodeTag::AIndices, Role::Expr(Ex::TOP))?;
+            }
+            p.p(Punct::RBracket);
+            Ok(())
+        }
+        _ => Err(invalid(
+            Some(node.tag()),
+            "an indirection element that is no name, * or subscript",
+        )),
+    }
+}
+
+/// A `CaseWhen`: `WHEN expr THEN result`.
+pub(crate) fn case_when<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let NodeRef::CaseWhen(w) = node else {
+        return Err(invalid(
+            Some(node.tag()),
+            "a CASE arm that is not a CaseWhen",
+        ));
+    };
+    p.kw("WHEN");
+    p.req(w.expr(), NodeTag::CaseWhen, Role::Expr(Ex::TOP))?;
+    p.kw("THEN");
+    p.req(w.result(), NodeTag::CaseWhen, Role::Expr(Ex::TOP))
+}
+
+/// An attribute of `XMLATTRIBUTES` or `XMLFOREST`: a `ResTarget`, `value
+/// [AS name]` (`xml_attribute_el`, gram.y L16301-L16317).
+pub(crate) fn xml_attr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let NodeRef::ResTarget(t) = node else {
+        return Err(invalid(
+            Some(node.tag()),
+            "an XML attribute that is not a ResTarget",
+        ));
+    };
+    if !t.indirection().is_empty() {
+        return Err(invalid(
+            Some(NodeTag::ResTarget),
+            "an XML attribute with an indirection",
+        ));
+    }
+    p.req(t.val(), NodeTag::ResTarget, Role::Expr(Ex::TOP))?;
+    if let Some(name) = t.name() {
+        p.kw("AS");
+        p.name(name, Class::ColLabel)?;
+    }
+    Ok(())
+}
+
+/// A type name, in its generic spelling: `[SETOF] name[.name...]
+/// [(typmods)] [[n]...]`, or `name.name%TYPE` (`Typename`, `GenericType`
+/// and `func_type`, gram.y L14459-L14493, L14550-L14563, L8595-L8609).
+/// Every special spelling (`int`, `varchar(10)`, `timestamp with time
+/// zone`, `interval day`) builds a `pg_catalog.` name with integer typmods,
+/// which the generic spelling gives back.
+pub(crate) fn type_name<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let NodeRef::TypeName(t) = node else {
+        return Err(invalid(Some(node.tag()), "a type that is not a TypeName"));
+    };
+    type_name_view(p, t)
+}
+
+pub(crate) fn type_name_view<'a>(p: &mut Printer<'a>, t: View<'a, TypeName>) -> R {
+    let tag = NodeTag::TypeName;
+    if t.type_oid() != 0 || t.typemod() != -1 {
+        return Err(invalid(
+            Some(tag),
+            "a type OID or typmod, which gram.y never sets",
+        ));
+    }
+    if t.setof() {
+        p.kw("SETOF");
+    }
+    let names = t.names();
+    if names.is_empty() {
+        return Err(invalid(Some(tag), "a type without a name"));
+    }
+    p.dotted(names, Class::TypeFunc, tag)?;
+    if t.pct_type() {
+        // `type_function_name attrs '%' TYPE_P`: qualified, and nothing
+        // else.
+        if names.len() < 2 || !t.typmods().is_empty() || !t.array_bounds().is_empty() {
+            return Err(invalid(
+                Some(tag),
+                "%TYPE of an unqualified name, or with typmods or bounds",
+            ));
+        }
+        p.p(Punct::Percent);
+        p.kw("TYPE");
+        return Ok(());
+    }
+    if !t.typmods().is_empty() {
+        p.p(Punct::Call);
+        p.list(t.typmods(), Sep::Comma, Role::Expr(Ex::TOP));
+        p.p(Punct::Close);
+    }
+    for b in t.array_bounds().iter() {
+        let Some(NodeRef::Integer(i)) = b else {
+            return Err(invalid(Some(tag), "an array bound that is not an Integer"));
+        };
+        p.p(Punct::LBracket);
+        match i.ival() {
+            -1 => {}
+            n if n >= 0 => p.int(i64::from(n)),
+            _ => return Err(invalid(Some(tag), "a negative array bound")),
+        }
+        p.p(Punct::RBracket);
+    }
+    Ok(())
+}
+
+/// A constant as `AexprConst` writes it (gram.y L17354-L17450): a constant,
+/// or a cast of a string constant written `type 'text'`. CYCLE's mark
+/// values take nothing else.
+pub(crate) fn aexpr_const<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let tag = node.tag();
+    let bad = || {
+        invalid(
+            Some(tag),
+            "a value that is not a constant where gram.y takes one",
+        )
+    };
+    match node {
+        NodeRef::AConst(c) => {
+            if matches!(c.val(), Some(Val::Ival(i)) if i < 0)
+                || matches!(c.val(), Some(Val::Fval(f)) if f.starts_with('-'))
+            {
+                return Err(bad());
+            }
+            a_const(p, node, c, Ex::C)
+        }
+        NodeRef::TypeCast(c) => {
+            let (Some(NodeRef::AConst(s)), Some(t)) = (c.arg(), c.type_name()) else {
+                return Err(bad());
+            };
+            let Some(Val::Sval(text)) = s.val() else {
+                return Err(bad());
+            };
+            // `func_name Sconst` and `func_name '(' func_arg_list ')'
+            // Sconst`: the first name is a ColId when qualified and a
+            // type_function_name when not; an unreserved keyword is both.
+            if t.setof() || t.pct_type() || !t.array_bounds().is_empty() || t.typemod() != -1 {
+                return Err(bad());
+            }
+            let names = t.names();
+            if names.len() == 1 {
+                let Some(Some(NodeRef::String(s))) = names.first() else {
+                    return Err(bad());
+                };
+                p.name(s.sval(), Class::FuncName)?;
+            } else {
+                p.dotted(names, Class::ColId, NodeTag::TypeName)?;
+            }
+            if !t.typmods().is_empty() {
+                p.p(Punct::Call);
+                p.list(t.typmods(), Sep::Comma, Role::Expr(Ex::TOP));
+                p.p(Punct::Close);
+            }
+            p.string(text);
+            Ok(())
+        }
+        _ => Err(bad()),
+    }
+}
