@@ -658,7 +658,7 @@ eleven kinds of nesting, the regression corpus (whose outcomes on the
 oracle must be the baseline's, D37), 12,288 strings of 2 to 5 corpus
 statements each, joined by `;`, white space, comments and empty
 statements, a quarter of them with a token deleted so that they fail
-(`multi`, decision D102), and the eight sets of sentences (D41, D46,
+(`multi`, decision D103), and the eight sets of sentences (D41, D46,
 D87, D90, D92, D93), 582,220 statements (594,581 for PostgreSQL 19) in
 about 30 s (release build, 4 CPUs). It fails on a difference at
 any level, L1 included (decision D62), or in the notices, that the major's

@@ -5940,7 +5940,7 @@ faults and 226 MB with copies.
   `pg-difftest reduce` makes it small, and it becomes a golden case
   whose expected result comes from the oracle.
 
-## D102. Several statements in one string: `check`'s `multi` set, joined from the corpus by a seeded generator, and left out of `server-check`
+## D103. Several statements in one string: `check`'s `multi` set, joined from the corpus by a seeded generator, and left out of `server-check`
 
 **Decision.**
 

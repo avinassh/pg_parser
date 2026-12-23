@@ -7,7 +7,7 @@
 //! | `keywords` | `--keywords` | every keyword in every position of its category: a statement per keyword pair that `coverage` counts ([`keywords`]) |
 //! | `depth` | `--depth` | `recognizer-check`'s depth inputs (the stack limit of eleven kinds of nesting, found with the oracle, and a 1,000,000-term `+` chain), then the statement on which the oracle crashes in `exprLocation` (`known-differences/<major>.tsv`) |
 //! | `corpus` | `--corpus`, `--corpus-file FILE` | the regression corpus, each statement under the settings psql sent it with |
-//! | `multi` | `--multi` | 2 to 5 statements of the regression corpus in one string, joined by `;`, white space, comments and empty statements, and in about one input in four a token deleted so that it fails (TODO.md item 3, decision D102), under the default settings ([`multi`]) |
+//! | `multi` | `--multi` | 2 to 5 statements of the regression corpus in one string, joined by `;`, white space, comments and empty statements, and in about one input in four a token deleted so that it fails (TODO.md item 3, decision D103), under the default settings ([`multi`]) |
 //! | `scripts` | `SCRIPT...` | psql scripts, split as the corpus splits them |
 //! | `collected` | `--collected DIR` | every distinct input that PostgreSQL's own tests gave `raw_parser`, each in its parse mode and under its settings, from a directory that `crates/pg-oracle/scripts/collect-pg.sh` wrote for the build's pin ([`collected`](crate::collected); TODO.md item 2) |
 //! | `sentences-rules`, `sentences-actions`, `sentences-depth` | `--sentences rules\|actions\|depth` | the statements derived from gram.y's automaton (decision D41), accepted and rejected, each in its parse mode |

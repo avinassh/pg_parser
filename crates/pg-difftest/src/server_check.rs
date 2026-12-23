@@ -89,7 +89,7 @@
 //! default, and the multibyte inputs. `check`'s `multi` set is left out,
 //! and `--multi` refused: each of its inputs is several statements, and
 //! the sample is of inputs that a Parse message holds, one statement each
-//! (decision D102).
+//! (decision D103).
 //!
 //! * `--golden`: every input of the golden files of pg-lexer, pg-parser
 //!   and pg-node-text, with the settings their `INPUT` lines name;

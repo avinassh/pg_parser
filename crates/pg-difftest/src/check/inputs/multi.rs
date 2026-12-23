@@ -1,5 +1,5 @@
 //! The `multi` input set: several statements of the regression corpus in
-//! one string (TODO.md item 3, decision D102), as turso gets strings
+//! one string (TODO.md item 3, decision D103), as turso gets strings
 //! through the simple query protocol. Each input holds 2 to 5 statements,
 //! so that `check` compares each statement's span (L3), the error and its
 //! cursor when one of them fails, and the notices of all of them in
@@ -60,7 +60,7 @@ use crate::rng::Rng;
 pub const SEED: u64 = 0;
 
 /// How many inputs the set holds: about as long in `check` as the
-/// `sentences-mutations` set takes (decision D102).
+/// `sentences-mutations` set takes (decision D103).
 pub const COUNT: usize = 12_288;
 
 /// How many tokens to try, in an input chosen to fail, before keeping it
