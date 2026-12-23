@@ -358,6 +358,71 @@ jobs:
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check --collected "$COLLECTED"
 
+  clients:
+    # What client drivers and ORMs send, from their own test suites, one
+    # row per major (TODO.md items 2 and 4, decision D100). clients-pg.sh
+    # builds another copy of the oracle's tree whose raw_parser writes each
+    # input down, with contrib, ICU, OpenSSL, libuuid and libxml2 for what
+    # the suites use, and runs each suite that clients.tsv pins against a
+    # new server of it: psycopg, SQLAlchemy, Django, pgx, GORM,
+    # node-postgres and Sequel. `check` then compares Parser::parse with
+    # the vanilla oracle on each distinct input, and `server-check` the
+    # oracle with a vanilla server. The collection is cached per major,
+    # pin, scripts, list and recipes, and the suites' languages are set up
+    # only to make one, which takes about 25 minutes. The oracle's build
+    # comes from the oracle job's cache, which this job only reads.
+    name: clients (${{ matrix.major }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            oracle: "--features oracle"
+          - major: pg19
+            oracle: "--no-default-features --features pg19,oracle"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bison flex
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      # Only the collection and its stamp, as in the collected job.
+      - id: clients
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/turso-pg-parser/postgres/*-clients/collected
+            ~/.cache/turso-pg-parser/postgres/*-clients/.done
+          key: pg-clients-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh', 'crates/pg-oracle/scripts/clients-pg.sh', 'crates/pg-oracle/scripts/clients.tsv', 'crates/pg-oracle/scripts/clients/*.sh', 'crates/pg-oracle/scripts/collect.patch') }}
+      - if: steps.clients.outputs.cache-hit != 'true'
+        run: sudo apt-get install -y libicu-dev libssl-dev uuid-dev libxml2-dev pkg-config ruby-dev
+      - if: steps.clients.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - if: steps.clients.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.25"
+          cache: false
+      - if: steps.clients.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: clients-pg.sh
+        run: |
+          read -r _ tag commit < <(grep "^${{ matrix.major }}"$'\t' pins.tsv)
+          collected="$(bash crates/pg-oracle/scripts/clients-pg.sh "$tag" "$commit" | tail -n 1)"
+          cat "$collected/info"
+          echo "COLLECTED=$collected" >> "$GITHUB_ENV"
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED"
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check --collected "$COLLECTED"
+
   c-coverage:
     # The lines and branches of PostgreSQL's parser C that `check` runs,
     # one row per major (TODO.md item 12, decision D99). coverage-pg.sh

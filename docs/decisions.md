@@ -5750,7 +5750,197 @@ faults and 226 MB with copies.
   input or a reason for each of their gaps, remain (prompt 12a and what
   follows it).
 
-## D100. Citations name their major and their lines; a record names its major by its pin
+## D100. What client drivers and ORMs send: their own test suites, run against a copy of the oracle's tree that writes down each input of `raw_parser`
+
+**Decision.**
+
+- `crates/pg-oracle/scripts/clients-pg.sh <tag> <commit>` collects what
+  clients send PostgreSQL, from the test suites of client drivers and
+  ORMs (the last part of TODO.md item 2, and item 4's queries of ORMs).
+  It builds a third tree beside the oracle's, `<tag>-<commit>-clients`,
+  from the same commit and with D95's `collect.patch`, configured as
+  build-pg.sh configures the oracle's plus `--with-icu
+  --with-ssl=openssl --with-uuid=e2fs --with-libxml`, and installs it
+  with contrib (`make world-bin`, `install-world-bin`). Then, for each
+  suite that `crates/pg-oracle/scripts/clients.tsv` lists, in its order:
+  1. it fetches the suite's repository at the commit that the list pins,
+     once `git ls-remote` shows that the suite's release tag still names
+     that commit;
+  2. it makes a new cluster, UTF8 in C.UTF-8, and starts a server of it
+     on 127.0.0.1, at the first free port from 54329, with
+     `TURSO_PG_PARSER_COLLECT` set, a password made for the run, and
+     `clients/<name>` as the default `application_name`;
+  3. it runs the suite's recipe, `clients/<name>.sh`, in the checkout,
+     for at most an hour, with the server in libpq's `PG*` variables and
+     `PGAPPNAME` set to `clients/<name>`, so that an input's label says
+     which suite sent it;
+  4. it stops the server, keeps the suite's output and the server's log
+     in `logs/`, and deletes the suite's directory: its checkout, its
+     dependencies and its caches of pip, Go, npm and yarn.
+
+  A recipe installs the suite's dependencies at pinned versions, makes
+  the databases that the suite's docs ask for, and runs the tests that
+  the suite's own CI runs. It leaves out, each with its reason, the few
+  that cannot pass in the run for reasons of the run's making: those
+  that need mypy, a server that takes SSL or one without a default
+  `application_name`, those that read an installed package's version or
+  the call counts of a build that the recipe does not make, those of
+  node-postgres's native client, whose addon an install script builds,
+  and one of GORM's, which dials the server of GORM's own CI. It names
+  the tools it needs on a `# needs:` line, which the script checks
+  before it builds anything.
+- The suites, at a release each:
+
+  | Suite | What it is | Release | How it reaches the server |
+  |---|---|---|---|
+  | psycopg | Python's driver | 3.3.10 | libpq, the pin's |
+  | SQLAlchemy | Python's SQL toolkit and ORM: Core, the ORM, the PostgreSQL dialect | 2.1.10 | psycopg |
+  | Django | Python's web framework: its ORM, migrations and `django.contrib.postgres` | 6.1.4 | psycopg |
+  | pgx | Go's driver | 5.13.0 | its own client of the protocol |
+  | GORM | Go's ORM | 1.31.2 | pgx |
+  | node-postgres | Node.js's client: `pg`, `pg-cursor`, `pg-pool`, `pg-query-stream` | `pg` 8.23.1 | its own client of the protocol |
+  | Sequel | Ruby's database toolkit, twice: as it is and with `auto_parameterize`, which sends literals as parameters | 5.111.1 | the `pg` gem, on libpq |
+
+- The collection is in D95's form, `collected/raw/*.raw` and `info`, so
+  `check --collected DIR` and `server-check --collected DIR` read it as
+  they are. `info` names the pin, the flags and the tools' versions, and
+  for each suite its tag, commit, exit status, the counts of tests that
+  its runner printed and how many processes parsed. `.done` is written
+  last, with the checksums of the script, the patch, the list and the
+  recipes and the suites that ran, and deleted when a collection starts
+  again; a run whose `.done` matches prints the collection's directory
+  before it looks for a tool, and does nothing else.
+  `TURSO_PG_PARSER_CLIENTS` names a subset. A suite whose tests fail is
+  reported, not fatal; a suite whose server parsed nothing is fatal, as
+  its recipe never reached the tests.
+- CI's `clients` job, a row per major, as the `collected` job: it
+  restores the oracle's tree from the oracle job's cache, caches the
+  collection alone by the pins, build-pg.sh, the script, the list, the
+  recipes and the patch, and runs both commands. Only when the cache
+  misses does it install the headers of the libraries and of the
+  runner's Ruby, and set up Python 3.13, Go 1.25 and Node.js 22.
+
+**Why.**
+
+- What clients send is what turso's PostgreSQL frontend parses, and no
+  file of PostgreSQL's holds it. ORMs write SQL from models: every
+  identifier quoted, aliases they number, `$n` parameters, `RETURNING`,
+  `ON CONFLICT`, savepoints, and queries of the catalog for their
+  introspection and migrations. Drivers add SQL of their own: they ask
+  the catalog about types (psycopg's `TypeInfo`, pgx's composite types,
+  Sequel's registration of types) and set up their sessions, and pgx's
+  simple protocol writes each parameter into the text as a literal.
+  D95's collection is what PostgreSQL's developers wrote; this is what
+  its users' tools write.
+- Test suites, not logs of applications: a suite runs each feature of
+  its client on purpose, is public, runs without a person, and is pinned
+  by a commit, so anyone can collect again what CI collected.
+- Drivers of four languages and the ORMs on them. Two of the drivers
+  speak the protocol themselves (pgx, node-postgres) and the others go
+  through libpq, which the pin builds.
+- A tree of its own, not collect-pg.sh's, on which D95 expected these
+  suites to run. The suites need what the oracle's flags leave out:
+  ICU's collations (Django's tests use `sv-x-icu`), pgcrypto and
+  uuid-ossp (OpenSSL and libuuid), XML (pgx's tests of it), and
+  contrib's extensions, which the suites create: hstore, citext,
+  uuid-ossp, pgcrypto, unaccent, tablefunc, pg_trgm, btree_gist,
+  btree_gin, bloom, ltree and file_fdw. With those flags, check-world
+  would run tests that D95 did not, and a change to either script would
+  make both collections again. The patch is the same, and nothing else
+  changes in PostgreSQL, so every expected result still comes from the
+  vanilla oracle and server (AGENT.md, rules 1 and 3).
+- A suite at a time, each on a new cluster: one suite's databases,
+  roles, extensions and settings never meet another's, and the default
+  `application_name`, with `PGAPPNAME`, labels its inputs. A test that
+  sets its own `application_name` labels its inputs with that.
+- Commits, checked against their tags: a tag can move and a commit
+  cannot, and a tag that no longer names the commit is a sign to look
+  before running other people's code. A bump of a suite is an edit of
+  its line and of its recipe's pins.
+- Other people's code runs, as the user who runs the script, so what
+  runs is pinned and installs nothing of its own choosing: Python's
+  packages are wheels at exact versions (`--no-deps --only-binary
+  :all:`), which run no code when installed, and the suites run from
+  their checkouts on `PYTHONPATH`; Go's modules are checked against
+  go.sum and Go's checksum database; npm's come from yarn.lock, without
+  their install scripts; Ruby's gems are at exact versions, the `pg`
+  gem built from source on the pin's libpq. The server takes
+  connections on 127.0.0.1 only with the run's password, so that no
+  other user of the machine can use it while it runs, and on a Unix
+  socket in a directory that only this user can open; the one recipe
+  that needs the password in a URL, SQLAlchemy's, writes it to a file
+  of mode 600 rather than on a command line, which any user can read.
+- An hour per suite: the slowest, psycopg's, takes 11 minutes on 4
+  CPUs, most of it waiting on timers, so the limit leaves room for a
+  far slower machine, and a suite that hangs on a lock ends there with
+  what it sent kept.
+
+**Consequences.**
+
+- Neither command finds a difference on either major:
+
+  ```text
+                          PostgreSQL 18        PostgreSQL 19
+  the suites, on 4 CPUs   22.8 min             23.7 min
+  records                 1,002,842            996,592
+  processes that parsed   11,142               11,150
+  distinct inputs         106,581              106,018
+    in the default mode   106,487              105,925
+    in neither D95's
+    collection nor the
+    corpus                106,473              105,918
+  check                   3.1 s                3.8 s
+  server-check            8.5 s                9.3 s
+  ```
+
+  Counted in each suite that sent it, Django's suite sent 59,469
+  distinct inputs for 18 and 59,786 for 19, SQLAlchemy's 20,234 and
+  20,114, Sequel's 14,605 and 14,641, psycopg's 4,837 and 4,065, GORM's
+  3,797 and 3,764, pgx's 3,512 and 3,513, and node-postgres's 262 and
+  261; a few tests that set an `application_name` of their own (`app-1`,
+  `pgxtest`, `test_ctrl_c`) label their inputs with it. Only 108 of 18's
+  and 100 of 19's are in D95's collection or the regression corpus: what
+  clients send is SQL that PostgreSQL's own tests do not write. On 18,
+  psycopg's suite took 11.3 minutes, most of them in the tests that it
+  marks slow, which wait on timers; Django's 3.4, SQLAlchemy's 2.7,
+  GORM's 1.8, pgx's 1.7, node-postgres's 1.2 and Sequel's 0.7. Building
+  the copy takes 2 minutes more. The copy and its installation take
+  about 280 MB of disk and the records about 150 MB, and while a suite
+  runs its directory adds up to 3.3 GB, node-postgres's packages the
+  most.
+- PostgreSQL 19 refuses `standard_conforming_strings = off` (D70).
+  The suites' tests that set it are skipped there (psycopg's) or fail
+  (two of Django's and one of SQLAlchemy's), so 19's collection has no
+  input under that setting, where 18's has 784, 768 of them
+  psycopg's.
+- As in D95, the set is not reproducible to the input. Django's
+  backend, Sequel and GORM's tests, on pgx's simple protocol, write
+  values into the text of a statement rather than send them as
+  parameters, and the keys that sequences hand out and the times differ
+  with the order and the moment in which the tests run. Django names its
+  savepoints and cursors after a thread's id and a counter, SQLAlchemy
+  its cursors after an object's address and each worker's database
+  `test_` and 12 random hex digits, and psycopg's slow tests make tables
+  of random types and fill them with random rows. Two runs of PostgreSQL
+  19 with the same scripts each gave about 33,800 distinct inputs that
+  the other did not, 29,000 of them Django's, but with numbers and
+  quoted strings masked they differed in about 1,180 of 43,200 forms
+  each, most of them names of cursors and psycopg's random tables. The
+  counts here are a snapshot, and nothing of the set is checked in.
+  Which of a suite's tests fail depends on the machine too: SQLAlchemy's
+  two tests of the collation `en_US` fail where the C library has no
+  such locale, and psycopg's two that connect to addresses reserved for
+  documentation, expecting each to time out, fail where the network
+  refuses them at once. A failure changes which inputs arrive, not what
+  they are compared with.
+- A new suite is a line of `clients.tsv` and a recipe. Clients that
+  this decision leaves for later include JDBC's driver, Npgsql,
+  asyncpg, Rust's tokio-postgres and SQLx, ActiveRecord and Prisma.
+- A difference in what a client sent is a finding like any other:
+  `pg-difftest reduce` makes it small, and it becomes a golden case
+  whose expected result comes from the oracle.
+
+## D101. Citations name their major and their lines; a record names its major by its pin
 
 **Context.** Rule 9 cites PostgreSQL's source by file and line
 (`scan.l L1140-L1152`), and a pin bump moves the lines. About 780 citations

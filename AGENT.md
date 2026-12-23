@@ -181,7 +181,7 @@ with no tag names PostgreSQL 18's, except in a record that states its pin
 (the coverage records), where it names that pin's major; another tag is
 not checked. A C function named beside a citation must appear in the
 cited lines when that file defines or calls it; where the lines are the
-function's body, write its name outside the parenthesis (decision D100).
+function's body, write its name outside the parenthesis (decision D101).
 The command needs no Bison and takes under a second:
 
 ```bash
@@ -767,6 +767,28 @@ was first seen and how many times the tests parsed it, as in
 cargo run --release -p pg-difftest --features oracle -- check --collected ~/.cache/turso-pg-parser/postgres/REL_18_7-f5c41f6681c910b3f69951bf6fb97c6d74605d25-collect/collected
 ```
 
+What client drivers and ORMs send is collected the same way, from their
+own test suites (TODO.md items 2 and 4, decision D100).
+`crates/pg-oracle/scripts/clients-pg.sh` builds another copy of the
+oracle's tree with the patch, with contrib and with ICU, OpenSSL,
+libuuid and libxml2 for what the suites use, and runs each suite that
+`scripts/clients.tsv` pins at a release's commit against a new server
+of it: psycopg, SQLAlchemy, Django, pgx, GORM, node-postgres and Sequel.
+Each suite's recipe, `scripts/clients/<name>.sh`, installs its
+dependencies at pinned versions, makes the databases that it expects
+and runs it, for at most an hour. `TURSO_PG_PARSER_CLIENTS` names a
+subset (`psycopg,pgx`). The script's last line is the collection's
+directory, `postgres/<tag>-<commit>-clients/collected`, whose `info`
+says how each suite ended, and `check --collected` and `server-check
+--collected` read it as they read the other. It needs Python, Go,
+Node.js, Ruby, the libraries' headers and the network
+([Environment](#environment)), and takes about 25 minutes on 4 CPUs,
+once per pin, with up to 4 GB of disk while it runs:
+
+```bash
+bash crates/pg-oracle/scripts/clients-pg.sh REL_18_7 f5c41f6681c910b3f69951bf6fb97c6d74605d25
+```
+
 Level L2 without actions (decision D35): the oracle parses the golden
 inputs, inputs for the other parse modes and the regression scripts. Each
 tree it prints is read back with `pg_node_text::read_list` and written
@@ -1159,8 +1181,10 @@ status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 2, 9, 10, 29, 31, 32
 and 34 are done. So are the first half of item 23, the first bullet of
 item 24 (the `cost` target), the third bullet of item 28 (the `walk`
-target's guards) and item 12's coverage of PostgreSQL's C (`cargo xtask
-c-coverage`, decision D99). Item 33's reducer is built
+target's guards), item 12's coverage of PostgreSQL's C (`cargo xtask
+c-coverage`, decision D99) and item 4's queries of ORMs, collected
+from the test suites of client drivers and ORMs (`clients-pg.sh`,
+decision D100). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
 nightly workflow. Item 22 waits for a deparser; the others need nothing
@@ -1389,7 +1413,10 @@ crates/
                             scripts/collect-pg.sh and collect.patch make a copy of it that
                             writes down every input of raw_parser while PostgreSQL's tests
                             run (D95); scripts/coverage-pg.sh makes a copy whose C counts
-                            the lines and branches that run, with gcov (D99)
+                            the lines and branches that run, with gcov (D99);
+                            scripts/clients-pg.sh runs the test suites of client drivers
+                            and ORMs that clients.tsv pins, each with its recipe in
+                            clients/, against another copy that writes them down (D100)
   pg-psql-split/            psql-faithful statement splitter (done): scan.rs (psqlscan.l),
                             slash.rs (psqlscanslash.l), vars.rs, copy.rs (\copy), mainloop.rs
                             (MainLoop, SendQuery); checked against psql's own log
@@ -1507,19 +1534,30 @@ sources were copied to `spike/bisonrust2/`.
   `server_check` test prints a note and passes. The server then runs
   through `setpriv` (util-linux), on a copy of the installation in a
   directory under `$TMPDIR` that the user can reach. CI does not run as
-  root. `collect-pg.sh` refuses root too: run it as that user, with a
-  cache of the user's, where it builds the oracle's tree as well, as in
-  `setpriv --reuid=pgcheck --regid=pgcheck --init-groups env
-  HOME=/home/pgcheck TURSO_PG_PARSER_CACHE=/home/pgcheck/.cache/turso-pg-parser
-  bash crates/pg-oracle/scripts/collect-pg.sh <tag> <commit>`, then give
+  root. `collect-pg.sh` and `clients-pg.sh` refuse root too: run them as
+  that user, with a cache of the user's, where they build the oracle's
+  tree as well, as in `setpriv --reuid=pgcheck --regid=pgcheck
+  --init-groups env HOME=/home/pgcheck
+  TURSO_PG_PARSER_CACHE=/home/pgcheck/.cache/turso-pg-parser bash
+  crates/pg-oracle/scripts/collect-pg.sh <tag> <commit>`, then give
   `check --collected` the directory it prints.
 - **The collection's flags** (`collect-pg.sh`, decision D95):
   `--with-perl` and `--with-python` need Perl's and Python's libraries
   and headers, and `--enable-tap-tests` Perl's IPC::Run (on Ubuntu,
   `sudo apt-get install -y libperl-dev python3-dev libipc-run-perl`).
   Without them it runs the other suites.
+- **The clients' suites** (`clients-pg.sh`, decision D100) need Python
+  3.12 or later with its venv module, Go 1.21 or later, which fetches
+  the newer toolchain that a suite's go.mod asks for, Node.js with npx,
+  and Ruby with gem and its headers; the headers of ICU, OpenSSL,
+  libuuid and libxml2, with pkg-config (on Ubuntu, `sudo apt-get install
+  -y libicu-dev libssl-dev uuid-dev libxml2-dev pkg-config ruby-dev`).
+  Each `clients/<name>.sh` names what it needs on a `# needs:` line,
+  which the script checks before it builds anything.
 - **Network:** vendoring fetches from `raw.githubusercontent.com`, and the
-  oracle's first build fetches PostgreSQL from GitHub. Nothing else needs the
+  oracle's first build fetches PostgreSQL from GitHub. `clients-pg.sh`
+  fetches the suites from GitHub and their dependencies from PyPI, Go's
+  module proxy, npm's registry and RubyGems. Nothing else needs the
   network.
 - **Fuzzing:** nightly Rust (`rustup toolchain install nightly`) and
   `cargo-fuzz` (`cargo install cargo-fuzz`). `fuzz/` is outside the
