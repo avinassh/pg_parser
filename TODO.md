@@ -997,7 +997,9 @@ The port is the branch `pg-parser-experiment` of
   yet. Of the other DDL it prints the statements on an object of any
   type: DROP, COMMENT ON, SECURITY LABEL, ALTER EXTENSION's ADD and
   DROP, and ALTER's RENAME, SET SCHEMA, OWNER TO and DEPENDS ON
-  EXTENSION.
+  EXTENSION; and functions and their kin: CREATE and ALTER FUNCTION,
+  PROCEDURE and ROUTINE, with their SET and RESET, CREATE CAST,
+  CREATE TRANSFORM and CREATE LANGUAGE.
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the
