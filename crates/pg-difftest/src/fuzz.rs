@@ -185,6 +185,11 @@ pub struct Timing {
 }
 
 impl Timing {
+    /// The number of ratio buckets in [`Timing::cell`]'s grid.
+    pub const RATIOS: usize = 14;
+    /// The number of time levels in [`Timing::cell`]'s grid.
+    pub const LEVELS: usize = 8;
+
     /// Our time over `raw_parser`'s.
     pub fn ratio(&self) -> f64 {
         self.ours.as_secs_f64() / self.theirs.max(Duration::from_nanos(1)).as_secs_f64()
@@ -194,6 +199,26 @@ impl Timing {
     /// [`Cost::RATIO`] times as long as `raw_parser`'s.
     pub fn slow(&self) -> bool {
         self.ours >= Cost::FLOOR && self.ratio() >= Cost::RATIO
+    }
+
+    /// Where this timing falls in the `cost` target's grid: the ratio, in
+    /// half octaves from below 1/4 (0), through [1, 1.41) (5), to 16 and
+    /// above (13); and our time, in steps of four from below 4 µs (0) to
+    /// 16.4 ms and above (7). The target gives libFuzzer a new feature for
+    /// each cell an input reaches first, so that it keeps the inputs that
+    /// make our parser slowest against PostgreSQL's, at each length of
+    /// time, and mutates them further (decision D97).
+    pub fn cell(&self) -> (usize, usize) {
+        // floor(log2(r) * 2) + 5; NaN cannot occur, and -inf clamps to 0.
+        let ratio = (2.0 * self.ratio().log2()).floor() + 5.0;
+        let ratio = ratio.clamp(0.0, (Self::RATIOS - 1) as f64) as usize;
+        let mut level = 0;
+        let mut bound = Duration::from_micros(4);
+        while level + 1 < Self::LEVELS && self.ours >= bound {
+            level += 1;
+            bound *= 4;
+        }
+        (ratio, level)
     }
 }
 
@@ -625,6 +650,38 @@ mod tests {
         assert!((timing(3, 2).ratio() - 1.5).abs() < 1e-9);
         // A time of 0 on PostgreSQL's side counts as a nanosecond.
         assert!(timing(1_000, 0).slow());
+    }
+
+    #[test]
+    fn the_grid_has_half_octaves_of_ratio_and_steps_of_four_of_time() {
+        let cell = |ours_ns: u64, theirs_ns: u64| {
+            Timing {
+                ours: Duration::from_nanos(ours_ns),
+                theirs: Duration::from_nanos(theirs_ns),
+                ..timing(0, 0)
+            }
+            .cell()
+        };
+        // Ratios: below 1/4, [1/4, 0.354), ..., [1, 1.41), ..., 16 and up.
+        assert_eq!(cell(24, 100).0, 0);
+        assert_eq!(cell(25, 100).0, 1);
+        assert_eq!(cell(100, 100).0, 5);
+        assert_eq!(cell(141, 100).0, 5);
+        assert_eq!(cell(142, 100).0, 6);
+        assert_eq!(cell(400, 100).0, 9);
+        assert_eq!(cell(1_599, 100).0, 12);
+        assert_eq!(cell(1_600, 100).0, 13);
+        assert_eq!(cell(1_000_000, 1).0, Timing::RATIOS - 1);
+        assert_eq!(cell(0, 100).0, 0);
+        // Our time: below 4 µs, [4, 16), ..., 16.384 ms and up.
+        assert_eq!(cell(3_999, 1).1, 0);
+        assert_eq!(cell(4_000, 1).1, 1);
+        assert_eq!(cell(15_999, 1).1, 1);
+        assert_eq!(cell(16_000, 1).1, 2);
+        assert_eq!(cell(1_023_999, 1).1, 4);
+        assert_eq!(cell(1_024_000, 1).1, 5);
+        assert_eq!(cell(16_384_000, 1).1, Timing::LEVELS - 1);
+        assert_eq!(cell(u64::MAX, 1).1, Timing::LEVELS - 1);
     }
 
     #[test]
