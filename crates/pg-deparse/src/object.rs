@@ -643,7 +643,7 @@ pub(crate) fn func_arg<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>, param
 
 /// `any_operator` (gram.y L9112-L9117): the operator, or `ColId.` and
 /// another, bare: `OPERATOR(...)` is no `any_operator`.
-fn any_operator<'a>(p: &mut Printer<'a>, names: ListRef<'a>, tag: NodeTag) -> R {
+pub(crate) fn any_operator<'a>(p: &mut Printer<'a>, names: ListRef<'a>, tag: NodeTag) -> R {
     let last = names
         .len()
         .checked_sub(1)

@@ -45,6 +45,9 @@ pub(crate) enum Class {
     /// `NonReservedWord` (gram.y L17646-L17650): every keyword but the
     /// reserved ones, as in a role's name.
     NonReserved,
+    /// `IDENT`: no keyword, as an option's name in CREATE AGGREGATE's
+    /// form before 8.2 (`old_aggr_elem`, gram.y L6560-L6564).
+    Ident,
 }
 
 impl Class {
@@ -63,6 +66,7 @@ impl Class {
                     && !matches!(word, "partition" | "range" | "rows" | "groups")
             }
             Class::NonReserved => matches!(category, Unreserved | ColName | TypeFuncName),
+            Class::Ident => false,
         }
     }
 }
