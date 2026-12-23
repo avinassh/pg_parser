@@ -19,7 +19,7 @@
 //! cargo run --release -p pg-difftest --features oracle -- check \
 //!     [--level L0,L1,L2,L3,notices|all] [--class NAME] [--limit N]
 //!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--keywords]
-//!     [--depth] [--corpus] [--corpus-file FILE] [--collected DIR]
+//!     [--depth] [--corpus] [--corpus-file FILE] [--multi] [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all]
 //!     [SCRIPT...]
 //! ```
@@ -32,9 +32,9 @@
 //! run goes on ([`ours`]).
 //! Without flags it runs every input set ([`inputs`]): the golden inputs,
 //! `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
-//! position of its category, the depth inputs, the regression corpus, the
-//! four sets of statements derived from the automaton and the corpus
-//! statements with a keyword swapped.
+//! position of its category, the depth inputs, the regression corpus,
+//! several of its statements to a string (`multi`), and the eight sets of
+//! sentences.
 //!
 //! `--level` names the levels at which a difference fails the run. The
 //! default is every level: L0, L2, L3 and the notices, M3's gate, and L1,
