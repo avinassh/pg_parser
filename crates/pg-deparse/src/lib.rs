@@ -76,6 +76,7 @@
 
 mod dml;
 mod expr;
+mod func;
 mod json;
 mod machine;
 mod merge;
