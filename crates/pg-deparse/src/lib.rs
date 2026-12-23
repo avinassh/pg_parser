@@ -77,6 +77,7 @@
 mod define;
 mod dml;
 mod expr;
+mod extension;
 mod func;
 mod json;
 mod machine;
