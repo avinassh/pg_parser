@@ -210,6 +210,25 @@ pub(crate) fn def_elem<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     Ok(())
 }
 
+/// `definition` (gram.y L6522-L6537): `(name [= value], ...)`, with one
+/// element at least.
+pub(crate) fn definition<'a>(p: &mut Printer<'a>, list: ListRef<'a>, tag: NodeTag) -> R {
+    if list.is_empty() {
+        return Err(invalid(Some(tag), "an empty definition"));
+    }
+    p.paren_list(list, Role::DefElem);
+    Ok(())
+}
+
+/// `opt_definition` (gram.y L8884-L8887): `WITH (name [= value], ...)`,
+/// or nothing when the list is empty.
+pub(crate) fn opt_definition<'a>(p: &mut Printer<'a>, list: ListRef<'a>) {
+    if !list.is_empty() {
+        p.kw("WITH");
+        p.paren_list(list, Role::DefElem);
+    }
+}
+
 /// `SeqOptElem` (gram.y L5005-L5069): a sequence's option, which CREATE
 /// and ALTER SEQUENCE and an identity column take. Each name has one
 /// spelling; `opt_by` and `opt_with` add nothing to the tree.

@@ -39,7 +39,7 @@ use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
 use crate::out::{Class, Punct};
 use crate::parts::{
     self, alter_generic_options, any_name_type, built, drop_behavior, generic_options, if_exists,
-    raw, relation_expr, typename,
+    opt_definition, raw, relation_expr, typename,
 };
 use crate::prec::Ex;
 use crate::select::{self, PERMANENT, TEMP, UNLOGGED};
@@ -808,10 +808,7 @@ fn nulls_not_distinct(p: &mut Printer<'_>, not_distinct: bool) {
 /// `opt_definition` and `OptConsTableSpace` (gram.y L8884-L8887,
 /// L4684-L4686): `WITH (definition)` and `USING INDEX TABLESPACE name`.
 fn index_parameters<'a>(p: &mut Printer<'a>, options: ListRef<'a>, space: Option<&'a str>) -> R {
-    if !options.is_empty() {
-        p.kw("WITH");
-        p.paren_list(options, Role::DefElem);
-    }
+    opt_definition(p, options);
     if let Some(space) = space {
         p.kw("USING INDEX TABLESPACE");
         p.name(space, Class::ColId)?;
