@@ -1621,18 +1621,19 @@ fn render_equal(m: &Model) -> String {
          //! node type, with the children left to the iterative driver in\n\
          //! `crate::walk`.\n\n",
     );
-    out.push_str("use super::node_enum::Node;\nuse crate::ast::Ast;\nuse crate::walk::{Pair, a_const_eq, str_eq};\n\n");
+    out.push_str("use super::node_enum::Node;\nuse crate::ast::Ast;\nuse crate::walk::{EqualMode, Pair, a_const_eq, str_eq};\n\n");
     out.push_str(
         "/// Compare two nodes' fields: scalars and strings here, children pushed\n\
-         /// onto `pairs`. With `exact` false this is `equal()`: locations,\n\
+         /// onto `pairs`. With `EqualMode::Equal` this is `equal()`: locations,\n\
          /// `CoercionForm` fields and `equal_ignore` fields are not compared, and\n\
-         /// `equal_ignore_if_zero` fields only when both are non-zero. With `exact`\n\
-         /// true every field is compared.\n",
+         /// `equal_ignore_if_zero` fields only when both are non-zero.\n\
+         /// `EqualMode::ExceptLocations` compares every field but locations, and\n\
+         /// `EqualMode::Exact` every field.\n",
     );
-    out.push_str("pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pairs: &mut Vec<Pair>) -> bool {\n");
+    out.push_str("pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, mode: EqualMode, pairs: &mut Vec<Pair>) -> bool {\n");
     out.push_str("    match (x, y) {\n");
     out.push_str("        (Node::List(p), Node::List(q)) => {\n            pairs.push(Pair::Lists(p.items, q.items));\n            true\n        }\n");
-    out.push_str("        (Node::AConst(p), Node::AConst(q)) => a_const_eq(a, p, b, q, exact),\n");
+    out.push_str("        (Node::AConst(p), Node::AConst(q)) => a_const_eq(a, p, b, q, mode),\n");
     out.push_str("        (Node::Integer(p), Node::Integer(q)) => p.ival == q.ival,\n");
     out.push_str(
         "        (Node::Float(p), Node::Float(q)) => str_eq(a, Some(p.fval), b, Some(q.fval)),\n",
@@ -1676,14 +1677,22 @@ fn render_equal(m: &Model) -> String {
                 )),
                 FieldKind::List => pushes.push(format!("pairs.push(Pair::Lists(p.{p}, q.{p}));")),
                 FieldKind::Str => checks.push(match rule {
-                    EqualRule::Ignore => format!("(!exact || str_eq(a, p.{p}, b, q.{p}))"),
+                    EqualRule::Ignore => {
+                        format!("(!mode.compares_ignored() || str_eq(a, p.{p}, b, q.{p}))")
+                    }
                     _ => format!("str_eq(a, p.{p}, b, q.{p})"),
                 }),
+                // A location is compared only by `EqualMode::Exact`; the
+                // other fields that `equal()` leaves out, by
+                // `EqualMode::ExceptLocations` too.
+                FieldKind::Loc if rule == EqualRule::Ignore => {
+                    checks.push(format!("(!mode.compares_locations() || p.{p} == q.{p})"))
+                }
                 _ => checks.push(match rule {
                     EqualRule::Compare => format!("p.{p} == q.{p}"),
-                    EqualRule::Ignore => format!("(!exact || p.{p} == q.{p})"),
+                    EqualRule::Ignore => format!("(!mode.compares_ignored() || p.{p} == q.{p})"),
                     EqualRule::IgnoreIfZero => format!(
-                        "(p.{p} == q.{p} || (!exact && (p.{p} == Default::default() || q.{p} == Default::default())))"
+                        "(p.{p} == q.{p} || (!mode.compares_ignored() && (p.{p} == Default::default() || q.{p} == Default::default())))"
                     ),
                 }),
             }
@@ -1693,12 +1702,12 @@ fn render_equal(m: &Model) -> String {
             let _ = writeln!(out, "            {gx}\n            {gy}");
         }
         if pushes.is_empty() && checks.is_empty() {
-            out.push_str("            let _ = (p, q, exact);\n            true\n");
+            out.push_str("            let _ = (p, q, mode);\n            true\n");
         } else if pushes.is_empty() {
             let _ = writeln!(out, "            {}", checks.join("\n                && "));
         } else {
             if checks.is_empty() {
-                out.push_str("            let _ = exact;\n");
+                out.push_str("            let _ = mode;\n");
             } else {
                 // A lone check is already parenthesized when it has `||`.
                 let cond = checks.join("\n                && ");
