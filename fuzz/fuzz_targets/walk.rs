@@ -42,13 +42,18 @@
 //! a token that the tables do not shift, or found no completion, a bug of
 //! `pg_difftest::walk`.
 //!
-//! Before the comparison, `Walker::check` checks that the tables accept
-//! the walk's tokens, that its mode token is its parse mode's, and that
-//! `pg_lexer` reads the other tokens back from its text: a walk that is
-//! not the statement it claims to be would pass the comparison as long as
-//! both parsers read its text alike (TODO.md item 28, decision D98).
-//! libFuzzer runs some inputs twice in a row, to look for a leak; the
-//! second run is compared, and not counted (`pg_difftest::fuzz::Reruns`).
+//! Two checks keep a run from passing while it tests little (TODO.md item
+//! 28, decision D98). Before the comparison, `Walker::check` checks that
+//! the tables accept the walk's tokens, that its mode token is its parse
+//! mode's, and that `pg_lexer` reads the other tokens back from its text:
+//! a walk that is not the statement it claims to be would pass the
+//! comparison as long as both parsers read its text alike. And where it
+//! prints its counts, the run fails if `raw_parser` has accepted fewer
+//! than one walk in eight (`pg_difftest::walk::too_few_accepted`): then
+//! most walks test only PostgreSQL's errors, as when they reach it in
+//! another parse mode. libFuzzer runs some inputs twice in a row, to look
+//! for a leak; the second run is compared, and not counted
+//! (`pg_difftest::fuzz::Reruns`).
 #![no_main]
 
 use std::collections::BTreeMap;
@@ -57,7 +62,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 use libfuzzer_sys::{Corpus, fuzz_target};
 use pg_difftest::fuzz::{Comparison, Diff, Reruns};
-use pg_difftest::walk::Walker;
+use pg_difftest::walk::{ACCEPTED_ONE_IN, Walker, too_few_accepted};
 use pg_lexer::LexConfig;
 
 /// The environment variable that names the worker binary.
@@ -130,19 +135,33 @@ fuzz_target!(init: init(), |data: &[u8]| -> Corpus {
     }
     if state.walks >= 1024 && state.walks.is_power_of_two() {
         state.summarize();
+        if too_few_accepted(state.walks, state.accepted()) {
+            panic!(
+                "walk: raw_parser accepted {} of {} walks, fewer than one in \
+                 {ACCEPTED_ONE_IN}, so the run tests little but PostgreSQL's errors; \
+                 the counts above say which errors",
+                state.accepted(),
+                state.walks
+            );
+        }
     }
     Corpus::Keep
 });
 
 impl State {
+    /// The walks that `raw_parser` accepted.
+    fn accepted(&self) -> u64 {
+        self.walks - self.rejected.values().sum::<u64>()
+    }
+
     /// How many walks `raw_parser` accepted, and its errors by kind, the
     /// most common first.
     fn summarize(&self) {
-        let rejected: u64 = self.rejected.values().sum();
+        let accepted = self.accepted();
         eprintln!(
-            "walk: {} walks; raw_parser accepted {}, and its actions rejected {rejected}",
+            "walk: {} walks; raw_parser accepted {accepted}, and its actions rejected {}",
             self.walks,
-            self.walks - rejected
+            self.walks - accepted
         );
         let mut kinds: Vec<(&String, &u64)> = self.rejected.iter().collect();
         kinds.sort_by_key(|&(message, n)| (std::cmp::Reverse(*n), message));
