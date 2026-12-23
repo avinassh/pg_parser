@@ -18,13 +18,14 @@
 //!
 //! The computed strings are a `String` from the start, since each is made
 //! from `&str`s, so they are never checked, and reading one costs nothing
-//! during the parse as well. That matters because they can be far longer
-//! than the input: `var_name: var_name '.' ColId` formats the whole name
-//! again at every dot (`psprintf("%s.%s")`, gram.y L1809), so a name of `k`
-//! parts makes about `k` times its length, and checking each partial name as
-//! the next dot read it, and all of them again at [`StrHeap::seal`], cost
-//! up to fourteen times what PostgreSQL's parser spends on such a statement
-//! (TODO.md item 24, decision D96).
+//! during the parse as well. `var_name: var_name '.' ColId` formats the
+//! whole name again at every dot (`psprintf("%s.%s")`, gram.y L1809), and
+//! checking each partial name as the next dot read it, and all of them
+//! again at [`StrHeap::seal`], cost up to fourteen times what PostgreSQL's
+//! parser spends on such a statement (TODO.md item 24, decision D96).
+//! [`StrHeap::extend`] also makes each such name on the bytes of the one
+//! before it, so that a name of `k` parts is written once, where C writes
+//! it about `k / 2` times over.
 //!
 //! ## Strings that actions add
 //!
@@ -37,7 +38,8 @@
 //! | `"pg_catalog"`, `"int4"`, `"="`, `"analyze"`: a string literal, as in `makeString("pg_catalog")` or `SystemTypeName("int4")` | [`StrHeap::intern`]: stored once per parse, then the same id; never fails |
 //! | `pstrdup(kw)` of a keyword token's text (`ColLabel: unreserved_keyword`) | [`StrHeap::intern`] of the keyword's spelling, a `&'static str` |
 //! | `pstrdup(s)` of a string the tree already holds | the same [`StrId`]: no copy |
-//! | `psprintf("%s.%s", ..)`, `psprintf("$%d", ..)`, `doNegateFloat`'s `psprintf("-%s", ..)` | [`StrHeap::push`] of the formatted text: fails with [`StrHeapFull`] when the heap is full |
+//! | `psprintf("%s.%s", s, ..)` | [`StrHeap::extend`] of `s` when `s` is the computed string that ends the computed strings, else [`StrHeap::push`] of the formatted text |
+//! | `psprintf("%d", ..)`, `psprintf("$%d", ..)`, `doNegateFloat`'s `psprintf("-%s", ..)` | [`StrHeap::push`] of the formatted text: fails with [`StrHeapFull`] when the heap is full |
 //!
 //! ## Bound
 //!
@@ -71,14 +73,15 @@
 //! from there ([`StrHeap::computed_base`]): an offset says which buffer
 //! holds the string, with no flag to store.
 //!
-//! C has no such bound: it pallocs until memory runs out. Reaching it takes
-//! pathological input. `var_name: var_name '.' ColId` formats the whole name
-//! again at every dot (`psprintf("%s.%s")`, gram.y L1809), so `SET a.a.….a
-//! = 1` with `k` parts makes about `k²` bytes; 65,536 parts, a 131 KB
-//! statement, make 4 GiB, which C allocates as well. pg-parser is to report
+//! C has no such bound: it pallocs until memory runs out, and some input
+//! makes it allocate far more than its own length. `var_name: var_name '.'
+//! ColId` formats the whole name again at every dot (`psprintf("%s.%s")`,
+//! gram.y L1809), so in C `SET a.a.….a = 1` with `k` parts makes about `k²`
+//! bytes: 65,536 parts, a 131 KB statement, make 4 GiB. Here
+//! [`StrHeap::extend`] makes that name in `2k` bytes. pg-parser reports
 //! [`StrHeapFull`] as PostgreSQL reports a failed `palloc`: SQLSTATE 53200,
-//! "out of memory". UNVERIFIED: whether PostgreSQL fails there, and how,
-//! depends on the memory of the machine it runs on, so such inputs are
+//! "out of memory". UNVERIFIED: whether PostgreSQL fails on such input, and
+//! how, depends on the memory of the machine it runs on, so such inputs are
 //! outside what the oracle can compare.
 
 use std::collections::HashMap;
@@ -188,14 +191,16 @@ pub struct StrBuffers {
     interned: Interned,
 }
 
-/// [`StrHeap::push`] found no room for a string: the parse's strings would
-/// pass the heap's `u32` bound (module docs, "Bound"). Nothing was added.
+/// [`StrHeap::push`] or [`StrHeap::extend`] found no room for a string: the
+/// parse's strings would pass the heap's `u32` bound (module docs,
+/// "Bound"). Nothing was added.
 ///
 /// pg-parser is to turn it into PostgreSQL's error for a failed `palloc`,
 /// SQLSTATE 53200 "out of memory".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StrHeapFull {
-    /// Length in bytes of the string that did not fit.
+    /// The bytes that did not fit: the string's length, or for
+    /// [`StrHeap::extend`], the length of what it appends.
     pub requested: usize,
 }
 
@@ -453,25 +458,64 @@ impl StrHeap {
     /// `pstrdup` of a string the tree already holds needs no call: reuse its
     /// [`StrId`].
     pub fn push(&mut self, s: &str) -> Result<StrId, StrHeapFull> {
-        let full = StrHeapFull { requested: s.len() };
-        let len = u32::try_from(s.len()).map_err(|_| full)?;
+        let start = self.take_room(s.len())?;
+        self.computed.push_str(s);
+        Ok(self.add(Span {
+            start,
+            len: s.len() as u32,
+        }))
+    }
+
+    /// `prefix` followed by `rest`, as [`StrHeap::push`] would make it,
+    /// but on `prefix`'s own bytes: when `prefix` is the computed string
+    /// that ends the computed strings, only `rest` is appended, and the new
+    /// string's span starts where `prefix`'s does. Strings never change in
+    /// place, so `prefix` still reads as itself. `None`, adding nothing,
+    /// when `prefix` is anywhere else; the caller pushes a copy then.
+    ///
+    /// `var_name: var_name '.' ColId` formats the whole name again at each
+    /// dot (`psprintf("%s.%s")`, gram.y L1809), so C copies a name of `k`
+    /// parts about `k / 2` times over. Through this, each part is written
+    /// once (decision D96).
+    pub fn extend(&mut self, prefix: StrId, rest: &str) -> Option<Result<StrId, StrHeapFull>> {
+        let span = *self.entries.get(prefix.index())?;
+        let start = span.start.checked_sub(self.computed_base())?;
+        if start as usize + span.len as usize != self.computed.len() {
+            return None;
+        }
+        Some(self.take_room(rest.len()).map(|_| {
+            self.computed.push_str(rest);
+            self.add(Span {
+                start: span.start,
+                len: span.len + rest.len() as u32,
+            })
+        }))
+    }
+
+    /// Counts one more string of `len` more computed bytes, if both fit in
+    /// what the bound leaves for them (module docs, "Bound"), and returns
+    /// the offset where those bytes start.
+    fn take_room(&mut self, len: usize) -> Result<u32, StrHeapFull> {
+        let full = StrHeapFull { requested: len };
+        let bytes = u64::try_from(len).map_err(|_| full)?;
         let (n, reserve) = (u64::from(self.source_len), u64::from(INTERN_RESERVE));
         // The shares of the source copy (`n`), the lexer (`2n` bytes, `n`
         // spans) and the constants are kept whole, whatever they have used
-        // so far; only what `push` added before is counted besides. The
-        // bytes' sum is where the string's span ends.
+        // so far; only the computed strings are counted besides. The bytes'
+        // sum is where the new bytes end.
         let start = u64::from(self.computed_base()) + self.computed.len() as u64;
         let strings = n + reserve + u64::from(self.pushed_strings) + 1;
-        if start + u64::from(len) > u64::from(self.limit) || strings > u64::from(self.limit) {
+        if start + bytes > u64::from(self.limit) || strings > u64::from(self.limit) {
             return Err(full);
         }
         self.pushed_strings += 1;
-        self.computed.push_str(s);
-        self.entries.push(Span {
-            start: start as u32,
-            len,
-        });
-        Ok(StrId::from_index(self.entries.len() - 1))
+        Ok(start as u32)
+    }
+
+    /// Make `span` a string.
+    fn add(&mut self, span: Span) -> StrId {
+        self.entries.push(span);
+        StrId::from_index(self.entries.len() - 1)
     }
 
     /// Where the computed strings' offsets start: past the room of the
@@ -764,6 +808,43 @@ mod tests {
         let c = h.intern("pg_catalog");
         assert_eq!(h.computed_base(), INTERN_RESERVE);
         assert_eq!((h.get(x), h.get(c)), ("x", "pg_catalog"));
+    }
+
+    #[test]
+    fn extend_shares_the_bytes_of_the_last_computed_string() {
+        let mut h = StrHeap::new("SET a.b.c.d");
+        let a = h.span(4, 1);
+        // A string of the text is not shared.
+        assert_eq!(h.extend(a, ".b"), None);
+        let ab = h.push("a.b").unwrap();
+        let abc = h.extend(ab, ".c").unwrap().unwrap();
+        let abcd = h.extend(abc, ".d").unwrap().unwrap();
+        assert_eq!(
+            (h.get(ab), h.get(abc), h.get(abcd)),
+            ("a.b", "a.b.c", "a.b.c.d")
+        );
+        assert_eq!(h.computed, "a.b.c.d");
+        assert_eq!(h.pushed_strings, 3);
+        // Only the string that ends the computed strings is shared: "a.b"
+        // is followed by ".c" now, so extending it again needs a copy.
+        assert_eq!(h.extend(ab, ".x"), None);
+        let other = h.push("é").unwrap();
+        assert_eq!(h.extend(abcd, ".e"), None);
+        let other2 = h.extend(other, "é").unwrap().unwrap();
+        assert_eq!((h.get(other), h.get(other2)), ("é", "éé"));
+        h.seal().unwrap();
+        assert_eq!(h.get(abcd), "a.b.c.d");
+        // The bound: what it appends must fit, and the string counts.
+        let mut h = StrHeap::new("x");
+        h.set_limit(3 + INTERN_RESERVE + 4);
+        let s = h.push("ab").unwrap();
+        assert_eq!(h.extend(s, "cde"), Some(Err(StrHeapFull { requested: 3 })));
+        let t = h.extend(s, "cd").unwrap().unwrap();
+        assert_eq!(h.get(t), "abcd");
+        // Exactly full: an empty rest still fits, one more byte does not.
+        let u = h.extend(t, "").unwrap().unwrap();
+        assert_eq!(h.get(u), "abcd");
+        assert_eq!(h.extend(u, "e"), Some(Err(StrHeapFull { requested: 1 })));
     }
 
     #[test]
