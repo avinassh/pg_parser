@@ -1,7 +1,7 @@
 //! Functions and their kin: CREATE FUNCTION and CREATE PROCEDURE, with
 //! the body that SQL writes (`RETURN expr`, or `BEGIN ATOMIC ... END`);
-//! ALTER FUNCTION, PROCEDURE and ROUTINE; CREATE CAST, CREATE TRANSFORM
-//! and CREATE LANGUAGE.
+//! ALTER FUNCTION, PROCEDURE and ROUTINE; CREATE CAST, CREATE
+//! CONVERSION, CREATE TRANSFORM and CREATE LANGUAGE.
 //!
 //! RETURNS TABLE leaves no node of its own: gram.y appends its columns to
 //! the parameters, in mode TABLE, and makes the return type from them, so
@@ -17,9 +17,9 @@
 use pg_ast::view::{ListRef, NodeRef, View};
 use pg_ast::walk;
 use pg_ast::{
-    AlterFunctionStmt, CoercionContext, CreateCastStmt, CreateFunctionStmt, CreatePLangStmt,
-    CreateTransformStmt, FunctionParameter, FunctionParameterMode as Mode, NodeTag, ObjectType,
-    ReturnStmt, TypeName,
+    AlterFunctionStmt, CoercionContext, CreateCastStmt, CreateConversionStmt, CreateFunctionStmt,
+    CreatePLangStmt, CreateTransformStmt, FunctionParameter, FunctionParameterMode as Mode,
+    NodeTag, ObjectType, ReturnStmt, TypeName,
 };
 
 use crate::DeparseError;
@@ -428,6 +428,31 @@ pub(crate) fn create_cast_stmt<'a>(p: &mut Printer<'a>, s: View<'a, CreateCastSt
         p.kw(context);
     }
     Ok(())
+}
+
+/// `CREATE [DEFAULT] CONVERSION any_name FOR 'encoding' TO 'encoding'
+/// FROM any_name`, the function that converts (`CreateConversionStmt`,
+/// gram.y L11813-L11826).
+pub(crate) fn create_conversion_stmt<'a>(
+    p: &mut Printer<'a>,
+    s: View<'a, CreateConversionStmt>,
+) -> R {
+    let tag = NodeTag::CreateConversionStmt;
+    let (Some(from), Some(to)) = (s.for_encoding_name(), s.to_encoding_name()) else {
+        return Err(invalid(Some(tag), "a conversion without its two encodings"));
+    };
+    p.kw("CREATE");
+    if s.def() {
+        p.kw("DEFAULT");
+    }
+    p.kw("CONVERSION");
+    p.dotted(s.conversion_name(), Class::ColId, tag)?;
+    p.kw("FOR");
+    p.string(from);
+    p.kw("TO");
+    p.string(to);
+    p.kw("FROM");
+    p.dotted(s.func_name(), Class::ColId, tag)
 }
 
 /// `CREATE [OR REPLACE] TRANSFORM FOR type LANGUAGE name (FROM SQL WITH
