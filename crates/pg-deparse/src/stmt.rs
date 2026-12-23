@@ -10,8 +10,8 @@ use pg_ast::view::NodeRef;
 
 use crate::machine::{Printer, R, Sel, invalid, unsupported};
 use crate::{
-    define, dml, func, merge, object, opclass, policy, relation, role, schema, select, table,
-    trigger,
+    define, dml, func, merge, object, opclass, policy, relation, role, schema, select, stats,
+    table, trigger,
 };
 
 /// Prints the statement `node`.
@@ -71,6 +71,8 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::DropRoleStmt(s) => role::drop_role_stmt(p, s),
         NodeRef::CreatePolicyStmt(s) => policy::create_policy_stmt(p, s),
         NodeRef::AlterPolicyStmt(s) => policy::alter_policy_stmt(p, s),
+        NodeRef::CreateStatsStmt(s) => stats::create_stats_stmt(p, s),
+        NodeRef::AlterStatsStmt(s) => stats::alter_stats_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
