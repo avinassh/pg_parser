@@ -744,7 +744,7 @@ fn table_constraint<'a>(p: &mut Printer<'a>, c: View<'a, Constraint>) -> R {
                 include(p, c.including());
                 index_parameters(p, c.options(), c.indexspace())?;
             }
-            deferrable(p, c.deferrable(), c.initdeferred())?;
+            deferrable(p, tag, c.deferrable(), c.initdeferred())?;
         }
         ConstrType::ConstrExclusion => {
             p.kw("EXCLUDE");
@@ -765,13 +765,13 @@ fn table_constraint<'a>(p: &mut Printer<'a>, c: View<'a, Constraint>) -> R {
                 p.node(w, Role::Expr(Ex::TOP));
                 p.p(Punct::Close);
             }
-            deferrable(p, c.deferrable(), c.initdeferred())?;
+            deferrable(p, tag, c.deferrable(), c.initdeferred())?;
         }
         ConstrType::ConstrForeign => {
             p.kw("FOREIGN KEY");
             columns_with_period(p, c.fk_attrs(), c.fk_with_period(), tag)?;
             references(p, c, true)?;
-            deferrable(p, c.deferrable(), c.initdeferred())?;
+            deferrable(p, tag, c.deferrable(), c.initdeferred())?;
             validity(p, c.is_enforced(), c.skip_validation())?;
         }
         _ => {}
@@ -846,18 +846,22 @@ fn index_method<'a>(p: &mut Printer<'a>, am: &'a str) -> R {
 }
 
 /// What `DEFERRABLE`, `NOT DEFERRABLE`, `INITIALLY DEFERRED` and
-/// `INITIALLY IMMEDIATE` leave in the two flags: INITIALLY DEFERRED sets
-/// both, so `initdeferred` alone has no text.
-fn deferrable(p: &mut Printer<'_>, deferrable: bool, initdeferred: bool) -> R {
+/// `INITIALLY IMMEDIATE` leave in the two flags of the node `tag`, a
+/// constraint or a constraint trigger: INITIALLY DEFERRED sets both, so
+/// `initdeferred` alone has no text (`processCASbits`, gram.y
+/// L19446-L19547).
+pub(crate) fn deferrable(
+    p: &mut Printer<'_>,
+    tag: NodeTag,
+    deferrable: bool,
+    initdeferred: bool,
+) -> R {
     match (deferrable, initdeferred) {
         (false, false) => {}
         (true, false) => p.kw("DEFERRABLE"),
         (true, true) => p.kw("DEFERRABLE INITIALLY DEFERRED"),
         (false, true) => {
-            return Err(invalid(
-                Some(NodeTag::Constraint),
-                "INITIALLY DEFERRED without DEFERRABLE",
-            ));
+            return Err(invalid(Some(tag), "INITIALLY DEFERRED without DEFERRABLE"));
         }
     }
     Ok(())
@@ -2008,7 +2012,7 @@ fn alter_constraint<'a>(p: &mut Printer<'a>, a: View<'a, AtAlterConstraint>) -> 
     }
     if a.alter_deferrability() {
         if a.deferrable() {
-            deferrable(p, true, a.initdeferred())?;
+            deferrable(p, tag, true, a.initdeferred())?;
         } else if a.initdeferred() {
             return Err(invalid(Some(tag), "INITIALLY DEFERRED without DEFERRABLE"));
         } else {
