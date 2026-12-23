@@ -110,7 +110,10 @@ jobs:
               || gh release view fuzz-corpora > /dev/null
           fi
           mkdir -p "fuzz/corpus/$TARGET"
-          if gh release view fuzz-corpora --json assets -q '.assets[].name' | grep -qxF "$ASSET"; then
+          # The list first: under pipefail, grep -q quitting at its match
+          # could end gh with SIGPIPE and fail the test.
+          assets=$(gh release view fuzz-corpora --json assets -q '.assets[].name')
+          if grep -qxF "$ASSET" <<< "$assets"; then
             gh release download fuzz-corpora --pattern "$ASSET" --dir "$RUNNER_TEMP"
             tar -xzf "$RUNNER_TEMP/$ASSET" -C "fuzz/corpus/$TARGET"
           fi
