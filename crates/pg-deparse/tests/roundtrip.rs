@@ -2208,6 +2208,183 @@ fn dropping_databases() {
 }
 
 #[test]
+fn publications() {
+    expect(&[
+        ("create publication p", "CREATE PUBLICATION p"),
+        (
+            "create publication p for all tables with (publish = 'insert, update', publish_via_partition_root)",
+            "CREATE PUBLICATION p FOR ALL TABLES WITH (publish = 'insert, update', publish_via_partition_root)",
+        ),
+        // Each object prints with its keyword: preprocess_pubobj_list
+        // gives an object written after a comma the type of the object
+        // before it.
+        (
+            "create publication p for table t, only u, v *, tables in schema s, current_schema",
+            "CREATE PUBLICATION p FOR TABLE t, TABLE ONLY u, TABLE v, TABLES IN SCHEMA s, TABLES IN SCHEMA CURRENT_SCHEMA",
+        ),
+        // A table's columns and its condition.
+        (
+            "create publication \"P\" for table s.t (a, b) where (a > 1 and b is not null), u (c), c.s.w where (c)",
+            "CREATE PUBLICATION \"P\" FOR TABLE s.t (a, b) WHERE (a > 1 AND b IS NOT NULL), TABLE u (c), TABLE c.s.w WHERE (c)",
+        ),
+        // A schema named current_schema takes quotes: CURRENT_SCHEMA is
+        // a keyword that no ColId takes.
+        (
+            "create publication p for tables in schema \"current_schema\", current_schema",
+            "CREATE PUBLICATION p FOR TABLES IN SCHEMA \"current_schema\", TABLES IN SCHEMA CURRENT_SCHEMA",
+        ),
+        // A value that def_arg gives prints as a string, or as a type
+        // name.
+        (
+            "create publication p with (publish = '', publish_generated_columns = stored, publish_via_partition_root = true)",
+            "CREATE PUBLICATION p WITH (publish = '', publish_generated_columns = stored, publish_via_partition_root = 'true')",
+        ),
+    ]);
+}
+
+#[test]
+fn altering_publications() {
+    expect(&[
+        (
+            "alter publication p set (publish = 'insert')",
+            "ALTER PUBLICATION p SET (publish = 'insert')",
+        ),
+        (
+            "alter publication p add table t, u (a) where (a > 0)",
+            "ALTER PUBLICATION p ADD TABLE t, TABLE u (a) WHERE (a > 0)",
+        ),
+        (
+            "alter publication p set table only t, tables in schema s",
+            "ALTER PUBLICATION p SET TABLE ONLY t, TABLES IN SCHEMA s",
+        ),
+        (
+            "alter publication p drop tables in schema current_schema, table c.s.t",
+            "ALTER PUBLICATION p DROP TABLES IN SCHEMA CURRENT_SCHEMA, TABLE c.s.t",
+        ),
+    ]);
+}
+
+#[test]
+fn subscriptions() {
+    expect(&[
+        (
+            "create subscription s connection 'host=x dbname=y' publication p",
+            "CREATE SUBSCRIPTION s CONNECTION 'host=x dbname=y' PUBLICATION p",
+        ),
+        // false and none give the String that a string constant gives,
+        // and off, an unreserved keyword, a type name.
+        (
+            "create subscription \"S\" connection '' publication p, \"Q\" with (enabled = false, slot_name = none, copy_data = off)",
+            "CREATE SUBSCRIPTION \"S\" CONNECTION '' PUBLICATION p, \"Q\" WITH (enabled = 'false', slot_name = 'none', copy_data = off)",
+        ),
+        ("drop subscription s", "DROP SUBSCRIPTION s"),
+        (
+            "drop subscription if exists s cascade",
+            "DROP SUBSCRIPTION IF EXISTS s CASCADE",
+        ),
+        // RESTRICT is the default.
+        ("drop subscription s restrict", "DROP SUBSCRIPTION s"),
+    ]);
+}
+
+#[test]
+fn altering_subscriptions() {
+    expect(&[
+        (
+            "alter subscription s set (slot_name = 'x', binary)",
+            "ALTER SUBSCRIPTION s SET (slot_name = 'x', binary)",
+        ),
+        (
+            "alter subscription s connection 'host=z'",
+            "ALTER SUBSCRIPTION s CONNECTION 'host=z'",
+        ),
+        (
+            "alter subscription s refresh publication",
+            "ALTER SUBSCRIPTION s REFRESH PUBLICATION",
+        ),
+        (
+            "alter subscription s refresh publication with (copy_data = false)",
+            "ALTER SUBSCRIPTION s REFRESH PUBLICATION WITH (copy_data = 'false')",
+        ),
+        (
+            "alter subscription s add publication p, q with (refresh = false)",
+            "ALTER SUBSCRIPTION s ADD PUBLICATION p, q WITH (refresh = 'false')",
+        ),
+        (
+            "alter subscription s drop publication p",
+            "ALTER SUBSCRIPTION s DROP PUBLICATION p",
+        ),
+        (
+            "alter subscription s set publication p",
+            "ALTER SUBSCRIPTION s SET PUBLICATION p",
+        ),
+        // ENABLE and DISABLE give the option enabled with a Boolean,
+        // which SET of options cannot give.
+        ("alter subscription s enable", "ALTER SUBSCRIPTION s ENABLE"),
+        (
+            "alter subscription s disable",
+            "ALTER SUBSCRIPTION s DISABLE",
+        ),
+        (
+            "alter subscription s set (enabled = true)",
+            "ALTER SUBSCRIPTION s SET (enabled = 'true')",
+        ),
+        (
+            "alter subscription s skip (lsn = '0/12345')",
+            "ALTER SUBSCRIPTION s SKIP (lsn = '0/12345')",
+        ),
+    ]);
+}
+
+/// PostgreSQL 19's FOR ALL list in CREATE and ALTER PUBLICATION (gram.y
+/// L10772-L10803 and L10971-L11026 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn publications_of_all_sequences() {
+    expect(&[
+        (
+            "create publication p for all sequences",
+            "CREATE PUBLICATION p FOR ALL SEQUENCES",
+        ),
+        // ALL TABLES prints first, with the tables that it leaves out,
+        // and TABLE after a comma leaves nothing in the tree.
+        (
+            "create publication p for all sequences, all tables except (table t, table only u, v *) with (publish = 'insert')",
+            "CREATE PUBLICATION p FOR ALL TABLES EXCEPT (TABLE t, ONLY u, v), ALL SEQUENCES WITH (publish = 'insert')",
+        ),
+        (
+            "alter publication p set all tables",
+            "ALTER PUBLICATION p SET ALL TABLES",
+        ),
+        (
+            "alter publication p set all sequences, all tables except (table s.t)",
+            "ALTER PUBLICATION p SET ALL TABLES EXCEPT (TABLE s.t), ALL SEQUENCES",
+        ),
+    ]);
+}
+
+/// PostgreSQL 19's SERVER and REFRESH SEQUENCES (gram.y L11034-L11055
+/// and L11063-L11178 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn subscriptions_to_a_server() {
+    expect(&[
+        (
+            "create subscription s server srv publication p, q with (enabled = false)",
+            "CREATE SUBSCRIPTION s SERVER srv PUBLICATION p, q WITH (enabled = 'false')",
+        ),
+        (
+            "alter subscription s server \"Srv\"",
+            "ALTER SUBSCRIPTION s SERVER \"Srv\"",
+        ),
+        (
+            "alter subscription s refresh sequences",
+            "ALTER SUBSCRIPTION s REFRESH SEQUENCES",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (

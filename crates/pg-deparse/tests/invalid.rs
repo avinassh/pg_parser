@@ -7,23 +7,25 @@ use pg_ast::walk::preorder;
 use pg_ast::{
     AConst, AStar, AlterDatabaseSetStmt, AlterDomainStmt, AlterEnumStmt, AlterEventTrigStmt,
     AlterExtensionContentsStmt, AlterExtensionStmt, AlterFdwStmt, AlterForeignServerStmt,
-    AlterFunctionStmt, AlterOpFamilyStmt, AlterRoleStmt, AlterSeqStmt, AlterTableCmd,
+    AlterFunctionStmt, AlterOpFamilyStmt, AlterPublicationAction, AlterPublicationStmt,
+    AlterRoleStmt, AlterSeqStmt, AlterSubscriptionStmt, AlterSubscriptionType, AlterTableCmd,
     AlterTableSpaceOptionsStmt, AlterTableStmt, AlterTableType, AlterTsConfigType,
     AlterTsConfigurationStmt, AlterTsDictionaryStmt, AlterTypeStmt, AlterUserMappingStmt, Ast,
     AtAlterConstraint, BitString, Boolean, CmdType, CoercionContext, CollateClause, ConstrType,
     Constraint, CreateAmStmt, CreateCastStmt, CreateConversionStmt, CreateEnumStmt,
     CreateExtensionStmt, CreateFunctionStmt, CreateOpClassItem, CreateOpClassStmt,
-    CreatePolicyStmt, CreateRoleStmt, CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt, CreateStmt,
-    CreateTableSpaceStmt, CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DefElem, DefineStmt,
-    DropBehavior, DropRoleStmt, DropStmt, DropUserMappingStmt, FKCONSTR_ACTION_CASCADE,
-    FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter, FunctionParameterMode, GrantStmt,
-    ImportForeignSchemaStmt, ImportForeignSchemaType, IndexStmt, InsertStmt, Integer, IntoClause,
-    List, ListId, ListRef, MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId,
-    NodeKind, OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction,
-    OnConflictAction, OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd,
-    PartitionSpec, PgString, RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt, ResTarget,
-    ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, StatsElem, TableLikeClause, TypeName,
-    Value, VariableSetStmt, ViewStmt,
+    CreatePolicyStmt, CreatePublicationStmt, CreateRoleStmt, CreateSchemaStmt, CreateSeqStmt,
+    CreateStatsStmt, CreateStmt, CreateSubscriptionStmt, CreateTableSpaceStmt, CreateTransformStmt,
+    CreateTrigStmt, CurrentOfExpr, DefElem, DefineStmt, DropBehavior, DropRoleStmt, DropStmt,
+    DropUserMappingStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter,
+    FunctionParameterMode, GrantStmt, ImportForeignSchemaStmt, ImportForeignSchemaType, IndexStmt,
+    InsertStmt, Integer, IntoClause, List, ListId, ListRef, MergeMatchKind, MergeStmt,
+    MergeWhenClause, MultiAssignRef, NodeId, NodeKind, OPCLASS_ITEM_STORAGETYPE, ObjectType,
+    ObjectWithArgs, OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind,
+    PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString, PublicationObjSpec,
+    PublicationObjSpecType, PublicationTable, RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt,
+    ResTarget, ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, StatsElem,
+    TableLikeClause, TypeName, Value, VariableSetStmt, ViewStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{
@@ -1366,4 +1368,130 @@ fn databases_and_tablespaces_must_be_what_gram_y_builds() {
     let sql = "ALTER DATABASE d RESET ALL";
     let nothing = with_nth::<AlterDatabaseSetStmt>(sql, 0, |s| s.setstmt = None);
     refused(&nothing, "ALTER DATABASE SET without a SET or RESET");
+}
+
+#[test]
+fn publications_and_subscriptions_must_be_what_gram_y_builds() {
+    // preprocess_pubobj_list (L19575-L19654) leaves each object a TABLE
+    // with its table, or TABLES IN SCHEMA with a name or none, and never
+    // a continuation.
+    let sql = "CREATE PUBLICATION p FOR TABLE t";
+    let continued = with_nth::<PublicationObjSpec>(sql, 0, |o| {
+        o.pubobjtype = PublicationObjSpecType::PublicationobjContinuation;
+    });
+    refused(&continued, "an object left as a continuation");
+    let nameless = with_nth::<PublicationTable>(sql, 0, |t| t.relation = None);
+    refused(&nameless, "a published table without its name");
+    let objects = |change: fn(&mut PublicationObjSpec, &mut PublicationObjSpec)| {
+        let mut out = parsed("CREATE PUBLICATION p FOR TABLES IN SCHEMA s, TABLE t");
+        let ids = [0, 1].map(|n| {
+            out.ast
+                .cast::<PublicationObjSpec>(nth::<PublicationObjSpec>(&out, n))
+                .expect("an object")
+        });
+        let (mut schema, mut table) = (*out.ast.get(ids[0]), *out.ast.get(ids[1]));
+        change(&mut schema, &mut table);
+        *out.ast.get_mut(ids[0]) = schema;
+        *out.ast.get_mut(ids[1]) = table;
+        out
+    };
+    refused(
+        &objects(|schema, table| schema.pubtable = table.pubtable),
+        "TABLES IN SCHEMA with a table",
+    );
+    refused(
+        &objects(|schema, table| table.name = schema.name),
+        "a TABLE with a name",
+    );
+    refused(
+        &objects(|schema, _| schema.name = None),
+        "TABLES IN SCHEMA without its name",
+    );
+    // ALL TABLES takes no TABLE (L10641-L10649).
+    let all = with_nth::<CreatePublicationStmt>(sql, 0, |s| s.for_all_tables = true);
+    refused(&all, "ALL TABLES with a TABLE");
+    // ALTER PUBLICATION's SET of options leaves the action at zero, and
+    // its other forms have objects (L10776-L10815).
+    let sql = "ALTER PUBLICATION p SET (publish = 'insert')";
+    let acted = with_nth::<AlterPublicationStmt>(sql, 0, |s| {
+        s.action = AlterPublicationAction::ApSetObjects;
+    });
+    refused(&acted, "SET of options with an action");
+    let sql = "ALTER PUBLICATION p ADD TABLE t";
+    let empty = with_nth::<AlterPublicationStmt>(sql, 0, |s| s.pubobjects = ListId::NIL);
+    refused(&empty, "ADD without objects");
+    let all = with_nth::<AlterPublicationStmt>(sql, 0, |s| s.for_all_tables = true);
+    refused(&all, "ADD of all tables");
+    // A subscription has its connection and its publications
+    // (L10823-L10834).
+    let sql = "CREATE SUBSCRIPTION s CONNECTION 'c' PUBLICATION p";
+    let unconnected = with_nth::<CreateSubscriptionStmt>(sql, 0, |s| s.conninfo = None);
+    refused(&unconnected, "a subscription without its connection");
+    let unpublished = with_nth::<CreateSubscriptionStmt>(sql, 0, |s| {
+        s.publication = ListId::NIL;
+    });
+    refused(&unpublished, "a subscription without publications");
+    // Each form of ALTER SUBSCRIPTION fills in its own fields alone
+    // (L10842-L10938).
+    let mut out = parsed("ALTER SUBSCRIPTION s CONNECTION 'c'; ALTER SUBSCRIPTION s SET (binary)");
+    let [connection, set] = [0, 1].map(|n| {
+        out.ast
+            .cast::<AlterSubscriptionStmt>(nth::<AlterSubscriptionStmt>(&out, n))
+            .expect("ALTER SUBSCRIPTION")
+    });
+    let options = out.ast.get(set).options;
+    out.ast.get_mut(connection).options = options;
+    refused(&out, "CONNECTION with options");
+    let sql = "ALTER SUBSCRIPTION s ADD PUBLICATION p";
+    let unpublished = with_nth::<AlterSubscriptionStmt>(sql, 0, |s| {
+        s.publication = ListId::NIL;
+    });
+    refused(&unpublished, "ADD PUBLICATION without publications");
+    let sql = "ALTER SUBSCRIPTION s SET (binary)";
+    let empty = with_nth::<AlterSubscriptionStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&empty, "SET without options");
+    // ENABLE and DISABLE give the option enabled with a Boolean
+    // (L10906-L10927), which SET of options cannot give.
+    let sql = "ALTER SUBSCRIPTION s SET (enabled = true)";
+    let string = with_nth::<AlterSubscriptionStmt>(sql, 0, |s| {
+        s.kind = AlterSubscriptionType::AlterSubscriptionEnabled;
+    });
+    refused(&string, "ENABLE with a String");
+    let sql = "ALTER SUBSCRIPTION s ENABLE";
+    let bare = with_nth::<AlterSubscriptionStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&bare, "ENABLE without its option");
+}
+
+/// PostgreSQL 19's tables left out of ALL TABLES, which are names alone
+/// (`PublicationExceptObjSpec`, gram.y L10929-L10939 at REL_19_0), and a
+/// subscription's server, which takes the connection's place
+/// (L11034-L11055 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn tables_left_out_and_servers_must_be_what_gram_y_builds() {
+    let sql = "CREATE PUBLICATION p FOR ALL TABLES EXCEPT (TABLE t)";
+    let sequences = with_nth::<CreatePublicationStmt>(sql, 0, |s| {
+        s.for_all_tables = false;
+        s.for_all_sequences = true;
+    });
+    refused(&sequences, "tables left out of ALL SEQUENCES");
+    let kept = with_nth::<PublicationTable>(sql, 0, |t| t.except = false);
+    refused(&kept, "a table left out without except");
+    let mut out = parsed(
+        "CREATE PUBLICATION p FOR ALL TABLES EXCEPT (TABLE t); CREATE PUBLICATION q FOR TABLE u (a)",
+    );
+    let [left_out, listed] = [0, 1].map(|n| {
+        out.ast
+            .cast::<PublicationTable>(nth::<PublicationTable>(&out, n))
+            .expect("a table")
+    });
+    let columns = out.ast.get(listed).columns;
+    out.ast.get_mut(left_out).columns = columns;
+    refused(&out, "a table left out with columns");
+    let sql = "CREATE PUBLICATION p FOR TABLE t";
+    let excepted = with_nth::<PublicationTable>(sql, 0, |t| t.except = true);
+    refused(&excepted, "a TABLE that ALL TABLES leaves out");
+    let sql = "CREATE SUBSCRIPTION s SERVER srv PUBLICATION p";
+    let both = with_nth::<CreateSubscriptionStmt>(sql, 0, |s| s.conninfo = s.servername);
+    refused(&both, "a subscription with a server and a connection");
 }
