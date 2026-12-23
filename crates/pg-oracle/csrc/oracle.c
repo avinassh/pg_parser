@@ -868,6 +868,58 @@ pgo_time_parse(const char *sql, int mode, const PgoGucs *gucs,
 	MemoryContextDelete(cxt);
 }
 
+void
+pgo_memory_parse(const char *sql, int mode, const PgoGucs *gucs,
+				 PgoMemoryResult *out)
+{
+	MemoryContext cxt;
+	MemoryContext oldcxt;
+	const MemoryContextMethods *methods;
+	MemoryContextCounters empty;
+	MemoryContextCounters used;
+	volatile int accepted = 0;
+
+	memset(out, 0, sizeof(*out));
+	pgo_check_thread("pgo_memory_parse");
+	pgo_check_gucs("pgo_memory_parse", gucs);
+	if (mode < RAW_PARSE_DEFAULT || mode > RAW_PARSE_PLPGSQL_ASSIGN3)
+		pgo_fatal("pgo_memory_parse", "mode is not a RawParseMode");
+	pgo_set_gucs(gucs);
+
+	/* pgo_bench_memory's counting context */
+	cxt = AllocSetContextCreate(TopMemoryContext, "pgo_memory_parse", ALLOCSET_DEFAULT_SIZES);
+	MemoryContextMemConsumed(cxt, &empty);
+	methods = cxt->methods;
+	pgo_counting_methods = *methods;
+	pgo_counted_alloc = methods->alloc;
+	pgo_counting_methods.alloc = pgo_counting_alloc;
+	cxt->methods = &pgo_counting_methods;
+	oldcxt = MemoryContextSwitchTo(cxt);
+	pgo_alloc_calls = 0;
+	pgo_alloc_bytes = 0;
+	PG_TRY();
+	{
+		(void) raw_parser(sql, (RawParseMode) mode);
+		accepted = 1;
+	}
+	PG_CATCH();
+	{
+		/* elog.c leaves us in ErrorContext, which this empties */
+		MemoryContextSwitchTo(cxt);
+		FlushErrorState();
+	}
+	PG_END_TRY();
+	MemoryContextMemConsumed(cxt, &used);
+	out->memory.palloc_calls = pgo_alloc_calls;
+	out->memory.palloc_bytes = pgo_alloc_bytes;
+	out->memory.blocks = used.nblocks - empty.nblocks;
+	out->memory.block_bytes = used.totalspace - empty.totalspace;
+	out->accepted = accepted;
+	MemoryContextSwitchTo(oldcxt);
+	cxt->methods = methods;
+	MemoryContextDelete(cxt);
+}
+
 const char *
 pgo_pin(void)
 {
