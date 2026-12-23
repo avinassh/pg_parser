@@ -28,7 +28,7 @@ use pg_lexer::NAMEDATALEN;
 
 use crate::out::{Class, Out, Punct};
 use crate::prec::Ex;
-use crate::{DeparseError, ErrorKind, dml, expr, parts, select, stmt};
+use crate::{DeparseError, ErrorKind, dml, expr, merge, parts, select, stmt};
 
 /// A printer's result.
 pub(crate) type R = Result<(), DeparseError>;
@@ -90,6 +90,8 @@ pub(crate) enum Role {
     IndexElem,
     /// A `DefElem` of `reloptions`.
     RelOption,
+    /// A `MergeWhenClause`: `WHEN ... THEN` and its action.
+    MergeWhen,
 }
 
 /// How a `SelectStmt` prints.
@@ -322,6 +324,7 @@ impl<'a> Printer<'a> {
             Role::ReturningOption => dml::returning_option(self, node),
             Role::IndexElem => parts::index_elem(self, node),
             Role::RelOption => parts::reloption(self, node),
+            Role::MergeWhen => merge::merge_when(self, node),
         }
     }
 
