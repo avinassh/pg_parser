@@ -5939,3 +5939,110 @@ faults and 226 MB with copies.
 - A difference in what a client sent is a finding like any other:
   `pg-difftest reduce` makes it small, and it becomes a golden case
   whose expected result comes from the oracle.
+
+## D105. The fields of node types that no tree sets, and the values of enum fields that none holds: an exact list, with a reason for each
+
+**Decision.**
+
+- `pg-difftest coverage` also records, for each tree that a parse of its
+  inputs builds, which fields of each node type hold a value other than
+  their default, and which values each enum field holds (TODO.md item
+  26; `crates/pg-difftest/src/coverage/fields.rs`):
+  - the fields are those of `pg_ast::NODES`, read by position with
+    `pg_node_text::field`, the generated access that the node-text
+    writer uses (now public, with `pg_node_text::Field`). Location fields
+    are left out. `List`, `A_Const` and the value nodes are written by
+    hand and have no fields in `NODES`, so `A_Const.isnull` and the value
+    nodes' one field each are not counted;
+  - a field's default is its value in the type's `Default`, which pg-ast
+    makes `makeNode`'s zero fill: `Field::zero` of its kind, NULL, NIL,
+    zero, `false`, or the enumerator whose value is 0;
+  - an enum field's values are the C enumerators of its enum in
+    `pg_ast::ENUMS`. The `Undefined` that gen-ast adds to an enum without
+    a zero enumerator is not one. The enumerator 0 is held as soon as
+    one node of the type has the field at its default;
+  - each tree is walked from the parse's result list with
+    `walk::preorder`, whose stack is explicit (AGENT.md rule 5). A parse
+    that fails builds no tree and sets nothing. The pool's threads share
+    one recorder of atomic flags, one per field and one per pair of an
+    enum field and its enumerator.
+- The list is `crates/pg-difftest/baselines/<major>-field-coverage.txt`.
+  After a header of comments, with the pin and the counts, it has one
+  gap per line, in `NODES`' order and then the field's, a tab, and a
+  reason written by hand:
+
+  ```text
+  IntoClause.viewQuery	unexplained
+  IntoClause.onCommit = OnCommitAction::ONCOMMIT_DROP	unexplained
+  ```
+
+  `Node.field` is a field that never holds a value other than its
+  default, and `Node.field = Enum::VALUE` an enumerator that the field
+  never holds. Types, fields, enums and enumerators all go by their C
+  names, where the prompt's sketch wrote `Enum::Variant`. An enum field
+  can be a gap both ways: as a field when it never leaves its
+  enumerator 0, and for each enumerator it never holds.
+- The list is exact both ways. `coverage` fails on a gap that the list
+  does not have (`NEW GAP`), and on a listed gap that is no longer one
+  (`FILLED`): an input filled it, or the key no longer names a field or
+  an enumerator. `coverage --write`, which takes only the default
+  inputs, as for D50's record, rewrites it beside that record and keeps
+  the reason of each gap that stays; a new gap's reason is
+  `unexplained`. A line with no tab, an empty reason or a key listed
+  twice fails the read.
+- Every reason is `unexplained` for now. The next part of item 26 gives
+  each gap an input or a reason.
+
+**Why.**
+
+- L2 compares the text that outfuncs.c writes, which has every field.
+  But a field that no input sets prints as its default on both sides,
+  so a port that gets it wrong still passes. The same goes for an enum
+  value that no input reaches. The list names each such field and value,
+  so it can be given an input, or a reason why no input can set it.
+- D50's record drops a line that is covered now and only reports it.
+  This list fails instead, because its reasons are claims: "only parse
+  analysis sets it" or "gram.y never makes this value". An input that
+  sets the field disproves the claim, and the run should say so rather
+  than leave the claim in place until the next `--write`. A new gap is
+  a field that some input used to set and none sets now, or a field
+  that a new pin adds.
+- C names are what the reasons will cite: gram.y's actions assign C
+  enumerators (`$$ = ONCOMMIT_DROP`), and outfuncs.c writes C field
+  names (`:intoClause`). The Rust names follow D11 and differ in places
+  (`SQLValueFunction` is `SqlvalueFunction`, `intoClause` is
+  `into_clause`).
+- `pg_node_text::field` already reads every field that the writer
+  writes, by position, so the recorder needs no generator of its own,
+  and it covers every node type that has fields in `NODES`.
+- Flags shared across threads cost a byte per field and value (2,242
+  in 18, 2,318 in 19), where results per input would carry them for
+  each of 85,229 inputs. The flags are only ever set, so the order in which the
+  threads set them does not matter.
+
+**Consequences.**
+
+- The counts at the pins:
+
+  | Major | Fields set | Values held | Gaps: fields | Gaps: values | Node types with gaps |
+  |---|---|---|---|---|---|
+  | 18 | 817 of 975 | 612 of 1,189 | 158 | 577 | 65 |
+  | 19 | 831 of 992 | 641 of 1,242 | 161 | 601 | 67 |
+
+  507 of PostgreSQL 18's value gaps (522 of 19's) are ObjectType values:
+  15 fields take that enum, each of its 52 enumerators (53 in 19), and
+  gram.y gives most of them only a few. `Query` has 62 gaps, since gram.y
+  never makes one. Many other field gaps are fields that only parse
+  analysis or the planner fill (`IndexStmt.primary`,
+  `CommonTableExpr.cterecursive`, `ColumnDef.inhcount`). Some gaps can
+  be filled from SQL: `SELECT * FROM JSON_TABLE(jsonb '1', '$' COLUMNS
+  (a jsonb PATH '$' WITH CONDITIONAL WRAPPER))` sets
+  `JsonTableColumn.wrapper = JsonWrapper::JSW_CONDITIONAL`. Added to
+  `inputs/recognizer.txt` for a trial, it failed the run with `FILLED`.
+- The recorder adds no time that shows: three runs of the default
+  inputs parsed in 5.7-5.8 s with it and 5.8-6.2 s without it (release
+  build, 4 CPUs).
+- A new input that sets a listed field, a change to the actions, and a
+  pin bump that adds a field, a node type or an enumerator all change
+  the list. The run fails until `coverage --write` rewrites it, and the
+  commit says why each gap joins or leaves the list.
