@@ -10,8 +10,8 @@ use pg_ast::view::NodeRef;
 
 use crate::machine::{Printer, R, Sel, invalid, unsupported};
 use crate::{
-    define, dml, extension, foreign, func, merge, object, opclass, policy, relation, role, schema,
-    select, stats, table, tablespace, trigger,
+    database, define, dml, extension, foreign, func, merge, object, opclass, policy, relation,
+    role, schema, select, stats, table, tablespace, trigger,
 };
 
 /// Prints the statement `node`.
@@ -87,6 +87,13 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::CreateTableSpaceStmt(s) => tablespace::create_table_space_stmt(p, s),
         NodeRef::DropTableSpaceStmt(s) => tablespace::drop_table_space_stmt(p, s),
         NodeRef::AlterTableSpaceOptionsStmt(s) => tablespace::alter_table_space_options_stmt(p, s),
+        NodeRef::CreatedbStmt(s) => database::createdb_stmt(p, s),
+        NodeRef::AlterDatabaseStmt(s) => database::alter_database_stmt(p, s),
+        NodeRef::AlterDatabaseRefreshCollStmt(s) => {
+            database::alter_database_refresh_coll_stmt(p, s)
+        }
+        NodeRef::AlterDatabaseSetStmt(s) => database::alter_database_set_stmt(p, s),
+        NodeRef::DropdbStmt(s) => database::dropdb_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
