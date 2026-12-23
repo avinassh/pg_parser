@@ -421,8 +421,8 @@ jobs:
     # (fuzz/fuzz_targets/lex.rs, parse.rs); and the parser agrees with
     # PostgreSQL at L0-L3 and in the notices, on fuzzed text (diff.rs,
     # decision D60) and on statements that walks of gram.y's tables write
-    # (walk.rs, decision D93); and, once our parse takes 1 ms, it takes
-    # less than four times as long as raw_parser's on the same input
+    # (walk.rs, decisions D93 and D98); and, once our parse takes 1 ms, it
+    # takes less than four times as long as raw_parser's on the same input
     # (cost.rs, decision D97).
     # That finds regressions, not deep bugs; long runs are done by hand
     # (AGENT.md, "Environment"). It fuzzes PostgreSQL 18, the default
@@ -458,7 +458,10 @@ jobs:
       # input's bytes choose a walk of gram.y's tables, a token at a time
       # among those they shift next, and a spelling for each
       # (fuzz/fuzz_targets/walk.rs). The bytes are choices, not text, so
-      # it takes no dictionary.
+      # it takes no dictionary. It checks that each walk is the statement
+      # that its tokens say, and fails if PostgreSQL accepts fewer than
+      # one walk in eight, as it would if the walks reached it in another
+      # parse mode (decision D98).
       - run: cargo +nightly fuzz run walk -- -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
