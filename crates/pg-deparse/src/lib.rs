@@ -76,6 +76,7 @@ mod dml;
 mod expr;
 mod json;
 mod machine;
+mod merge;
 mod out;
 mod parts;
 mod prec;
