@@ -5,13 +5,14 @@
 
 use pg_ast::walk::preorder;
 use pg_ast::{
-    AConst, AStar, AlterTableCmd, AlterTableStmt, AlterTableType, Ast, AtAlterConstraint,
-    BitString, CmdType, Constraint, CreateStmt, CurrentOfExpr, FKCONSTR_ACTION_CASCADE,
-    FKCONSTR_MATCH_PARTIAL, Float, IndexStmt, InsertStmt, Integer, IntoClause, ListId, ListRef,
+    AConst, AStar, AlterExtensionContentsStmt, AlterTableCmd, AlterTableStmt, AlterTableType, Ast,
+    AtAlterConstraint, BitString, CmdType, Constraint, CreateStmt, CurrentOfExpr, DropStmt,
+    FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter,
+    FunctionParameterMode, IndexStmt, InsertStmt, Integer, IntoClause, ListId, ListRef,
     MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind, ObjectType,
-    OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind, PartitionBoundSpec,
-    PartitionCmd, PartitionSpec, PgString, RangeVar, ReplicaIdentityStmt, ResTarget, RoleSpec,
-    TableLikeClause, TypeName, Value,
+    ObjectWithArgs, OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind,
+    PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString, RangeVar, RenameStmt,
+    ReplicaIdentityStmt, ResTarget, RoleSpec, SecLabelStmt, TableLikeClause, TypeName, Value,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{ATTRIBUTE_IDENTITY_BY_DEFAULT, REPLICA_IDENTITY_FULL};
@@ -449,6 +450,85 @@ fn alter_commands_must_suit_their_statement() {
         out.ast.get_mut(role.expect("a RoleSpec")).rolename = Some(text);
         refused(&out, name);
     }
+}
+
+#[test]
+fn statements_on_objects_take_the_types_their_rules_take() {
+    // DROP takes no column and no table's constraint, and drops one cast
+    // at a time; CONCURRENTLY is DROP INDEX's (gram.y L6916-L7048,
+    // L9220-L9231).
+    for objtype in [ObjectType::ObjectColumn, ObjectType::ObjectTabconstraint] {
+        let other = with_nth::<DropStmt>("DROP TABLE t", 0, |s| s.remove_type = objtype);
+        refused(&other, &format!("DROP of {objtype:?}"));
+    }
+    let casts = with_nth::<DropStmt>("DROP TABLE a, b", 0, |s| {
+        s.remove_type = ObjectType::ObjectCast;
+    });
+    refused(&casts, "DROP of two casts");
+    let concurrently = with_nth::<DropStmt>("DROP TABLE t", 0, |s| s.concurrent = true);
+    refused(&concurrently, "DROP TABLE CONCURRENTLY");
+    // SECURITY LABEL names no operator (L7335-L7446).
+    let sql = "SECURITY LABEL ON FUNCTION f(int) IS 'x'";
+    let operator = with_nth::<SecLabelStmt>(sql, 0, |s| s.objtype = ObjectType::ObjectOperator);
+    refused(&operator, "SECURITY LABEL ON OPERATOR");
+    // `add_drop` gives +1 or -1 (L1506-L1508).
+    let sql = "ALTER EXTENSION e ADD TABLE t";
+    let action = with_nth::<AlterExtensionContentsStmt>(sql, 0, |s| s.action = 0);
+    refused(&action, "ALTER EXTENSION with action 0");
+    // RULE and TRIGGER take no IF EXISTS, a sequence no ONLY, and a type's
+    // name from makeRangeVarFromAnyName leaves `inh` false (L9386-L9972).
+    let sql = "ALTER RULE r ON t RENAME TO s";
+    let rule = with_nth::<RenameStmt>(sql, 0, |s| s.missing_ok = true);
+    refused(&rule, "ALTER RULE IF EXISTS");
+    let only = with_nth::<RangeVar>("ALTER SEQUENCE s RENAME TO t", 0, |r| r.inh = false);
+    refused(&only, "ALTER SEQUENCE ONLY ... RENAME");
+    let sql = "ALTER TYPE t RENAME ATTRIBUTE a TO b";
+    let inh = with_nth::<RangeVar>(sql, 0, |r| r.inh = true);
+    refused(&inh, "a type's RangeVar with inh");
+    // `RoleId` refuses public and none (L17461-L17542).
+    for name in ["public", "none"] {
+        let mut out = parsed("ALTER ROLE r RENAME TO s");
+        let text = out.ast.strs_mut().push(name).expect("room for the text");
+        let id = nth::<RenameStmt>(&out, 0);
+        let s = out.ast.cast::<RenameStmt>(id).expect("a RenameStmt");
+        out.ast.get_mut(s).newname = Some(text);
+        refused(&out, &format!("a role renamed {name}"));
+    }
+}
+
+#[test]
+fn signatures_must_be_what_gram_y_builds() {
+    // `objargs` holds the parameters' input types (extractArgTypes,
+    // gram.y L18948-L18968).
+    let sql = "DROP FUNCTION f(int, OUT text)";
+    let args = with_nth::<ObjectWithArgs>(sql, 0, |o| o.objargs = ListId::NIL);
+    refused(&args, "a signature without its argument types");
+    // An aggregate always has its arguments, and no INOUT one
+    // (L8629-L8711).
+    let bare = with_nth::<ObjectWithArgs>("DROP AGGREGATE a(*)", 0, |o| {
+        o.args_unspecified = true;
+    });
+    refused(&bare, "an aggregate's name alone");
+    let inout = with_nth::<FunctionParameter>("DROP AGGREGATE a(int)", 0, |f| {
+        f.mode = FunctionParameterMode::FuncParamInout;
+    });
+    refused(&inout, "an aggregate's INOUT argument");
+    // A signature's parameter has no default (`func_arg`, L8507-L8563).
+    let mut out = parsed("DROP FUNCTION f(int); SELECT 1");
+    let value = a_const(&out);
+    let param = out
+        .ast
+        .cast::<FunctionParameter>(nth::<FunctionParameter>(&out, 0));
+    out.ast.get_mut(param.expect("a FunctionParameter")).defexpr = Some(value);
+    refused(&out, "a parameter with a default");
+    // An operator takes NONE for one argument at most (L9095-L9110).
+    let mut out = parsed("DROP OPERATOR - (NONE, int)");
+    let o = out
+        .ast
+        .cast::<ObjectWithArgs>(nth::<ObjectWithArgs>(&out, 0));
+    let args = out.ast.get(o.expect("an ObjectWithArgs")).objargs;
+    out.ast.lists_mut().items_mut(args)[1] = None;
+    refused(&out, "an operator of NONE and NONE");
 }
 
 /// PostgreSQL 19's lock strength belongs to `DO SELECT` alone (gram.y
