@@ -42,6 +42,9 @@ pub(crate) enum Class {
     /// `opt_existing_window_name` (gram.y L16435-L16447) never takes
     /// `PARTITION`, `RANGE`, `ROWS` or `GROUPS`.
     WindowRef,
+    /// `NonReservedWord` (gram.y L17646-L17650): every keyword but the
+    /// reserved ones, as in a role's name.
+    NonReserved,
 }
 
 impl Class {
@@ -59,6 +62,7 @@ impl Class {
                 matches!(category, Unreserved | ColName)
                     && !matches!(word, "partition" | "range" | "rows" | "groups")
             }
+            Class::NonReserved => matches!(category, Unreserved | ColName | TypeFuncName),
         }
     }
 }
