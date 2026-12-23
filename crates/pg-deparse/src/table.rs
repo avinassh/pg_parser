@@ -62,7 +62,7 @@ fn child<T: NodeKind>(
 /// L17309-L17318), whose `RangeVar` OptTemp's persistence is the only
 /// field that the statement sets. `persistence` lists the ones that the
 /// statement's rule takes besides permanent.
-fn created<'a>(p: &mut Printer<'a>, rel: View<'a, RangeVar>, persistence: &[u8]) -> R {
+pub(crate) fn created<'a>(p: &mut Printer<'a>, rel: View<'a, RangeVar>, persistence: &[u8]) -> R {
     let tag = NodeTag::RangeVar;
     if !rel.inh() || rel.alias().is_some() {
         return Err(invalid(Some(tag), "a created table with ONLY or an alias"));
