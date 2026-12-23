@@ -589,9 +589,10 @@ side that took 2 s or more, or the shape's last size.
 | `comments` | 2^14 | 66 K | 41 µs | 2.79 s | 1e-05 | ×1.85 / ×4.10 | `raw_parser` |
 | `plus-signs` | 2^15 | 33 K | 2.54 s | 1.23 s | 2.07 | ×3.45 / ×3.36 | ours |
 
-- At the largest sizes, the lists and dotted names run at 1.11-1.43
-  times `raw_parser`'s time, the chains (`union`, `statements`, `u-amp`)
-  at 0.74-0.88, and the long tokens and the errors at 0.20-0.35.
+- At the largest sizes, the lists and the dotted column name run at
+  1.11-1.43 times `raw_parser`'s time, the chains (`union`,
+  `statements`, `u-amp`) at 0.74-0.88, and the long tokens and the
+  errors at 0.20-0.35.
 - A few middle rows grew more than 2.5 times in wall time and were
   marked. In PostgreSQL 18's run they were `exponent` at 2^24, `u-amp`
   at 2^19 and `unterminated` at 2^23; 19's run had the same three and
