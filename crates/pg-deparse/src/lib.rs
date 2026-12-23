@@ -96,6 +96,7 @@ mod select;
 mod stats;
 mod stmt;
 mod table;
+mod tablespace;
 mod trigger;
 
 use std::fmt;
