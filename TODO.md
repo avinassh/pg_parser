@@ -68,7 +68,7 @@ part, to agent sessions, with a prompt for each session.
 | 25 | Fuzzing from a kept corpus | S | open |
 | 26 | Coverage of fields and enum values | S/M | open |
 | 27 | Our tree code on every tree | S | open |
-| 28 | Guards against a run that checks nothing | S | open |
+| 28 | Guards against a run that checks nothing | S | open; third bullet done (D98) |
 | 29 | Coverage of rules in context | M | done |
 | 30 | Comments and multibyte text | S | open |
 | 31 | Fragments of statements spliced together | M | done |
@@ -316,7 +316,7 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   statements for PostgreSQL 18 and 2,045 for 19 by default, which
   `check`, `server-check` and `stack` take in, and `pg-difftest reduce
   --walk` reads a finding of the target. The set finds no difference in
-  either major, and neither did an hour of the target, 675,934 walks.
+  either major, and neither did an hour of the target, 675,934 runs.
   Item 5's workflow is to run the target and the set with a new seed
   each day.
 
@@ -689,6 +689,21 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Done when:** tests show that each command fails when every call to
   the oracle dies, and that each fuzz target stops when its fixed
   statement does not go through.
+- **Done, third bullet:** decision D98. The `walk` target fails once
+  `raw_parser` has accepted fewer than one walk in eight, from 1,024
+  walks on (`pg_difftest::walk::too_few_accepted`). About a third of
+  the walks go through where they reach the walker's limit of 4,096
+  tokens, in PostgreSQL 18 and 19, and 89% of the target's corpus; a
+  build that sent every walk in the type-name mode got 30 of its first
+  1,024 through, and stopped. Before the comparison, `Walker::check`
+  checks that each walk is the statement it claims: the tables accept
+  its tokens, its mode token is its parse mode's, and `pg_lexer` reads
+  the other tokens back from its text. The target had counted some
+  walks twice: libFuzzer runs an input again, at once, when its first
+  run allocated more than it freed, to look for a leak, and a walk that
+  PostgreSQL rejected after one that it accepted did. It now counts
+  each once (`pg_difftest::fuzz::Reruns`). The first two bullets are
+  prompt 28's (TODO-PROMPTS.md).
 
 ### 29. Coverage of rules in context (M)
 

@@ -24,7 +24,7 @@ budget, or waits for other work:
   - item 23: `sentences --set errors` (done: decision D87);
   - item 24: the `cost` target (done: decision D97);
   - item 26: an input or a reason for each gap;
-  - item 28: its check of item 6's target, `walk` (decision D93).
+  - item 28: its check of item 6's target, `walk` (done: decision D98).
 
 ## How to use a prompt
 
@@ -747,8 +747,8 @@ majors, and the parse target makes them.
 ```text
 Do prompt 28 of TODO-PROMPTS.md, following its "Rules for every prompt".
 Item: TODO.md item 28, first two bullets. The third, a share of the
-walk target's statements that the oracle must accept, is not part of
-this prompt. Branch: todo-28-guards.
+walk target's statements that the oracle must accept, is done
+(decision D98) and not part of this prompt. Branch: todo-28-guards.
 Prompt 27 must be merged first.
 
 Goal: a run that stops checking must fail.
@@ -761,7 +761,10 @@ Goal: a run that stops checking must fail.
    bytes walk to. A std::sync::Once at the top of the target, or
    libFuzzer's initialize hook, can do this. cost's `Cost::new`
    already times `SELECT 1` in the worker and refuses a debug build,
-   but does not compare the two verdicts.
+   but does not compare the two verdicts. walk already checks each
+   walk and the share that PostgreSQL accepts, counting each input
+   once though libFuzzer runs some twice (decision D98); keep those
+   checks.
 2. Each command that uses the oracle pool (find them from the callers
    of crates/pg-difftest/src/pool.rs) counts its inputs that are not
    comparable, and fails when there are more than the set allows:
