@@ -91,6 +91,7 @@ mod relation;
 mod role;
 mod schema;
 mod select;
+mod stats;
 mod stmt;
 mod table;
 mod trigger;
