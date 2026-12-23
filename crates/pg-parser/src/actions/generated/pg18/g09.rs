@@ -989,7 +989,7 @@ pub(crate) fn parameter_name_1044(_cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> 
 //     }
 #[inline(never)]
 pub(crate) fn parameter_name_1045(cx: &mut Cx, rhs: Rhs<'_>) -> PgResult<Slot> {
-    let tmp1 = cx.push_built(|strs, out| { out.push_str(percent_s(strs, rhs.str(1))); out.push('.'); out.push_str(percent_s(strs, rhs.str(3))); })?;
+    let tmp1 = cx.push_after(rhs.str(1), |strs, out| { out.push('.'); out.push_str(percent_s(strs, rhs.str(3))); })?;
     let yyval = Slot::str(Some(tmp1));
     Ok(yyval)
 }

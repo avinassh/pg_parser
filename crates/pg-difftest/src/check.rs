@@ -19,8 +19,8 @@
 //! cargo run --release -p pg-difftest --features oracle -- check \
 //!     [--level L0,L1,L2,L3,notices|all] [--class NAME] [--limit N]
 //!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--keywords]
-//!     [--depth] [--corpus] [--corpus-file FILE]
-//!     [--sentences rules|actions|depth|mutations|errors|contexts|all]
+//!     [--depth] [--corpus] [--corpus-file FILE] [--collected DIR]
+//!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all]
 //!     [SCRIPT...]
 //! ```
 //!

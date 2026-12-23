@@ -1,7 +1,8 @@
 # The four checks every change must pass (AGENT.md, "Definition of done"),
 # plus a build with the oldest supported Rust, the generated files'
 # freshness, a scan of the compiled parser for calls that can panic, the
-# comparisons with the oracle, the most native stack the parser uses and a
+# comparisons with the oracle, the lines and branches of PostgreSQL's
+# parser C that they run, the most native stack the parser uses and a
 # minute of fuzzing per target. The bench runs on demand instead
 # (bench.yml).
 #
@@ -125,6 +126,9 @@ jobs:
       - run: cargo test -p pg-grammar-tables --no-default-features --features pg19
       - run: cargo test -p pg-parser --test driver_vs_yacc
       - run: cargo test -p pg-parser --no-default-features --features pg19 --test driver_vs_yacc
+      # the automaton's reader against Bison's reports, and pg18's gram.y
+      # against itself (decision D94)
+      - run: cargo test -p xtask automaton
 
   panics:
     # Every call in the four parser crates' compiled code that can panic must
@@ -241,34 +245,40 @@ jobs:
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} --
           recognizer-check
-      # The statements derived from gram.y's automaton (decision D41):
-      # one per rule, one per (state, lookahead) action, and both sides of
-      # the stack's depth limit for 111 nesting cycles, each through the
-      # oracle's lexer, recognizer and raw_parser and through our driver
-      # on the oracle's tokens and on pg_lexer's; then 1,976 corpus
-      # statements (1,996 in 19) with one keyword swapped across the keyword
-      # categories (decision D46); then, for each state, its path and each
-      # token that the tables reject after it, one per sequence of
-      # reductions and state that rejects, 5,682 statements (5,739 in 19;
-      # decision D87); then a statement for each item, goto edge and pair
-      # of a rule and the rule that built a nonterminal of it that
-      # Parser::parse can reach and no statement before it did, 27,691
-      # (27,783 in 19; decision D90). About 35 s in all. The `cargo test`
-      # step above has already checked the rules, mutations and errors
-      # sets in a debug build (tests/sentences.rs); these steps print
+      # The statements derived from gram.y's automaton (decision D41): one per
+      # rule, one per (state, lookahead) action, and both sides of the stack's
+      # depth limit for 111 nesting cycles, each through the oracle's lexer,
+      # recognizer and raw_parser and through our driver on the oracle's
+      # tokens and on pg_lexer's; then 1,976 corpus statements (1,996 in 19)
+      # with one keyword swapped across the keyword categories (decision D46);
+      # then 4,645 corpus statements (4,711 in 19) with a node of their
+      # derivation replaced by another statement's fragment for the same
+      # nonterminal (decision D92); then, for each state, its path and each
+      # token that the tables reject after it, one per sequence of reductions
+      # and state that rejects, 5,682 statements (5,739 in 19; decision D87);
+      # then a statement for each item, goto edge and pair of a rule and the
+      # rule that built a nonterminal of it that Parser::parse can reach and
+      # no statement before it did, 27,691 (27,783 in 19; decision D90);
+      # then the statements that 2,048 seeded walks of the tables write, a
+      # token at a time among those the tables shift next, 2,047 (2,045 in
+      # 19; decision D93). About 37 s in all. The `cargo test` step above has
+      # already checked the rules, mutations, splices and errors sets and
+      # 256 walks in a debug build (tests/sentences.rs); these steps print
       # their tables.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set actions --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set depth --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set mutations --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set splices --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set errors --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set contexts --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set walks --check
       # Milestones M3's and M4's gate: Parser::parse against raw_parser at
       # L0-L3 and in the notices, class by class, on the golden inputs,
       # inputs/recognizer.txt and inputs/modes.txt, every keyword in every
       # position of its category, the stack limits, the regression corpus
-      # (held to its baseline, decision D37) and the six sets of
-      # sentences: 563,141 statements for PostgreSQL 18 and 575,438 for 19,
+      # (held to its baseline, decision D37) and the eight sets of
+      # sentences: 569,932 statements for PostgreSQL 18 and 582,293 for 19,
       # in about 30 s (decisions D47-D49). A difference at any level
       # fails, L1 included (decision D62); the major's
       # known-differences/<major>.tsv explains what it lists (decision
@@ -290,11 +300,98 @@ jobs:
       # and every input of `check`'s sets in the default parse mode, and 15
       # multibyte ones, goes to it as a Parse message, which never
       # executes. The oracle's errors, cursors, details, hints and notices
-      # must be the server's. 558,560 inputs for PostgreSQL 18 and 570,807
+      # must be the server's. 565,351 inputs for PostgreSQL 18 and 577,662
       # for 19, in about a minute on 4 CPUs. The
       # `cargo test` step above has already run it on the golden, depth and
       # multibyte inputs (tests/server_check.rs).
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
+
+  collected:
+    # Every input that PostgreSQL's own tests give raw_parser, in each
+    # parse mode, one row per major (TODO.md item 2, decision D95).
+    # collect-pg.sh builds a copy of the oracle's tree whose raw_parser
+    # writes each input down, runs `make check-world` through it (the
+    # regression, isolation, PL/pgSQL, PL/Perl, PL/Python, contrib,
+    # src/test/modules, ecpg and TAP suites), then the regression tests, a
+    # pg_dump and its restore on a server of it. `check` then compares
+    # Parser::parse with the vanilla oracle on each distinct input, about
+    # 103,000 for PostgreSQL 18, and `server-check` the oracle with a
+    # vanilla server on those in the default parse mode. The collection is
+    # cached per major, pin, scripts and patch; a cold one takes about six
+    # minutes. The oracle's build comes from the oracle job's cache, which
+    # this job only reads.
+    name: collected (${{ matrix.major }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            oracle: "--features oracle"
+          - major: pg19
+            oracle: "--no-default-features --features pg19,oracle"
+    env:
+      TURSO_PG_PARSER_COLLECT_CONFIGURE: "--with-perl --with-python --enable-tap-tests"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bison flex libperl-dev python3-dev libipc-run-perl
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      # Only the collection and its stamp: the tree that made it is about
+      # 950 MB.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/turso-pg-parser/postgres/*-collect/collected
+            ~/.cache/turso-pg-parser/postgres/*-collect/.done
+          key: pg-collected-${{ matrix.major }}-${{ runner.os }}-perl-python-tap-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh', 'crates/pg-oracle/scripts/collect-pg.sh', 'crates/pg-oracle/scripts/collect.patch') }}
+      - name: collect-pg.sh
+        run: |
+          read -r _ tag commit < <(grep "^${{ matrix.major }}"$'\t' pins.tsv)
+          collected="$(bash crates/pg-oracle/scripts/collect-pg.sh "$tag" "$commit" | tail -n 1)"
+          cat "$collected/info"
+          echo "COLLECTED=$collected" >> "$GITHUB_ENV"
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED"
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check --collected "$COLLECTED"
+
+  c-coverage:
+    # The lines and branches of PostgreSQL's parser C that `check` runs,
+    # one row per major (TODO.md item 12, decision D99). coverage-pg.sh
+    # builds a copy of the oracle's tree with gcc's gcov counters
+    # (--enable-coverage, -O0) and call graphs, in about 40 s;
+    # pg-difftest is built against it in target/c-coverage/, `check` runs
+    # its default sets, and lcov gathers the counts. Each line of the C
+    # that raw_parser reaches that never runs, and each branch on a line
+    # that runs that is never taken, must be listed as it is, with a
+    # reason, in the major's record,
+    # crates/pg-difftest/baselines/<major>-c-coverage.tsv. gcov's counts
+    # belong to the compiler, and the record names gcc 13, the runner's.
+    # The oracle's build comes from the oracle job's cache, which this job
+    # only reads.
+    name: c-coverage (${{ matrix.major }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            pg: "18"
+          - major: pg19
+            pg: "19"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bison flex lcov
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      - run: cargo xtask c-coverage --pg ${{ matrix.pg }}
 
   stack:
     # The most native stack that pg_parser::parse, a reused Parser and
@@ -359,7 +456,11 @@ jobs:
     # corpus. The lexer and the parser give tokens, a tree or one error on
     # any input, never a panic, with spans in bounds and in order
     # (fuzz/fuzz_targets/lex.rs, parse.rs); and the parser agrees with
-    # PostgreSQL at L0-L3 and in the notices (diff.rs, decision D60).
+    # PostgreSQL at L0-L3 and in the notices, on fuzzed text (diff.rs,
+    # decision D60) and on statements that walks of gram.y's tables write
+    # (walk.rs, decisions D93 and D98); and, once our parse takes 1 ms, it
+    # takes less than four times as long as raw_parser's on the same input
+    # (cost.rs, decision D97).
     # That finds regressions, not deep bugs; long runs are done by hand
     # (AGENT.md, "Environment"). It fuzzes PostgreSQL 18, the default
     # major, only (decision D75).
@@ -377,7 +478,9 @@ jobs:
       # The parser against PostgreSQL. raw_parser runs in a worker
       # process, pg-difftest built with the oracle from the oracle job's
       # cached PostgreSQL build, so the fuzzer never links it
-      # (fuzz/fuzz_targets/diff.rs).
+      # (fuzz/fuzz_targets/diff.rs). Half of its mutations splice
+      # fragments of the regression corpus, which it reads from that
+      # build's source tree (decision D92).
       - run: sudo apt-get update && sudo apt-get install -y bison flex
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
       - uses: actions/cache@v6
@@ -386,5 +489,25 @@ jobs:
           key: pg-oracle-pg18-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
       - run: cargo build --release -p pg-difftest --features oracle
       - run: cargo +nightly fuzz run diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
+        env:
+          PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
+      # The same comparison on statements that the tables accept: the
+      # input's bytes choose a walk of gram.y's tables, a token at a time
+      # among those they shift next, and a spelling for each
+      # (fuzz/fuzz_targets/walk.rs). The bytes are choices, not text, so
+      # it takes no dictionary. It checks that each walk is the statement
+      # that its tokens say, and fails if PostgreSQL accepts fewer than
+      # one walk in eight, as it would if the walks reached it in another
+      # parse mode (decision D98).
+      - run: cargo +nightly fuzz run walk -- -max_total_time=60
+        env:
+          PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
+      # Our parse's time against raw_parser's on the same input, both
+      # timed in the same worker, which must be a release build; a slow
+      # input is timed again before it fails. -max_len lets inputs grow
+      # past libFuzzer's 4,096 bytes, as a cost that grows faster than
+      # PostgreSQL's may need to pass the 1 ms from which an input is slow
+      # (fuzz/fuzz_targets/cost.rs).
+      - run: cargo +nightly fuzz run cost -- -dict=fuzz/dict/sql.dict -max_len=65536 -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest

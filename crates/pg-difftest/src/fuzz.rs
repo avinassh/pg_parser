@@ -1,6 +1,9 @@
-//! The `diff` fuzz target's comparison (`fuzz/fuzz_targets/diff.rs`): one
-//! input at a time, compared as `check` compares a statement, at levels
-//! L0-L3 and in the notices (decision D48).
+//! The comparison of the `diff` and `walk` fuzz targets
+//! (`fuzz/fuzz_targets/diff.rs`, `walk.rs`): one input at a time, compared
+//! as `check` compares a statement, at levels L0-L3 and in the notices
+//! (decision D48). And the timing of the `cost` target
+//! (`fuzz/fuzz_targets/cost.rs`, TODO.md item 24): how long our parser
+//! and PostgreSQL's take on one input.
 //!
 //! The fuzzer must not run PostgreSQL in its own address space: the oracle
 //! longjmps out of its errors, keeps its state in process globals, and can
@@ -11,12 +14,27 @@
 //! worker when one dies. Our parser runs in the fuzzer's process, and a
 //! panic in it, or in the comparison, is not caught: it reaches libFuzzer,
 //! which saves the input.
+//!
+//! [`Cost`] sends each input to the same worker, which times both parsers
+//! there ([`time`]): a fuzzer's own build of our parser carries its
+//! coverage counters, and often a sanitizer, which would swamp the time
+//! that matters, while the worker is a release build, as `bench`'s is.
+//! Both run on the oracle's thread, one after the other, as in `bench`
+//! (decision D57). [`Cost::judge`] says whether an input is slow: our
+//! parse takes at least [`Cost::FLOOR`] and [`Cost::RATIO`] times as long
+//! as `raw_parser`'s, in two timings (decision D97).
+//!
+//! A target that counts what it saw, as the `walk` target counts what
+//! PostgreSQL rejects, has to know when libFuzzer runs an input again
+//! ([`Reruns`], decision D98).
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use pg_lexer::dump::write_input;
-use pg_lexer::{BackslashQuote, LexConfig};
-use pg_parser::RawParseMode;
+use pg_lexer::{BackslashQuote, LexConfig, Lexer, Sink};
+use pg_oracle::{Gucs, ParseVerdict};
+use pg_parser::{ParseOptions, RawParseMode};
 
 use crate::check::compare;
 use crate::check::inputs::Input;
@@ -26,6 +44,7 @@ use crate::check::report::{self, Options};
 use crate::golden;
 use crate::paths;
 use crate::pool::Oracle;
+use crate::rng::Rng;
 use crate::sentences::Mode;
 
 /// What [`Diff::compare`] found for one input.
@@ -47,6 +66,28 @@ pub struct Diff {
     oracle: Oracle,
     entries: Vec<Entry>,
     pin: String,
+    rejected: Option<String>,
+}
+
+/// Starts `worker`, which must be `pg-difftest` built with `--features
+/// oracle` for the pin in `pins.tsv`, and gives it with its pin.
+fn start(worker: &Path) -> Result<(Oracle, String), String> {
+    let mut oracle = Oracle::new(worker);
+    let pin = oracle.pin().map_err(|crash| {
+        format!(
+            "{} oracle-worker gave no answer ({crash}); it has to be pg-difftest built with \
+             `cargo build --release -p pg-difftest --features oracle`",
+            worker.display()
+        )
+    })?;
+    let (_, tag, commit) = paths::pin()?;
+    if pin != format!("{tag} {commit}") {
+        return Err(format!(
+            "{}: its oracle is {pin}, and pins.tsv says {tag} {commit}",
+            worker.display()
+        ));
+    }
+    Ok((oracle, pin))
 }
 
 impl Diff {
@@ -54,25 +95,12 @@ impl Diff {
     /// oracle` for the pin in `pins.tsv`, and read `known-differences/<major>.tsv`.
     pub fn new(worker: &Path) -> Result<Diff, String> {
         let entries = known::read()?;
-        let mut oracle = Oracle::new(worker);
-        let pin = oracle.pin().map_err(|crash| {
-            format!(
-                "{} oracle-worker gave no answer ({crash}); it has to be pg-difftest built with \
-                 `cargo build --release -p pg-difftest --features oracle`",
-                worker.display()
-            )
-        })?;
-        let (_, tag, commit) = paths::pin()?;
-        if pin != format!("{tag} {commit}") {
-            return Err(format!(
-                "{}: its oracle is {pin}, and pins.tsv says {tag} {commit}",
-                worker.display()
-            ));
-        }
+        let (oracle, pin) = start(worker)?;
         Ok(Diff {
             oracle,
             entries,
             pin,
+            rejected: None,
         })
     }
 
@@ -84,6 +112,12 @@ impl Diff {
     /// How many worker processes have died.
     pub fn crashes(&self) -> usize {
         self.oracle.crashes
+    }
+
+    /// The oracle's error for the last input [`Diff::compare`] compared,
+    /// SQLSTATE and message, if `raw_parser` rejected it.
+    pub fn rejected(&self) -> Option<&str> {
+        self.rejected.as_deref()
     }
 
     /// Parse `sql` on both sides, in `mode` and under the scanner settings
@@ -103,6 +137,12 @@ impl Diff {
         let verdict = self
             .oracle
             .parse(&input.sql, input.mode.oracle(), input.gucs);
+        self.rejected = match &verdict {
+            Ok(ParseVerdict::Reject { error, .. }) => {
+                Some(format!("{} {}", error.sqlstate, error.message))
+            }
+            _ => None,
+        };
         // Ours runs even when the oracle died: a panic is still a finding.
         let ours = ours::render(&input, compare::wants_text(&verdict));
         if let Err(crash) = verdict {
@@ -127,6 +167,406 @@ impl Diff {
             Comparison::Differs(with_whole_input(text, &input.sql, config))
         }
     }
+}
+
+/// Tells a fuzz target that libFuzzer is running the input of the call
+/// before (decision D98). libFuzzer runs an input a second time, at once,
+/// when the first run allocated more than it freed, to look for a leak
+/// (its `-detect_leaks`, on whenever LeakSanitizer is linked, as it is in
+/// `cargo fuzz`'s AddressSanitizer builds). A target that keeps state from
+/// one input to the next often does: [`Diff`] allocates when it keeps an
+/// error that it did not have before. A count that the target keeps would
+/// count that input twice: of 2,048 inputs of 64 random bytes, libFuzzer
+/// ran 410 to 421 twice, and the `walk` target, counting every run, found
+/// 61% of its walks accepted by PostgreSQL, not 73%.
+#[derive(Debug, Default)]
+pub struct Reruns {
+    last: Option<Vec<u8>>,
+}
+
+impl Reruns {
+    /// Whether `data` is the input of the call before; `data` becomes the
+    /// input that the next call compares with.
+    pub fn again(&mut self, data: &[u8]) -> bool {
+        if self.last.as_deref() == Some(data) {
+            return true;
+        }
+        let last = self.last.get_or_insert_with(Vec::new);
+        last.clear();
+        last.extend_from_slice(data);
+        false
+    }
+}
+
+/// How long each parser took on one input, from [`time`]: the fastest of
+/// its runs on each side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Timing {
+    /// `pg_parser::parse`, the call that turso makes, with the drop of
+    /// what it returned, timed with [`Instant`].
+    pub ours: Duration,
+    /// `raw_parser` with the reset of its memory context, timed inside C
+    /// (`pg_oracle::time_parse`).
+    pub theirs: Duration,
+    /// Our parser accepted the input.
+    pub ours_accepted: bool,
+    /// `raw_parser` accepted the input.
+    pub theirs_accepted: bool,
+    /// The worker was built with debug assertions, as a debug build is, so
+    /// that its times say little about the parser's.
+    pub debug: bool,
+}
+
+impl Timing {
+    /// The number of ratio buckets in [`Timing::cell`]'s grid.
+    pub const RATIOS: usize = 14;
+    /// The number of time levels in [`Timing::cell`]'s grid.
+    pub const LEVELS: usize = 8;
+
+    /// Our time over `raw_parser`'s.
+    pub fn ratio(&self) -> f64 {
+        self.ours.as_secs_f64() / self.theirs.max(Duration::from_nanos(1)).as_secs_f64()
+    }
+
+    /// Our parse took at least [`Cost::FLOOR`], and at least
+    /// [`Cost::RATIO`] times as long as `raw_parser`'s.
+    pub fn slow(&self) -> bool {
+        self.ours >= Cost::FLOOR && self.ratio() >= Cost::RATIO
+    }
+
+    /// Where this timing falls in the `cost` target's grid: the ratio, in
+    /// half octaves from below 1/4 (0), through [1, 1.41) (5), to 16 and
+    /// above (13); and our time, in steps of four from below 4 µs (0) to
+    /// 16.4 ms and above (7). The target gives libFuzzer a new feature for
+    /// each cell an input reaches first, so that it keeps the inputs that
+    /// make our parser slowest against PostgreSQL's, at each length of
+    /// time, and mutates them further (decision D97).
+    pub fn cell(&self) -> (usize, usize) {
+        // floor(log2(r) * 2) + 5; NaN cannot occur, and -inf clamps to 0.
+        let ratio = (2.0 * self.ratio().log2()).floor() + 5.0;
+        let ratio = ratio.clamp(0.0, (Self::RATIOS - 1) as f64) as usize;
+        let mut level = 0;
+        let mut bound = Duration::from_micros(4);
+        while level + 1 < Self::LEVELS && self.ours >= bound {
+            level += 1;
+            bound *= 4;
+        }
+        (ratio, level)
+    }
+}
+
+/// Our time against `raw_parser`'s, and their ratio:
+/// `2000.0 µs against 400.0 µs, 5.00 times`.
+impl std::fmt::Display for Timing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let micros = |d: Duration| d.as_secs_f64() * 1e6;
+        write!(
+            f,
+            "{:.1} µs against {:.1} µs, {:.2} times",
+            micros(self.ours),
+            micros(self.theirs),
+            self.ratio()
+        )
+    }
+}
+
+/// How many characters of an input [`describe`] shows; libFuzzer keeps
+/// the whole input.
+const SHOWN_CHARS: usize = 200;
+
+/// An input as the `cost` target's messages give it: its length up to its
+/// first NUL, its parse mode and settings, and its first 200 characters.
+pub fn describe(sql: &str, mode: RawParseMode, config: LexConfig) -> String {
+    let sql = sql.split('\0').next().unwrap_or("");
+    let start: String = sql.chars().take(SHOWN_CHARS).collect();
+    format!(
+        "{} bytes, in mode {mode:?}, under {config:?}, starting {start:?}",
+        sql.len()
+    )
+}
+
+/// Times `pg_parser::parse` and the oracle's `raw_parser` on `sql`, in
+/// `mode` and under the scanner settings `config`, `runs` times each (at
+/// least once), and keeps each side's fastest run. The runs alternate
+/// between the two sides, and so does which side goes first, so that a
+/// slow moment of the machine falls on both. They run on the oracle's
+/// thread, as in `bench`. Both sides read the text up to its first NUL
+/// (decision D6). The worker's op 6 (`pool.rs`) runs it.
+pub fn time(sql: &str, mode: RawParseMode, config: LexConfig, runs: u8) -> Timing {
+    let sql = sql.split('\0').next().unwrap_or("").to_owned();
+    let theirs_mode = mode_of(mode).oracle();
+    let gucs = golden::gucs(config);
+    pg_oracle::on_oracle_thread(move || {
+        let opts = ParseOptions { mode, lex: config };
+        let mut timing = Timing {
+            ours: Duration::MAX,
+            theirs: Duration::MAX,
+            ours_accepted: false,
+            theirs_accepted: false,
+            debug: cfg!(debug_assertions),
+        };
+        for run in 0..runs.max(1) {
+            for side in [run % 2, 1 - run % 2] {
+                if side == 0 {
+                    let start = Instant::now();
+                    let parsed = pg_parser::parse(&sql, &opts);
+                    timing.ours_accepted = parsed.is_ok();
+                    drop(parsed);
+                    timing.ours = timing.ours.min(start.elapsed());
+                } else {
+                    let theirs = pg_oracle::time_parse(&sql, theirs_mode, gucs);
+                    timing.theirs_accepted = theirs.accepted;
+                    timing.theirs = timing.theirs.min(theirs.elapsed);
+                }
+            }
+        }
+        timing
+    })
+}
+
+/// What [`Cost::judge`] found for one input.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Judgement {
+    /// Not slow: the timing.
+    Fast(Timing),
+    /// Slow in the first timing and not in the second: both.
+    Noise(Timing, Timing),
+    /// Slow in both timings: the second, and a report of both.
+    Slow(Timing, String),
+    /// One parser accepts the input and the other rejects it: the timing,
+    /// and a report with the input as a golden `INPUT` line.
+    Differs(Timing, String),
+    /// The worker's process died on the input (decision D22): how.
+    NotComparable(String),
+}
+
+/// The `cost` fuzz target's side of the worker: both parsers' times on
+/// one input, from a worker process ([`time`]).
+pub struct Cost {
+    oracle: Oracle,
+    pin: String,
+}
+
+impl Cost {
+    /// The ratio of our time to `raw_parser`'s from which an input is slow,
+    /// above [`Cost::FLOOR`] (decision D97). Over 155,725 inputs, the
+    /// regression corpus, the fuzz corpora and what PostgreSQL's own tests
+    /// parse, the ratio was at most 2.31 where our parse took 10 µs or more,
+    /// and 1.04 on the 16 that took 100 µs or more; over 39 shapes of input
+    /// grown from 1 KB to 1 MB, and six of them to 8 MB, at most 1.68 from
+    /// 100 µs.
+    pub const RATIO: f64 = 4.0;
+    /// The time below which no input is slow, whatever its ratio: below a
+    /// few microseconds, fixed costs make ratios of 3 to 5 (decision D97).
+    pub const FLOOR: Duration = Duration::from_millis(1);
+    /// Runs of each parser in an input's first timing.
+    pub const RUNS: u8 = 3;
+    /// Runs of each parser in the second timing, which an input gets when
+    /// the first one is slow.
+    pub const CONFIRM_RUNS: u8 = 9;
+    /// The time of `raw_parser` from which the `cost` target keeps no input
+    /// that is not slow (decision D97). Within the target's 64 KB, only a
+    /// cost that grows faster than the input reaches it on PostgreSQL's
+    /// side, as on a run of `+` signs, which both lexers scan again from
+    /// each sign: the slowest shape of linear cost measured took 92 ns a
+    /// byte at 8 MB, which would be 6 ms at 64 KB. Each mutation of such an
+    /// input costs the fuzzer as much as thousands of others.
+    pub const KEEP_BELOW: Duration = Duration::from_millis(16);
+
+    /// Start `worker`, which must be `pg-difftest` built with `--features
+    /// oracle` for the pin in `pins.tsv`, and in release: a debug build's
+    /// times are not the parser's.
+    pub fn new(worker: &Path) -> Result<Cost, String> {
+        let (mut oracle, pin) = start(worker)?;
+        let probe = oracle.time("SELECT 1", Mode::Default, Gucs::default(), 1);
+        match probe {
+            Ok(timing) if timing.debug => Err(format!(
+                "{} is a debug build, whose times say little about the parser's; build it with \
+                 `cargo build --release -p pg-difftest --features oracle`",
+                worker.display()
+            )),
+            Ok(_) => Ok(Cost { oracle, pin }),
+            Err(crash) => Err(format!(
+                "{} oracle-worker cannot time a parse ({crash})",
+                worker.display()
+            )),
+        }
+    }
+
+    /// The tag and commit of the worker's PostgreSQL.
+    pub fn pin(&self) -> &str {
+        &self.pin
+    }
+
+    /// How many worker processes have died.
+    pub fn crashes(&self) -> usize {
+        self.oracle.crashes
+    }
+
+    /// Both parsers' times on `sql`, in `mode` and under the scanner
+    /// settings `config`, the fastest of `runs` each; or, if the worker
+    /// died, how it died: the input is not comparable, and the next call
+    /// starts a new worker.
+    pub fn time(
+        &mut self,
+        sql: &str,
+        mode: RawParseMode,
+        config: LexConfig,
+        runs: u8,
+    ) -> Result<Timing, String> {
+        self.oracle
+            .time(sql, mode_of(mode), golden::gucs(config), runs)
+            .map_err(|crash| crash.to_string())
+    }
+
+    /// Time `sql` on both sides, in `mode` and under the scanner settings
+    /// `config`, the fastest of [`Cost::RUNS`] runs each, and judge it. A
+    /// slow timing ([`Timing::slow`]) is taken again with
+    /// [`Cost::CONFIRM_RUNS`] runs each, and the input is slow only if
+    /// that one is slow too: a moment when the machine was busy elsewhere
+    /// slows a run, never speeds one up.
+    pub fn judge(&mut self, sql: &str, mode: RawParseMode, config: LexConfig) -> Judgement {
+        let first = match self.time(sql, mode, config, Self::RUNS) {
+            Ok(timing) => timing,
+            Err(why) => return Judgement::NotComparable(why),
+        };
+        if first.ours_accepted != first.theirs_accepted {
+            return Judgement::Differs(
+                first,
+                verdicts_report(sql, mode, config, &first, &self.pin),
+            );
+        }
+        if !first.slow() {
+            return Judgement::Fast(first);
+        }
+        let again = match self.time(sql, mode, config, Self::CONFIRM_RUNS) {
+            Ok(timing) => timing,
+            Err(why) => return Judgement::NotComparable(why),
+        };
+        if again.slow() {
+            let report = slow_report(sql, mode, config, [&first, &again], &self.pin);
+            Judgement::Slow(again, report)
+        } else {
+            Judgement::Noise(first, again)
+        }
+    }
+}
+
+/// The most tokens in a run that [`repeat`] repeats.
+const RUN_TOKENS: usize = 8;
+
+/// The copies of a run that [`repeat`] may add, at least: it may add as
+/// many as double the input, when that is more.
+const COPIES: usize = 63;
+
+/// The `cost` target's mutation that grows an input (decision D97): a run
+/// of one to eight whole tokens of `sql`, as the lexer under `config` cuts
+/// it, with what follows each up to the next token, put after itself once
+/// more or many times more, within `max_len` bytes. Lists, chains of
+/// operators and nesting grow so, which is where a cost that grows faster
+/// than PostgreSQL's would show:
+///
+/// ```text
+/// SELECT f(1, 2)      the run "1, " of two tokens, two more times
+/// SELECT f(1, 1, 1, 2)
+/// ```
+///
+/// It adds at most as many copies as double the input, or 63 if that is
+/// more, and each octave of the number it adds (1, 2-3, 4-7, ...) is as
+/// likely as any other. So an input doubles about as often as it grows
+/// by one copy: the `cost` target keeps an input only when it reaches a
+/// new cell of its grid, and where the cost grows faster than the
+/// input's length, the next cell may need a list half as long again as
+/// the one that reached the last.
+///
+/// The lexer stops at its first error, and the runs come from the tokens
+/// before it. `None` when it finds no token, or not even one more copy
+/// fits.
+pub fn repeat(sql: &str, config: LexConfig, seed: u64, max_len: usize) -> Option<String> {
+    // Where each token starts, and the end of the text if the lexer
+    // reached it: a run goes from one of these to a later one.
+    let mut bounds = Vec::new();
+    let mut lexer = Lexer::new(sql, config);
+    let (mut buf, mut notices) = (Vec::new(), Vec::new());
+    loop {
+        let mut sink = Sink {
+            buf: &mut buf,
+            notices: &mut notices,
+        };
+        match lexer.next_token(&mut sink) {
+            Ok(token) if token.code == 0 => {
+                bounds.push(lexer.source().len());
+                break;
+            }
+            Ok(token) => bounds.push(token.start as usize),
+            Err(_) => break,
+        }
+    }
+    if bounds.len() < 2 {
+        return None;
+    }
+    let mut rng = Rng::new(seed);
+    let first = rng.below(bounds.len() - 1);
+    let last = first + 1 + rng.below((bounds.len() - 1 - first).min(RUN_TOKENS));
+    let (start, end) = (*bounds.get(first)?, *bounds.get(last)?);
+    let run = sql.get(start..end)?;
+    let room = max_len.saturating_sub(sql.len()) / run.len().max(1);
+    let most = COPIES.max(sql.len() / run.len().max(1)).min(room);
+    if most == 0 {
+        return None;
+    }
+    // An octave, then a number in it: 1, 2..=3, 4..=7, ..., up to `most`.
+    let low = 1 << rng.below(most.ilog2() as usize + 1);
+    let more = (low + rng.below(low)).min(most);
+    let mut grown = String::with_capacity(sql.len() + more * run.len());
+    grown.push_str(sql.get(..end)?);
+    for _ in 0..more {
+        grown.push_str(run);
+    }
+    grown.push_str(sql.get(end..)?);
+    Some(grown)
+}
+
+/// The report of a slow input: both timings, and the input as
+/// [`describe`] gives it.
+fn slow_report(
+    sql: &str,
+    mode: RawParseMode,
+    config: LexConfig,
+    [first, again]: [&Timing; 2],
+    pin: &str,
+) -> String {
+    format!(
+        "slow (TODO.md item 24, decision D97): our parser against PostgreSQL {pin}'s \
+         raw_parser, the fastest of {} runs each: {first}; timed again, the fastest of {}: \
+         {again}\nthe input: {}\n",
+        Cost::RUNS,
+        Cost::CONFIRM_RUNS,
+        describe(sql, mode, config)
+    )
+}
+
+/// The report of an input that one parser accepts and the other rejects.
+fn verdicts_report(
+    sql: &str,
+    mode: RawParseMode,
+    config: LexConfig,
+    timing: &Timing,
+    pin: &str,
+) -> String {
+    let verdict = |accepted: bool| if accepted { "accepts" } else { "rejects" };
+    let sql = sql.split('\0').next().unwrap_or("");
+    let mut text = format!(
+        "verdicts: our parser {} the input and PostgreSQL {pin}'s raw_parser {} it, in mode \
+         {mode:?}; the diff target compares the two in full, and `pg-difftest reduce \
+         --artifact` makes the input small (fuzz/fuzz_targets/diff.rs)\n",
+        verdict(timing.ours_accepted),
+        verdict(timing.theirs_accepted),
+    );
+    text.push_str("INPUT ");
+    write_input(&mut text, sql, config);
+    text.push('\n');
+    text
 }
 
 /// `text`, and the whole `INPUT` line if the report cut it short (it shows
@@ -229,6 +669,175 @@ mod tests {
             with_whole_input(cut.into(), "SELECT 1", off),
             format!("{cut}the whole input:\nINPUT \"SELECT 1\" standard_conforming_strings=off\n")
         );
+    }
+
+    #[test]
+    fn a_rerun_is_the_input_of_the_call_before() {
+        let mut reruns = Reruns::default();
+        // libFuzzer's first input is empty; nothing ran before it.
+        assert!(!reruns.again(b""));
+        assert!(reruns.again(b""));
+        assert!(!reruns.again(b"select"));
+        assert!(reruns.again(b"select"));
+        assert!(reruns.again(b"select"));
+        assert!(!reruns.again(b"select 1"));
+        // Only the call before counts: an input seen earlier is new again.
+        assert!(!reruns.again(b"select"));
+    }
+
+    fn timing(ours_us: u64, theirs_us: u64) -> Timing {
+        Timing {
+            ours: Duration::from_micros(ours_us),
+            theirs: Duration::from_micros(theirs_us),
+            ours_accepted: true,
+            theirs_accepted: true,
+            debug: false,
+        }
+    }
+
+    #[test]
+    fn slow_is_both_bounds() {
+        assert!(timing(1_000, 250).slow());
+        assert!(timing(40_000, 10_000).slow());
+        // Below the ratio, or below the floor at any ratio.
+        assert!(!timing(1_000, 251).slow());
+        assert!(!timing(999, 1).slow());
+        assert!((timing(3, 2).ratio() - 1.5).abs() < 1e-9);
+        // A time of 0 on PostgreSQL's side counts as a nanosecond.
+        assert!(timing(1_000, 0).slow());
+    }
+
+    #[test]
+    fn the_grid_has_half_octaves_of_ratio_and_steps_of_four_of_time() {
+        let cell = |ours_ns: u64, theirs_ns: u64| {
+            Timing {
+                ours: Duration::from_nanos(ours_ns),
+                theirs: Duration::from_nanos(theirs_ns),
+                ..timing(0, 0)
+            }
+            .cell()
+        };
+        // Ratios: below 1/4, [1/4, 0.354), ..., [1, 1.41), ..., 16 and up.
+        assert_eq!(cell(24, 100).0, 0);
+        assert_eq!(cell(25, 100).0, 1);
+        assert_eq!(cell(100, 100).0, 5);
+        assert_eq!(cell(141, 100).0, 5);
+        assert_eq!(cell(142, 100).0, 6);
+        assert_eq!(cell(400, 100).0, 9);
+        assert_eq!(cell(1_599, 100).0, 12);
+        assert_eq!(cell(1_600, 100).0, 13);
+        assert_eq!(cell(1_000_000, 1).0, Timing::RATIOS - 1);
+        assert_eq!(cell(0, 100).0, 0);
+        // Our time: below 4 µs, [4, 16), ..., 16.384 ms and up.
+        assert_eq!(cell(3_999, 1).1, 0);
+        assert_eq!(cell(4_000, 1).1, 1);
+        assert_eq!(cell(15_999, 1).1, 1);
+        assert_eq!(cell(16_000, 1).1, 2);
+        assert_eq!(cell(1_023_999, 1).1, 4);
+        assert_eq!(cell(1_024_000, 1).1, 5);
+        assert_eq!(cell(16_384_000, 1).1, Timing::LEVELS - 1);
+        assert_eq!(cell(u64::MAX, 1).1, Timing::LEVELS - 1);
+    }
+
+    #[test]
+    fn a_report_gives_both_timings_and_the_input() {
+        let first = timing(2_000, 400);
+        let again = timing(1_900, 380);
+        let sql = format!("SELECT {}\0ignored", "1,".repeat(150));
+        let report = slow_report(
+            &sql,
+            RawParseMode::Default,
+            LexConfig::default(),
+            [&first, &again],
+            "REL_18_7 f5c41f",
+        );
+        assert!(report.starts_with(
+            "slow (TODO.md item 24, decision D97): our parser against PostgreSQL REL_18_7 \
+             f5c41f's raw_parser, the fastest of 3 runs each: 2000.0 µs against 400.0 µs, 5.00 \
+             times; timed again, the fastest of 9: 1900.0 µs against 380.0 µs, 5.00 times\n"
+        ));
+        assert!(report.contains("\nthe input: 307 bytes, in mode Default, under LexConfig {"));
+        // 200 characters: "SELECT " and 193 of "1,1,...".
+        let start = format!(", starting \"SELECT {}1\"\n", "1,".repeat(96));
+        assert!(report.ends_with(&start), "{report}");
+
+        let differs = Timing {
+            theirs_accepted: false,
+            ..first
+        };
+        let report = verdicts_report(
+            "SELECT 1",
+            RawParseMode::TypeName,
+            LexConfig::default(),
+            &differs,
+            "REL_18_7 f5c41f",
+        );
+        assert!(report.starts_with(
+            "verdicts: our parser accepts the input and PostgreSQL REL_18_7 f5c41f's raw_parser \
+             rejects it, in mode TypeName"
+        ));
+        assert!(report.ends_with("\nINPUT \"SELECT 1\"\n"), "{report}");
+    }
+
+    #[test]
+    fn repeat_grows_a_run_of_whole_tokens() {
+        let pg = LexConfig::default();
+        // Each text is the input with copies of a run put after it, the run
+        // going from a token's start to a later token's, or to the end.
+        let sql = "f(1, 2)";
+        let bounds = [0, 1, 2, 3, 5, 6, 7];
+        let mut made = std::collections::BTreeSet::new();
+        for seed in 0..1000 {
+            let grown = repeat(sql, pg, seed, 40).expect("room for one more copy");
+            assert!(grown.len() > 7 && grown.len() <= 40, "{grown:?}");
+            let from_runs = bounds.iter().any(|&start| {
+                bounds.iter().filter(|&&end| end > start).any(|&end| {
+                    (1..40).any(|copies| {
+                        let run = &sql[start..end];
+                        grown == format!("{}{}{}", &sql[..end], run.repeat(copies), &sql[end..])
+                    })
+                })
+            });
+            assert!(from_runs, "{grown:?}");
+            made.insert(grown);
+        }
+        assert!(made.contains("f(1, 1, 1, 2)"), "{made:?}");
+        assert!(made.len() > 50, "{}", made.len());
+        // Up to as many copies as double the input, each octave of the
+        // number as likely: some tries double a list, some add one element.
+        let list = format!("SELECT f({}1)", "1, ".repeat(100));
+        let grown: Vec<usize> = (0..200)
+            .filter_map(|seed| repeat(&list, pg, seed, 1 << 16))
+            .map(|grown| grown.len())
+            .collect();
+        assert_eq!(grown.len(), 200);
+        let doubled = grown.iter().filter(|&&n| n >= list.len() * 19 / 10).count();
+        let one_more = grown.iter().filter(|&&n| n <= list.len() + 3).count();
+        assert!(
+            doubled >= 5 && one_more >= 2,
+            "{doubled} {one_more} {grown:?}"
+        );
+        // At most double, or 63 copies of the run if that is more; the
+        // longest run here is "SELECT f(1, 1, 1", 16 bytes.
+        let most = list.len().max(63 * 16);
+        assert!(grown.iter().all(|&n| n - list.len() <= most), "{grown:?}");
+        // The same seed makes the same text.
+        assert_eq!(repeat(sql, pg, 7, 40), repeat(sql, pg, 7, 40));
+        // As many copies as fit, and none when not one more does.
+        for seed in 0..50 {
+            let grown = repeat("1,", pg, seed, 9).expect("room");
+            assert!(grown.len() <= 9 && grown.chars().all(|c| c == '1' || c == ','));
+        }
+        assert_eq!(repeat("SELECT 1", pg, 0, 8), None);
+        // No token, or an error at the first one: nothing to repeat.
+        for sql in ["", "  ", "-- c", "'open"] {
+            assert_eq!(repeat(sql, pg, 0, 100), None, "{sql:?}");
+        }
+        // The runs end before the lexer's error.
+        for seed in 0..50 {
+            let grown = repeat("SELECT 1 'open", pg, seed, 100).expect("a run before it");
+            assert!(grown.ends_with("1 'open"), "{grown:?}");
+        }
     }
 
     #[test]

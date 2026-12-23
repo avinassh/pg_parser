@@ -41,11 +41,13 @@
 //! * Strings live in one [`StrHeap`] and are referred to by [`StrId`]. The
 //!   heap starts with a copy of the source, so verbatim text is a span of
 //!   it; text PostgreSQL rewrites (de-escaped literals, downcased
-//!   identifiers) is appended after it, and so are the strings actions add:
-//!   constants once per parse ([`StrHeap::intern`]), computed strings
-//!   with a check that returns [`StrHeapFull`] rather than pass the heap's
-//!   `u32` offsets ([`StrHeap::push`]). [`Ast::seal`] turns the buffer into
-//!   a `String` once the parse succeeds, so reads cost nothing.
+//!   identifiers) is appended after it, and so are the constants that
+//!   actions add, once per parse ([`StrHeap::intern`]). [`Ast::seal`] turns
+//!   that text into a `String` once the parse succeeds, so reads cost
+//!   nothing. The strings that actions compute go to a `String` of their
+//!   own, with a check that returns [`StrHeapFull`] rather than pass the
+//!   heap's `u32` offsets ([`StrHeap::push`]), and are never checked as
+//!   UTF-8 (decision D96).
 //! * The arena owns everything, the source included, so it has no lifetime
 //!   and can travel with the SQL it was parsed from. Nothing points into
 //!   anything else: no `unsafe`, no `Rc`/`RefCell`, and dropping a tree frees

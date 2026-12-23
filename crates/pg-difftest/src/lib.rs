@@ -11,12 +11,12 @@
 //! | `recognizer-check` | M1, M2 | `Parser::recognize` vs the oracle's action-free parser, on the oracle's own tokens, then on `pg_lexer`'s |
 //! | `golden` | M1 | check the golden files of `pg-lexer` and `pg-parser` against the oracle, or write their expected lines from it (`--write`) |
 //! | `lexcheck` | M2 | token streams of `pg-lexer` vs the oracle (`core_yylex` and `base_yylex`) |
-//! | `check` | M3/M4 | `Parser::parse` vs the oracle at levels L0-L3 and in the notices, per statement class, on every input set (the corpus against its baseline), honouring `known-differences/<major>.tsv`; a difference at any level fails the run, L1 (M4) included, unless `--level` leaves it out |
-//! | `sentences` | M3 | generate the automaton-derived sentence corpus: one short statement per rule (`--set rules`), per (state, lookahead) action, resolved conflicts included (`--set actions`), or on either side of the stack's depth limit for each nesting cycle (`--set depth`), or each state's path, then each token that the tables reject after the reductions it causes (`--set errors`), or each context of a rule that `Parser::parse` can reach, its items, goto edges and the rules that build its nonterminals (`--set contexts`); or corpus statements with one keyword swapped for another (`--set mutations [--seed N] [--count N]`); `--out` writes it, `--check` runs it through the oracle and our driver, on the oracle's tokens and on ours |
+//! | `check` | M3/M4 | `Parser::parse` vs the oracle at levels L0-L3 and in the notices, per statement class, on every input set (the corpus against its baseline), honouring `known-differences/<major>.tsv`; a difference at any level fails the run, L1 (M4) included, unless `--level` leaves it out; `--collected DIR` adds every distinct input that PostgreSQL's own tests gave `raw_parser` (TODO.md item 2, decision D95) |
+//! | `sentences` | M3 | generate the automaton-derived sentence corpus: one short statement per rule (`--set rules`), per (state, lookahead) action, resolved conflicts included (`--set actions`), or on either side of the stack's depth limit for each nesting cycle (`--set depth`), or each state's path, then each token that the tables reject after the reductions it causes (`--set errors`), or each context of a rule that `Parser::parse` can reach, its items, goto edges and the rules that build its nonterminals (`--set contexts`); or corpus statements with one keyword swapped for another (`--set mutations [--seed N] [--count N]`), or with one node of their derivation replaced by another statement's fragment for the same nonterminal (`--set splices [--seed N] [--count N]`, TODO.md item 31); or statements that seeded walks of the tables write, a token at a time among those they shift next (`--set walks [--seed N] [--count N]`, TODO.md item 6); or the actions set for the (state, lookahead) actions that a file of `cargo xtask automaton-diff` names, those that changed between two grammars (`--set actions --states FILE`, TODO.md item 34); `--out` writes it, `--check` runs it through the oracle and our driver, on the oracle's tokens and on ours |
 //! | `coverage` | M3/M4, TODO.md item 29 | the rules of gram.y that `Parser::parse` reduces (one action arm runs per reduction), the error sites of the parser's C (`pg_lexer::site`) it hits with the oracle's message and site, the keywords it sees in each position of their category, and the contexts of rules it reaches (items, goto edges, the rule that built each nonterminal) against an analysis of what can be reached; fails if a rule, a site, a keyword pair or a context that `baselines/<major>-coverage.txt` does not list is not covered, a message names the wrong site, or an input reaches a context that the analysis calls unreachable |
 //! | `bench` | M5 | same-run ratio against the C parser (`raw_parser`) and scanners (`core_yylex`, `base_yylex`), timed inside C, in one process with the order rotated each round: median and p25-p75 of the ratio and of the time per statement, for a reused and a fresh `Parser`, over the corpus and, from the same rounds, by statement class, by size and on deep expressions; built with `count-allocations`, allocation counts instead, ours and PostgreSQL's, and no timing |
-//! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, notices, depth limits) with a real server built from the same commit, through Parse messages that never execute; `--user NAME` when run as root |
-//! | `reduce` | TODO.md item 33 | make a finding, a text on which `Parser::parse` and the oracle differ (or our parser panics), smaller while its difference stays, by its derivation by gram.y's tables (hierarchical delta debugging, with the shortest text of each nonterminal and nested fragments of the same nonterminal put in place of fragments), then by tokens, spellings, white space and characters; from an `INPUT` line, a fuzz target's input or a line of `check --failures` |
+//! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, notices, depth limits) with a real server built from the same commit, through Parse messages that never execute; `--user NAME` when run as root; `--collected DIR` as for `check` |
+//! | `reduce` | TODO.md item 33 | make a finding, a text on which `Parser::parse` and the oracle differ (or our parser panics), smaller while its difference stays, by its derivation by gram.y's tables (hierarchical delta debugging, with the shortest text of each nonterminal and nested fragments of the same nonterminal put in place of fragments), then by tokens, spellings, white space and characters; from an `INPUT` line, an input of the `diff` or `walk` fuzz target or a line of `check --failures` |
 //! | `stack` | TODO.md item 9 | the most native stack that `pg_parser::parse`, a reused `Parser` and `pg_lexer::scan`, with the reads of their output, use below their caller, on each of `check`'s input sets and on fuzz corpora (`--fuzz DIR`): the smallest thread stack on which every input runs, by bisection in worker processes; fails above the build's budget (decision D89) |
 //!
 //! Every command is written. Commands that run the oracle need the
@@ -45,10 +45,17 @@
 //! The commands live in this library, and `src/main.rs` only calls
 //! [`run`], so that the `diff` fuzz target (`fuzz/fuzz_targets/diff.rs`)
 //! can compare one input at a time as `check` does, with the oracle in a
-//! worker process of this binary ([`fuzz`]). Nothing else is public.
+//! worker process of this binary ([`fuzz`]), and splice fragments of the
+//! regression corpus into its inputs ([`splice`]), the `walk` target
+//! (`fuzz/fuzz_targets/walk.rs`) can compare the statements that walks of
+//! gram.y's tables write ([`walk`]), and the `cost` target
+//! (`fuzz/fuzz_targets/cost.rs`) can time `pg_parser::parse` against
+//! `raw_parser` in the same worker ([`fuzz::Cost`], decision D97).
+//! Nothing else is public.
 
 mod bench;
 mod check;
+mod collected;
 mod corpus;
 mod coverage;
 pub mod fuzz;
@@ -59,9 +66,12 @@ mod lexcheck;
 mod paths;
 mod pool;
 mod reduce;
+mod rng;
 mod sentences;
 mod server_check;
+pub mod splice;
 mod stack;
+pub mod walk;
 
 use std::process::ExitCode;
 
