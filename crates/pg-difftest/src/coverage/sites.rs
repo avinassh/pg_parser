@@ -123,29 +123,9 @@ impl Seen {
     }
 }
 
-/// `scan.l L742`, the key of a site in the record. A later major's sites are
-/// on that major's lines, so its record names each with the tag of the tree
-/// the site table was generated from, as a citation names it (AGENT.md rule
-/// 9; `xtask check-cites`): `scan.l L717 at REL_19_0`.
+/// `scan.l L742`, the key of a site in the record.
 pub fn key(site: Site) -> String {
-    if cfg!(feature = "pg18") {
-        site.to_string()
-    } else {
-        format!("{site} at {}", vendored_tag())
-    }
-}
-
-/// The vendored tree of the build's major, `<feature>\t<tag>\t<commit>`: the
-/// tree `cargo xtask gen-errors` read the sites from, so its tag is theirs
-/// after any `bump-pin`.
-#[cfg(feature = "pg18")]
-const VENDORED_PIN: &str = include_str!("../../../../vendor/postgres/pg18/PIN");
-#[cfg(all(feature = "pg19", not(feature = "pg18")))]
-const VENDORED_PIN: &str = include_str!("../../../../vendor/postgres/pg19/PIN");
-
-/// The tag of [`VENDORED_PIN`], such as `REL_19_0`.
-fn vendored_tag() -> &'static str {
-    VENDORED_PIN.split('\t').nth(1).unwrap_or_default()
+    site.to_string()
 }
 
 /// `<xq,xe,xus><<EOF>>: unterminated quoted string`: what the record
@@ -254,9 +234,7 @@ mod tests {
         assert_eq!(key(scan_l::L742), "scan.l L742");
         // The same call, on its line in PostgreSQL 19 (decision D74).
         #[cfg(not(feature = "pg18"))]
-        assert_eq!(key(scan_l::L742), "scan.l L717 at REL_19_0");
-        // The tag is the vendored tree's, the tree the site lines come from.
-        assert!(vendored_tag().starts_with("REL_"), "{VENDORED_PIN:?}");
+        assert_eq!(key(scan_l::L742), "scan.l L717");
         assert_eq!(
             describe(scan_l::L742),
             "<xq,xe,xus><<EOF>>: unterminated quoted string"
