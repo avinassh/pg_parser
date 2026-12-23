@@ -4,3 +4,5 @@ sqlalchemy	https://github.com/sqlalchemy/sqlalchemy	rel_2_1_10	9de1418ad98e401c6
 django	https://github.com/django/django	6.1.4	839abf0081a919cce3b73c11830df1a3482f2443
 pgx	https://github.com/jackc/pgx	v5.13.0	1e38d71d74e94fd3b35cbe5b3415109a870d5b91
 gorm	https://github.com/go-gorm/gorm	v1.31.2	1d6ce99528060be18a42be09aca8d39efcb47f28
+node-postgres	https://github.com/brianc/node-postgres	pg@8.23.1	0980cefebe0ae461da8883703be049fe13ca96cf
+sequel	https://github.com/jeremyevans/sequel	5.111.1	7e9c8f07b20b458cb9d0fea24648ff0aaf58d4cf
