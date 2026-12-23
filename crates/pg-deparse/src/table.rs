@@ -19,11 +19,12 @@
 
 use pg_ast::view::{ListRef, NodeRef, View};
 use pg_ast::{
-    Ast, ColumnDef, ConstrType, Constraint, CreateForeignTableStmt, CreateStmt,
-    FKCONSTR_ACTION_CASCADE, FKCONSTR_ACTION_NOACTION, FKCONSTR_ACTION_RESTRICT,
+    Ast, ColumnDef, ConstrType, Constraint, CreateForeignTableStmt, CreateStmt, CreateTableAsStmt,
+    ExecuteStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_ACTION_NOACTION, FKCONSTR_ACTION_RESTRICT,
     FKCONSTR_ACTION_SETDEFAULT, FKCONSTR_ACTION_SETNULL, FKCONSTR_MATCH_FULL,
-    FKCONSTR_MATCH_SIMPLE, Id, NodeId, NodeKind, NodeTag, OnCommitAction, PartitionBoundSpec,
-    PartitionSpec, PartitionStrategy, RangeVar, TableLikeClause, TableLikeOption, TypeName,
+    FKCONSTR_MATCH_SIMPLE, Id, IndexStmt, IntoClause, NodeId, NodeKind, NodeTag, ObjectType,
+    OnCommitAction, PartitionBoundSpec, PartitionSpec, PartitionStrategy, RangeVar,
+    TableLikeClause, TableLikeOption, TypeName,
 };
 use pg_parser::actions::support::{
     ATTRIBUTE_GENERATED_STORED, ATTRIBUTE_GENERATED_VIRTUAL, ATTRIBUTE_IDENTITY_ALWAYS,
@@ -32,7 +33,7 @@ use pg_parser::actions::support::{
 
 use crate::DeparseError;
 use crate::expr;
-use crate::machine::{Printer, R, Role, Sep, invalid};
+use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
 use crate::out::{Class, Punct};
 use crate::parts;
 use crate::prec::Ex;
@@ -104,6 +105,21 @@ fn created<'a>(p: &mut Printer<'a>, rel: View<'a, RangeVar>, persistence: &[u8])
         _ => p.kw("UNLOGGED"),
     }
     Ok(())
+}
+
+/// `relation_expr` (gram.y L13922-L13958) where no alias may follow:
+/// `[ONLY] qualified_name`.
+fn relation_expr<'a>(p: &mut Printer<'a>, rel: View<'a, RangeVar>) -> R {
+    if rel.relpersistence() != PERMANENT || rel.alias().is_some() {
+        return Err(invalid(
+            Some(NodeTag::RangeVar),
+            "a table name with a persistence or an alias",
+        ));
+    }
+    if !rel.inh() {
+        p.kw("ONLY");
+    }
+    select::qualified_name(p, rel)
 }
 
 /// A `TypeName` that `makeTypeNameFromNameList` built from `any_name`
@@ -1208,5 +1224,181 @@ fn datums<'a>(p: &mut Printer<'a>, list: ListRef<'a>, tag: NodeTag) -> R {
         return Err(invalid(Some(tag), "a partition bound without values"));
     }
     p.paren_list(list, Role::Expr(Ex::TOP));
+    Ok(())
+}
+
+// CREATE TABLE AS and CREATE MATERIALIZED VIEW.
+
+/// `CREATE TABLE ... AS` (`CreateAsStmt`, gram.y L4806-L4835, and the
+/// EXECUTE form of `ExecuteStmt`, L12137-L12181) and `CREATE
+/// MATERIALIZED VIEW` (`CreateMatViewStmt`, L4867-L4896).
+pub(crate) fn create_table_as_stmt<'a>(p: &mut Printer<'a>, s: View<'a, CreateTableAsStmt>) -> R {
+    let tag = NodeTag::CreateTableAsStmt;
+    if s.is_select_into() {
+        return Err(invalid(
+            Some(tag),
+            "SELECT INTO's statement, which analysis makes",
+        ));
+    }
+    let into = s
+        .into()
+        .ok_or_else(|| invalid(Some(tag), "CREATE TABLE AS without a table"))?;
+    let i: IntoClause = raw(p.ast, into.id().node(), NodeTag::IntoClause)?;
+    let gram = IntoClause {
+        rel: i.rel,
+        col_names: i.col_names,
+        access_method: i.access_method,
+        options: i.options,
+        on_commit: i.on_commit,
+        table_space_name: i.table_space_name,
+        skip_data: i.skip_data,
+        ..Default::default()
+    };
+    built(
+        &i,
+        &gram,
+        NodeTag::IntoClause,
+        "a target with what create_as_target does not set",
+    )?;
+    let rel = into
+        .rel()
+        .ok_or_else(|| invalid(Some(tag), "CREATE TABLE AS without a table"))?;
+    let query = s
+        .query()
+        .ok_or_else(|| invalid(Some(tag), "CREATE TABLE AS without a query"))?;
+    p.kw("CREATE");
+    match s.objtype() {
+        ObjectType::ObjectTable => {
+            created(p, rel, &[TEMP, UNLOGGED])?;
+            p.kw("TABLE");
+        }
+        ObjectType::ObjectMatview => {
+            // `create_mv_target` (gram.y L4898-L4911) has no ON COMMIT,
+            // and `OptNoLog` (L4913-L4915) no TEMPORARY.
+            if into.on_commit() != OnCommitAction::OncommitNoop {
+                return Err(invalid(Some(tag), "a materialized view with ON COMMIT"));
+            }
+            created(p, rel, &[UNLOGGED])?;
+            p.kw("MATERIALIZED VIEW");
+        }
+        _ => {
+            return Err(invalid(
+                Some(tag),
+                "CREATE ... AS of neither a table nor a materialized view",
+            ));
+        }
+    }
+    if s.if_not_exists() {
+        p.kw("IF NOT EXISTS");
+    }
+    select::qualified_name(p, rel)?;
+    if !into.col_names().is_empty() {
+        p.column_names(into.col_names());
+    }
+    access_method(p, into.access_method())?;
+    with_reloptions(p, into.options());
+    on_commit(p, into.on_commit());
+    tablespace(p, into.table_space_name())?;
+    p.kw("AS");
+    match query {
+        NodeRef::SelectStmt(_) => p.node(query, Role::Select(Sel::Plain)),
+        NodeRef::ExecuteStmt(e) if s.objtype() == ObjectType::ObjectTable => execute(p, e)?,
+        _ => {
+            return Err(invalid(
+                Some(tag),
+                "a query that is neither a SELECT nor a table's EXECUTE",
+            ));
+        }
+    }
+    // `opt_with_data` (gram.y L4853-L4857): WITH DATA is the default.
+    if into.skip_data() {
+        p.kw("WITH NO DATA");
+    }
+    Ok(())
+}
+
+/// `EXECUTE name [(params)]` (`ExecuteStmt`, gram.y L12137-L12181, and
+/// `execute_param_clause`, L12183-L12185).
+pub(crate) fn execute<'a>(p: &mut Printer<'a>, e: View<'a, ExecuteStmt>) -> R {
+    let tag = NodeTag::ExecuteStmt;
+    p.kw("EXECUTE");
+    p.req_name(e.name(), tag, Class::ColId)?;
+    if !e.params().is_empty() {
+        p.paren_list(e.params(), Role::Expr(Ex::TOP));
+    }
+    Ok(())
+}
+
+// CREATE INDEX.
+
+/// CREATE INDEX (`IndexStmt`, gram.y L8195-L8259).
+pub(crate) fn index_stmt<'a>(p: &mut Printer<'a>, s: View<'a, IndexStmt>) -> R {
+    let tag = NodeTag::IndexStmt;
+    let n: IndexStmt = raw(p.ast, s.id().node(), tag)?;
+    let gram = IndexStmt {
+        idxname: n.idxname,
+        relation: n.relation,
+        access_method: n.access_method,
+        table_space: n.table_space,
+        index_params: n.index_params,
+        index_including_params: n.index_including_params,
+        options: n.options,
+        where_clause: n.where_clause,
+        unique: n.unique,
+        nulls_not_distinct: n.nulls_not_distinct,
+        concurrent: n.concurrent,
+        if_not_exists: n.if_not_exists,
+        ..Default::default()
+    };
+    built(
+        &n,
+        &gram,
+        tag,
+        "an index with what CREATE INDEX does not set",
+    )?;
+    let rel = s
+        .relation()
+        .ok_or_else(|| invalid(Some(tag), "CREATE INDEX without a table"))?;
+    let am = s
+        .access_method()
+        .ok_or_else(|| invalid(Some(tag), "CREATE INDEX without an access method"))?;
+    p.kw("CREATE");
+    if s.unique() {
+        p.kw("UNIQUE");
+    }
+    p.kw("INDEX");
+    if s.concurrent() {
+        p.kw("CONCURRENTLY");
+    }
+    match (s.if_not_exists(), s.idxname()) {
+        (true, Some(name)) => {
+            p.kw("IF NOT EXISTS");
+            p.name(name, Class::ColId)?;
+        }
+        (false, Some(name)) => p.name(name, Class::ColId)?,
+        (false, None) => {}
+        (true, None) => {
+            return Err(invalid(Some(tag), "IF NOT EXISTS without the index's name"));
+        }
+    }
+    p.kw("ON");
+    relation_expr(p, rel)?;
+    index_method(p, am)?;
+    if s.index_params().is_empty() {
+        return Err(invalid(Some(tag), "an index without elements"));
+    }
+    p.paren_list(s.index_params(), Role::IndexElem);
+    if !s.index_including_params().is_empty() {
+        // `opt_include` and `index_including_params` (gram.y L8325-L8331).
+        p.kw("INCLUDE");
+        p.paren_list(s.index_including_params(), Role::IndexElem);
+    }
+    nulls_not_distinct(p, s.nulls_not_distinct());
+    with_reloptions(p, s.options());
+    tablespace(p, s.table_space())?;
+    if let Some(w) = s.where_clause() {
+        p.kw("WHERE");
+        p.node(w, Role::Expr(Ex::TOP));
+    }
     Ok(())
 }
