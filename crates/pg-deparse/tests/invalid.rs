@@ -6,18 +6,19 @@
 use pg_ast::walk::preorder;
 use pg_ast::{
     AConst, AStar, AlterDomainStmt, AlterEnumStmt, AlterExtensionContentsStmt, AlterFunctionStmt,
-    AlterOpFamilyStmt, AlterTableCmd, AlterTableStmt, AlterTableType, AlterTsConfigType,
-    AlterTsConfigurationStmt, AlterTsDictionaryStmt, AlterTypeStmt, Ast, AtAlterConstraint,
-    BitString, Boolean, CmdType, CoercionContext, CollateClause, ConstrType, Constraint,
-    CreateCastStmt, CreateConversionStmt, CreateEnumStmt, CreateFunctionStmt, CreateOpClassItem,
-    CreateOpClassStmt, CreateStmt, CreateTransformStmt, CurrentOfExpr, DefElem, DefineStmt,
-    DropBehavior, DropStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, Float,
-    FunctionParameter, FunctionParameterMode, IndexStmt, InsertStmt, Integer, IntoClause, List,
-    ListId, ListRef, MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind,
-    OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction,
-    OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString,
-    RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec,
-    SecLabelStmt, SelectStmt, TableLikeClause, TypeName, Value, VariableSetStmt,
+    AlterOpFamilyStmt, AlterSeqStmt, AlterTableCmd, AlterTableStmt, AlterTableType,
+    AlterTsConfigType, AlterTsConfigurationStmt, AlterTsDictionaryStmt, AlterTypeStmt, Ast,
+    AtAlterConstraint, BitString, Boolean, CmdType, CoercionContext, CollateClause, ConstrType,
+    Constraint, CreateCastStmt, CreateConversionStmt, CreateEnumStmt, CreateFunctionStmt,
+    CreateOpClassItem, CreateOpClassStmt, CreateSeqStmt, CreateStmt, CreateTransformStmt,
+    CurrentOfExpr, DefElem, DefineStmt, DropBehavior, DropStmt, FKCONSTR_ACTION_CASCADE,
+    FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter, FunctionParameterMode, IndexStmt, InsertStmt,
+    Integer, IntoClause, List, ListId, ListRef, MergeMatchKind, MergeStmt, MergeWhenClause,
+    MultiAssignRef, NodeId, NodeKind, OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs,
+    OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind, PartitionBoundSpec,
+    PartitionCmd, PartitionSpec, PgString, RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt,
+    ResTarget, ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, TableLikeClause, TypeName,
+    Value, VariableSetStmt, ViewStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{ATTRIBUTE_IDENTITY_BY_DEFAULT, REPLICA_IDENTITY_FULL};
@@ -915,4 +916,53 @@ fn conversions_and_text_search_must_be_what_gram_y_builds() {
         s.kind = AlterTsConfigType::AlterTsconfigReplaceDictForToken;
     });
     refused(&none, "REPLACE for no tokens");
+}
+
+#[test]
+fn sequences_views_and_rules_must_be_what_gram_y_builds() {
+    // Only analysis gives a sequence an owner, or makes one for an
+    // identity column (L4946-L4991).
+    let sql = "CREATE SEQUENCE s";
+    let owned = with_nth::<CreateSeqStmt>(sql, 0, |s| s.owner_id = 10);
+    refused(&owned, "a sequence with an owner");
+    let identity = with_nth::<CreateSeqStmt>(sql, 0, |s| s.for_identity = true);
+    refused(&identity, "CREATE SEQUENCE for an identity column");
+    let sql = "ALTER SEQUENCE s RESTART";
+    let identity = with_nth::<AlterSeqStmt>(sql, 0, |s| s.for_identity = true);
+    refused(&identity, "ALTER SEQUENCE for an identity column");
+    // ALTER SEQUENCE changes an option at least (SeqOptList,
+    // L5001-L5003), of a sequence that qualified_name names.
+    let none = with_nth::<AlterSeqStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&none, "ALTER SEQUENCE s");
+    let temp = with_nth::<RangeVar>(sql, 0, |r| r.relpersistence = b't');
+    refused(&temp, "ALTER SEQUENCE of a temporary sequence");
+    // A view's query is a SELECT (L11286-L11352).
+    let mut out = parsed("CREATE VIEW v AS SELECT 1");
+    let rel = nth::<RangeVar>(&out, 0);
+    let view = out
+        .ast
+        .cast::<ViewStmt>(nth::<ViewStmt>(&out, 0))
+        .expect("the view");
+    out.ast.get_mut(view).query = Some(rel);
+    refused(&out, "a view whose query is a table's name");
+    // A rule is on one of four events (event, L11024-L11028), on a table
+    // that qualified_name names, and its actions are SELECT, INSERT,
+    // UPDATE, DELETE or NOTIFY (RuleActionStmt, L11011-L11017).
+    let sql = "CREATE RULE r AS ON INSERT TO t DO INSTEAD SELECT 1";
+    let merge = with_nth::<RuleStmt>(sql, 0, |s| s.event = CmdType::CmdMerge);
+    refused(&merge, "a rule on MERGE");
+    let only = with_nth::<RangeVar>(sql, 0, |r| r.inh = false);
+    refused(&only, "a rule on ONLY t");
+    let mut out = parsed(sql);
+    let select = out
+        .ast
+        .cast::<SelectStmt>(nth::<SelectStmt>(&out, 0))
+        .expect("the action");
+    let targets = out.ast.get(select).target_list;
+    let rule = out
+        .ast
+        .cast::<RuleStmt>(nth::<RuleStmt>(&out, 0))
+        .expect("the rule");
+    out.ast.get_mut(rule).actions = targets;
+    refused(&out, "a rule whose action is a target of a SELECT");
 }
