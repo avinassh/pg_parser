@@ -15,7 +15,7 @@ use pg_ast::view::{ListRef, NodeRef, View};
 use pg_ast::{
     Alias, CommonTableExpr, CteMaterialize, GroupingSetKind, JoinExpr, JoinType, LimitOption,
     LockClauseStrength, LockWaitPolicy, NodeTag, OnCommitAction, RangeVar, SelectStmt,
-    SetOperation, SortByDir, SortByNulls,
+    SetOperation, SortByDir, SortByNulls, WithClause,
 };
 
 use crate::DeparseError;
@@ -26,7 +26,7 @@ use crate::prec::Ex;
 
 /// `RELPERSISTENCE_PERMANENT`, `_UNLOGGED` and `_TEMP` (pg_class.h
 /// L178-L180).
-const PERMANENT: u8 = b'p';
+pub(crate) const PERMANENT: u8 = b'p';
 const UNLOGGED: u8 = b'u';
 const TEMP: u8 = b't';
 
@@ -82,15 +82,7 @@ pub(crate) fn select_stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, how: Sel) 
 /// BY, LIMIT and FOR UPDATE.
 fn plain<'a>(p: &mut Printer<'a>, s: View<'a, SelectStmt>) -> R {
     if let Some(w) = s.with_clause() {
-        p.kw(if w.recursive() {
-            "WITH RECURSIVE"
-        } else {
-            "WITH"
-        });
-        if w.ctes().is_empty() {
-            return Err(invalid(Some(NodeTag::WithClause), "WITH without queries"));
-        }
-        p.list(w.ctes(), Sep::Comma, Role::Cte);
+        with_clause(p, w)?;
     }
     match s.op() {
         SetOperation::SetopNone => {
@@ -153,6 +145,21 @@ fn plain<'a>(p: &mut Printer<'a>, s: View<'a, SelectStmt>) -> R {
         }
     }
     options(p, s)
+}
+
+/// `with_clause` (gram.y L13011-L13033): `WITH [RECURSIVE]` and the
+/// queries, which SELECT, INSERT, UPDATE, DELETE and MERGE take.
+pub(crate) fn with_clause<'a>(p: &mut Printer<'a>, w: View<'a, WithClause>) -> R {
+    p.kw(if w.recursive() {
+        "WITH RECURSIVE"
+    } else {
+        "WITH"
+    });
+    if w.ctes().is_empty() {
+        return Err(invalid(Some(NodeTag::WithClause), "WITH without queries"));
+    }
+    p.list(w.ctes(), Sep::Comma, Role::Cte);
+    Ok(())
 }
 
 /// `simple_select`'s clauses after `SELECT` (gram.y L12935-L13001), and
