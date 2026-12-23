@@ -1211,8 +1211,10 @@ numbered items, such as published crates and a reused parser for turso.
 Items 1-10 are ranked by value for cost, highest first. Items 8 and 9
 wait until turso needs them. Item 10, the deparser, started on
 2026-12-23 (`pg-deparse`, decision D101): it prints expressions,
-SELECT, INSERT, UPDATE, DELETE, MERGE and table DDL, and the other
-classes are left. The others need nothing that is unbuilt.
+SELECT, INSERT, UPDATE, DELETE, MERGE, table DDL and, of the other
+DDL, the statements on an object of any type (DROP, COMMENT ON,
+RENAME and the like), and the rest is left. The others need nothing
+that is unbuilt.
 
 ### All work, by milestone
 
@@ -1421,10 +1423,13 @@ crates/
   pg-deparse/               a raw parse tree printed as SQL that parses back to the same tree
                             (D101): machine.rs (a stack of work, no recursion), prec.rs
                             (parentheses from gram.y's precedence), out.rs (tokens, spaces,
-                            quotes), then a module per statement class: expr.rs, select.rs,
-                            dml.rs, merge.rs, table.rs, json.rs, sent there by stmt.rs, and
-                            parts.rs, what more than one class takes (index elements, options,
-                            role names); expressions, SELECT, DML, MERGE and table DDL so far
+                            quotes), then a module per statement class, or several for a large
+                            one: expr.rs, select.rs, dml.rs, merge.rs, table.rs, object.rs
+                            (other DDL's statements on an object of any type: DROP, COMMENT ON,
+                            RENAME and the like), json.rs, sent there by stmt.rs, and parts.rs,
+                            what more than one class takes (index elements, options, role
+                            names, relations); expressions, SELECT, DML, MERGE, table DDL and
+                            object.rs's statements so far
     tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
                             trees on a 256 KiB thread, and nestings at Bison's stack limit),
                             invalid.rs (trees that no parse makes, which the printer refuses)
