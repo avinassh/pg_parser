@@ -5292,3 +5292,223 @@ faults and 226 MB with copies.
 - D33's "Revisit if" said that an action needing part of a string
   without a copy would revisit it, and named `doNegateFloat`'s
   `oldval + 1`: `tail` is that.
+
+## D97. The `cost` fuzz target: our parse's time against `raw_parser`'s on the same input
+
+**Decision.**
+
+- The `cost` fuzz target (`fuzz/fuzz_targets/cost.rs`, TODO.md item
+  24) times `pg_parser::parse` and the oracle's `raw_parser` on the
+  same input. It fails on an input on which ours takes `Cost::RATIO`,
+  4, times as long or more, once ours takes `Cost::FLOOR`, 1 ms, or
+  more.
+- Both sides are timed in the worker, `pg-difftest oracle-worker`,
+  through a request of its own (op 6, `pg_difftest::fuzz::time`):
+  - ours is `pg_parser::parse`, the call that turso makes, and the drop
+    of what it returns, timed with `Instant`;
+  - PostgreSQL's is `raw_parser` and the reset of its memory context,
+    timed inside C (`pgo_time_parse`, `pg_oracle::time_parse`) as
+    `bench` times it (D57), in any parse mode and through an ERROR;
+  - the runs alternate between the sides, and so does which side goes
+    first, all on the oracle's thread, and each side keeps its fastest
+    run;
+  - the worker says whether it was built with debug assertions, and
+    the target refuses a debug worker, whose times say little about
+    the parser's.
+
+  The fuzzer's own build of our parser carries libFuzzer's counters,
+  and often AddressSanitizer, and PostgreSQL never runs in its address
+  space (D60), so neither side is timed there. The target still parses
+  each input itself, for libFuzzer's coverage, and checks that its
+  verdict is the worker's.
+- An input is timed with `Cost::RUNS`, 3, runs a side. A timing that
+  is slow is taken again with `Cost::CONFIRM_RUNS`, 9, and the input is
+  slow only if that one is slow too. The report gives both timings, the
+  input's length, parse mode and settings, and its first 200
+  characters, and libFuzzer saves the input. An input that one side
+  accepts and the other rejects fails too, with the input as an
+  `INPUT` line, for the `diff` target and `reduce`. An input on which
+  the worker dies is printed, the first 20 times, and kept out of the
+  corpus.
+- Coverage alone does not lead to slow inputs: an input that makes the
+  parser slow runs the code that a fast one runs, only more often. The
+  target tells libFuzzer how slow each input was, as PerfFuzz does with
+  counts of each edge (Lemieux et al., ISSTA 2018), but with no
+  instrumentation of its own. It calls one of 112 functions, each
+  `#[inline(never)]` with a coverage counter of its own, for the cell
+  of a grid that the timing falls in (`Timing::cell`):
+
+  ```text
+  ratio bucket  floor(2 log2(ours / theirs)) + 5, clamped to 0..13:
+                half octaves, from below 1/4 (0) through [1, 1.41) (5)
+                to 16 and above (13)
+  time level    our time in steps of four: below 4 µs (0), below
+                16 µs (1), ... 16.4 ms and above (7)
+  ```
+
+  libFuzzer counts the first input to call a cell's function as new
+  coverage and keeps it, so the corpus holds, at each length of time,
+  inputs as slow against PostgreSQL as any found, and libFuzzer mutates
+  them further. The first input to reach each cell whose ratio is 2 or
+  more is printed with its timing, so that a run's log shows how near
+  it came to the bound at each length of time.
+- Mutations: a quarter splice a fragment of the regression corpus in
+  place of a node of the input's derivation (D92); a quarter repeat a
+  run of one to eight whole tokens in place
+  (`pg_difftest::fuzz::repeat`), which grows lists, chains of operators
+  and nesting, where a cost that grows faster than PostgreSQL's would
+  show; the rest are libFuzzer's own. `repeat` adds up to as many
+  copies as double the input, or 63 if that is more, each octave of the
+  number as likely, so that an input doubles about as often as it grows
+  by one copy: libFuzzer keeps an input only when it reaches a new
+  cell, and the next cell may need a list half as long again. The
+  input is read as the `diff` target reads it: the first byte picks the
+  scanner settings and the parse mode (`pg_difftest::fuzz::settings`),
+  and the rest is the SQL. So `pg-difftest reduce --artifact` reads a
+  finding, and either target's corpus serves the other.
+- The target runs with `-max_len=65536`. Without it, libFuzzer limits
+  inputs to the longest input of the corpus, or to 4,096 bytes if that
+  is more, and a cost that grows faster than PostgreSQL's passes the
+  floor only from some length, which depends on how fast it grows: the
+  dotted names of D96 took 6.8 times PostgreSQL's time at 7.5 KB.
+  Within 4,096 bytes, a parse whose cost grows with the length stays
+  far below the floor: a chain of `+` in an expression, among the
+  slowest per byte of the shapes measured, takes about 45 ns a byte on
+  either side, 0.2 ms at 4,096 bytes.
+- The target keeps no input on which `raw_parser` takes
+  `Cost::KEEP_BELOW`, 16 ms, or more, unless it is slow, and prints the
+  first 20 of them: PostgreSQL is slow on it too.
+- CI's `fuzz` job runs it for a minute, from an empty corpus, as it
+  runs the other targets, in PostgreSQL 18 only (D75).
+
+**Why.**
+
+- TODO.md item 24: a parser inside a server must not take time that
+  grows faster than its input on an input built for that purpose, and
+  corpora seldom hold such inputs. sqlparser-rs's `fuzz_stage_cost`
+  compares a parse with its own tokenizing; here PostgreSQL's parser on
+  the same input is the baseline, and where it is slow too, matching it
+  is right.
+- The bound. Over 155,725 inputs (the regression corpus, the fuzz
+  corpora and what PostgreSQL's own tests parse, D95), timed twice, the
+  fastest of three runs of each side:
+
+  | Our time | Inputs (first pass) | Largest ratio, each pass |
+  |---|---|---|
+  | below 1 µs | 75,663 | 4.96, 3.73 |
+  | 1 to 2 µs | 32,800 | 5.27, 3.19 |
+  | 2 to 4 µs | 22,370 | 3.17, 2.87 |
+  | 4 to 10 µs | 17,241 | 2.47, 2.31 |
+  | 10 to 100 µs | 7,635 | 1.93, 2.31 |
+  | 100 µs and more | 16 | 1.04, 1.01 |
+
+  Few inputs of any corpus take 100 µs, so 39 shapes of input grown
+  from 1 KB to 1 MB, and six of them to 8 MB, cover the long end. Once
+  the search for the NUL below was fixed, their ratio from 100 µs on
+  was at most 1.68, on a `VALUES` list of 1 MB, and at most 1.64 for
+  the six. Below a few microseconds, fixed costs make
+  ratios of 3 to 5, which a floor of 1 ms leaves out. A ratio of 4
+  above it is twice what any measured input reached, and a cost that
+  grows faster than PostgreSQL's passes it as the input grows.
+- Two timings. A timing in the worker is as exact as one in the
+  process that parses: six inputs timed both ways agreed, and evicting
+  the caches between inputs, pauses of 2 ms, or a 65 KB input between
+  small ones changed nothing but the time of inputs of 26 bytes, at
+  most from 1.0 µs to 2.0. But one timing can be far off on a virtual
+  machine, whose steal time here came in bursts: 1,106 s over 16.4
+  hours, and none in 10 s of a run. The log's timing of a cell is the
+  first that reached it, the worst of many, and three inputs that
+  printed 5.85, 3.20 and 48.8 times (145.1 µs against 3.0 µs) took 0.9
+  to 1.1 times when timed again. A moment when the machine is busy
+  elsewhere slows a run and never speeds one up, so each side keeps its
+  fastest run, and a finding needs both a slow first timing and nine
+  more alternating runs a side in which ours is still slow, at 1 ms or
+  more: such a moment would have to slow all nine of our runs and spare
+  one of `raw_parser`'s at least, which alternate with them.
+- What it found, each fixed before this decision:
+  - `Lexer::new` searched the input for its NUL a byte at a time, after
+    `run` had searched it with `str::find`: ten times `raw_parser`'s
+    time on an input rejected at its first token, where the search is
+    most of the parse (105b01d);
+  - an error or a notice that an action raised read the source through
+    `Ast::source`, which checked all of it as UTF-8 while the parse ran:
+    8 times `raw_parser`'s time on a 16 KB input that the target wrote
+    (1a8ee13). A notice in each of many statements paid the check for
+    each, a cost quadratic in the input that C has too, since
+    `scanner_errposition` counts the characters before each location,
+    so the comparison does not flag it;
+  - `SET` with a name of 326 dotted parts, 7.5 KB, at 6.8 times: each
+    dot checked the name so far as UTF-8, and the copies of the partial
+    names, quadratic in C as well, took memory that made chains of
+    negations up to 8.5 times as slow too (D96).
+- The planted check. For these runs alone, a slowdown was planted in
+  `lappend`: each append visited every element of the list, so that a
+  list of `n` elements cost `n²`. Each run started from the same 500
+  inputs of the `diff` target's corpus, with `-max_len=65536`, on two
+  CPUs of that virtual machine:
+  - before D96's fixes, a run found the dotted names above, which are
+    no plant, after 533 s;
+  - with a `repeat` that added 1 to 63 copies, each as likely, two runs
+    of 16 and 25 minutes, 1.84 million inputs in all, found nothing.
+    Their nearest input, a list of 18.8 KB, took 0.86 ms at 5.79
+    times; a list a tenth longer would have passed the floor, but the
+    next cell of the grid was at that floor, libFuzzer seldom keeps an
+    input that reaches no new cell, and 63 copies of a run of a few
+    bytes add 1% to such a list;
+  - with `repeat` as it is, a run found the plant after 166 s and
+    85,805 inputs: a target list of 18,855 bytes, 1.89 ms against
+    0.45 ms, 4.18 times, and 4.15 when timed again;
+  - with the keep rule above too, runs with three seeds found it after
+    26, 44 and 103 s (20,515, 31,430 and 69,604 inputs), in lists of
+    array elements and function arguments of 8.6 to 63 KB, at 6.4 to
+    10 times.
+
+  Without the plant, those four inputs took 0.75 to 1.22 times
+  `raw_parser`'s time.
+- What it keeps. Before the keep rule, the runs of `+` signs below grew
+  in a planted run's corpus to 30,000 signs, each mutation of one took
+  11 to 21 s, and the run's rate fell from about 900 inputs a second
+  to 134. Within 64 KB, only a cost that grows faster than the input
+  reaches 16 ms on PostgreSQL's side: the slowest shape of linear cost
+  measured took 92 ns a byte at 8 MB, which would be 6 ms at 64 KB.
+- The hour. Without the plant, a run of an hour from the `diff`
+  target's corpus, 21,190 inputs of which libFuzzer kept 5,613, ran
+  2,709,351 inputs, 752 a second, and found no slow input, no
+  difference and no input on which the worker died; no first timing was
+  slow either. Its corpus grew to 10,458 inputs, the longest of 65,536
+  bytes. The largest ratio that it printed from 100 µs on, 9.07
+  (102.5 µs against 11.3 µs, on 881 bytes), was a first timing: timed
+  again, that input took 13.6 µs against 14.0. On the idle machine,
+  the 31,567 inputs of the run's directory, its seeds included, took
+  at most 1.52 times `raw_parser`'s time from 10 µs on (152 µs against
+  95 µs, on 10.8 KB), and at most 1.14 from 1 ms on (10 inputs). The
+  keep rule turned away inputs of 3 to 22 KB on which `raw_parser` took
+  17 to 263 ms and ours 0.34 to 0.56 of that, the ratios of runs of `+`
+  signs. The slowest input kept, 2,077 `+` signs in 2,100 bytes, took
+  12.2 ms in `raw_parser` and 4.2 ms on ours.
+
+**Consequences.**
+
+- A finding is a shape to understand, not a statement to fix: find what
+  grows faster than PostgreSQL's cost, make it a shape of `bench`'s or
+  a test at a size where it shows, or record with the input that
+  PostgreSQL does as much work.
+- An input on which both parsers are slow is no finding: in a run of
+  `+` signs, which both lexers match whole and then give back but for
+  its first character (scan.l L886-L992), each sign costs the rest of
+  the run, until the parser's stack limit ends a run of unary `+` at
+  about 10,000 signs. One run of 9,000 signs takes 78 ms on ours and
+  143 ms in `raw_parser`, and a statement of 63 KB in seven such runs
+  0.55 s and 0.98 s, where 64 KB of `1 + 1 + ...` takes 1.3 ms and
+  1.4 ms. It is PostgreSQL's behaviour, and TODO-TASKS.md item 12 asks
+  for a lexer that gives the same tokens in linear time.
+  Below the keep rule's 16 ms, each mutation of such an input still
+  costs the fuzzer up to about a tenth of a second; if a run slows, the
+  corpus's slowest inputs are where to look.
+- A run in CI fails on noise only if the machine slows all nine runs
+  of ours and spares one of `raw_parser`'s at least, on an input that
+  the first timing already found slow, at 1 ms or more.
+- Item 24's other bullets, the limits on allocation in the `lex` and
+  `parse` targets and libFuzzer's `-timeout` and `-max_len` in CI's
+  commands, are prompt 24a's (TODO-PROMPTS.md). The `cost` target's
+  `-max_len` is this decision's.
