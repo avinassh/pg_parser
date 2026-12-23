@@ -38,7 +38,7 @@ the `cost` fuzz target (decision D97).
 | 7 | An optional limit on a parse's memory | S/M | open |
 | 8 | A PL/pgSQL parser | L | open |
 | 9 | A jsonpath parser | M | open |
-| 10 | A deparser | L | open; expressions and SELECT print (D101) |
+| 10 | A deparser | L | open; expressions, SELECT and DML print (D101) |
 | 11 | A warmed-up parser that allocates nothing | S | open |
 | 12 | Runs of operator characters in linear time | S/M | open |
 
@@ -348,11 +348,11 @@ vendored; they are in the oracle's source tree in the cache.
 - **Done when:** TODO.md item 22's round trip passes on every input set.
 - **Status:** started on 2026-12-23, as the crate `pg-deparse`
   (decision D101). It prints expressions, SELECT with its WITH,
-  PL/pgSQL's expressions and assignments, type names and XML's
-  expressions, and `pg-difftest deparse` finds no failure on any set
-  for either major. Left: INSERT, UPDATE, DELETE and MERGE, every DDL
-  and utility statement, SQL/JSON, XMLTABLE and JSON_TABLE, each class
-  in a module of its own.
+  INSERT, UPDATE and DELETE, PL/pgSQL's expressions and assignments,
+  type names and XML's expressions, and `pg-difftest deparse` finds no
+  failure on any set for either major. Left: MERGE, every DDL and
+  utility statement, SQL/JSON, XMLTABLE and JSON_TABLE, each class in a
+  module of its own.
 
 ## Recorded elsewhere
 
