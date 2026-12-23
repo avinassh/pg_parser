@@ -86,6 +86,7 @@ mod opclass;
 mod out;
 mod parts;
 mod prec;
+mod relation;
 mod select;
 mod stmt;
 mod table;

@@ -9,7 +9,7 @@ use pg_ast::NodeTag;
 use pg_ast::view::NodeRef;
 
 use crate::machine::{Printer, R, Sel, invalid, unsupported};
-use crate::{define, dml, func, merge, object, opclass, select, table};
+use crate::{define, dml, func, merge, object, opclass, relation, select, table};
 
 /// Prints the statement `node`.
 pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
@@ -54,6 +54,8 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::CreateOpClassStmt(s) => opclass::create_op_class_stmt(p, s),
         NodeRef::CreateOpFamilyStmt(s) => opclass::create_op_family_stmt(p, s),
         NodeRef::AlterOpFamilyStmt(s) => opclass::alter_op_family_stmt(p, s),
+        NodeRef::CreateSeqStmt(s) => relation::create_seq_stmt(p, s),
+        NodeRef::AlterSeqStmt(s) => relation::alter_seq_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
