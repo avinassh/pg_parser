@@ -974,10 +974,22 @@ The three cases, and what to do with each:
    image, a pinned tool) to pin. The scheduled job runs the whole of `ci.yml`
    weekly, so a failure there was not caused by a push.
 
-To test a change to the workflow from a branch, its push trigger runs the
-check as a dry run: it prints the issues and opens none (`DRY_RUN=1`). Run
-`DRY_RUN=1 scripts/upstream-check.sh` with a token that reads
-`postgres/postgres` to see the same report here.
+`scripts/test-upstream-check.sh` tests the script offline, in a few
+seconds, with a stand-in for `gh` that answers from fixture files: the
+tags past a release, beta or RC pin, the commits listed newest first and
+cut at the budget, which issues it opens, updates and closes (only its
+own), and that a failed API call fails the run and closes nothing. The
+workflow's `test` job runs it on a push or pull request that changes the
+script or the workflow, and before every check. Run it after changing
+either:
+
+```bash
+scripts/test-upstream-check.sh
+```
+
+To see the real report here, run `DRY_RUN=1 scripts/upstream-check.sh`
+with a token that reads `postgres/postgres`: it prints the issues and
+opens none.
 
 ## Picking a task
 
