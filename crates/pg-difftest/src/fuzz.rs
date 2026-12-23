@@ -331,6 +331,14 @@ impl Cost {
     /// Runs of each parser in the second timing, which an input gets when
     /// the first one is slow.
     pub const CONFIRM_RUNS: u8 = 9;
+    /// The time of `raw_parser` from which the `cost` target keeps no input
+    /// that is not slow (decision D97). Within the target's 64 KB, only a
+    /// cost that grows faster than the input reaches it on PostgreSQL's
+    /// side, as on a run of `+` signs, which both lexers scan again from
+    /// each sign: the slowest shape of linear cost measured took 92 ns a
+    /// byte at 8 MB, which would be 6 ms at 64 KB. Each mutation of such an
+    /// input costs the fuzzer as much as thousands of others.
+    pub const KEEP_BELOW: Duration = Duration::from_millis(16);
 
     /// Start `worker`, which must be `pg-difftest` built with `--features
     /// oracle` for the pin in `pins.tsv`, and in release: a debug build's

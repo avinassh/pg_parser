@@ -7,6 +7,8 @@
 # `diff` compares the parser with PostgreSQL in a worker process
 # (fuzz_targets/diff.rs says how to run it), and `walk` does so on
 # statements that walks of gram.y's tables write (fuzz_targets/walk.rs).
+# `cost` times the parser against PostgreSQL's in the same worker, and
+# searches for inputs on which ours is slow (fuzz_targets/cost.rs).
 [package]
 name = "turso-pg-parser-fuzz"
 version = "0.0.0"
@@ -20,11 +22,12 @@ cargo-fuzz = true
 # The PostgreSQL major the targets build, as in the workspace (decisions
 # D4 and D68): PostgreSQL 18 by default, or 19 with
 #   cargo +nightly fuzz run parse --no-default-features --features pg19
-# CI fuzzes the default only (decision D75). For `diff` under pg19, the
-# worker is `pg-difftest` built with `--no-default-features --features
-# pg19,oracle`. Built for pg19, `lex`, `parse` and `diff` each ran for an
-# hour on nightly under AddressSanitizer without a finding (21.0, 4.1 and
-# 4.9 million inputs, 2026-12-21).
+# CI fuzzes the default only (decision D75). For `diff`, `walk` and
+# `cost` under pg19, the worker is `pg-difftest` built with
+# `--no-default-features --features pg19,oracle`. Built for pg19, `lex`,
+# `parse` and `diff` each ran for an hour on nightly under
+# AddressSanitizer without a finding (21.0, 4.1 and 4.9 million inputs,
+# 2026-12-21).
 [features]
 default = ["pg18"]
 pg18 = ["pg-lexer/pg18", "pg-parser/pg18", "pg-node-text/pg18", "pg-difftest/pg18"]
@@ -66,6 +69,13 @@ bench = false
 [[bin]]
 name = "walk"
 path = "fuzz_targets/walk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cost"
+path = "fuzz_targets/cost.rs"
 test = false
 doc = false
 bench = false
