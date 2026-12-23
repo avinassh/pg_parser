@@ -38,7 +38,7 @@ the `cost` fuzz target (decision D97).
 | 7 | An optional limit on a parse's memory | S/M | open |
 | 8 | A PL/pgSQL parser | L | open |
 | 9 | A jsonpath parser | M | open |
-| 10 | A deparser | L | open; expressions, SELECT, DML, MERGE, table DDL, the statements on any object, functions, types, operator classes, sequences, views and rules print (D101) |
+| 10 | A deparser | L | open; expressions, SELECT, DML, MERGE, table DDL, the statements on any object, functions, types, operator classes, sequences, views, rules, schemas and triggers print (D101) |
 | 11 | A warmed-up parser that allocates nothing | S | open |
 | 12 | Runs of operator characters in linear time | S/M | open |
 
@@ -360,11 +360,12 @@ vendored; they are in the oracle's source tree in the cache.
   DICTIONARY and CONFIGURATION, and ALTER COLLATION), operator classes
   and families (CREATE OPERATOR CLASS and FAMILY, and ALTER OPERATOR
   FAMILY), sequences, views and rules (CREATE and ALTER SEQUENCE, CREATE
-  VIEW and CREATE RULE), PL/pgSQL's expressions and assignments, type
-  names and XML's expressions, and `pg-difftest deparse` finds no
-  failure on any set for either major. Left: the rest of the other DDL,
-  the utility statements, SQL/JSON, XMLTABLE and JSON_TABLE, each class
-  in a module of its own, or in several.
+  VIEW and CREATE RULE), schemas and triggers (CREATE SCHEMA, CREATE
+  TRIGGER, and CREATE and ALTER EVENT TRIGGER), PL/pgSQL's expressions
+  and assignments, type names and XML's expressions, and `pg-difftest
+  deparse` finds no failure on any set for either major. Left: the rest
+  of the other DDL, the utility statements, SQL/JSON, XMLTABLE and
+  JSON_TABLE, each class in a module of its own, or in several.
 
 ## Recorded elsewhere
 
