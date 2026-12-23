@@ -30,6 +30,11 @@ on:
       minutes:
         description: Minutes per fuzz target
         default: "60"
+  # TEMPORARY (TODO-PROMPTS.md prompt 5): a run of every job, a minute
+  # per target, on each push to the branch, since a schedule runs only on
+  # main. The branch's last commit removes it.
+  push:
+    branches: [todo-5-nightly-fuzz]
 
 permissions:
   contents: read
@@ -37,7 +42,7 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   # The input when run by hand, an hour on the schedule.
-  MINUTES: ${{ inputs.minutes || '60' }}
+  MINUTES: ${{ github.event_name == 'push' && '1' || inputs.minutes || '60' }}
 
 jobs:
   fuzz:
