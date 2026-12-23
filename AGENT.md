@@ -685,9 +685,10 @@ as the same text; and the oracle's parse of the text must equal ours at
 every level. It takes `check`'s set flags and scripts, `--limit N` and
 `--failures FILE`, and fails on a failure. A statement whose tree holds
 a node that the deparser cannot print yet is counted as unsupported,
-by the node's type, and fails only in the class that `--class NAME`
-names: `deparse --class select` passing means that expressions and
-SELECT print in full. A text that Bison's stack limit stops is counted
+by the node's type, and fails only in the classes that `--class`
+names, one or several, comma-separated: `deparse --class select,dml`
+passing means that expressions, SELECT, INSERT, UPDATE and DELETE
+print in full. A text that Bison's stack limit stops is counted
 as too deep when its statement needs a third of that stack itself. In
 about 30 s for either major (release build, 4 CPUs):
 
@@ -696,7 +697,7 @@ cargo run --release -p pg-difftest --features oracle -- deparse
 ```
 
 ```bash
-cargo run --release -p pg-difftest --features oracle -- deparse --class select
+cargo run --release -p pg-difftest --features oracle -- deparse --class select,dml
 ```
 
 Count what `Parser::parse` covers on the golden inputs,
@@ -1209,9 +1210,9 @@ can do, and which need a large model for some or all of what is left.
 numbered items, such as published crates and a reused parser for turso.
 Items 1-10 are ranked by value for cost, highest first. Items 8 and 9
 wait until turso needs them. Item 10, the deparser, started on
-2026-12-23 (`pg-deparse`, decision D101): it prints expressions and
-SELECT, and the other classes are left. The others need nothing that
-is unbuilt.
+2026-12-23 (`pg-deparse`, decision D101): it prints expressions,
+SELECT, INSERT, UPDATE and DELETE, and the other classes are left. The
+others need nothing that is unbuilt.
 
 ### All work, by milestone
 
@@ -1421,7 +1422,9 @@ crates/
                             (D101): machine.rs (a stack of work, no recursion), prec.rs
                             (parentheses from gram.y's precedence), out.rs (tokens, spaces,
                             quotes), then a module per statement class: expr.rs, select.rs,
-                            json.rs, sent there by stmt.rs; expressions and SELECT so far
+                            dml.rs, json.rs, sent there by stmt.rs, and parts.rs, what DML
+                            shares with DDL (index elements, options); expressions, SELECT
+                            and DML so far
     tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
                             trees on a 256 KiB thread, and nestings at Bison's stack limit),
                             invalid.rs (trees that no parse makes, which the printer refuses)
