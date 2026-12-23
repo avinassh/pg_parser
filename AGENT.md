@@ -181,7 +181,7 @@ with no tag names PostgreSQL 18's, except in a record that states its pin
 (the coverage records), where it names that pin's major; another tag is
 not checked. A C function named beside a citation must appear in the
 cited lines when that file defines or calls it; where the lines are the
-function's body, write its name outside the parenthesis (decision D101).
+function's body, write its name outside the parenthesis (decision D102).
 The command needs no Bison and takes under a second:
 
 ```bash

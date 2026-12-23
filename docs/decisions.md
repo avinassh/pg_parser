@@ -5940,7 +5940,7 @@ faults and 226 MB with copies.
   `pg-difftest reduce` makes it small, and it becomes a golden case
   whose expected result comes from the oracle.
 
-## D101. Citations name their major and their lines; a record names its major by its pin
+## D102. Citations name their major and their lines; a record names its major by its pin
 
 **Context.** Rule 9 cites PostgreSQL's source by file and line
 (`scan.l L1140-L1152`), and a pin bump moves the lines. About 780 citations
