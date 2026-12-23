@@ -542,6 +542,42 @@ fn updates_and_deletes_print_their_clauses() {
 }
 
 #[test]
+fn merges_print_their_clauses() {
+    expect(&[
+        (
+            "merge into t using s on t.a = s.a when matched then delete",
+            "MERGE INTO t USING s ON t.a = s.a WHEN MATCHED THEN DELETE",
+        ),
+        (
+            "merge into only s.t as x using (select 1 as a) as y on x.a = y.a when matched and x.b > 1 then update set b = y.b, (c, d) = (1, 2) when not matched then insert (a, b) values (y.a, default)",
+            "MERGE INTO ONLY s.t AS x USING (SELECT 1 AS a) AS y ON x.a = y.a WHEN MATCHED AND x.b > 1 THEN UPDATE SET b = y.b, (c, d) = (1, 2) WHEN NOT MATCHED THEN INSERT (a, b) VALUES (y.a, DEFAULT)",
+        ),
+        // `BY TARGET` is the default, and prints so.
+        (
+            "merge into t using s on true when not matched by target and s.a is not null then insert overriding system value values (1) when not matched by source then delete when matched then do nothing",
+            "MERGE INTO t USING s ON TRUE WHEN NOT MATCHED AND s.a IS NOT NULL THEN INSERT OVERRIDING SYSTEM VALUE VALUES (1) WHEN NOT MATCHED BY SOURCE THEN DELETE WHEN MATCHED THEN DO NOTHING",
+        ),
+        (
+            "merge into t using s on true when not matched then insert default values when not matched by source and t.a < 0 then update set a = 0 when not matched then do nothing",
+            "MERGE INTO t USING s ON TRUE WHEN NOT MATCHED THEN INSERT DEFAULT VALUES WHEN NOT MATCHED BY SOURCE AND t.a < 0 THEN UPDATE SET a = 0 WHEN NOT MATCHED THEN DO NOTHING",
+        ),
+        // A join in USING needs no parentheses: its ON comes first.
+        (
+            "merge into t using s join u on s.a = u.a on t.a = s.a when matched then delete returning merge_action(), t.*",
+            "MERGE INTO t USING s JOIN u ON s.a = u.a ON t.a = s.a WHEN MATCHED THEN DELETE RETURNING MERGE_ACTION(), t.*",
+        ),
+        (
+            "with x as (select 1) merge into t using x on true when matched then delete returning with (old as o) o.a",
+            "WITH x AS (SELECT 1) MERGE INTO t USING x ON TRUE WHEN MATCHED THEN DELETE RETURNING WITH (OLD AS o) o.a",
+        ),
+        (
+            "merge into t as \"using\" using s as \"on\" on a when matched and b or c then delete",
+            "MERGE INTO t AS \"using\" USING s AS \"on\" ON a WHEN MATCHED AND b OR c THEN DELETE",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
