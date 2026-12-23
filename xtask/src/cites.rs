@@ -73,6 +73,30 @@ const NOT_VENDORED: &[(&str, &str)] = &[
         "relpath.h",
         "PostgreSQL's src/include/common/relpath.h, which FILES does not list",
     ),
+    (
+        "pg_wchar.h",
+        "PostgreSQL's src/include/mb/pg_wchar.h, which FILES does not list",
+    ),
+    (
+        "pgstrcasecmp.c",
+        "PostgreSQL's src/port/pgstrcasecmp.c, which FILES does not list",
+    ),
+    // Files that a build makes, which are not in PostgreSQL's tree: the C
+    // records of `cargo xtask c-coverage` and inputs/recognizer.txt cite
+    // their lines, as gcov counts them.
+    (
+        "gram.c",
+        "the parser that Bison generates from gram.y when PostgreSQL builds; not in the tree at the pin",
+    ),
+    (
+        "scan.c",
+        "the scanner that flex generates from scan.l when PostgreSQL builds; not in the tree at the pin",
+    ),
+    // This repository's own C, which the C records cite as `csrc/`.
+    (
+        "oracle.c",
+        "this repository's crates/pg-oracle/csrc/oracle.c, not PostgreSQL's",
+    ),
     // Other PostgreSQL sources, cited by the notes on the server and the oracle
     // (crates/pg-difftest, crates/pg-oracle, pg-parser's tests).
     (
@@ -222,7 +246,15 @@ fn scan_line_ends(line: &str) -> Vec<(Cite, usize)> {
             continue;
         };
         let mut ranges = vec![(start, end)];
-        while let Some((s, e, after)) = continuation(b, next) {
+        while let Some((s, e, after)) = continuation(b, next).or_else(|| {
+            // A note between two ranges of a list, which is not a function:
+            // `L328-L330 (definitions), L443-L485`.
+            paren_ident(b, next)
+                .is_none()
+                .then(|| note_end(b, next))
+                .flatten()
+                .and_then(|after_note| continuation(b, after_note))
+        }) {
             ranges.push((s, e));
             next = after;
         }
@@ -260,23 +292,68 @@ fn scan_line_ends(line: &str) -> Vec<(Cite, usize)> {
     out
 }
 
-/// Every citation of `text`, with its 1-based line number. A tag that a
-/// comment wraps onto the next line belongs to the citation before it:
-/// `(nodeFuncs.c L1740-L1742` then `// at REL_19_0)`, or `(makefuncs.c
-/// L986-L1001 at` then `/// REL_19_0)`.
+/// Every citation of `text`, with its 1-based line number. A citation
+/// that a comment wraps is read whole: when a name, or a list's comma or
+/// `and`, ends a line and the next line starts with its `L` (`(list.c`
+/// then `//! L339-L351)`), the lines are read as one, numbered as the
+/// first. A tag that a comment wraps onto the next line belongs to the
+/// citation before it: `(nodeFuncs.c L1740-L1742` then `// at REL_19_0)`,
+/// or `(makefuncs.c L986-L1001 at` then `/// REL_19_0)`.
 pub fn scan_text(text: &str) -> Vec<(usize, Cite)> {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
-    for (n, line) in lines.iter().enumerate() {
-        let next = lines.get(n + 1).copied();
-        for (mut cite, end) in scan_line_ends(line) {
+    let mut n = 0;
+    while let Some(first) = lines.get(n) {
+        let mut joined = (*first).to_owned();
+        let mut last = n;
+        while let Some(next) = lines.get(last + 1) {
+            let rest = strip_comment_marker(next);
+            let starts_with_range =
+                rest.len() >= 2 && rest.starts_with('L') && rest.as_bytes()[1].is_ascii_digit();
+            if !starts_with_range || !dangles(&joined) {
+                break;
+            }
+            joined.truncate(joined.trim_end().len());
+            joined.push(' ');
+            joined.push_str(rest);
+            last += 1;
+        }
+        let next = lines.get(last + 1).copied();
+        for (mut cite, end) in scan_line_ends(&joined) {
             if cite.tag.is_none() {
-                cite.tag = next.and_then(|next| wrapped_tag(line.get(end..)?, next));
+                cite.tag = next.and_then(|next| wrapped_tag(joined.get(end..)?, next));
             }
             out.push((n + 1, cite));
         }
+        n = last + 1;
     }
     out
+}
+
+/// Whether `text` ends where a citation goes on, on the next line with its
+/// `L`: after a name with an extension (`(list.c`, `` `gram.y` ``), or
+/// after a line range and a list's `,`, `and` or `or` (`scan.l L764,`).
+fn dangles(text: &str) -> bool {
+    let t = text.trim_end();
+    for sep in [",", " and", " or"] {
+        if let Some(before) = t.strip_suffix(sep) {
+            let digitless = before.trim_end_matches(|c: char| c.is_ascii_digit());
+            return digitless.len() < before.len() && digitless.ends_with('L');
+        }
+    }
+    let (t, backticked) = match t.strip_suffix('`') {
+        Some(inner) => (inner, true),
+        None => (t, false),
+    };
+    let b = t.as_bytes();
+    let mut s = b.len();
+    while s > 0 && is_name_byte(b[s - 1]) {
+        s -= 1;
+    }
+    if backticked && (s == 0 || b[s - 1] != b'`') {
+        return false;
+    }
+    t.get(s..).and_then(extension).is_some()
 }
 
 /// The tag on the next line of a citation that ends its line: either the
@@ -366,22 +443,103 @@ fn at_tag(b: &[u8], k: usize) -> Option<(String, usize)> {
         .then(|| (token.to_owned(), k + 4 + token.len()))
 }
 
-/// ` (`name`)` at `b[k..]`: the name, and the index after the `)`.
+/// ` (`name`)` at `b[k..]`: the name, and the index after the `)`. The
+/// name can be written as a call (`` (`f(x)`) ``), and other text can
+/// follow it in the parentheses (`` (`f`, which … ``), after which the
+/// index is the comma's or semicolon's.
 fn paren_ident(b: &[u8], k: usize) -> Option<(String, usize)> {
     let rest = b.get(k..)?.strip_prefix(b" (`")?;
     let n = rest.iter().take_while(|c| is_ident_byte(**c)).count();
-    if n == 0 || rest[0].is_ascii_digit() || rest.get(n..n + 2) != Some(b"`)".as_slice()) {
+    if n == 0 || rest[0].is_ascii_digit() {
         return None;
     }
+    let close = if rest.get(n) == Some(&b'(') {
+        balanced_end(rest, n)?
+    } else {
+        n
+    };
+    if rest.get(close) != Some(&b'`') {
+        return None;
+    }
+    let after = match rest.get(close + 1) {
+        Some(b')') => close + 2,
+        Some(b',' | b';') => close + 1,
+        _ => return None,
+    };
     let name = std::str::from_utf8(&rest[..n]).ok()?.to_owned();
-    Some((name, k + 3 + n + 2))
+    Some((name, k + 3 + after))
+}
+
+/// The index after the `)` that closes the `(` at `b[open]`, within one
+/// span of code: a backtick before it ends the search.
+fn balanced_end(b: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, c) in b.iter().enumerate().skip(open) {
+        match c {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            b'`' => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The index after a note in parentheses at `b[k..]`, ` (definitions)`,
+/// that holds no line range of its own.
+fn note_end(b: &[u8], k: usize) -> Option<usize> {
+    if !b.get(k..)?.starts_with(b" (") {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (i, c) in b.iter().enumerate().skip(k + 1) {
+        match c {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            b'L' if b[i - 1] == b' ' && b.get(i + 1).is_some_and(u8::is_ascii_digit) => {
+                return None;
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The C name that ends just before `b[end]`: an identifier, or one in
-/// backticks.
+/// backticks, which can be written as a call (`` `equal(a, b)` ``).
 fn ident_before(b: &[u8], end: usize) -> Option<String> {
     let backticked = end > 0 && b[end - 1] == b'`';
-    let e = if backticked { end - 1 } else { end };
+    let mut e = if backticked { end - 1 } else { end };
+    if backticked && e > 0 && b[e - 1] == b')' {
+        // Back over the call's arguments to its `(`.
+        let mut depth = 0usize;
+        let mut open = None;
+        for i in (0..e).rev() {
+            match b[i] {
+                b')' => depth += 1,
+                b'(' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        open = Some(i);
+                        break;
+                    }
+                }
+                b'`' => return None,
+                _ => {}
+            }
+        }
+        e = open?;
+    }
     let mut s = e;
     while s > 0 && is_ident_byte(b[s - 1]) {
         s -= 1;
@@ -485,14 +643,39 @@ struct Major {
 }
 
 /// The major a citation names: `None` for another tag, which is not checked.
-fn feature_of<'a>(majors: &'a [Major], tag: Option<&str>) -> Option<&'a str> {
+/// A citation with no tag names `untagged`, the file's default.
+fn feature_of<'a>(
+    majors: &'a [Major],
+    tag: Option<&str>,
+    untagged: Option<&'a str>,
+) -> Option<&'a str> {
     match tag {
-        None => Some(DEFAULT_FEATURE),
+        None => untagged,
         Some(t) => majors
             .iter()
             .find(|m| m.tag == t)
             .map(|m| m.feature.as_str()),
     }
+}
+
+/// The major that a citation with no tag names in `text`. A record that
+/// states its pin, as the coverage records do (`pin<TAB>REL_19_0<TAB>…`),
+/// cites that major's files: the major whose pin has the same major
+/// version, so that a record left at an older pin of the major is still
+/// checked against the files that replaced it. Any other file names
+/// PostgreSQL 18's; a record of a major with no pin, none.
+fn untagged_feature<'a>(majors: &'a [Major], text: &str) -> Option<&'a str> {
+    let Some(tag) = text
+        .lines()
+        .find_map(|l| l.strip_prefix("pin\t")?.split('\t').next())
+    else {
+        return Some(DEFAULT_FEATURE);
+    };
+    let version = |t: &str| t.split('_').nth(1).map(str::to_owned);
+    majors
+        .iter()
+        .find(|m| version(&m.tag).is_some() && version(&m.tag) == version(tag))
+        .map(|m| m.feature.as_str())
 }
 
 /// The vendored paths that a cited name can mean: the same path, or one
@@ -588,6 +771,7 @@ pub fn run(root: &Path) -> super::CmdResult {
             .unwrap_or(&file)
             .display()
             .to_string();
+        let untagged = untagged_feature(&majors, &text);
         for (n, cite) in scan_text(&text) {
             stats.citations += 1;
             let here = |msg: String| {
@@ -604,7 +788,7 @@ pub fn run(root: &Path) -> super::CmdResult {
                 stats.other_extension += 1;
                 continue;
             }
-            let Some(feature) = feature_of(&majors, cite.tag.as_deref()) else {
+            let Some(feature) = feature_of(&majors, cite.tag.as_deref(), untagged) else {
                 stats.other_tag += 1;
                 continue;
             };
@@ -884,9 +1068,119 @@ mod tests {
                 files: Vec::new(),
             },
         ];
-        assert_eq!(feature_of(&majors, None), Some("pg18"));
-        assert_eq!(feature_of(&majors, Some("REL_18_7")), Some("pg18"));
-        assert_eq!(feature_of(&majors, Some("REL_19_0")), Some("pg19"));
-        assert_eq!(feature_of(&majors, Some("REL_18_STABLE")), None);
+        assert_eq!(feature_of(&majors, None, Some("pg18")), Some("pg18"));
+        assert_eq!(feature_of(&majors, Some("REL_18_7"), None), Some("pg18"));
+        assert_eq!(feature_of(&majors, Some("REL_19_0"), None), Some("pg19"));
+        assert_eq!(feature_of(&majors, Some("REL_18_STABLE"), None), None);
+        // A file's citations with no tag name 18's copy, unless the file is a
+        // record that states its pin: then they name that pin's major, even
+        // at an older pin of it.
+        assert_eq!(untagged_feature(&majors, "gram.y L12\n"), Some("pg18"));
+        let record = "# header\npin\tREL_19_0\t5c839a2a08b9\nrules\t3476\n";
+        assert_eq!(untagged_feature(&majors, record), Some("pg19"));
+        let old_pin = "pin\tREL_19_BETA1\t0123\n";
+        assert_eq!(untagged_feature(&majors, old_pin), Some("pg19"));
+        assert_eq!(untagged_feature(&majors, "pin\tREL_20_0\tabc\n"), None);
+        let tagged = feature_of(&majors, Some("REL_18_7"), untagged_feature(&majors, record));
+        assert_eq!(tagged, Some("pg18"));
+    }
+
+    #[test]
+    fn a_citation_that_a_comment_wraps_is_read_whole() {
+        // The name ends one line, and its range starts the next.
+        let text = concat!("//! `lappend` (list.c\n", "//! L339-L351), and more.\n");
+        let mut c = cite("list.c", 339, 351);
+        c.funcs = vec!["lappend".to_owned()];
+        assert_eq!(scan_text(text), vec![(1, c)]);
+        // A list goes on after its comma, the tag on the line after that.
+        let text = concat!(
+            "/// see scan.l L764,\n",
+            "/// L809, L817\n",
+            "/// at REL_19_0.\n"
+        );
+        let tagged = |start| {
+            let mut c = cite("scan.l", start, start);
+            c.tag = Some("REL_19_0".to_owned());
+            (1, c)
+        };
+        assert_eq!(scan_text(text), vec![tagged(764), tagged(809), tagged(817)]);
+        // A name in backticks, and a range after ` and`.
+        let text = concat!("/// `gram.y`\n", "/// L12 and\n", "/// L14-L15 (more)\n");
+        assert_eq!(
+            scan_text(text),
+            vec![(1, cite("gram.y", 12, 12)), (1, cite("gram.y", 14, 15))]
+        );
+        // A line that ends with a name, before one that does not start with
+        // a range, is read alone; so is a line that ends with prose.
+        let text = concat!("/// see gram.y\n", "/// Later, L12 of a list.\n");
+        assert!(scan_text(text).is_empty());
+        let text = concat!("/// words, and\n", "/// L12 of a list.\n");
+        assert!(scan_text(text).is_empty());
+        // Each line is read once.
+        let text = concat!("/// scan.l\n", "/// L1 and gram.y L2\n");
+        assert_eq!(
+            scan_text(text),
+            vec![(1, cite("scan.l", 1, 1)), (1, cite("gram.y", 2, 2))]
+        );
+    }
+
+    #[test]
+    fn a_note_inside_a_list_does_not_end_it() {
+        assert_eq!(
+            scan_line("scan.l L208-L215 and L328-L330 (definitions), L443-L485 (rules)."),
+            vec![
+                cite("scan.l", 208, 215),
+                cite("scan.l", 328, 330),
+                cite("scan.l", 443, 485)
+            ]
+        );
+        // A note that cites lines of its own is not skipped.
+        assert_eq!(
+            scan_line("scan.l L1 (as gram.y L2), L3"),
+            vec![cite("scan.l", 1, 1), cite("gram.y", 2, 2)]
+        );
+        // A function in the parentheses is a function, and ends the list.
+        let mut c = cite("parser.c", 351, 362);
+        c.funcs = vec!["check_uescapechar".to_owned()];
+        assert_eq!(
+            scan_line("parser.c L351-L362 (`check_uescapechar`), L409"),
+            vec![c]
+        );
+    }
+
+    #[test]
+    fn a_function_written_as_a_call() {
+        // Before the citation.
+        let mut c = cite("equalfuncs.c", 223, 234);
+        c.funcs = vec!["equal".to_owned()];
+        assert_eq!(scan_line("`equal(a, b)` (equalfuncs.c L223-L234)"), vec![c]);
+        let mut c = cite("list.c", 339, 351);
+        c.funcs = vec!["lappend".to_owned()];
+        assert_eq!(
+            scan_line("`lappend(list, f(x))` (list.c L339-L351)"),
+            vec![c.clone()]
+        );
+        // After it, as a call, or with more text in the parentheses.
+        assert_eq!(
+            scan_line("list.c L339-L351 (`lappend(l, x)`)"),
+            vec![c.clone()]
+        );
+        assert_eq!(
+            scan_line("list.c L339-L351 (`lappend`, which grows the list)"),
+            vec![c.clone()]
+        );
+        assert_eq!(
+            scan_line("list.c L339-L351 (`lappend`; see above)"),
+            vec![c]
+        );
+        // Unbalanced parentheses name nothing.
+        assert_eq!(
+            scan_line("`equal(a, b` (equalfuncs.c L227)"),
+            vec![cite("equalfuncs.c", 227, 227)]
+        );
+        assert_eq!(
+            scan_line("list.c L339 (`lappend(l`)"),
+            vec![cite("list.c", 339, 339)]
+        );
     }
 }

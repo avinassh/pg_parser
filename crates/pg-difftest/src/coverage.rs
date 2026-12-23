@@ -941,21 +941,16 @@ mod tests {
         // The record names a site by its file and its line in the build's
         // major, which a constant's name gives in PostgreSQL 18 only
         // (decision D74): in 19, scan_l::L742 is on line 717.
-        let (unterminated, not_a_site) = (sites::key(scan_l::L742), {
+        let (unterminated, not_a_site) = (scan_l::L742.to_string(), {
             let line = scan_l::L742.line() + 1;
             assert_eq!(Site::find("scan.l", line), None);
-            // The key's tag, if this build has one (`sites::key`), goes after the line.
-            let tag = sites::key(scan_l::L742)
-                .strip_prefix(&scan_l::L742.to_string())
-                .unwrap_or_default()
-                .to_owned();
-            format!("scan.l L{line}{tag}")
+            format!("scan.l L{line}")
         });
         let change = compare_sites(
             &[
                 unterminated.as_str(),
                 not_a_site.as_str(),
-                &sites::key(gram_y::L19041),
+                &gram_y::L19041.to_string(),
             ],
             &hit,
         );
@@ -968,8 +963,8 @@ mod tests {
                  GONE {not_a_site}: no longer a site\n\
                  coverage: against {PATH}: 1 site(s) lost, 2 listed site(s) to drop \
                  (`coverage --write` drops them)\n",
-                sites::key(gram_y::L19041),
-                sites::key(scan_l::L1236),
+                gram_y::L19041,
+                scan_l::L1236,
             )
         );
     }
