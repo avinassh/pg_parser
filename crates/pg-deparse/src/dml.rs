@@ -5,11 +5,11 @@
 
 use pg_ast::view::{ListRef, NodeRef, View};
 use pg_ast::{
-    DeleteStmt, InsertStmt, NodeTag, OverridingKind, RangeVar, ResTarget, ReturningClause,
-    ReturningOptionKind, UpdateStmt, walk,
+    DeleteStmt, InferClause, InsertStmt, NodeTag, OnConflictAction, OnConflictClause,
+    OverridingKind, RangeVar, ResTarget, ReturningClause, ReturningOptionKind, UpdateStmt, walk,
 };
 
-use crate::machine::{Printer, R, Role, Sel, Sep, invalid, unsupported};
+use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
 use crate::out::{Class, Punct};
 use crate::prec::Ex;
 use crate::select::{self, PERMANENT};
@@ -55,9 +55,8 @@ pub(crate) fn insert_stmt<'a>(p: &mut Printer<'a>, i: View<'a, InsertStmt>) -> R
             p.kw("DEFAULT VALUES");
         }
     }
-    if i.on_conflict_clause().is_some() {
-        // TODO(TODO-TASKS 10): ON CONFLICT.
-        return Err(unsupported(NodeTag::OnConflictClause));
+    if let Some(c) = i.on_conflict_clause() {
+        on_conflict(p, c)?;
     }
     returning(p, i.returning_clause())
 }
@@ -305,6 +304,107 @@ pub(crate) fn where_or_current<'a>(p: &mut Printer<'a>, w: Option<NodeRef<'a>>) 
         }
     }
     Ok(())
+}
+
+/// `opt_on_conflict` (gram.y L12327-L12351; PostgreSQL 19 adds `DO
+/// SELECT`, L12579-L12616 at REL_19_0).
+fn on_conflict<'a>(p: &mut Printer<'a>, c: View<'a, OnConflictClause>) -> R {
+    let tag = NodeTag::OnConflictClause;
+    p.kw("ON CONFLICT");
+    if let Some(i) = c.infer() {
+        infer(p, i)?;
+    }
+    let lock = lock_strength(c);
+    match c.action() {
+        OnConflictAction::OnconflictNothing => {
+            if !c.target_list().is_empty() || c.where_clause().is_some() || lock.is_some() {
+                return Err(invalid(
+                    Some(tag),
+                    "DO NOTHING with SET, WHERE or a lock strength",
+                ));
+            }
+            p.kw("DO NOTHING");
+        }
+        OnConflictAction::OnconflictUpdate => {
+            if lock.is_some() {
+                return Err(invalid(Some(tag), "DO UPDATE with a lock strength"));
+            }
+            p.kw("DO UPDATE SET");
+            set_clause_list(p, c.target_list())?;
+            where_clause(p, c.where_clause());
+        }
+        #[cfg(not(feature = "pg18"))]
+        OnConflictAction::OnconflictSelect => {
+            if !c.target_list().is_empty() {
+                return Err(invalid(Some(tag), "DO SELECT with SET"));
+            }
+            p.kw("DO SELECT");
+            if let Some(strength) = lock {
+                p.kw(strength);
+            }
+            where_clause(p, c.where_clause());
+        }
+        OnConflictAction::OnconflictNone => {
+            return Err(invalid(Some(tag), "ON CONFLICT without an action"));
+        }
+    }
+    Ok(())
+}
+
+/// DO SELECT's `opt_for_locking_strength` (gram.y L13819-L13829 at
+/// REL_19_0), which PostgreSQL 18 does not have.
+#[cfg(feature = "pg18")]
+fn lock_strength(_: View<'_, OnConflictClause>) -> Option<&'static str> {
+    None
+}
+
+#[cfg(not(feature = "pg18"))]
+fn lock_strength(c: View<'_, OnConflictClause>) -> Option<&'static str> {
+    use pg_ast::LockClauseStrength;
+    match c.lock_strength() {
+        LockClauseStrength::LcsNone => None,
+        LockClauseStrength::LcsForupdate => Some("FOR UPDATE"),
+        LockClauseStrength::LcsFornokeyupdate => Some("FOR NO KEY UPDATE"),
+        LockClauseStrength::LcsForshare => Some("FOR SHARE"),
+        LockClauseStrength::LcsForkeyshare => Some("FOR KEY SHARE"),
+    }
+}
+
+/// `where_clause` (gram.y L14074-L14077).
+fn where_clause<'a>(p: &mut Printer<'a>, w: Option<NodeRef<'a>>) {
+    if let Some(w) = w {
+        p.kw("WHERE");
+        p.node(w, Role::Expr(Ex::TOP));
+    }
+}
+
+/// `opt_conf_expr` (gram.y L12353-L12375): `(index elements) [WHERE
+/// ...]`, or `ON CONSTRAINT name`.
+fn infer<'a>(p: &mut Printer<'a>, i: View<'a, InferClause>) -> R {
+    let tag = NodeTag::InferClause;
+    match i.conname() {
+        Some(name) => {
+            if !i.index_elems().is_empty() || i.where_clause().is_some() {
+                return Err(invalid(
+                    Some(tag),
+                    "ON CONSTRAINT with index elements or WHERE",
+                ));
+            }
+            p.kw("ON CONSTRAINT");
+            p.name(name, Class::ColId)
+        }
+        None => {
+            if i.index_elems().is_empty() {
+                return Err(invalid(
+                    Some(tag),
+                    "an inference clause with neither index elements nor a constraint",
+                ));
+            }
+            p.paren_list(i.index_elems(), Role::IndexElem);
+            where_clause(p, i.where_clause());
+            Ok(())
+        }
+    }
 }
 
 /// `returning_clause` (gram.y L12377-L12417): `RETURNING [WITH (OLD AS
