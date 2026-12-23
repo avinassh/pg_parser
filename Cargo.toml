@@ -6,6 +6,7 @@ members = [
     "crates/pg-ast",
     "crates/pg-parser",
     "crates/pg-node-text",
+    "crates/pg-deparse",
     "crates/pg-oracle",
     "crates/pg-psql-split",
     "crates/pg-difftest",
@@ -35,6 +36,7 @@ pg-lexer = { path = "crates/pg-lexer", default-features = false }
 pg-ast = { path = "crates/pg-ast", default-features = false }
 pg-parser = { path = "crates/pg-parser", default-features = false }
 pg-node-text = { path = "crates/pg-node-text", default-features = false }
+pg-deparse = { path = "crates/pg-deparse", default-features = false }
 pg-oracle = { path = "crates/pg-oracle", default-features = false }
 pg-psql-split = { path = "crates/pg-psql-split" }
 # A counting global allocator: for allocation-bound tests (D19), and for
