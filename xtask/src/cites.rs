@@ -117,6 +117,23 @@ const NOT_VENDORED: &[(&str, &str)] = &[
         "jsonpath_gram.y",
         "PostgreSQL's src/backend/utils/adt/jsonpath_gram.y, which FILES does not list",
     ),
+    (
+        "stack_depth.c",
+        "PostgreSQL's src/backend/utils/misc/stack_depth.c, which FILES does not list",
+    ),
+    // Files of other projects, cited where this repository compares with them.
+    (
+        "pg_query_scan.c",
+        "libpg_query's src/pg_query_scan.c, cited at libpg_query 18.1.0 (decision D61)",
+    ),
+    (
+        "allocatestack.c",
+        "glibc's nptl/allocatestack.c, cited at glibc 2.39 (pg-difftest stack)",
+    ),
+    (
+        "pthreaddef.h",
+        "glibc's sysdeps/x86/nptl/pthreaddef.h, cited at glibc 2.39 (pg-difftest stack)",
+    ),
 ];
 
 /// The directories whose files are checked (`generated/` folders aside).
@@ -164,22 +181,43 @@ fn extension(name: &str) -> Option<&str> {
 
 /// Every citation on one line, in order. A citation's `L` follows a space,
 /// which follows the name.
+#[cfg(test)]
 pub fn scan_line(line: &str) -> Vec<Cite> {
+    scan_line_ends(line)
+        .into_iter()
+        .map(|(cite, _)| cite)
+        .collect()
+}
+
+/// [`scan_line`], with the byte index where each citation's text ends.
+fn scan_line_ends(line: &str) -> Vec<(Cite, usize)> {
     let b = line.as_bytes();
     let mut out = Vec::new();
     for j in 1..b.len().saturating_sub(1) {
         if b[j] != b'L' || b[j - 1] != b' ' || !b[j + 1].is_ascii_digit() {
             continue;
         }
-        let name_end = j - 1;
+        // The name ends at the space, or at a backtick before it, when the
+        // name is in backticks (`` `utils/memutils.h` L40 ``).
+        let backticked = j >= 2 && b[j - 2] == b'`';
+        let name_end = if backticked { j - 2 } else { j - 1 };
         let mut name_start = name_end;
         while name_start > 0 && is_name_byte(b[name_start - 1]) {
             name_start -= 1;
+        }
+        if backticked && (name_start == 0 || b[name_start - 1] != b'`') {
+            continue;
         }
         let name = &line[name_start..name_end];
         if extension(name).is_none() {
             continue;
         }
+        // Where the name's text starts, its opening backtick included.
+        let outer_start = if backticked {
+            name_start - 1
+        } else {
+            name_start
+        };
         let Some((start, end, mut next)) = parse_range(b, j) else {
             continue;
         };
@@ -196,25 +234,77 @@ pub fn scan_line(line: &str) -> Vec<Cite> {
         let tag = at_tag(b, after_func);
         let right_funcs: Vec<String> = right_func.into_iter().collect();
         // A function before the citation names only its first line range.
-        let left_func = (name_start >= 2 && b[name_start - 1] == b'(' && b[name_start - 2] == b' ')
-            .then(|| ident_before(b, name_start - 2))
-            .flatten();
+        let left_func =
+            (outer_start >= 2 && b[outer_start - 1] == b'(' && b[outer_start - 2] == b' ')
+                .then(|| ident_before(b, outer_start - 2))
+                .flatten();
+        let cite_end = tag.as_ref().map_or(after_func, |(_, after)| *after);
         for (i, (start, end)) in ranges.into_iter().enumerate() {
             let mut funcs = Vec::new();
             if i == 0 {
                 funcs.extend(left_func.clone());
             }
             funcs.extend(right_funcs.iter().cloned());
-            out.push(Cite {
-                name: name.to_owned(),
-                start,
-                end,
-                tag: tag.as_ref().map(|(t, _)| t.clone()),
-                funcs,
-            });
+            out.push((
+                Cite {
+                    name: name.to_owned(),
+                    start,
+                    end,
+                    tag: tag.as_ref().map(|(t, _)| t.clone()),
+                    funcs,
+                },
+                cite_end,
+            ));
         }
     }
     out
+}
+
+/// Every citation of `text`, with its 1-based line number. A tag that a
+/// comment wraps onto the next line belongs to the citation before it:
+/// `(nodeFuncs.c L1740-L1742` then `// at REL_19_0)`, or `(makefuncs.c
+/// L986-L1001 at` then `/// REL_19_0)`.
+pub fn scan_text(text: &str) -> Vec<(usize, Cite)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = Vec::new();
+    for (n, line) in lines.iter().enumerate() {
+        let next = lines.get(n + 1).copied();
+        for (mut cite, end) in scan_line_ends(line) {
+            if cite.tag.is_none() {
+                cite.tag = next.and_then(|next| wrapped_tag(line.get(end..)?, next));
+            }
+            out.push((n + 1, cite));
+        }
+    }
+    out
+}
+
+/// The tag on the next line of a citation that ends its line: either the
+/// citation ends the line and the next starts with `at REL_…`, or the line
+/// ends with ` at` and the next starts with `REL_…`. The next line's
+/// comment marker (`//`, `///`, `//!`, `*`, `--` or `#`) is skipped.
+fn wrapped_tag(rest: &str, next: &str) -> Option<String> {
+    let next = strip_comment_marker(next);
+    let token = match rest.trim() {
+        "" => next.strip_prefix("at ")?,
+        "at" => next,
+        _ => return None,
+    };
+    let n = token
+        .bytes()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'.')
+        .count();
+    let tag = token.get(..n)?.trim_end_matches('.');
+    tag.starts_with("REL_").then(|| tag.to_owned())
+}
+
+fn strip_comment_marker(line: &str) -> &str {
+    let line = line.trim_start();
+    ["//!", "///", "//", "--", "*", "#"]
+        .iter()
+        .find_map(|marker| line.strip_prefix(marker))
+        .unwrap_or(line)
+        .trim_start()
 }
 
 /// The line range that starts at `b[j]`, an `L`: `L12`, or `L12-L15` (or
@@ -498,77 +588,70 @@ pub fn run(root: &Path) -> super::CmdResult {
             .unwrap_or(&file)
             .display()
             .to_string();
-        for (n, line) in text.lines().enumerate() {
-            for cite in scan_line(line) {
-                stats.citations += 1;
-                let here = |msg: String| {
-                    format!(
-                        "{shown}:{}: {} L{}-L{} {msg}",
-                        n + 1,
-                        cite.name,
-                        cite.start,
-                        cite.end
-                    )
-                };
-                let Some(ext) = extension(&cite.name) else {
-                    stats.other_extension += 1;
-                    continue;
-                };
-                if !matches!(ext, "c" | "h" | "y" | "l") {
-                    stats.other_extension += 1;
-                    continue;
-                }
-                let Some(feature) = feature_of(&majors, cite.tag.as_deref()) else {
-                    stats.other_tag += 1;
-                    continue;
-                };
-                let major = majors
-                    .iter()
-                    .find(|m| m.feature == feature)
-                    .ok_or_else(|| format!("no major {feature}"))?;
-                let paths = resolve(&major.files, &cite.name);
-                let path = match paths.as_slice() {
-                    [] => {
-                        let base = cite.name.rsplit('/').next().unwrap_or(&cite.name);
-                        match NOT_VENDORED.iter().find(|(name, _)| *name == base) {
+        for (n, cite) in scan_text(&text) {
+            stats.citations += 1;
+            let here = |msg: String| {
+                format!(
+                    "{shown}:{}: {} L{}-L{} {msg}",
+                    n, cite.name, cite.start, cite.end
+                )
+            };
+            let Some(ext) = extension(&cite.name) else {
+                stats.other_extension += 1;
+                continue;
+            };
+            if !matches!(ext, "c" | "h" | "y" | "l") {
+                stats.other_extension += 1;
+                continue;
+            }
+            let Some(feature) = feature_of(&majors, cite.tag.as_deref()) else {
+                stats.other_tag += 1;
+                continue;
+            };
+            let major = majors
+                .iter()
+                .find(|m| m.feature == feature)
+                .ok_or_else(|| format!("no major {feature}"))?;
+            let paths = resolve(&major.files, &cite.name);
+            let path = match paths.as_slice() {
+                [] => {
+                    let base = cite.name.rsplit('/').next().unwrap_or(&cite.name);
+                    match NOT_VENDORED.iter().find(|(name, _)| *name == base) {
                             Some(_) => *skipped.entry(base.to_owned()).or_default() += 1,
                             None => problems.push(here(format!(
                                 "is not vendored in vendor/postgres/{feature}, and is not in NOT_VENDORED"
                             ))),
                         }
-                        continue;
-                    }
-                    [path] => (*path).to_owned(),
-                    many => {
-                        problems.push(here(format!("matches {}", many.join(" and "))));
-                        continue;
-                    }
-                };
-                let key = (feature.to_owned(), path.clone());
-                if !texts.contains_key(&key) {
-                    let full = vendored::dir(root, feature).join(&path);
-                    let raw = std::fs::read_to_string(&full)
-                        .map_err(|e| format!("reading {}: {e}", full.display()))?;
-                    let code = code_only(&raw);
-                    texts.insert(key.clone(), (raw, code));
-                }
-                let (vendored_text, vendored_code) = &texts[&key];
-                stats.checked += 1;
-                if let Some(msg) =
-                    range_problem(vendored_text.lines().count(), cite.start, cite.end)
-                {
-                    problems.push(here(format!("in {feature}/{path}: {msg}")));
                     continue;
                 }
-                for func in &cite.funcs {
-                    if defines_or_calls(vendored_code, func) {
-                        stats.functions += 1;
-                        if !word_in_lines(vendored_text, cite.start, cite.end, func) {
-                            problems.push(here(format!(
+                [path] => (*path).to_owned(),
+                many => {
+                    problems.push(here(format!("matches {}", many.join(" and "))));
+                    continue;
+                }
+            };
+            let key = (feature.to_owned(), path.clone());
+            if !texts.contains_key(&key) {
+                let full = vendored::dir(root, feature).join(&path);
+                let raw = std::fs::read_to_string(&full)
+                    .map_err(|e| format!("reading {}: {e}", full.display()))?;
+                let code = code_only(&raw);
+                texts.insert(key.clone(), (raw, code));
+            }
+            let (vendored_text, vendored_code) = &texts[&key];
+            stats.checked += 1;
+            if let Some(msg) = range_problem(vendored_text.lines().count(), cite.start, cite.end) {
+                problems.push(here(format!("in {feature}/{path}: {msg}")));
+                continue;
+            }
+            for func in &cite.funcs {
+                if defines_or_calls(vendored_code, func) {
+                    stats.functions += 1;
+                    if !word_in_lines(vendored_text, cite.start, cite.end, func) {
+                        problems.push(here(format!(
                                 "cites {func}, which {feature}/{path} defines or calls, but L{}-L{} do not contain it",
                                 cite.start, cite.end
                             )));
-                        }
                     }
                 }
             }
@@ -675,6 +758,36 @@ mod tests {
             scan_line("`scanner_errposition` (scan.l L1140-L1152)"),
             vec![c]
         );
+    }
+
+    #[test]
+    fn a_name_in_backticks() {
+        assert_eq!(
+            scan_line("as `utils/memutils.h` L40 says"),
+            vec![cite("utils/memutils.h", 40, 40)]
+        );
+        // A backtick that opens nothing is not a name's.
+        assert!(scan_line("utils/memutils.h` L40").is_empty());
+    }
+
+    #[test]
+    fn a_tag_wrapped_onto_the_next_comment_line() {
+        let mut c = cite("nodeFuncs.c", 1740, 1742);
+        c.tag = Some("REL_19_0".to_owned());
+        // The citation ends its line, and the next starts with the tag.
+        let text = concat!(
+            "        // `IndexElem` (nodeFuncs.c L1740-L1742\n",
+            "        // at REL_19_0);\n"
+        );
+        let mut named = c.clone();
+        named.funcs = vec!["IndexElem".to_owned()];
+        assert_eq!(scan_text(text), vec![(1, named)]);
+        // The line ends with ` at`, and the next starts with the tag's name.
+        let text = concat!("/// see nodeFuncs.c L1740-L1742 at\n", "/// REL_19_0).\n");
+        assert_eq!(scan_text(text), vec![(1, c)]);
+        // Prose on the next line is not a tag.
+        let text = concat!("/// see nodeFuncs.c L1740-L1742\n", "/// at the pin.\n");
+        assert_eq!(scan_text(text), vec![(1, cite("nodeFuncs.c", 1740, 1742))]);
     }
 
     #[test]
