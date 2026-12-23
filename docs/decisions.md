@@ -958,7 +958,7 @@ detail, hint and cursor.
 
 **Unreachable sites.** Two error sites cannot be reached from SQL, and the
 coverage gate (M4) should count them as unreachable, not as missed:
-gram.y L19479 (`processCASbits`, INITIALLY DEFERRED without
+gram.y L19479, in `processCASbits` (INITIALLY DEFERRED without
 `initdeferred`: every caller passes both), and `defGetInt32`'s error
 (define.c, called at gram.y L3166 and L3175: `hash_partbound_elem` takes
 only an `Iconst`).
@@ -3183,7 +3183,7 @@ trying the SQLite parser.
   Every failure asks for exactly 2^30 bytes, since no list is longer than
   2^26 cells, and mcxt.c checks the size of all three allocators in one
   function, so PostgreSQL reports each failure from the same `elog`:
-  `MemoryContextSizeFailure`, mcxt.c L1180 at 18's pin and L1224 at 19's.
+  `MemoryContextSizeFailure`, mcxt.c L1180, and mcxt.c L1224 at REL_19_0.
 - pg-ast's API: `ListPool::lappend`, `lcons`, `list_concat`, `list_copy`
   and `list_copy_tail` return `Result<ListId, ListTooLong>`;
   `ListPool::new_list(&[..])` makes a list of any length and can fail;

@@ -1261,7 +1261,7 @@ fn select_stmt(cx: &Cx, n: Option<NodeId>) -> Option<Id<SelectStmt>> {
     s
 }
 
-/// `equal(a, b)` (equalfuncs.c L227-L234): two NULLs are equal, one NULL
+/// `equal(a, b)`, equalfuncs.c L227-L234: two NULLs are equal, one NULL
 /// is not.
 fn equal_nodes(cx: &Cx, a: Option<NodeId>, b: Option<NodeId>) -> bool {
     match (a, b) {
