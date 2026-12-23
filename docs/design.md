@@ -205,7 +205,7 @@ pub struct Ast {
     nodes: Vec<Node>,    // generated enum, one variant per PG node type; NodeId(NonZeroU32)
     big:   BigNodes,     // a side vector per node type over 32 bytes; its Node variant holds the index
     lists: ListPool,     // one Vec<NodeId> plus (start, len, cap) per list; a ListId survives growth
-    strs:  StrHeap,      // one text buffer: a copy of the source, then decoded and computed strings
+    strs:  StrHeap,      // a text buffer (a copy of the source, then decoded strings), and computed strings (D96)
 }
 // $4->relpersistence = $2     =>  ast.get_mut(v4).relpersistence = v2;
 // makeAndExpr appends in place =>  cx.lappend(bool_expr.args, rhs)?;   // same ListId, now longer
