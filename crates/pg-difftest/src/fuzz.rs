@@ -28,7 +28,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use pg_lexer::dump::write_input;
-use pg_lexer::{BackslashQuote, LexConfig};
+use pg_lexer::{BackslashQuote, LexConfig, Lexer, Sink};
 use pg_oracle::{Gucs, ParseVerdict};
 use pg_parser::{ParseOptions, RawParseMode};
 
@@ -40,6 +40,7 @@ use crate::check::report::{self, Options};
 use crate::golden;
 use crate::paths;
 use crate::pool::Oracle;
+use crate::rng::Rng;
 use crate::sentences::Mode;
 
 /// What [`Diff::compare`] found for one input.
@@ -385,6 +386,81 @@ impl Cost {
     }
 }
 
+/// The most tokens in a run that [`repeat`] repeats.
+const RUN_TOKENS: usize = 8;
+
+/// The copies of a run that [`repeat`] may add, at least: it may add as
+/// many as double the input, when that is more.
+const COPIES: usize = 63;
+
+/// The `cost` target's mutation that grows an input (decision D97): a run
+/// of one to eight whole tokens of `sql`, as the lexer under `config` cuts
+/// it, with what follows each up to the next token, put after itself once
+/// more or many times more, within `max_len` bytes. Lists, chains of
+/// operators and nesting grow so, which is where a cost that grows faster
+/// than PostgreSQL's would show:
+///
+/// ```text
+/// SELECT f(1, 2)      the run "1, " of two tokens, two more times
+/// SELECT f(1, 1, 1, 2)
+/// ```
+///
+/// It adds at most as many copies as double the input, or 63 if that is
+/// more, and each octave of the number it adds (1, 2-3, 4-7, ...) is as
+/// likely as any other. So an input doubles about as often as it grows
+/// by one copy: the `cost` target keeps an input only when it reaches a
+/// new cell of its grid, and where the cost grows faster than the
+/// input's length, the next cell may need a list half as long again as
+/// the one that reached the last.
+///
+/// The lexer stops at its first error, and the runs come from the tokens
+/// before it. `None` when it finds no token, or not even one more copy
+/// fits.
+pub fn repeat(sql: &str, config: LexConfig, seed: u64, max_len: usize) -> Option<String> {
+    // Where each token starts, and the end of the text if the lexer
+    // reached it: a run goes from one of these to a later one.
+    let mut bounds = Vec::new();
+    let mut lexer = Lexer::new(sql, config);
+    let (mut buf, mut notices) = (Vec::new(), Vec::new());
+    loop {
+        let mut sink = Sink {
+            buf: &mut buf,
+            notices: &mut notices,
+        };
+        match lexer.next_token(&mut sink) {
+            Ok(token) if token.code == 0 => {
+                bounds.push(lexer.source().len());
+                break;
+            }
+            Ok(token) => bounds.push(token.start as usize),
+            Err(_) => break,
+        }
+    }
+    if bounds.len() < 2 {
+        return None;
+    }
+    let mut rng = Rng::new(seed);
+    let first = rng.below(bounds.len() - 1);
+    let last = first + 1 + rng.below((bounds.len() - 1 - first).min(RUN_TOKENS));
+    let (start, end) = (*bounds.get(first)?, *bounds.get(last)?);
+    let run = sql.get(start..end)?;
+    let room = max_len.saturating_sub(sql.len()) / run.len().max(1);
+    let most = COPIES.max(sql.len() / run.len().max(1)).min(room);
+    if most == 0 {
+        return None;
+    }
+    // An octave, then a number in it: 1, 2..=3, 4..=7, ..., up to `most`.
+    let low = 1 << rng.below(most.ilog2() as usize + 1);
+    let more = (low + rng.below(low)).min(most);
+    let mut grown = String::with_capacity(sql.len() + more * run.len());
+    grown.push_str(sql.get(..end)?);
+    for _ in 0..more {
+        grown.push_str(run);
+    }
+    grown.push_str(sql.get(end..)?);
+    Some(grown)
+}
+
 /// The report of a slow input: both timings, and the input as
 /// [`describe`] gives it.
 fn slow_report(
@@ -589,6 +665,67 @@ mod tests {
              rejects it, in mode TypeName"
         ));
         assert!(report.ends_with("\nINPUT \"SELECT 1\"\n"), "{report}");
+    }
+
+    #[test]
+    fn repeat_grows_a_run_of_whole_tokens() {
+        let pg = LexConfig::default();
+        // Each text is the input with copies of a run put after it, the run
+        // going from a token's start to a later token's, or to the end.
+        let sql = "f(1, 2)";
+        let bounds = [0, 1, 2, 3, 5, 6, 7];
+        let mut made = std::collections::BTreeSet::new();
+        for seed in 0..1000 {
+            let grown = repeat(sql, pg, seed, 40).expect("room for one more copy");
+            assert!(grown.len() > 7 && grown.len() <= 40, "{grown:?}");
+            let from_runs = bounds.iter().any(|&start| {
+                bounds.iter().filter(|&&end| end > start).any(|&end| {
+                    (1..40).any(|copies| {
+                        let run = &sql[start..end];
+                        grown == format!("{}{}{}", &sql[..end], run.repeat(copies), &sql[end..])
+                    })
+                })
+            });
+            assert!(from_runs, "{grown:?}");
+            made.insert(grown);
+        }
+        assert!(made.contains("f(1, 1, 1, 2)"), "{made:?}");
+        assert!(made.len() > 50, "{}", made.len());
+        // Up to as many copies as double the input, each octave of the
+        // number as likely: some tries double a list, some add one element.
+        let list = format!("SELECT f({}1)", "1, ".repeat(100));
+        let grown: Vec<usize> = (0..200)
+            .filter_map(|seed| repeat(&list, pg, seed, 1 << 16))
+            .map(|grown| grown.len())
+            .collect();
+        assert_eq!(grown.len(), 200);
+        let doubled = grown.iter().filter(|&&n| n >= list.len() * 19 / 10).count();
+        let one_more = grown.iter().filter(|&&n| n <= list.len() + 3).count();
+        assert!(
+            doubled >= 5 && one_more >= 2,
+            "{doubled} {one_more} {grown:?}"
+        );
+        // At most double, or 63 copies of the run if that is more; the
+        // longest run here is "SELECT f(1, 1, 1", 16 bytes.
+        let most = list.len().max(63 * 16);
+        assert!(grown.iter().all(|&n| n - list.len() <= most), "{grown:?}");
+        // The same seed makes the same text.
+        assert_eq!(repeat(sql, pg, 7, 40), repeat(sql, pg, 7, 40));
+        // As many copies as fit, and none when not one more does.
+        for seed in 0..50 {
+            let grown = repeat("1,", pg, seed, 9).expect("room");
+            assert!(grown.len() <= 9 && grown.chars().all(|c| c == '1' || c == ','));
+        }
+        assert_eq!(repeat("SELECT 1", pg, 0, 8), None);
+        // No token, or an error at the first one: nothing to repeat.
+        for sql in ["", "  ", "-- c", "'open"] {
+            assert_eq!(repeat(sql, pg, 0, 100), None, "{sql:?}");
+        }
+        // The runs end before the lexer's error.
+        for seed in 0..50 {
+            let grown = repeat("SELECT 1 'open", pg, seed, 100).expect("a run before it");
+            assert!(grown.ends_with("1 'open"), "{grown:?}");
+        }
     }
 
     #[test]
