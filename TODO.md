@@ -76,7 +76,7 @@ part, to agent sessions, with a prompt for each session.
 | 19 | turso's suites that need a PostgreSQL server | S/M | small | open |
 | 20 | The port on this repository's current main | M | small | open |
 | 21 | Watch PostgreSQL upstream | S | small | open |
-| 22 | A round trip through the deparser | later | – | open |
+| 22 | A round trip through the deparser | M | – | open; runs on every set, and passes for expressions and SELECT (D101) |
 | 23 | Statements that must fail | S/M | small | open; first bullet done |
 | 24 | A search for slow inputs | S/M | small | open; first bullet done (D97) |
 | 25 | Fuzzing from a kept corpus | S | small | open |
@@ -977,7 +977,7 @@ The port is the branch `pg-parser-experiment` of
 - **Where:** `.github/workflows/upstream.yml`.
 - **Done when:** the job runs and reports what is new since the pins.
 
-### 22. A round trip through the deparser (later)
+### 22. A round trip through the deparser (M)
 
 - **What:** parse, deparse, parse again, and compare the two trees
   without their locations. Do this on every set and in the `parse` and
@@ -994,11 +994,24 @@ The port is the branch `pg-parser-experiment` of
   - test the quoting of keywords and names hardest: deparser bugs in
     quoting come back again and again in the changelogs of libpg_query
     and pglast.
-- **Why:** we decided on 2026-12-21 to write a deparser later. turso's
-  three current uses need none (decision D54). To print and parse again
-  is the most common check of other parsers.
+- **Why:** we decided on 2026-12-21 to write a deparser later, and
+  started it on 2026-12-23 (TODO-TASKS.md item 10). turso's three
+  current uses need none (decision D54). To print and parse again is
+  the most common check of other parsers.
 - **Done when:** the deparser exists, and the round trip passes on every
   set.
+- **Status:** `pg-difftest deparse` runs the round trip on every set
+  (decision D101). The oracle decides which statements to leave out,
+  and also parses each printed text, which `check`'s comparison then
+  compares with ours; printing must be stable. It passes for
+  expressions and SELECT, PL/pgSQL's expressions and type names
+  (`deparse --class select`, in CI), and fails on none of the other
+  classes' statements, most of which the deparser cannot print yet.
+  The tests of `pg-deparse` quote keywords and names in each position.
+  There is one printer, and no printer with every parenthesis: D101
+  says why the round trip checks precedence in its place. Left: the
+  printers of the other classes (TODO-TASKS.md item 10), and the round
+  trip in the `parse` and `diff` targets.
 
 ### 34. The automaton's changes at a pin bump (S/M)
 
