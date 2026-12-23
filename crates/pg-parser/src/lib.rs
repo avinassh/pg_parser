@@ -431,7 +431,10 @@ fn run(
     sql: &str,
     opts: &ParseOptions,
 ) -> Result<(), PgError> {
-    let sql = sql.find('\0').map_or(sql, |i| &sql[..i]);
+    // The lexer cuts the text at its first NUL (decision D6), and the cut
+    // text is what the arena copies: one search for the NUL, not two.
+    let lexer = pg_lexer::Lexer::new(sql, opts.lex);
+    let sql = lexer.source();
     if sql.len() > pg_lexer::MAX_INPUT_LEN {
         // Nothing is copied (decision D25), and no notice comes before
         // the error; the list may hold a recycled output's.
@@ -442,7 +445,6 @@ fn run(
     // leaves `parsetree = NIL`, which is all of `parser_init` (gram.y
     // L19724-L19728).
     cx.reset(sql);
-    let lexer = pg_lexer::Lexer::new(sql, opts.lex);
     let mut tokens = match opts.mode.mode_token() {
         Some(code) => pg_lexer::Filter::with_mode_token(lexer, code),
         None => pg_lexer::Filter::new(lexer),
