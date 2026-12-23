@@ -364,3 +364,162 @@ INPUT "CREATE TABLE IF NOT EXISTS p PARTITION OF t FOR VALUES WITH (modulus 2, r
 INPUT "CREATE FOREIGN TABLE p PARTITION OF t FOR VALUES WITH (modulus 2, remainder 0) SERVER s"
 INPUT "CREATE FOREIGN TABLE IF NOT EXISTS p PARTITION OF t FOR VALUES WITH (modulus 2, remainder 0) SERVER s"
 INPUT "SELECT * FROM JSON_TABLE(jsonb '{}', '$' COLUMNS (a text FORMAT JSON ENCODING UTF8))"
+
+# The C of PostgreSQL's parser that no other input of `check` runs
+# (TODO.md item 12, decision D99): a statement for each branch that
+# `cargo xtask c-coverage` finds untaken and some input can take. The
+# major's record, baselines/<major>-c-coverage.tsv, gives the reason no
+# input takes each of the others. Lines are REL_18_7's.
+
+# yacc.c looks a token up past the end of the table (gram.c L30845)
+# only where yypact plus the token's number passes YYLAST: after RETURNS
+# TABLE ( or a comma in its column list, for a token the filter makes
+INPUT "CREATE FUNCTION f() RETURNS TABLE (NOT IN (1))"
+
+# gram.y: a column number above 32767 (L2497), SET DEFAULT with columns
+# in ON UPDATE (L4544), DEFERRABLE with NOT DEFERRABLE and INITIALLY
+# IMMEDIATE with INITIALLY DEFERRED (L6232-L6233), a type named in three
+# parts (L19335), the VARIADIC checks of an ordered-set aggregate
+# (L19001-L19003), a float negated twice (L19184), IN and VARIADIC
+# arguments with RETURNS TABLE (L19291-L19292), and a partitioning
+# strategy in capitals and one with a byte above 0x7F
+# (parsePartitionStrategy, pgstrcasecmp.c L45-L47)
+INPUT "ALTER TABLE t ALTER COLUMN 32768 SET STATISTICS 1"
+INPUT "CREATE TABLE t (a int REFERENCES p ON UPDATE SET DEFAULT (a))"
+INPUT "CREATE TABLE t (a int, UNIQUE (a) DEFERRABLE NOT DEFERRABLE)"
+INPUT "CREATE TABLE t (a int, UNIQUE (a) INITIALLY IMMEDIATE INITIALLY DEFERRED)"
+INPUT "CREATE TYPE a.b.c AS (x int)"
+INPUT "CREATE AGGREGATE a (VARIADIC \"any\" ORDER BY int, int) (sfunc = f, stype = int)"
+INPUT "CREATE AGGREGATE a (VARIADIC \"any\" ORDER BY VARIADIC int) (sfunc = f, stype = int)"
+INPUT "SELECT - - 1.5"
+INPUT "CREATE FUNCTION f(IN a int) RETURNS TABLE (b int) AS 'x' LANGUAGE sql"
+INPUT "CREATE FUNCTION f(VARIADIC a int[]) RETURNS TABLE (b int) AS 'x' LANGUAGE sql"
+INPUT "CREATE TABLE t (a int) PARTITION BY \"LIST\" (a)"
+INPUT "CREATE TABLE t (a int) PARTITION BY \"é\" (a)"
+
+# exprLocation (nodeFuncs.c L1383-L1808) places "multiple ORDER BY
+# clauses not allowed" (gram.y L19041-L19044) at the second ORDER BY's
+# first item: an item of each kind of raw expression, whose location is
+# its own, a child's or the leftmost of both (leftmostLoc, L1815-L1824);
+# items whose location is unknown, so that the error takes the next
+# item's or has none; and a call whose arguments' locations are unknown
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY a"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY $1"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY a + 1"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY - a"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY a BETWEEN 1 AND 2"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY NULLIF(a, 1)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY a AND b"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY NOT a"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY f(a)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY f()"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY f(x => 1)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY a AT TIME ZONE 'UTC'"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY a IS NORMALIZED"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY a IN (SELECT 1)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY EXISTS (SELECT 1)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY a IS NULL"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY a IS TRUE"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY a::int"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY CAST(a AS int)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY int '1'"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY a COLLATE \"C\""
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY ARRAY[1]"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY ROW(1, 2)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY CASE WHEN a THEN 1 END"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY COALESCE(a, 1)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY GREATEST(a, 1)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY CURRENT_DATE"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY XMLELEMENT(NAME x)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY a IS DOCUMENT"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY XMLSERIALIZE(DOCUMENT a AS text)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY GROUPING(a)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY MERGE_ACTION()"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY DEFAULT"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY a IS JSON"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY JSON_OBJECT('a' : 1)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY JSON_ARRAY(1)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY JSON_ARRAY(SELECT 1)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY JSON_OBJECTAGG('a' : 1)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY JSON_ARRAYAGG(1)"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY JSON('{}')"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY (a).b"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY (a).b, 2"
+INPUT "(SELECT 1 ORDER BY 1) ORDER BY f((a).b)"
+
+# The lexer: two asterisks inside a comment (scan.l L478), U& before
+# something other than a quote ({xufailed}, L827), a surrogate pair in
+# E'' (L670-L689), a backslash just before the end (L738), escapes of
+# NUL and of bytes above 0x7F, valid and not (L722-L736, L1414-L1419,
+# mbutils.c L1699-L1705, L1842-L1847), \b, \f and \v (L1400-L1413), the
+# code point zero (L1384, parser.c L342), and integer prefixes in
+# capitals and a decimal that starts 0_ (numutils.c L485-L533)
+INPUT "SELECT 1 /* ** */"
+INPUT "SELECT U&x"
+INPUT "SELECT E'\\uD83D\\uDE00'"
+INPUT "SELECT E'\\"
+INPUT "SELECT E'\\000'"
+INPUT "SELECT E'\\x00'"
+INPUT "SELECT E'\\303\\251', E'\\é'"
+INPUT "SELECT E'\\303\\050'"
+INPUT "SELECT E'\\b\\f\\v'"
+INPUT "SELECT E'\\u0000'"
+INPUT "SELECT U&'\\0000'"
+INPUT "SELECT 0X1F, 0O17, 0B101, 0_1"
+
+# Operators (scan.l L886-L992): a comment's start inside one, the
+# slash-star first and the dashes first (L897-L906); a trailing + or -
+# kept after each character that allows it (L922-L930), or stripped
+# twice (L937-L941); and what is left: one character that is not a
+# token of its own (L957-L959), two that are not one of the five
+# two-character tokens (L966-L977), or three
+INPUT "SELECT 1 +/*--*/ 2"
+INPUT "SELECT 1 +--/*\n2"
+INPUT "SELECT 1 ~- 2 !- 3 @- 4 #- 5 ^- 6 &- 7 |- 8 `- 9 ?- 10 %- 11"
+INPUT "SELECT 1 <+- 2, 1 <-+ 2"
+INPUT "SELECT @/* c */ 1"
+INPUT "SELECT 1 ==- 2, 1 >>- 2, 1 <<- 2, 1 !!/**/ 2, 1 <<=- 2"
+
+# UESCAPE characters that the filter refuses (parser.c L352-L361,
+# scansup.c L117-L128), and escapes in U& strings that are cut short,
+# surrogate pairs and second halves alone, in both forms (str_udeescape,
+# parser.c L372-L527)
+INPUT "SELECT U&'x' UESCAPE 'a'"
+INPUT "SELECT U&'x' UESCAPE ''''"
+INPUT "SELECT U&'x' UESCAPE '\"'"
+INPUT "SELECT U&'x' UESCAPE ' '"
+INPUT "SELECT U&'x' UESCAPE '\t'"
+INPUT "SELECT U&'x' UESCAPE '\n'"
+INPUT "SELECT U&'x' UESCAPE '\x0d'"
+INPUT "SELECT U&'x' UESCAPE '\x0b'"
+INPUT "SELECT U&'x' UESCAPE '\x0c'"
+INPUT "SELECT U&'\\0g'"
+INPUT "SELECT U&'\\00g'"
+INPUT "SELECT U&'\\+g'"
+INPUT "SELECT U&'\\+0g'"
+INPUT "SELECT U&'\\+00g'"
+INPUT "SELECT U&'\\+000g'"
+INPUT "SELECT U&'\\+00000g'"
+INPUT "SELECT U&'\\D83D\\DE00'"
+INPUT "SELECT U&'\\+00D83D\\+00DE00'"
+INPUT "SELECT U&'\\DE00'"
+INPUT "SELECT U&'\\+00DE00'"
+
+# Literals long enough that a one-byte escape grows the lexer's buffer
+# (scan.l L1330-L1334): 1,023 bytes, then \n; and that scanner_finish
+# frees it (L1305-L1306): 4,096 bytes
+INPUT "SELECT E'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\n'"
+INPUT "SELECT 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'"
+
+# Branches that PostgreSQL 19's run leaves untaken without these: a hex
+# escape of an ASCII byte with the default settings, since 19 leaves out
+# the line above that sets escape_string_warning (scan.l L730-L736);
+# WITH TIES with a locking clause other than SKIP LOCKED, so that
+# insertSelectOptions' loop runs to its end (gram.y L19080-L19084); and
+# an identifier that is a proper prefix of the keyword whose slot it
+# hashes to, so that ScanKeywordLookup runs out of input before the
+# keyword does (kwlookup.c L80-L81). Each major's hash has one: `ca`
+# (call) in 18's and `overl` (overlay) in 19's
+INPUT "SELECT E'\\x41'"
+INPUT "SELECT a FROM t ORDER BY a FETCH FIRST 1 ROW WITH TIES FOR UPDATE"
+INPUT "SELECT ca, overl"
