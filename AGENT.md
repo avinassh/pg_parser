@@ -1212,8 +1212,8 @@ from the test suites of client drivers and ORMs (`clients-pg.sh`,
 decision D100). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and runs in item 5's nightly
-workflow (`fuzz.yml`, decision D104). Item 22 waits for a deparser; the others need nothing
-that is unbuilt.
+workflow (`fuzz.yml`, decision D104). Item 22 waits for a deparser;
+the others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
