@@ -1486,6 +1486,119 @@ fn conversions_text_search_and_collations() {
 }
 
 #[test]
+fn sequences() {
+    expect(&[
+        ("create sequence s", "CREATE SEQUENCE s"),
+        // opt_by and opt_with add nothing to the tree, so BY and WITH
+        // always print.
+        (
+            "create temp sequence if not exists s.q as int4 increment -2 minvalue -100 maxvalue 100 start 5 cache 10 cycle owned by t.a",
+            "CREATE TEMPORARY SEQUENCE IF NOT EXISTS s.q AS int4 INCREMENT BY -2 MINVALUE -100 MAXVALUE 100 START WITH 5 CACHE 10 CYCLE OWNED BY t.a",
+        ),
+        (
+            "create unlogged sequence s no minvalue no maxvalue no cycle start 1.5 increment by -0.5",
+            "CREATE UNLOGGED SEQUENCE s NO MINVALUE NO MAXVALUE NO CYCLE START WITH 1.5 INCREMENT BY -0.5",
+        ),
+        (
+            "create sequence s sequence name a.b logged restart restart with 3 unlogged",
+            "CREATE SEQUENCE s SEQUENCE NAME a.b LOGGED RESTART RESTART WITH 3 UNLOGGED",
+        ),
+        // IF is a name, unless NOT follows it.
+        (
+            "create sequence if start 1",
+            "CREATE SEQUENCE if START WITH 1",
+        ),
+        ("alter sequence s restart", "ALTER SEQUENCE s RESTART"),
+        (
+            "alter sequence if exists a.b.c owned by none",
+            "ALTER SEQUENCE IF EXISTS a.b.c OWNED BY none",
+        ),
+        (
+            "alter sequence \"if\" as int8 increment 3 no cycle",
+            "ALTER SEQUENCE if AS int8 INCREMENT BY 3 NO CYCLE",
+        ),
+    ]);
+}
+
+#[test]
+fn views_and_rules() {
+    expect(&[
+        ("create view v as select 1", "CREATE VIEW v AS SELECT 1"),
+        (
+            "create or replace temp view s.v (a, b) with (security_barrier, check_option = local) as select 1, 2 with local check option",
+            "CREATE OR REPLACE TEMPORARY VIEW s.v(a, b) WITH (security_barrier, check_option = local) AS SELECT 1, 2 WITH LOCAL CHECK OPTION",
+        ),
+        // CASCADED is the default.
+        (
+            "create view v as select * from t with cascaded check option",
+            "CREATE VIEW v AS SELECT * FROM t WITH CHECK OPTION",
+        ),
+        (
+            "create unlogged view v as values (1), (2)",
+            "CREATE UNLOGGED VIEW v AS VALUES (1), (2)",
+        ),
+        (
+            "create view v as (select 1) order by 1 fetch first 1 row with ties with check option",
+            "CREATE VIEW v AS SELECT 1 ORDER BY 1 FETCH FIRST 1 ROWS WITH TIES WITH CHECK OPTION",
+        ),
+        (
+            "create view v as select 1 from f() with ordinality with check option",
+            "CREATE VIEW v AS SELECT 1 FROM f() WITH ORDINALITY WITH CHECK OPTION",
+        ),
+        // A recursive view is the WITH RECURSIVE query that its action
+        // builds.
+        (
+            "create recursive view v (n) as values (1) union all select n + 1 from v where n < 10",
+            "CREATE VIEW v(n) AS WITH RECURSIVE v(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM v WHERE n < 10) SELECT n FROM v",
+        ),
+        (
+            "create or replace recursive view s.v (a, \"select\") as select 1, 2",
+            "CREATE OR REPLACE VIEW s.v(a, \"select\") AS WITH RECURSIVE v(a, \"select\") AS (SELECT 1, 2) SELECT a, \"select\" FROM v",
+        ),
+        (
+            "create rule r as on select to t do instead select 1",
+            "CREATE RULE r AS ON SELECT TO t DO INSTEAD SELECT 1",
+        ),
+        // ALSO is the default.
+        (
+            "create or replace rule r as on insert to s.t where new.a > 0 do also (insert into log values (new.a); update c set n = n + 1; delete from q where q.a = old.a)",
+            "CREATE OR REPLACE RULE r AS ON INSERT TO s.t WHERE new.a > 0 DO (INSERT INTO log VALUES (new.a); UPDATE c SET n = n + 1; DELETE FROM q WHERE q.a = old.a)",
+        ),
+        (
+            "create rule r as on update to t do nothing",
+            "CREATE RULE r AS ON UPDATE TO t DO NOTHING",
+        ),
+        // No actions is NOTHING; the empty statements between
+        // semicolons are dropped, and a list of one is the action
+        // alone.
+        (
+            "create rule r as on delete to t do instead ()",
+            "CREATE RULE r AS ON DELETE TO t DO INSTEAD NOTHING",
+        ),
+        (
+            "create rule r as on delete to t do (;select 1;;)",
+            "CREATE RULE r AS ON DELETE TO t DO SELECT 1",
+        ),
+        (
+            "create rule r as on delete to t do (;select 1;;select 2;)",
+            "CREATE RULE r AS ON DELETE TO t DO (SELECT 1; SELECT 2)",
+        ),
+        (
+            "create rule r as on insert to t do instead ((select 1) union select 2; select 3)",
+            "CREATE RULE r AS ON INSERT TO t DO INSTEAD (SELECT 1 UNION SELECT 2; SELECT 3)",
+        ),
+        (
+            "create rule \"select\" as on select to \"rule\" do instead with x as (select 1) select * from x",
+            "CREATE RULE \"select\" AS ON SELECT TO rule DO INSTEAD WITH x AS (SELECT 1) SELECT * FROM x",
+        ),
+        (
+            "create rule r as on update to t where a is document do instead update t set a = 1 returning *",
+            "CREATE RULE r AS ON UPDATE TO t WHERE a IS DOCUMENT DO INSTEAD UPDATE t SET a = 1 RETURNING *",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
