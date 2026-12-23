@@ -52,7 +52,7 @@ part, to agent sessions, with a prompt for each session.
 | 9 | A limit on native stack use | M | done |
 | 10 | Panic paths | M/L | done |
 | 11 | Citation check | S | open |
-| 12 | Code coverage of both parsers | M | open |
+| 12 | Code coverage of both parsers | M | open; PostgreSQL's C done (D99) |
 | 13 | Mutation testing | M | open |
 | 14 | Instruction counts on every push | S/M | open |
 | 15 | Scaling | S/M | open |
@@ -616,6 +616,20 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   as sqlparser-rs's CI does for 80% of them.
 - **Done when:** both reports exist for both majors, and each branch
   that no input reaches has an input or a reason.
+- **Status:** done for PostgreSQL's C (decision D99), with gcov: one
+  llvm-cov report of both needs a clang that writes the raw profiles of
+  Rust 1.100.1's LLVM, 23.1.5, and Ubuntu 24.04 packages none
+  (`docs/research/c_coverage.md`). `cargo xtask c-coverage` builds a
+  copy of the oracle's tree with gcov's counters, runs `check` against
+  it, and fails unless each line of the C that `raw_parser` reaches and
+  `check` does not run, and each branch not taken on a line that runs,
+  is listed, with a reason, in the major's record
+  (`baselines/<major>-c-coverage.tsv`); CI runs it for both majors. 99
+  new statements in `inputs/recognizer.txt` reach every gap that some
+  input can, and found no difference from PostgreSQL; the 70 entries
+  left in each major's record say why no input reaches them. Our crates'
+  report is prompt 12a (TODO-PROMPTS.md), and an input or a reason for
+  each of its gaps is still to do.
 
 ### 13. Mutation testing (M)
 

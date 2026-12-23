@@ -227,6 +227,31 @@ build's frames, and `--top N` how many:
 cargo xtask stack-sizes
 ```
 
+CI also measures which lines and branches of PostgreSQL's parser C
+`check` runs (the `c-coverage` job, decision D99). `cargo xtask
+c-coverage` builds a copy of the oracle's tree with gcc's gcov counters
+and call graphs (`crates/pg-oracle/scripts/coverage-pg.sh`, about 40 s
+and 380 MB, once per pin), pg-difftest against it in
+`target/c-coverage/`, runs `check`'s default sets, and gathers the
+counts with lcov. It fails unless each line of the C that `raw_parser`
+reaches and `check` never runs, and each branch never taken on a line
+that runs, is listed as it is in the major's record,
+`crates/pg-difftest/baselines/<major>-c-coverage.tsv`, which gives each
+function or rule with gaps a reason, written by hand, that no input can
+reach them. A gap that some input can reach gets an input in
+`inputs/recognizer.txt` instead. `--write` rewrites the record and keeps
+the reasons, and `--no-run` reads the last run's counts. It needs gcc
+and lcov ([Environment](#environment)). A run takes about 30 s once
+the copy and that build exist, and about two minutes with a new copy:
+
+```bash
+cargo xtask c-coverage
+```
+
+```bash
+cargo xtask c-coverage --pg 19
+```
+
 CI also fuzzes the lexer, the parser and the comparison with PostgreSQL,
 on fuzzed text and on walks of the tables, and times the parser against
 PostgreSQL's, for a minute each (the `fuzz` job), in PostgreSQL 18 only
@@ -862,7 +887,9 @@ network and Bison 3.8.2.
    change in PostgreSQL: understand it, then `golden --write` and review
    the diff. If the regression scripts changed, run `corpus --write` and
    `baseline --write` (a corpus bump); if rules or sites changed,
-   `coverage --write`.
+   `coverage --write`. Then `cargo xtask c-coverage --write`: it keeps
+   each function's and rule's reason, but the lines a reason cites are
+   the old pin's, so read each again against the new one (decision D99).
 4. `check` fails on a known difference that no longer happens (decision
    D49): if the release fixed it, delete the entry.
 5. Update the files it lists that still name the old tag (this file,
@@ -896,8 +923,10 @@ network and Bison 3.8.2.
    golden inputs, drop the settings the new major lacks, add cases for
    what changed, then `golden --write` (and `TURSO_PG_NODE_TEXT_WRITE=1`
    for node text); `corpus --write`, `baseline --write` and `coverage
-   --write`; and a known-differences file with only the entries whose
-   evidence the new pin confirms, measured again.
+   --write`; `cargo xtask c-coverage --write`, whose new record starts
+   with the newest older major's reasons, each read again against the
+   new major's C; and a known-differences file with only the entries
+   whose evidence the new pin confirms, measured again.
 5. Every check with the new flags, then a CI row (the matrices in
    `.github/workflows/ci.yml`).
 
@@ -1113,8 +1142,9 @@ each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 2, 9, 10, 29, 31, 32
 and 34 are done. So are the first half of item 23, the first bullet of
-item 24 (the `cost` target) and the third bullet of item 28 (the
-`walk` target's guards). Item 33's reducer is built
+item 24 (the `cost` target), the third bullet of item 28 (the `walk`
+target's guards) and item 12's coverage of PostgreSQL's C (`cargo xtask
+c-coverage`, decision D99). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
 nightly workflow. Item 22 waits for a deparser; the others need nothing
@@ -1281,7 +1311,8 @@ crates/
     tests/tables.rs         the build's major's tables equal Bison's C output for its gram.y
                             (needs Bison 3.8.2)
     tests/safety.rs         on every input, the driver's table lookups stay in bounds, and its
-                            reductions end (TODO.md item 32)
+                            reductions end (TODO.md item 32); three of yacc.c's bounds checks
+                            never fail on the tables (D99)
   pg-lexer/                 lexer.rs (core_yylex), filter.rs (base_yylex), one module per scan.l
                             rule family, keywords.rs, diag.rs (PgError, Notice, the SQLSTATEs),
                             site.rs (Site: where PostgreSQL raises each error; D65), dump.rs
@@ -1341,7 +1372,8 @@ crates/
                             scripts/install-pg.sh installs the build for server-check;
                             scripts/collect-pg.sh and collect.patch make a copy of it that
                             writes down every input of raw_parser while PostgreSQL's tests
-                            run (D95)
+                            run (D95); scripts/coverage-pg.sh makes a copy whose C counts
+                            the lines and branches that run, with gcov (D99)
   pg-psql-split/            psql-faithful statement splitter (done): scan.rs (psqlscan.l),
                             slash.rs (psqlscanslash.l), vars.rs, copy.rs (\copy), mainloop.rs
                             (MainLoop, SendQuery); checked against psql's own log
@@ -1366,8 +1398,9 @@ crates/
                             and collected.rs, the inputs that collect-pg.sh collected, for
                             `check --collected` (D95) (done);
                             corpus/ and baselines/ hold
-                            each major's checked-in summaries and coverage record
-                            (pg18-regress.tsv, pg18-coverage.txt, ...), known-differences/ each
+                            each major's checked-in summaries and coverage records
+                            (pg18-regress.tsv, pg18-coverage.txt, pg18-c-coverage.tsv, ...;
+                            baselines/README.md describes each), known-differences/ each
                             major's known differences (pg18.tsv, pg19.tsv), and inputs/ the
                             statements every major shares: the chosen ones (recognizer.txt) and
                             those in the other parse modes (modes.txt); paths.rs names each
@@ -1385,7 +1418,8 @@ xtask/                      generators (gen_*.rs, all done; gen_actions/ holds t
                             version gates the generators read in hand-written code; D72),
                             panics.rs (the scan of the compiled parser for calls that can
                             panic; D88), stack_sizes.rs (its frames, from a pinned nightly;
-                            D89)
+                            D89), c_coverage.rs (the lines and branches of PostgreSQL's
+                            parser C that `check` runs, against a record of reasons; D99)
   tests/automaton/          two small grammars and Bison's reports on them, which
                             automaton.rs's tests read (D94)
   panics.tsv                the places that can panic and stay, each with its reason (D88)
@@ -1491,6 +1525,12 @@ sources were copied to `spike/bisonrust2/`.
   and the `cost` target needs it built in release.
 - **Instruction counts** (by hand, [Commands](#commands)) need valgrind
   (`sudo apt-get install -y valgrind` on Ubuntu). Nothing else does.
+- **The C's coverage** (`cargo xtask c-coverage`, decision D99) needs
+  what the oracle needs, with gcc as its C compiler, and lcov 2.0 or
+  later, with its genhtml (`sudo apt-get install -y lcov` on Ubuntu
+  24.04). gcov's counts belong to the compiler, so the records name
+  gcc's major version, 13 on Ubuntu 24.04 and on CI's runner, and the
+  command refuses another.
 - **The scan for panics** (`cargo xtask panics`) needs x86-64 Linux,
   binutils' `objdump` and `readelf`, and LLVM's `llvm-addr2line`
   (`sudo apt-get install -y llvm` on Ubuntu; a versioned
