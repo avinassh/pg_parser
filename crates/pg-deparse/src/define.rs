@@ -2,7 +2,8 @@
 //! TEMPLATE and CONFIGURATION, and COLLATION, which gram.y builds as one
 //! node (`DefineStmt`); the other CREATE TYPEs (composite, enum and
 //! range); ALTER TYPE's enum values and options, and ALTER OPERATOR's
-//! options; CREATE and ALTER DOMAIN.
+//! options; CREATE and ALTER DOMAIN; ALTER TEXT SEARCH DICTIONARY and
+//! CONFIGURATION, and ALTER COLLATION.
 //!
 //! An aggregate's arguments leave a `List` of two: the parameters, NIL
 //! for `*`, and how many come before ORDER BY, -1 for an aggregate that
@@ -21,9 +22,10 @@
 
 use pg_ast::view::{ListRef, NodeRef, View};
 use pg_ast::{
-    AlterDomainStmt, AlterEnumStmt, AlterOperatorStmt, AlterTypeStmt, CompositeTypeStmt,
-    ConstrType, Constraint, CreateDomainStmt, CreateEnumStmt, CreateRangeStmt, DefElemAction,
-    DefineStmt, FunctionParameterMode as Mode, NodeTag, ObjectType, RangeVar,
+    AlterCollationStmt, AlterDomainStmt, AlterEnumStmt, AlterOperatorStmt, AlterTsConfigType,
+    AlterTsConfigurationStmt, AlterTsDictionaryStmt, AlterTypeStmt, CompositeTypeStmt, ConstrType,
+    Constraint, CreateDomainStmt, CreateEnumStmt, CreateRangeStmt, DefElemAction, DefineStmt,
+    FunctionParameterMode as Mode, NodeTag, ObjectType, RangeVar,
 };
 
 use crate::expr;
@@ -611,5 +613,145 @@ fn domain_constraint<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>) -> R {
         }
         p.kw("NOT NULL");
     }
+    Ok(())
+}
+
+/// `ALTER TEXT SEARCH DICTIONARY any_name definition`
+/// (`AlterTSDictionaryStmt`, gram.y L11716-L11725).
+pub(crate) fn alter_ts_dictionary_stmt<'a>(
+    p: &mut Printer<'a>,
+    s: View<'a, AlterTsDictionaryStmt>,
+) -> R {
+    let tag = NodeTag::AlterTsdictionaryStmt;
+    p.kw("ALTER TEXT SEARCH DICTIONARY");
+    p.dotted(s.dictname(), Class::ColId, tag)?;
+    definition(p, s.options(), tag)
+}
+
+/// `ALTER TEXT SEARCH CONFIGURATION any_name` and a change to its
+/// mappings (`AlterTSConfigurationStmt`, gram.y L11727-L11796). Each
+/// form sets its kind and its own fields, and `any_with` is WITH or the
+/// WITH_LA that the filter makes of WITH before TIME or ORDINALITY:
+///
+/// ```text
+///   ADD MAPPING FOR tokens WITH dicts               ADD_MAPPING
+///   ALTER MAPPING FOR tokens WITH dicts             ALTER_MAPPING_FOR_TOKEN, override
+///   ALTER MAPPING REPLACE old WITH new              REPLACE_DICT, replace
+///   ALTER MAPPING FOR tokens REPLACE old WITH new   REPLACE_DICT_FOR_TOKEN, replace
+///   DROP MAPPING [IF EXISTS] FOR tokens             DROP_MAPPING, missing_ok
+/// ```
+pub(crate) fn alter_ts_configuration_stmt<'a>(
+    p: &mut Printer<'a>,
+    s: View<'a, AlterTsConfigurationStmt>,
+) -> R {
+    use AlterTsConfigType as K;
+    let tag = NodeTag::AlterTsconfigurationStmt;
+    let node: AlterTsConfigurationStmt = raw(p.ast, s.id().node(), tag)?;
+    let base = AlterTsConfigurationStmt {
+        kind: node.kind,
+        cfgname: node.cfgname,
+        tokentype: node.tokentype,
+        ..Default::default()
+    };
+    let gram = match node.kind {
+        K::AlterTsconfigAddMapping => AlterTsConfigurationStmt {
+            dicts: node.dicts,
+            ..base
+        },
+        K::AlterTsconfigAlterMappingForToken => AlterTsConfigurationStmt {
+            dicts: node.dicts,
+            r#override: true,
+            ..base
+        },
+        K::AlterTsconfigReplaceDict | K::AlterTsconfigReplaceDictForToken => {
+            AlterTsConfigurationStmt {
+                dicts: node.dicts,
+                replace: true,
+                ..base
+            }
+        }
+        K::AlterTsconfigDropMapping => AlterTsConfigurationStmt {
+            missing_ok: node.missing_ok,
+            ..base
+        },
+    };
+    built(
+        &node,
+        &gram,
+        tag,
+        "a change of mappings with what its kind does not set",
+    )?;
+    // Every form names tokens (`name_list`, L17320-L17324) but REPLACE
+    // without FOR.
+    let tokens = s.tokentype();
+    let for_tokens = node.kind != K::AlterTsconfigReplaceDict;
+    if tokens.is_empty() == for_tokens {
+        return Err(invalid(
+            Some(tag),
+            "tokens where the form takes none, or none where it takes them",
+        ));
+    }
+    p.kw("ALTER TEXT SEARCH CONFIGURATION");
+    p.dotted(s.cfgname(), Class::ColId, tag)?;
+    match node.kind {
+        K::AlterTsconfigAddMapping => p.kw("ADD MAPPING"),
+        K::AlterTsconfigDropMapping => {
+            p.kw("DROP MAPPING");
+            parts::if_exists(p, s.missing_ok());
+        }
+        _ => p.kw("ALTER MAPPING"),
+    }
+    if for_tokens {
+        p.kw("FOR");
+        p.list(tokens, Sep::Comma, Role::Name(Class::ColId));
+    }
+    let dicts = s.dicts();
+    match node.kind {
+        K::AlterTsconfigAddMapping | K::AlterTsconfigAlterMappingForToken => {
+            // `any_name_list` (L7099-L7102): one name at least.
+            if dicts.is_empty() {
+                return Err(invalid(Some(tag), "a mapping without dictionaries"));
+            }
+            p.kw("WITH");
+            for (i, d) in dicts.iter().enumerate() {
+                if i > 0 {
+                    p.p(Punct::Comma);
+                }
+                dictionary(p, d, tag)?;
+            }
+        }
+        K::AlterTsconfigReplaceDict | K::AlterTsconfigReplaceDictForToken => {
+            // `list_make2($old, $new)`.
+            let (2, Some(old), Some(new)) = (dicts.len(), dicts.get(0), dicts.get(1)) else {
+                return Err(invalid(
+                    Some(tag),
+                    "REPLACE without a dictionary to replace and one to put in its place",
+                ));
+            };
+            p.kw("REPLACE");
+            dictionary(p, old, tag)?;
+            p.kw("WITH");
+            dictionary(p, new, tag)?;
+        }
+        K::AlterTsconfigDropMapping => {}
+    }
+    Ok(())
+}
+
+/// A dictionary's name: an `any_name` (gram.y L7104-L7112), a `List` of
+/// its own in the list of dictionaries.
+fn dictionary<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>, tag: NodeTag) -> R {
+    match node {
+        Some(NodeRef::List(l)) => p.dotted(l.items(), Class::ColId, tag),
+        _ => Err(invalid(Some(tag), "a dictionary's name that is not a List")),
+    }
+}
+
+/// `ALTER COLLATION any_name REFRESH VERSION` (`AlterCollationStmt`,
+/// gram.y L11576-L11583).
+pub(crate) fn alter_collation_stmt<'a>(p: &mut Printer<'a>, s: View<'a, AlterCollationStmt>) -> R {
+    p.kw("ALTER COLLATION");
+    p.dotted(s.collname(), Class::ColId, NodeTag::AlterCollationStmt)?;
+    p.kw("REFRESH VERSION");
     Ok(())
 }
