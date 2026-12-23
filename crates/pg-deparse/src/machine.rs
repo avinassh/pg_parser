@@ -92,6 +92,20 @@ pub(crate) enum Role {
     RelOption,
     /// A `MergeWhenClause`: `WHEN ... THEN` and its action.
     MergeWhen,
+    /// A `DefElem` of `definition`: `name [= value]`.
+    DefElem,
+    /// A sequence option, a `DefElem`.
+    SeqOption,
+    /// A `DefElem` of a foreign-data option list.
+    GenericOption,
+    /// A `DefElem` of an `OPTIONS` list that ALTER changes.
+    AlterGenericOption,
+    /// A `RoleSpec`: a role's name, `CURRENT_USER` and the like.
+    #[allow(
+        clippy::enum_variant_names,
+        reason = "named for gram.y's RoleSpec, as the others are for theirs"
+    )]
+    RoleSpec,
 }
 
 /// How a `SelectStmt` prints.
@@ -325,6 +339,11 @@ impl<'a> Printer<'a> {
             Role::IndexElem => parts::index_elem(self, node),
             Role::RelOption => parts::reloption(self, node),
             Role::MergeWhen => merge::merge_when(self, node),
+            Role::DefElem => parts::def_elem(self, node),
+            Role::SeqOption => parts::seq_option(self, node),
+            Role::GenericOption => parts::generic_option(self, node),
+            Role::AlterGenericOption => parts::alter_generic_option(self, node),
+            Role::RoleSpec => parts::role_spec(self, node),
         }
     }
 
