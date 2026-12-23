@@ -11,7 +11,7 @@
 //! stops near 2^26 cells with XX000 "invalid memory alloc request size
 //! 1073741824", without a cursor (`pg_ast::ListPool` has the table). The
 //! tests reach the three allocators list.c uses, which report from the
-//! same `elog` (mcxt.c L1180 at PostgreSQL 18's pin, L1224 at 19's):
+//! same `elog` (mcxt.c L1180, and mcxt.c L1224 at REL_19_0):
 //!
 //! | Test | Operation | Allocator | Fails at |
 //! |---|---|---|---|
