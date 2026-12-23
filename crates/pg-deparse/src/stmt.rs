@@ -7,7 +7,7 @@
 use pg_ast::view::NodeRef;
 
 use crate::machine::{Printer, R, Sel, unsupported};
-use crate::{dml, select};
+use crate::{dml, merge, select};
 
 /// Prints the statement `node`.
 pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
@@ -16,8 +16,9 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::InsertStmt(i) => dml::insert_stmt(p, i),
         NodeRef::UpdateStmt(u) => dml::update_stmt(p, u),
         NodeRef::DeleteStmt(d) => dml::delete_stmt(p, d),
-        // TODO(TODO-TASKS 10): MERGE, table DDL, other DDL, utility
-        // statements; each class in a module of its own.
+        NodeRef::MergeStmt(m) => merge::merge_stmt(p, m),
+        // TODO(TODO-TASKS 10): table DDL, other DDL, utility statements;
+        // each class in a module of its own.
         _ => Err(unsupported(node.tag())),
     }
 }
