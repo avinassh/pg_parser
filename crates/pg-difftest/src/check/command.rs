@@ -66,6 +66,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             keywords: true,
             depth: true,
             corpus: true,
+            multi: true,
             sentences: inputs::SENTENCES.to_vec(),
             ..Selection::default()
         };
@@ -76,6 +77,9 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     let read = inputs::read(&selection, Some(&mut pool.oracle()))?;
     if let Some(collection) = &read.collection {
         println!("{}", collection.summary());
+    }
+    if let Some(multi) = &read.multi {
+        println!("{multi}");
     }
     let inputs = &read.list;
     let (outcomes, times, oracle_lines) = check_sets(&pool, &read);
