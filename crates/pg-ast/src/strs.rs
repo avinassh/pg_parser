@@ -39,7 +39,9 @@
 //! | `pstrdup(kw)` of a keyword token's text (`ColLabel: unreserved_keyword`) | [`StrHeap::intern`] of the keyword's spelling, a `&'static str` |
 //! | `pstrdup(s)` of a string the tree already holds | the same [`StrId`]: no copy |
 //! | `psprintf("%s.%s", s, ..)` | [`StrHeap::extend`] of `s` when `s` is the computed string that ends the computed strings, else [`StrHeap::push`] of the formatted text |
-//! | `psprintf("%d", ..)`, `psprintf("$%d", ..)`, `doNegateFloat`'s `psprintf("-%s", ..)` | [`StrHeap::push`] of the formatted text: fails with [`StrHeapFull`] when the heap is full |
+//! | `doNegateFloat`'s `oldval + 1`, a pointer past a `-` | [`StrHeap::tail`]: the same bytes, after the `-` |
+//! | `doNegateFloat`'s `psprintf("-%s", ..)` | [`StrHeap::widen`] when a `-` is just before the string's bytes, else [`StrHeap::push`] of the formatted text |
+//! | `psprintf("%d", ..)`, `psprintf("$%d", ..)` | [`StrHeap::push`] of the formatted text: fails with [`StrHeapFull`] when the heap is full |
 //!
 //! ## Bound
 //!
@@ -191,16 +193,18 @@ pub struct StrBuffers {
     interned: Interned,
 }
 
-/// [`StrHeap::push`] or [`StrHeap::extend`] found no room for a string: the
-/// parse's strings would pass the heap's `u32` bound (module docs,
-/// "Bound"). Nothing was added.
+/// [`StrHeap::push`], [`StrHeap::extend`], [`StrHeap::tail`] or
+/// [`StrHeap::widen`] found no room for a string: the parse's strings would
+/// pass the heap's `u32` bound (module docs, "Bound"). Nothing was added.
 ///
 /// pg-parser is to turn it into PostgreSQL's error for a failed `palloc`,
 /// SQLSTATE 53200 "out of memory".
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StrHeapFull {
     /// The bytes that did not fit: the string's length, or for
-    /// [`StrHeap::extend`], the length of what it appends.
+    /// [`StrHeap::extend`], the length of what it appends. 0 from
+    /// [`StrHeap::tail`] and [`StrHeap::widen`], which add no bytes: what
+    /// did not fit is one more string.
     pub requested: usize,
 }
 
@@ -492,6 +496,53 @@ impl StrHeap {
         }))
     }
 
+    /// The bytes of `id` after its first `skip`, as a string of its own, on
+    /// the same bytes: C's `oldval + 1`, a pointer into the same string,
+    /// with which `doNegateFloat` strips a `-` (gram.y L19185). `None`,
+    /// adding nothing, when `id` is not a string of this heap, or `skip`
+    /// passes its end or falls inside a character.
+    pub fn tail(&mut self, id: StrId, skip: usize) -> Option<Result<StrId, StrHeapFull>> {
+        let span = *self.entries.get(id.index())?;
+        let rest = self.span_bytes(span)?.get(skip..)?;
+        if rest.first().is_some_and(|&b| is_continuation(b)) {
+            return None;
+        }
+        let skip = skip as u32;
+        Some(self.take_room(0).map(|_| {
+            self.add(Span {
+                start: span.start + skip,
+                len: span.len - skip,
+            })
+        }))
+    }
+
+    /// `before` followed by `id`, as a string on the same bytes, when the
+    /// bytes just before `id`'s, in the buffer that holds them, are
+    /// `before`. `doNegateFloat` puts a `-` before a float's text with
+    /// `psprintf("-%s")` (gram.y L19187), and that `-` is often there:
+    /// the source's own in `SELECT -1.5`, or the one that [`StrHeap::tail`]
+    /// left out when a chain of negations stripped it. `None`, adding
+    /// nothing, otherwise; the caller pushes a copy then.
+    pub fn widen(&mut self, id: StrId, before: &str) -> Option<Result<StrId, StrHeapFull>> {
+        let span = *self.entries.get(id.index())?;
+        let (buffer, start) = match span.start.checked_sub(self.computed_base()) {
+            Some(start) => (self.computed.as_bytes(), start),
+            None => (self.text.bytes(), span.start),
+        };
+        let extra = u32::try_from(before.len()).ok()?;
+        let at = start.checked_sub(extra)?;
+        if buffer.get(at as usize..start as usize)? != before.as_bytes() {
+            return None;
+        }
+        let len = span.len.checked_add(extra)?;
+        Some(self.take_room(0).map(|_| {
+            self.add(Span {
+                start: span.start - extra,
+                len,
+            })
+        }))
+    }
+
     /// Counts one more string of `len` more computed bytes, if both fit in
     /// what the bound leaves for them (module docs, "Bound"), and returns
     /// the offset where those bytes start.
@@ -611,6 +662,11 @@ impl StrHeap {
     fn set_limit(&mut self, limit: u32) {
         self.limit = limit;
     }
+}
+
+/// A UTF-8 continuation byte, `10xxxxxx`, which never starts a character.
+fn is_continuation(b: u8) -> bool {
+    b & 0xc0 == 0x80
 }
 
 #[cfg(test)]
@@ -845,6 +901,67 @@ mod tests {
         let u = h.extend(t, "").unwrap().unwrap();
         assert_eq!(h.get(u), "abcd");
         assert_eq!(h.extend(u, "e"), Some(Err(StrHeapFull { requested: 1 })));
+    }
+
+    #[test]
+    fn tail_and_widen_share_the_bytes_around_a_string() {
+        let mut h = StrHeap::new("SELECT - -1.5, é1");
+        let one_five = h.span(10, 3);
+        // The source's own '-' before "1.5", then without it again.
+        let minus = h.widen(one_five, "-").unwrap().unwrap();
+        assert_eq!(
+            (h.get(minus), h.bytes(minus).as_ptr()),
+            ("-1.5", h.bytes(one_five).as_ptr().wrapping_sub(1))
+        );
+        let plain = h.tail(minus, 1).unwrap().unwrap();
+        assert_eq!(
+            (h.get(plain), h.bytes(plain).as_ptr()),
+            ("1.5", h.bytes(one_five).as_ptr())
+        );
+        // A space before: no '-' to share.
+        assert_eq!(h.widen(minus, "-"), None);
+        assert_eq!(h.widen(minus, " -"), None);
+        let spaced = h.widen(minus, "- ").unwrap().unwrap();
+        assert_eq!(h.get(spaced), "- -1.5");
+        // Not inside a character, and not past either end.
+        let e1 = h.span(15, 3);
+        assert_eq!(h.get(e1), "é1");
+        assert_eq!(h.tail(e1, 1), None);
+        let (one, empty) = (h.tail(e1, 2).unwrap(), h.tail(e1, 3).unwrap());
+        assert_eq!((h.get(one.unwrap()), h.get(empty.unwrap())), ("1", ""));
+        assert_eq!(h.tail(e1, 4), None);
+        let first = h.span(0, 6);
+        assert_eq!(h.widen(first, "-"), None);
+        // In the computed strings: a chain of negations shares one copy.
+        let copy = h.push("-2.5").unwrap();
+        let after = h.push("x").unwrap();
+        let two_five = h.tail(copy, 1).unwrap().unwrap();
+        let again = h.widen(two_five, "-").unwrap().unwrap();
+        assert_eq!(
+            (h.get(two_five), h.get(again), h.get(after)),
+            ("2.5", "-2.5", "x")
+        );
+        assert_eq!(h.bytes(again).as_ptr(), h.bytes(copy).as_ptr());
+        assert_eq!(h.computed, "-2.5x");
+        // The first computed string has nothing before it in its buffer,
+        // whatever the text ends with.
+        assert_eq!(h.widen(copy, "1"), None);
+        assert_eq!(h.tail(StrId::from_index(999), 0), None);
+        h.seal().unwrap();
+        assert_eq!(h.get(again), "-2.5");
+        // Each counts a string against the bound: with no room for bytes,
+        // "-1" leaves room for 2n = 4 strings.
+        let mut h = StrHeap::new("-1");
+        h.set_limit(h.computed_base());
+        let mut one = h.span(1, 1);
+        for _ in 0..2 {
+            let minus = h.widen(one, "-").unwrap().unwrap();
+            assert_eq!(h.get(minus), "-1");
+            one = h.tail(minus, 1).unwrap().unwrap();
+        }
+        assert_eq!(h.widen(one, "-"), Some(Err(StrHeapFull { requested: 0 })));
+        assert_eq!(h.tail(one, 0), Some(Err(StrHeapFull { requested: 0 })));
+        assert_eq!((h.get(one), h.len(), h.computed.len()), ("1", 5, 0));
     }
 
     #[test]

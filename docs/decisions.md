@@ -5208,6 +5208,16 @@ nothing can tell the two from copies. `var_name` and `parameter_name`
 writes a name of `k` parts about `k / 2` times over. Anywhere else,
 `s` is copied, as before.
 
+`doNegateFloat` (gram.y L19177-L19188) shares bytes too. It strips a
+`-` with `oldval + 1`, a pointer into the same string, which
+`StrHeap::tail` does: a string of the same bytes after the first
+`skip`. It prepends a `-` with `psprintf("-%s")`, and `StrHeap::widen`
+makes that string on the old one's bytes when a `-` is just before
+them in the buffer that holds them: the source's own in `SELECT -1.5`,
+or the one that the last negation of a chain such as `- - - 1.5`
+stripped. Otherwise the text is copied, once per chain. Each of the
+three adds a string under the same bound as `push`.
+
 **Why.** TODO.md item 24's search for slow inputs found `SET` with a
 name of 326 parts, 7.5 KB, at 6.8 times `raw_parser`'s time: 657 µs
 against 96 µs. `var_name: var_name '.' ColId` formats the whole name
@@ -5244,7 +5254,18 @@ names linear in time and memory. In the same runs:
 | `SET a.a.….a` | 64 KB | 514 ms | 2.1 ms | 159-264 ms |
 
 `parameter_name` shares as `var_name` does: a 64 KB `GRANT SET ON
-PARAMETER é.é.… TO u` takes 0.48 ms against PostgreSQL's 20 ms. Five
+PARAMETER é.é.… TO u` takes 0.48 ms against PostgreSQL's 20 ms.
+
+Chains of negations of a float, `SELECT - - … - 1.5555…`, copied the
+float's text at each `-`, where C copies it at every other one. The
+copies alone made the parse 2.3 to 8.5 times as long as PostgreSQL's,
+since the time went to the memory they take more than to the parse:
+3,000 negations of 30,000 digits took 54 ms against 6.4 ms. With the
+text shared, the same statement takes 0.14 ms (PostgreSQL 6.4 to 24
+ms, as much as its allocator's earlier blocks allow), and every shape
+tried takes at most 0.02 of PostgreSQL's time when both accept: 1,000
+to 9,000 negations of 2,000 to 56,000 digits, with spaces or brackets
+between them. `SELECT -1.5555…` copies nothing at all. Five
 parses of the 64 KB `SET abcdefgh.…` in a process of their own
 take 7 ms, 425 page faults and 13 MB at most, against 597 ms, 278,182
 faults and 226 MB with copies.
@@ -5268,3 +5289,6 @@ faults and 226 MB with copies.
   a name is shared only while nothing else is computed between its
   dots. No rule of gram.y computes a string between two of a name's
   dots: `ColId` interns or spans its text.
+- D33's "Revisit if" said that an action needing part of a string
+  without a copy would revisit it, and named `doNegateFloat`'s
+  `oldval + 1`: `tail` is that.
