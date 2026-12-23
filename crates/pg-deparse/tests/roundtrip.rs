@@ -990,6 +990,200 @@ fn alter_renames_moves_and_gives_away_objects() {
 }
 
 #[test]
+fn create_function_prints_its_parameters_and_result() {
+    expect(&[
+        (
+            "create function f() returns int as 'select 1' language sql",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 AS 'select 1' LANGUAGE 'sql'",
+        ),
+        // A default's `=` is DEFAULT's other spelling.
+        (
+            "create or replace function public.f(a int, out b text, inout c int default 3, variadic d int[] = '{}') returns setof record language plpgsql as $$ begin end $$",
+            "CREATE OR REPLACE FUNCTION public.f(a pg_catalog.int4, OUT b text, INOUT c pg_catalog.int4 DEFAULT 3, VARIADIC d pg_catalog.int4[] DEFAULT '{}') RETURNS SETOF record LANGUAGE 'plpgsql' AS ' begin end '",
+        ),
+        // OUT parameters say what a function without RETURNS returns.
+        (
+            "create function f(int, in int, in out int, out int) language c as 'obj', 'sym'",
+            "CREATE FUNCTION f(pg_catalog.int4, IN pg_catalog.int4, INOUT pg_catalog.int4, OUT pg_catalog.int4) LANGUAGE 'c' AS 'obj', 'sym'",
+        ),
+        (
+            "create function f(a t.c%type) returns setof t.c%type language sql begin atomic end",
+            "CREATE FUNCTION f(a t.c%TYPE) RETURNS SETOF t.c%TYPE LANGUAGE 'sql' BEGIN ATOMIC END",
+        ),
+        // RETURNS TABLE's columns are parameters of mode TABLE at the end of
+        // the list, and the return type SETOF record, or SETOF the one
+        // column's type.
+        (
+            "create function f(a int default 1, b int default a + 1) returns table(x int, y text) language sql return 1",
+            "CREATE FUNCTION f(a pg_catalog.int4 DEFAULT 1, b pg_catalog.int4 DEFAULT a + 1) RETURNS TABLE (x pg_catalog.int4, y text) LANGUAGE 'sql' RETURN 1",
+        ),
+        (
+            "create function f(variadic a int[]) returns table(x int) language sql return 1",
+            "CREATE FUNCTION f(VARIADIC a pg_catalog.int4[]) RETURNS TABLE (x pg_catalog.int4) LANGUAGE 'sql' RETURN 1",
+        ),
+        (
+            "create function f() returns table (x setof int) language sql return 1",
+            "CREATE FUNCTION f() RETURNS TABLE (x SETOF pg_catalog.int4) LANGUAGE 'sql' RETURN 1",
+        ),
+        (
+            "create procedure p(a int, out b int) language sql as $$ select 1 $$",
+            "CREATE PROCEDURE p(a pg_catalog.int4, OUT b pg_catalog.int4) LANGUAGE 'sql' AS ' select 1 '",
+        ),
+        // CUBE ( is a grouping set to gram.y, `double` a parameter's name, and
+        // OUT no type_function_name.
+        (
+            "create function \"cube\"(double double precision, \"out\" int) returns int language sql return 1",
+            "CREATE FUNCTION \"cube\"(double pg_catalog.float8, \"out\" pg_catalog.int4) RETURNS pg_catalog.int4 LANGUAGE 'sql' RETURN 1",
+        ),
+    ]);
+}
+
+#[test]
+fn function_bodies_and_options() {
+    expect(&[
+        // BEGIN ATOMIC drops the empty statements.
+        (
+            "create function f() returns int language sql begin atomic select 1; ; insert into t values (1); return 2; end",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 LANGUAGE 'sql' BEGIN ATOMIC SELECT 1; INSERT INTO t VALUES (1); RETURN 2; END",
+        ),
+        (
+            "create function f() returns int begin atomic create function g() returns int begin atomic select 1; end; end",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 BEGIN ATOMIC CREATE FUNCTION g() RETURNS pg_catalog.int4 BEGIN ATOMIC SELECT 1; END; END",
+        ),
+        (
+            "create procedure p() begin atomic end",
+            "CREATE PROCEDURE p() BEGIN ATOMIC END",
+        ),
+        // EXTERNAL adds nothing, and RETURNS NULL ON NULL INPUT is STRICT.
+        (
+            "create function f() returns int language sql stable called on null input external security definer not leakproof parallel safe support s.f return 1",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 LANGUAGE 'sql' STABLE CALLED ON NULL INPUT SECURITY DEFINER NOT LEAKPROOF PARALLEL safe SUPPORT s.f RETURN 1",
+        ),
+        (
+            "create function f() returns int language c volatile returns null on null input security invoker leakproof parallel \"Unsafe\" cost 10 rows 5.5 window transform for type int, for type text as 'obj'",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 LANGUAGE 'c' VOLATILE STRICT SECURITY INVOKER LEAKPROOF PARALLEL \"Unsafe\" COST 10 ROWS 5.5 WINDOW TRANSFORM FOR TYPE pg_catalog.int4, FOR TYPE text AS 'obj'",
+        ),
+        (
+            "alter function f(int) strict immutable restrict",
+            "ALTER FUNCTION f(pg_catalog.int4) STRICT IMMUTABLE",
+        ),
+        (
+            "alter procedure p set a = b",
+            "ALTER PROCEDURE p SET a TO 'b'",
+        ),
+        ("alter routine r reset all", "ALTER ROUTINE r RESET ALL"),
+        (
+            "alter function f cost 1 rows 2",
+            "ALTER FUNCTION f COST 1 ROWS 2",
+        ),
+    ]);
+}
+
+#[test]
+fn set_and_reset_in_a_function() {
+    expect(&[
+        // Every word of a value is a string constant to gram.y.
+        (
+            "create function f() returns int set search_path = a, 'b', on, true set work_mem to 64 set n to -1.5 set x.\"Y\".z to default set a = default set x.y from current",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 SET search_path TO 'a', 'b', 'on', 'true' SET work_mem TO 64 SET n TO -1.5 SET x.\"Y\".z TO DEFAULT SET a TO DEFAULT SET x.y FROM CURRENT",
+        ),
+        // TIME ZONE and XML OPTION set jumble_args, which tells them from
+        // `timezone TO ...` and `xmloption TO ...`.
+        (
+            "create function f() returns int set time zone local set time zone 'UTC' set time zone -5 set time zone interval '1' hour set time zone interval '1' hour to minute set time zone interval(3) '1' set time zone interval '1'",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 SET TIME ZONE DEFAULT SET TIME ZONE 'UTC' SET TIME ZONE -5 SET TIME ZONE INTERVAL '1' HOUR SET TIME ZONE INTERVAL '1' HOUR TO MINUTE SET TIME ZONE INTERVAL(3) '1' SET TIME ZONE INTERVAL '1'",
+        ),
+        // NAMES, SCHEMA, ROLE and SESSION AUTHORIZATION build the trees of
+        // generic SETs.
+        (
+            "create function f() returns int set xml option content set transaction snapshot 'x' set names 'utf8' set names default set schema 'x' set role r set session authorization 'x' set session authorization default",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 SET XML OPTION CONTENT SET TRANSACTION SNAPSHOT 'x' SET client_encoding TO 'utf8' SET client_encoding TO DEFAULT SET search_path TO 'x' SET role TO 'r' SET session_authorization TO 'x' SET session_authorization TO DEFAULT",
+        ),
+        // A name's parts are joined with dots into one string.
+        (
+            "create function f() returns int set \"a.\".\"b\" to 1 set \".a\" to 1 set timezone to 'x' set xmloption to 'DOCUMENT'",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 SET a.\".b\" TO 1 SET \".a\" TO 1 SET timezone TO 'x' SET xmloption TO 'DOCUMENT'",
+        ),
+        (
+            "create function f() returns int reset all reset a.b reset time zone reset transaction isolation level reset session authorization",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 RESET ALL RESET a.b RESET timezone RESET transaction_isolation RESET session_authorization",
+        ),
+    ]);
+}
+
+/// A setting's name is cut where each name fits the scanner, whose
+/// longest is 63 bytes: `a.` then 63 bytes, and 62 bytes then `.`.
+#[test]
+fn a_settings_name_is_cut_into_names_the_scanner_keeps() {
+    let (a, x) = ("a".repeat(62), "x".repeat(63));
+    let cases = [
+        (format!("\"a.\".\"{x}\""), format!("\"a.\".{x}")),
+        (format!("\"{a}\".\".\""), format!("{a}.\".\"")),
+        ("\"..\".\"..\"".to_owned(), "\".\".\".\".\".\"".to_owned()),
+    ];
+    for (name, printed) in cases {
+        let sql = format!("CREATE FUNCTION f() SET {name} TO 1 RESET {name}");
+        let want = format!("CREATE FUNCTION f() SET {printed} TO 1 RESET {printed}");
+        assert_eq!(round_trip(&sql), want);
+    }
+}
+
+/// PostgreSQL 19's `SET name TO NULL` (gram.y L1727-L1746 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn set_to_null() {
+    expect(&[(
+        "create function f() set temp_tablespaces = null",
+        "CREATE FUNCTION f() SET temp_tablespaces TO NULL",
+    )]);
+}
+
+#[test]
+fn casts_transforms_and_languages() {
+    expect(&[
+        (
+            "create cast (int as text) with function f(int) as implicit",
+            "CREATE CAST (pg_catalog.int4 AS text) WITH FUNCTION f(pg_catalog.int4) AS IMPLICIT",
+        ),
+        (
+            "create cast (int as text) without function as assignment",
+            "CREATE CAST (pg_catalog.int4 AS text) WITHOUT FUNCTION AS ASSIGNMENT",
+        ),
+        (
+            "create cast (int as text) with inout",
+            "CREATE CAST (pg_catalog.int4 AS text) WITH INOUT",
+        ),
+        (
+            "create cast (int as text) with function f",
+            "CREATE CAST (pg_catalog.int4 AS text) WITH FUNCTION f",
+        ),
+        (
+            "create transform for int language plpgsql (from sql with function f(internal), to sql with function g(internal))",
+            "CREATE TRANSFORM FOR pg_catalog.int4 LANGUAGE plpgsql (FROM SQL WITH FUNCTION f(internal), TO SQL WITH FUNCTION g(internal))",
+        ),
+        // TO SQL first builds the same tree.
+        (
+            "create or replace transform for int language plpgsql (to sql with function g(internal), from sql with function f(internal))",
+            "CREATE OR REPLACE TRANSFORM FOR pg_catalog.int4 LANGUAGE plpgsql (FROM SQL WITH FUNCTION f(internal), TO SQL WITH FUNCTION g(internal))",
+        ),
+        (
+            "create transform for int language plpgsql (to sql with function g(internal))",
+            "CREATE TRANSFORM FOR pg_catalog.int4 LANGUAGE plpgsql (TO SQL WITH FUNCTION g(internal))",
+        ),
+        ("create language l handler h", "CREATE LANGUAGE l HANDLER h"),
+        // PROCEDURAL adds nothing, and NO VALIDATOR is no VALIDATOR.
+        (
+            "create or replace trusted procedural language l handler a.h inline a.i validator a.v",
+            "CREATE OR REPLACE TRUSTED LANGUAGE l HANDLER a.h INLINE a.i VALIDATOR a.v",
+        ),
+        (
+            "create language l handler h no validator",
+            "CREATE LANGUAGE l HANDLER h",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (

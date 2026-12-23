@@ -5,14 +5,16 @@
 
 use pg_ast::walk::preorder;
 use pg_ast::{
-    AConst, AStar, AlterExtensionContentsStmt, AlterTableCmd, AlterTableStmt, AlterTableType, Ast,
-    AtAlterConstraint, BitString, CmdType, Constraint, CreateStmt, CurrentOfExpr, DropStmt,
-    FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter,
-    FunctionParameterMode, IndexStmt, InsertStmt, Integer, IntoClause, ListId, ListRef,
+    AConst, AStar, AlterExtensionContentsStmt, AlterFunctionStmt, AlterTableCmd, AlterTableStmt,
+    AlterTableType, Ast, AtAlterConstraint, BitString, Boolean, CmdType, CoercionContext,
+    Constraint, CreateCastStmt, CreateFunctionStmt, CreateStmt, CreateTransformStmt, CurrentOfExpr,
+    DefElem, DropStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter,
+    FunctionParameterMode, IndexStmt, InsertStmt, Integer, IntoClause, List, ListId, ListRef,
     MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind, ObjectType,
     ObjectWithArgs, OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind,
-    PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString, RangeVar, RenameStmt,
-    ReplicaIdentityStmt, ResTarget, RoleSpec, SecLabelStmt, TableLikeClause, TypeName, Value,
+    PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString, RangeVar, RawStmt, RenameStmt,
+    ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, SecLabelStmt, SelectStmt,
+    TableLikeClause, TypeName, Value, VariableSetStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{ATTRIBUTE_IDENTITY_BY_DEFAULT, REPLICA_IDENTITY_FULL};
@@ -529,6 +531,157 @@ fn signatures_must_be_what_gram_y_builds() {
     let args = out.ast.get(o.expect("an ObjectWithArgs")).objargs;
     out.ast.lists_mut().items_mut(args)[1] = None;
     refused(&out, "an operator of NONE and NONE");
+}
+
+#[test]
+fn functions_must_be_what_gram_y_builds() {
+    use FunctionParameterMode::{FuncParamDefault, FuncParamOut};
+    // RETURNS TABLE's columns come last, each with a name, after
+    // parameters of no mode, IN or VARIADIC (mergeTableFuncParameters,
+    // gram.y L19280-L19300), and make the return type: SETOF the one
+    // column's type, or SETOF record (TableFuncTypeName, L19306-L19323).
+    let sql = "CREATE FUNCTION f(a int) RETURNS TABLE (x int, y int) RETURN 1";
+    let middle = with_nth::<FunctionParameter>(sql, 2, |f| f.mode = FuncParamDefault);
+    refused(&middle, "a parameter after RETURNS TABLE's first column");
+    let out = with_nth::<FunctionParameter>(sql, 0, |f| f.mode = FuncParamOut);
+    refused(&out, "an OUT parameter with RETURNS TABLE");
+    let unnamed = with_nth::<FunctionParameter>(sql, 1, |f| f.name = None);
+    refused(&unnamed, "a column of RETURNS TABLE without a name");
+    let mut setof = parsed(sql);
+    let s = setof
+        .ast
+        .cast::<CreateFunctionStmt>(nth::<CreateFunctionStmt>(&setof, 0))
+        .expect("a CreateFunctionStmt");
+    let t = setof.ast.get(s).return_type.expect("a return type");
+    setof.ast.get_mut(t).setof = false;
+    refused(&setof, "RETURNS TABLE's type without SETOF");
+    // A procedure returns nothing (L8406-L8417).
+    let sql = "CREATE FUNCTION f() RETURNS int RETURN 1";
+    let procedure = with_nth::<CreateFunctionStmt>(sql, 0, |s| s.is_procedure = true);
+    refused(&procedure, "a procedure with a return type");
+    // RETURN belongs to a function's body, which is RETURN or a list
+    // that holds the list of BEGIN ATOMIC's statements, without the
+    // empty ones (L8829-L8877).
+    let mut top = parsed(sql);
+    let ret = nth::<ReturnStmt>(&top, 0);
+    let raw = top
+        .ast
+        .cast::<RawStmt>(nth::<RawStmt>(&top, 0))
+        .expect("a RawStmt");
+    top.ast.get_mut(raw).stmt = Some(ret);
+    refused(&top, "RETURN as a statement");
+    let sql = "CREATE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT 1; END";
+    let mut body = parsed(sql);
+    let select = nth::<SelectStmt>(&body, 0);
+    let s = body
+        .ast
+        .cast::<CreateFunctionStmt>(nth::<CreateFunctionStmt>(&body, 0))
+        .expect("a CreateFunctionStmt");
+    body.ast.get_mut(s).sql_body = Some(select);
+    refused(&body, "a body that is a bare statement");
+    let mut empty = parsed(sql);
+    let inner = empty
+        .ast
+        .cast::<List>(nth::<List>(&empty, 1))
+        .expect("the list of statements");
+    let items = empty.ast.get(inner).items;
+    empty.ast.lists_mut().items_mut(items)[0] = None;
+    refused(&empty, "an empty statement in BEGIN ATOMIC");
+    // Each option's value is one its words give, and ALTER FUNCTION
+    // takes none of CREATE's own, such as LANGUAGE (L8727-L8820).
+    let volatile = with_string("CREATE FUNCTION f() IMMUTABLE", "immutable", "sometimes");
+    refused(&volatile, "a volatility that no word gives");
+    let window = with_nth::<Boolean>("CREATE FUNCTION f() WINDOW", 0, |b| b.boolval = false);
+    refused(&window, "WINDOW false");
+    let mut language = parsed("ALTER FUNCTION f() PARALLEL safe");
+    let text = language
+        .ast
+        .strs_mut()
+        .push("language")
+        .expect("room for the text");
+    let d = language
+        .ast
+        .cast::<DefElem>(nth::<DefElem>(&language, 0))
+        .expect("a DefElem");
+    language.ast.get_mut(d).defname = Some(text);
+    refused(&language, "ALTER FUNCTION ... LANGUAGE");
+    let sql = "ALTER FUNCTION f() STRICT";
+    let bare = with_nth::<AlterFunctionStmt>(sql, 0, |s| s.actions = ListId::NIL);
+    refused(&bare, "ALTER FUNCTION without an option");
+}
+
+#[test]
+fn set_and_reset_must_be_what_gram_y_builds() {
+    // A function's SET is no SET LOCAL, and its forms are set_rest_more's
+    // (gram.y L1697-L1805, L1960-L1963): no SET TRANSACTION.
+    let sql = "CREATE FUNCTION f() SET a = 1";
+    let local = with_nth::<VariableSetStmt>(sql, 0, |v| v.is_local = true);
+    refused(&local, "SET LOCAL in a function");
+    let mut transaction = parsed("CREATE FUNCTION f() SET TRANSACTION SNAPSHOT 'x'");
+    let text = transaction
+        .ast
+        .strs_mut()
+        .push("TRANSACTION")
+        .expect("room for the text");
+    let v = transaction
+        .ast
+        .cast::<VariableSetStmt>(nth::<VariableSetStmt>(&transaction, 0))
+        .expect("a VariableSetStmt");
+    transaction.ast.get_mut(v).name = Some(text);
+    refused(&transaction, "SET TRANSACTION in a function");
+    // A time zone's interval is HOUR, MINUTE or HOUR TO MINUTE
+    // (zone_value, L1848-L1885): SECOND is 1 << 12 (datetime.h L102).
+    let sql = "CREATE FUNCTION f() SET TIME ZONE INTERVAL '1' HOUR";
+    let second = with_nth::<AConst>(sql, 1, |c| {
+        c.val = Some(Value::Integer(Integer { ival: 1 << 12 }));
+    });
+    refused(&second, "a time zone of SECONDs");
+    // A generic SET has a value, and RESET none (`generic_set`,
+    // L1656-L1695; `generic_reset`, L1933-L1951).
+    let empty = with_nth::<VariableSetStmt>(sql, 0, |v| {
+        v.jumble_args = false;
+        v.args = ListId::NIL;
+    });
+    refused(&empty, "SET without a value");
+    let mut reset = parsed("CREATE FUNCTION f() RESET a SET b = 1");
+    let set = reset
+        .ast
+        .cast::<VariableSetStmt>(nth::<VariableSetStmt>(&reset, 1))
+        .expect("a VariableSetStmt");
+    let args = reset.ast.get(set).args;
+    let r = reset
+        .ast
+        .cast::<VariableSetStmt>(nth::<VariableSetStmt>(&reset, 0))
+        .expect("a VariableSetStmt");
+    reset.ast.get_mut(r).args = args;
+    refused(&reset, "RESET with a value");
+    // A value is NULL only alone, and only in PostgreSQL 19 (L1727-L1746
+    // at REL_19_0).
+    let sql = "CREATE FUNCTION f() SET a = 1, 2";
+    let null = with_nth::<AConst>(sql, 0, |c| c.val = None);
+    refused(&null, "NULL in a list of values");
+    #[cfg(feature = "pg18")]
+    {
+        let null = with_nth::<AConst>("CREATE FUNCTION f() SET a = 1", 0, |c| c.val = None);
+        refused(&null, "SET TO NULL in PostgreSQL 18");
+    }
+}
+
+#[test]
+fn casts_and_transforms_must_be_what_gram_y_builds() {
+    // A cast has a function or INOUT, not both, and its context is
+    // explicit, IMPLICIT or ASSIGNMENT (gram.y L9176-L9217).
+    let sql = "CREATE CAST (int AS text) WITH FUNCTION f(int)";
+    let both = with_nth::<CreateCastStmt>(sql, 0, |c| c.inout = true);
+    refused(&both, "a cast with a function and INOUT");
+    let plpgsql = with_nth::<CreateCastStmt>(sql, 0, |c| {
+        c.context = CoercionContext::CoercionPlpgsql;
+    });
+    refused(&plpgsql, "a cast in PL/pgSQL's context");
+    // A transform has a function at least (L9257-L9273).
+    let sql = "CREATE TRANSFORM FOR int LANGUAGE l (FROM SQL WITH FUNCTION f(internal))";
+    let none = with_nth::<CreateTransformStmt>(sql, 0, |t| t.fromsql = None);
+    refused(&none, "a transform without a function");
 }
 
 /// PostgreSQL 19's lock strength belongs to `DO SELECT` alone (gram.y
