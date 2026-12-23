@@ -28,7 +28,7 @@ use pg_lexer::NAMEDATALEN;
 
 use crate::out::{Class, Out, Punct};
 use crate::prec::Ex;
-use crate::{DeparseError, ErrorKind, dml, expr, select, stmt};
+use crate::{DeparseError, ErrorKind, dml, expr, parts, select, stmt};
 
 /// A printer's result.
 pub(crate) type R = Result<(), DeparseError>;
@@ -86,6 +86,10 @@ pub(crate) enum Role {
     SetTarget,
     /// A `ReturningOption`: `OLD AS name` or `NEW AS name`.
     ReturningOption,
+    /// An `IndexElem`.
+    IndexElem,
+    /// A `DefElem` of `reloptions`.
+    RelOption,
 }
 
 /// How a `SelectStmt` prints.
@@ -316,6 +320,8 @@ impl<'a> Printer<'a> {
             Role::InsertColumn => dml::insert_column(self, node),
             Role::SetTarget => dml::set_target(self, node),
             Role::ReturningOption => dml::returning_option(self, node),
+            Role::IndexElem => parts::index_elem(self, node),
+            Role::RelOption => parts::reloption(self, node),
         }
     }
 

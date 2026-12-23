@@ -607,6 +607,14 @@ pub(crate) fn any_op<'a>(
     }
 }
 
+/// An operator as `qual_all_Op` takes it in `def_arg` (gram.y
+/// L16664-L16669): as `OPERATOR(...)`, which takes every operator's
+/// name, qualified or not.
+pub(crate) fn operator<'a>(p: &mut Printer<'a>, names: ListRef<'a>, tag: NodeTag) -> R {
+    op_name(names, tag)?;
+    qualified_op(p, names, tag)
+}
+
 /// The level of an operator's token, as [`any_op`] prints it.
 fn op_level(names: ListRef<'_>, tag: NodeTag) -> Result<Level, DeparseError> {
     Ok(match op_name(names, tag)? {
