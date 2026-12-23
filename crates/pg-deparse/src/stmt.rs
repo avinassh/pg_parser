@@ -10,8 +10,8 @@ use pg_ast::view::NodeRef;
 
 use crate::machine::{Printer, R, Sel, invalid, unsupported};
 use crate::{
-    define, dml, extension, func, merge, object, opclass, policy, relation, role, schema, select,
-    stats, table, trigger,
+    define, dml, extension, foreign, func, merge, object, opclass, policy, relation, role, schema,
+    select, stats, table, trigger,
 };
 
 /// Prints the statement `node`.
@@ -76,6 +76,14 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::CreateExtensionStmt(s) => extension::create_extension_stmt(p, s),
         NodeRef::AlterExtensionStmt(s) => extension::alter_extension_stmt(p, s),
         NodeRef::CreateAmStmt(s) => extension::create_am_stmt(p, s),
+        NodeRef::CreateFdwStmt(s) => foreign::create_fdw_stmt(p, s),
+        NodeRef::AlterFdwStmt(s) => foreign::alter_fdw_stmt(p, s),
+        NodeRef::CreateForeignServerStmt(s) => foreign::create_foreign_server_stmt(p, s),
+        NodeRef::AlterForeignServerStmt(s) => foreign::alter_foreign_server_stmt(p, s),
+        NodeRef::CreateUserMappingStmt(s) => foreign::create_user_mapping_stmt(p, s),
+        NodeRef::AlterUserMappingStmt(s) => foreign::alter_user_mapping_stmt(p, s),
+        NodeRef::DropUserMappingStmt(s) => foreign::drop_user_mapping_stmt(p, s),
+        NodeRef::ImportForeignSchemaStmt(s) => foreign::import_foreign_schema_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
