@@ -90,6 +90,7 @@ mod out;
 mod parts;
 mod policy;
 mod prec;
+mod publication;
 mod relation;
 mod role;
 mod schema;
