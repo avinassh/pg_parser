@@ -42,9 +42,13 @@
 //! a token that the tables do not shift, or found no completion, a bug of
 //! `pg_difftest::walk`.
 //!
+//! Before the comparison, `Walker::check` checks that the tables accept
+//! the walk's tokens, that its mode token is its parse mode's, and that
+//! `pg_lexer` reads the other tokens back from its text: a walk that is
+//! not the statement it claims to be would pass the comparison as long as
+//! both parsers read its text alike (TODO.md item 28, decision D98).
 //! libFuzzer runs some inputs twice in a row, to look for a leak; the
-//! second run is compared, and not counted (`pg_difftest::fuzz::Reruns`,
-//! decision D98).
+//! second run is compared, and not counted (`pg_difftest::fuzz::Reruns`).
 #![no_main]
 
 use std::collections::BTreeMap;
@@ -87,6 +91,13 @@ fuzz_target!(init: init(), |data: &[u8]| -> Corpus {
         Ok(walk) => walk,
         Err(e) => panic!("walk: the walker failed, a bug of pg_difftest::walk: {e}"),
     };
+    if let Err(e) = walker.check(&walk) {
+        panic!(
+            "walk: the walk is not the statement it claims, a bug of pg_difftest::walk: {e}; \
+             in mode {:?}: {:?}",
+            walk.mode, walk.sql
+        );
+    }
     let mut state = STATE.lock().unwrap_or_else(PoisonError::into_inner);
     let state = state.as_mut().expect("init starts the worker or exits");
     // libFuzzer runs an input again, at once, when its run allocated more
