@@ -17,7 +17,7 @@ budget, or waits for other work:
     GitHub, and the queries that ORMs send, which need the ORMs' test
     suites to run;
   - item 12: coverage of PostgreSQL's C, and an input or a reason for
-    each branch that no input reaches;
+    each branch that no input reaches (done: decision D99);
   - item 13: the full run, and an input or a reason for each mutant
     that survives;
   - item 18: a check of each difference against `PG_PARSER_PORT.md`;
