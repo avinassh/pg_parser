@@ -13,7 +13,7 @@
 //! code change, or a deliberate corpus bump (docs/design.md, "Corpora,
 //! generators and coverage counters").
 //!
-//! The sets ([`Source`]; TODO.md item 1, decision D103), each run by
+//! The sets ([`Source`]; TODO.md item 1, decision D104), each run by
 //! pg_regress in PostgreSQL's own tests:
 //!
 //! | Set | Scripts |
