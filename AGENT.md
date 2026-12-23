@@ -776,7 +776,7 @@ the contexts of rules it reaches, the items, goto edges and rules that
 built each nonterminal of a rule, against an analysis of the tables that
 says which some input can reach (decision D90), and the fields of each
 node type that hold a value other than their default in its trees, with
-the values that each enum field holds (decision D105). It fails if a
+the values that each enum field holds (decision D106). It fails if a
 rule, a site, a keyword pair or a context is not covered that the
 major's record, `crates/pg-difftest/baselines/<major>-coverage.txt`,
 does not list, if a message equal to PostgreSQL's names another site, or
@@ -1271,7 +1271,7 @@ procedural languages and `src/test/modules` (`corpus --set`, decision
 D104), and item 13's measurements, the numbers to plan a run of
 cargo-mutants (`docs/research/mutation_testing.md`). Item 26's list of
 the fields and enum values that no input sets is built (`coverage`,
-decision D105), and waits for an input or a reason for each gap. Item
+decision D106), and waits for an input or a reason for each gap. Item
 33's reducer is built (`pg-difftest reduce`) and waits for a finding to
 reduce. Item 6's target is built (`walk`, decision D93) and runs in
 item 5's nightly workflow (`fuzz.yml`, decision D105). Item 22 waits
@@ -1513,7 +1513,7 @@ crates/
                             baseline, recognizer-check, sentences, check (L0-L3 by statement
                             class, known-differences/), coverage (rules, error sites,
                             keyword positions, rules in context and the fields of trees;
-                            coverage/fields.rs, D105), server-check
+                            coverage/fields.rs, D106), server-check
                             (server_check/: protocol.rs, a protocol 3.0 client; server.rs, the
                             throwaway server), bench (same-run ratios against the C parser and
                             scanners, by class, by size and on deep expressions; allocation

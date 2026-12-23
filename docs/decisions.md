@@ -6289,7 +6289,7 @@ D101 to D104 belong to other branches, so this decision is D105.
 - TODO.md item 25 seeds these corpora and replays them in `cargo
   test`.
 
-## D105. The fields of node types that no tree sets, and the values of enum fields that none holds: an exact list, with a reason for each
+## D106. The fields of node types that no tree sets, and the values of enum fields that none holds: an exact list, with a reason for each
 
 **Decision.**
 
