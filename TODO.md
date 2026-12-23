@@ -1024,10 +1024,13 @@ The port is the branch `pg-parser-experiment` of
   CREATE TRIGGER, and CREATE and ALTER EVENT TRIGGER; roles, policies
   and statistics: CREATE, ALTER and DROP ROLE, USER and GROUP, with
   ALTER ROLE's SET and RESET, CREATE and ALTER POLICY, and CREATE and
-  ALTER STATISTICS; and extensions and foreign data: CREATE EXTENSION,
+  ALTER STATISTICS; extensions and foreign data: CREATE EXTENSION,
   ALTER EXTENSION's UPDATE, CREATE ACCESS METHOD, CREATE and ALTER
   FOREIGN DATA WRAPPER and SERVER, CREATE, ALTER and DROP USER
-  MAPPING, and IMPORT FOREIGN SCHEMA.
+  MAPPING, and IMPORT FOREIGN SCHEMA; and databases and tablespaces:
+  CREATE, ALTER and DROP DATABASE, with ALTER DATABASE's SET and RESET
+  and REFRESH COLLATION VERSION, and CREATE, ALTER and DROP
+  TABLESPACE.
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the
