@@ -311,11 +311,22 @@ impl StrHeap {
     /// The source text the parse saw (after NUL truncation, decision D6).
     ///
     /// O(1) once sealed; before that it checks the bytes, so do not call it
-    /// per token.
+    /// during the parse: [`StrHeap::source_bytes`] is for that.
     pub fn source(&self) -> &str {
         // The text starts with the source, which is UTF-8.
         self.text
             .get(0..self.source_len as usize)
+            .unwrap_or_default()
+    }
+
+    /// The bytes of [`StrHeap::source`], in either state, without a UTF-8
+    /// check: what an error or a notice reads during the parse. A statement
+    /// can raise a notice per clause, and checking the source for each made
+    /// the parse quadratic in its length (TODO.md item 24).
+    pub fn source_bytes(&self) -> &[u8] {
+        self.text
+            .bytes()
+            .get(..self.source_len as usize)
             .unwrap_or_default()
     }
 
@@ -524,11 +535,13 @@ mod tests {
         assert_eq!(h.bytes(lit), b"pg_catalog");
         assert_eq!(h.bytes(computed), b"a.b");
         assert_eq!(h.source(), "SELECT Foo");
+        assert_eq!(h.source_bytes(), b"SELECT Foo");
         h.seal().unwrap();
         assert_eq!(h.get(rewritten), "foo");
         assert_eq!(h.get(lit), "pg_catalog");
         assert_eq!(h.get(computed), "a.b");
         assert_eq!(h.source(), "SELECT Foo");
+        assert_eq!(h.source_bytes(), b"SELECT Foo");
         // Still usable after sealing (turso edits trees, finding A1).
         let more = h.push("ü").unwrap();
         assert_eq!(h.get(more), "ü");

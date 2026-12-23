@@ -71,7 +71,7 @@ pub use pg_lexer::diag::errcodes::*;
 /// `SELECT 1 U&'x' UESCAPE '!'` gives
 /// `syntax error at or near "U&'x' UESCAPE '!'"`, cursor 10
 /// (`tests/golden/pg18/parse.txt`).
-pub fn syntax_error(source: &str, la: &Token) -> PgError {
+pub fn syntax_error(source: &[u8], la: &Token) -> PgError {
     scanner_yyerror(gram_y::L18694, source, "syntax error", la.start, la.end)
 }
 
@@ -84,7 +84,7 @@ pub fn syntax_error(source: &str, la: &Token) -> PgError {
 /// `at or near ")"` at the first `)`; 9,996 give `"1"`; 9,997 and more give
 /// `"("`. Confirmed against vanilla PostgreSQL, through both `raw_parser`
 /// and the action-free automaton (`crates/pg-oracle/tests/depth.rs`).
-pub fn memory_exhausted(source: &str, last_fetched: &Token) -> PgError {
+pub fn memory_exhausted(source: &[u8], last_fetched: &Token) -> PgError {
     scanner_yyerror(
         gram_y::L18694,
         source,
@@ -156,7 +156,7 @@ pub fn list_too_long(e: ListTooLong) -> Box<PgError> {
 /// way.
 pub fn action_error(
     site: Site,
-    source: &str,
+    source: &[u8],
     sqlstate: SqlState,
     message: impl Into<String>,
     detail: Option<&str>,
@@ -190,7 +190,7 @@ pub fn action_error(
 #[allow(clippy::too_many_arguments)]
 pub fn action_notice(
     site: Site,
-    source: &str,
+    source: &[u8],
     severity: Severity,
     sqlstate: SqlState,
     message: impl Into<String>,
@@ -231,7 +231,7 @@ fn evaluate_texts(message: &str, detail: Option<&str>, hint: Option<&str>) -> Re
 ///
 /// `la` is `None` only before the first token is fetched, which no action
 /// can see; it is then reported at the end of the input.
-pub fn parser_yyerror(site: Site, source: &str, message: &str, la: Option<&Token>) -> PgError {
+pub fn parser_yyerror(site: Site, source: &[u8], message: &str, la: Option<&Token>) -> PgError {
     match la {
         Some(la) => scanner_yyerror(site, source, message, la.start, la.end),
         None => {
@@ -263,7 +263,7 @@ mod tests {
         let source = "SELECT 'é' ORDER BY 1";
         let e = action_error(
             gram_y::L19041,
-            source,
+            source.as_bytes(),
             ERRCODE_SYNTAX_ERROR,
             "multiple ORDER BY clauses not allowed",
             None,
@@ -283,7 +283,7 @@ mod tests {
     fn action_error_without_a_location_has_no_cursor() {
         let e = action_error(
             gram_y::L19563,
-            "x",
+            b"x",
             ERRCODE_INVALID_PARAMETER_VALUE,
             String::from("m"),
             Some("d"),
@@ -303,7 +303,7 @@ mod tests {
         let source = "SELECT 'é'";
         let e = action_error(
             gram_y::L19041,
-            source,
+            source.as_bytes(),
             ERRCODE_SYNTAX_ERROR,
             "m",
             None,
@@ -320,7 +320,7 @@ mod tests {
         assert_eq!(e.position, None);
         let n = action_notice(
             gram_y::L3755,
-            source,
+            source.as_bytes(),
             Severity::Warning,
             ERRCODE_WARNING,
             "m",
@@ -339,7 +339,7 @@ mod tests {
         let source = "CREATE GLOBAL TEMP TABLE t ()";
         let n = action_notice(
             gram_y::L3755,
-            source,
+            source.as_bytes(),
             Severity::Warning,
             ERRCODE_WARNING,
             "GLOBAL is deprecated in temporary table creation",
@@ -362,7 +362,7 @@ mod tests {
         let source = "SELECT a.*.b FROM t";
         let e = parser_yyerror(
             gram_y::L18942,
-            source,
+            source.as_bytes(),
             "improper use of \"*\"",
             Some(&token(13, 17)),
         );
@@ -372,13 +372,13 @@ mod tests {
         let end = source.len() as u32;
         let e = parser_yyerror(
             gram_y::L18905,
-            source,
+            source.as_bytes(),
             "syntax error",
             Some(&token(end, end)),
         );
         assert_eq!(e.message, "syntax error at end of input");
         assert_eq!(e.cursor(source), 20);
-        let e = parser_yyerror(gram_y::L18905, source, "syntax error", None);
+        let e = parser_yyerror(gram_y::L18905, source.as_bytes(), "syntax error", None);
         assert_eq!(e.message, "syntax error at end of input");
         assert_eq!(e.position, Some(end));
     }

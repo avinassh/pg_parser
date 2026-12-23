@@ -163,6 +163,12 @@ impl Ast {
         self.strs.source()
     }
 
+    /// The bytes of [`Ast::source`], without its UTF-8 check while the tree
+    /// is being built ([`StrHeap::source_bytes`]).
+    pub fn source_bytes(&self) -> &[u8] {
+        self.strs.source_bytes()
+    }
+
     /// `makeNode(T)` followed by field assignments: store `node`.
     pub fn alloc<T: NodeKind>(&mut self, node: T) -> Id<T> {
         let entry = node.store(&mut self.big);

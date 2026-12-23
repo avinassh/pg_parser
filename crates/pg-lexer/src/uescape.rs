@@ -138,7 +138,7 @@ fn located(
     message: &str,
     location: i32,
 ) -> Result<PgError, Box<PgError>> {
-    match errposition(source, location) {
+    match errposition(source.as_bytes(), location) {
         Ok(position) => Ok(PgError {
             sqlstate: ERRCODE_SYNTAX_ERROR,
             message: message.into(),

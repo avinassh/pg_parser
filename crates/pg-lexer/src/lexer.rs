@@ -191,7 +191,7 @@ impl<'src> Lexer<'src> {
     ) -> Box<PgError> {
         Box::new(scanner_yyerror(
             site,
-            self.src,
+            self.src.as_bytes(),
             message,
             location as u32,
             match_end as u32,

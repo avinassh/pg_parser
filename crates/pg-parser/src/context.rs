@@ -208,7 +208,7 @@ impl Cx {
     ) -> PgError {
         errors::action_error(
             site,
-            self.ast.source(),
+            self.ast.source_bytes(),
             sqlstate,
             message,
             detail,
@@ -241,7 +241,7 @@ impl Cx {
     ) -> PgResult<()> {
         let notice = errors::action_notice(
             site,
-            self.ast.source(),
+            self.ast.source_bytes(),
             severity,
             sqlstate,
             message,
@@ -257,7 +257,12 @@ impl Cx {
     /// the driver fetched ([`Cx::last_token`]); see
     /// [`crate::errors::parser_yyerror`].
     pub fn parser_yyerror(&self, site: Site, message: &str) -> PgError {
-        errors::parser_yyerror(site, self.ast.source(), message, self.last_token.as_ref())
+        errors::parser_yyerror(
+            site,
+            self.ast.source_bytes(),
+            message,
+            self.last_token.as_ref(),
+        )
     }
 
     /// What C's `%s` prints for a `char *` in a message: the string, or

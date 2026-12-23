@@ -303,7 +303,7 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
             states[depth] = state;
             depth += 1;
             if depth >= YYMAXDEPTH {
-                return Err(errors::memory_exhausted(tokens.source(), &last).into());
+                return Err(errors::memory_exhausted(tokens.source().as_bytes(), &last).into());
             }
             if state == G::YYFINAL {
                 return Ok(());
@@ -337,14 +337,16 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
                             continue 'parse;
                         }
                         if action == G::YYTABLE_NINF {
-                            return Err(errors::syntax_error(tokens.source(), &last).into());
+                            return Err(
+                                errors::syntax_error(tokens.source().as_bytes(), &last).into()
+                            );
                         }
                         break 'decide (-action) as RuleId;
                     }
                 }
                 // yydefault
                 match G::defact(state) {
-                    0 => return Err(errors::syntax_error(tokens.source(), &last).into()),
+                    0 => return Err(errors::syntax_error(tokens.source().as_bytes(), &last).into()),
                     rule => rule,
                 }
             };
