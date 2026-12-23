@@ -97,6 +97,7 @@ mod schema;
 mod select;
 mod stats;
 mod stmt;
+mod subscription;
 mod table;
 mod tablespace;
 mod trigger;
