@@ -270,8 +270,11 @@ tables accept (decision D93). Its input's bytes choose a walk of
 gram.y's tables: the parse mode, then at each step a token among those
 that the tables shift next and a spelling for it, and the cheapest
 completion ends the statement. It uses the same worker and no
-dictionary, since its bytes are choices, not text. It counts the errors
-that PostgreSQL's actions raise, by message:
+dictionary, since its bytes are choices, not text. It checks that each
+walk is the statement that its tokens say, counts the errors that
+PostgreSQL's actions raise, by message, and fails once PostgreSQL has
+accepted fewer than one walk in eight, since such a run tests little
+but PostgreSQL's errors (decision D98):
 
 ```bash
 PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run walk -- -max_total_time=60
@@ -1109,8 +1112,9 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 2, 9, 10, 29, 31, 32
-and 34 are done, and so are the first half of item 23 and the first
-bullet of item 24, the `cost` target. Item 33's reducer is built
+and 34 are done. So are the first half of item 23, the first bullet of
+item 24 (the `cost` target) and the third bullet of item 28 (the
+`walk` target's guards). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
 nightly workflow. Item 22 waits for a deparser; the others need nothing
@@ -1353,11 +1357,13 @@ crates/
                             (a finding made small along gram.y's derivation, keeping what
                             differs; reduce/: tree.rs, passes.rs, marks.rs; D91), the
                             oracle pool, fuzz.rs, the comparison of the `diff` and `walk` fuzz
-                            targets and the `cost` target's timing (D97), splice.rs, fragments
-                            of statements by nonterminal, which the `splices` set and the
-                            `diff` target's mutator splice (D92), walk.rs, walks of the tables
-                            that the `walks` set and the `walk` target take (D93), and
-                            collected.rs, the inputs that collect-pg.sh collected, for
+                            targets, the `cost` target's timing (D97) and `Reruns`, which
+                            counts each input once though libFuzzer runs some twice (D98),
+                            splice.rs, fragments of statements by nonterminal, which the
+                            `splices` set and the `diff` target's mutator splice (D92), walk.rs,
+                            walks of the tables that the `walks` set and the `walk` target take
+                            (D93), with the target's checks of each walk and of its run (D98),
+                            and collected.rs, the inputs that collect-pg.sh collected, for
                             `check --collected` (D95) (done);
                             corpus/ and baselines/ hold
                             each major's checked-in summaries and coverage record
