@@ -1,0 +1,25 @@
+[package]
+name = "pg-deparse"
+description = "Prints pg-ast trees as SQL text that parses back to the same tree"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+default = ["pg18"]
+# One major per build (decisions D4 and D68), forwarded to every crate that
+# has one, the dev-dependencies included.
+pg18 = ["pg-ast/pg18", "pg-lexer/pg18", "pg-parser/pg18"]
+pg19 = ["pg-ast/pg19", "pg-lexer/pg19", "pg-parser/pg19"]
+
+[dependencies]
+pg-ast = { workspace = true }
+# The keyword table, which decides where a name needs quotes.
+pg-lexer = { workspace = true }
+# `RawParseMode`, the parse mode whose result a text is printed for.
+pg-parser = { workspace = true }
+
+[lints]
+workspace = true

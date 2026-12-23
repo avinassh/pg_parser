@@ -1,0 +1,188 @@
+//! # pg-deparse
+//!
+//! Prints a raw parse tree as SQL text that parses back to the same tree
+//! (TODO-TASKS.md item 10, decision D101).
+//!
+//! ```
+//! use pg_parser::{ParseOptions, parse};
+//!
+//! let out = parse("select a+b*c from t where x not in (1,2)", &ParseOptions::default()).unwrap();
+//! let text = pg_deparse::deparse(&out.ast, out.stmts, Default::default()).unwrap();
+//! assert_eq!(text, "SELECT a + b * c FROM t WHERE x NOT IN (1, 2)");
+//! ```
+//!
+//! ## What "the same tree" means
+//!
+//! [`deparse`]'s text, parsed again in the same parse mode, gives a tree
+//! that [`pg_ast::walk::equal_except_locations`] calls equal to the one
+//! printed: every field but the locations, which say where in the source
+//! a node was and so cannot survive a new text. That holds under every
+//! setting of the scanner (`standard_conforming_strings` and the rest):
+//! a string with a backslash prints as `E'...'`, which reads the same
+//! under each. Printing is stable: the text of the reparsed tree is the
+//! text again. `pg-difftest deparse` checks both on every input set that
+//! `check` reads (TODO.md item 22).
+//!
+//! The text is the printer's own spelling, not the source's: keywords in
+//! upper case, names quoted only where they must be, one space between
+//! tokens where any is needed, parentheses only where gram.y's precedence
+//! needs them, and one spelling for the trees that several spellings build
+//! (`int` and `integer` are both `pg_catalog.int4`; `x::t` and `CAST(x AS
+//! t)` are both a `TypeCast`, printed as the first where it fits).
+//!
+//! ## How
+//!
+//! - **No recursion** (AGENT.md rule 5): a tree is as deep as its input is
+//!   long, so the printer keeps a stack of work (`machine.rs`), and a
+//!   million-level chain prints on a small thread.
+//! - **Parentheses** come from gram.y's precedence declarations, decided
+//!   per node from its parent's context (`prec.rs`).
+//! - **Names** are bare where the grammar's position takes the word back
+//!   as the same name, and quoted otherwise; the lookahead filter's pairs
+//!   (`NULLS FIRST`, `WITH TIME`, ...) are kept apart (`out.rs`).
+//! - **Trees no parse builds** are refused where the printer can see that
+//!   no text would give them back ([`ErrorKind::Invalid`]); a node type
+//!   the printer has no text for yet is [`ErrorKind::Unsupported`]. Text
+//!   written as the tree holds it, an operator's name, a Float's digits,
+//!   a bit string, must be what the scanner would have made, so a tree
+//!   that a program builds cannot print as more tokens than it holds.
+//!
+//! ## Status
+//!
+//! By the statement classes of `pg-difftest check` (decision D47):
+//!
+//! | Class | Status |
+//! |---|---|
+//! | Expressions and SELECT, PL/pgSQL's expressions and assignments, type names | printed |
+//! | DML, MERGE and WITH | WITH printed; INSERT, UPDATE, DELETE and MERGE unsupported (TODO-TASKS 10) |
+//! | Table DDL, other DDL, utility statements | unsupported (TODO-TASKS 10) |
+//! | JSON and XML | XML's expressions printed; SQL/JSON, XMLTABLE and JSON_TABLE unsupported (TODO-TASKS 10) |
+
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
+
+mod expr;
+mod json;
+mod machine;
+mod out;
+mod prec;
+mod select;
+mod stmt;
+
+use std::fmt;
+
+use pg_ast::view::NodeRef;
+use pg_ast::{Ast, ListId, ListRef, NodeId, NodeTag};
+use pg_parser::RawParseMode;
+
+use crate::machine::{Printer, Role, Sel, invalid};
+use crate::out::Punct;
+use crate::prec::Ex;
+
+/// Why a tree has no text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorKind {
+    /// The printer has no text for this node type yet.
+    Unsupported,
+    /// No parse builds this tree, and no text gives it back.
+    Invalid,
+}
+
+/// A tree that [`deparse`] cannot print.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeparseError {
+    pub kind: ErrorKind,
+    /// The node the printer stopped at, if it knows.
+    pub tag: Option<NodeTag>,
+    pub detail: &'static str,
+}
+
+impl fmt::Display for DeparseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kind = match self.kind {
+            ErrorKind::Unsupported => "unsupported",
+            ErrorKind::Invalid => "invalid tree",
+        };
+        match self.tag {
+            Some(tag) => write!(f, "{kind}: {tag:?}: {}", self.detail),
+            None => write!(f, "{kind}: {}", self.detail),
+        }
+    }
+}
+
+impl std::error::Error for DeparseError {}
+
+/// Prints the result list of a parse in `mode`: the statements of the
+/// `Default` mode joined by `; `, the expression of `PlpgsqlExpr`, the
+/// assignment of `PlpgsqlAssign1`-`3`, or the type of `TypeName`.
+pub fn deparse(ast: &Ast, stmts: ListId, mode: RawParseMode) -> Result<String, DeparseError> {
+    let list = ListRef::new(ast, stmts);
+    let mut p = Printer::new(ast);
+    let one = || -> Result<NodeRef<'_>, DeparseError> {
+        match (list.len(), list.first()) {
+            (1, Some(Some(node))) => Ok(node),
+            _ => Err(invalid(
+                None,
+                "a parse mode that gives one node, with another number",
+            )),
+        }
+    };
+    match mode {
+        RawParseMode::Default => {
+            for (i, node) in list.iter().enumerate() {
+                if i > 0 {
+                    p.p(Punct::Semi);
+                }
+                let node = node.ok_or_else(|| invalid(None, "a NULL statement"))?;
+                p.node(raw_stmt(node)?, Role::Stmt);
+            }
+        }
+        RawParseMode::TypeName => match one()? {
+            node @ NodeRef::TypeName(_) => p.node(node, Role::Type),
+            node => {
+                return Err(invalid(
+                    Some(node.tag()),
+                    "a TypeName mode result that is not a TypeName",
+                ));
+            }
+        },
+        RawParseMode::PlpgsqlExpr => p.node(raw_stmt(one()?)?, Role::Select(Sel::Plpgsql)),
+        RawParseMode::PlpgsqlAssign1 => select::pl_assign(&mut p, raw_stmt(one()?)?, 1)?,
+        RawParseMode::PlpgsqlAssign2 => select::pl_assign(&mut p, raw_stmt(one()?)?, 2)?,
+        RawParseMode::PlpgsqlAssign3 => select::pl_assign(&mut p, raw_stmt(one()?)?, 3)?,
+    }
+    p.finish()
+}
+
+/// The statement of a `RawStmt`.
+fn raw_stmt(node: NodeRef<'_>) -> Result<NodeRef<'_>, DeparseError> {
+    match node {
+        NodeRef::RawStmt(r) => r
+            .stmt()
+            .ok_or_else(|| invalid(Some(NodeTag::RawStmt), "a RawStmt without a statement")),
+        _ => Err(invalid(
+            Some(node.tag()),
+            "a statement that is not in a RawStmt",
+        )),
+    }
+}
+
+/// Prints the expression `node` alone, as a WHERE clause would hold it.
+pub fn deparse_expr(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
+    let node = ast
+        .view(node)
+        .ok_or_else(|| invalid(None, "a node id outside the tree"))?;
+    let mut p = Printer::new(ast);
+    p.node(node, Role::Expr(Ex::TOP));
+    p.finish()
+}
