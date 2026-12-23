@@ -1,0 +1,754 @@
+# The fields of node types that never hold a value other than their
+# default in the trees that Parser::parse builds for the default inputs
+# of `pg-difftest coverage`, and the values that enum fields never hold
+# (TODO.md item 26, decision D105). The inputs are the sets
+#     golden, inputs, keywords, corpus, sentences-rules, sentences-contexts
+# A node type's fields are pg_ast::NODES', locations left out. A
+# field's default is its value in the type's Default, which is
+# makeNode's zero fill. An enum field's values are its enum's C
+# enumerators. Written by
+#     cargo run --release -p pg-difftest --features coverage -- coverage --write
+# which keeps the reason of each line that stays; the reasons are
+# written by hand, `unexplained` for none yet. One line per gap, in
+# NODES' order and then the field's: `Node.field` for a field that
+# never holds a value other than its default, `Node.field = Enum::VALUE`
+# for an enumerator that it never holds, by their C names; then a tab
+# and the reason. `coverage` fails on a gap that this list does not
+# have, and on a listed gap that an input fills.
+# pin REL_18_7 f5c41f6681c910b3f69951bf6fb97c6d74605d25
+# 817 of 975 fields hold a value other than their default; 612 of 1189 values of enum fields held
+IntoClause.viewQuery	unexplained
+GroupingFunc.refs	unexplained
+GroupingFunc.cols	unexplained
+GroupingFunc.agglevelsup	unexplained
+MergeSupportFunc.msfcollid	unexplained
+FuncExpr.funcid	unexplained
+FuncExpr.funcresulttype	unexplained
+FuncExpr.funcretset	unexplained
+FuncExpr.funcvariadic	unexplained
+FuncExpr.funcformat	unexplained
+FuncExpr.funcformat = CoercionForm::COERCE_EXPLICIT_CALL	unexplained
+FuncExpr.funcformat = CoercionForm::COERCE_EXPLICIT_CAST	unexplained
+FuncExpr.funcformat = CoercionForm::COERCE_IMPLICIT_CAST	unexplained
+FuncExpr.funcformat = CoercionForm::COERCE_SQL_SYNTAX	unexplained
+FuncExpr.funccollid	unexplained
+FuncExpr.inputcollid	unexplained
+FuncExpr.args	unexplained
+SubLink.subLinkType = SubLinkType::ROWCOMPARE_SUBLINK	unexplained
+SubLink.subLinkType = SubLinkType::MULTIEXPR_SUBLINK	unexplained
+SubLink.subLinkType = SubLinkType::CTE_SUBLINK	unexplained
+SubLink.subLinkId	unexplained
+CaseExpr.casetype	unexplained
+CaseExpr.casecollid	unexplained
+RowExpr.row_typeid	unexplained
+RowExpr.row_format = CoercionForm::COERCE_EXPLICIT_CAST	unexplained
+RowExpr.row_format = CoercionForm::COERCE_SQL_SYNTAX	unexplained
+RowExpr.colnames	unexplained
+CoalesceExpr.coalescetype	unexplained
+CoalesceExpr.coalescecollid	unexplained
+MinMaxExpr.minmaxtype	unexplained
+MinMaxExpr.minmaxcollid	unexplained
+MinMaxExpr.inputcollid	unexplained
+SQLValueFunction.type	unexplained
+XmlExpr.op = XmlExprOp::IS_XMLSERIALIZE	unexplained
+XmlExpr.arg_names	unexplained
+XmlExpr.indent	unexplained
+XmlExpr.type	unexplained
+XmlExpr.typmod	unexplained
+JsonFormat.format_type = JsonFormatType::JS_FORMAT_JSONB	unexplained
+JsonReturning.typid	unexplained
+JsonReturning.typmod	unexplained
+JsonValueExpr.formatted_expr	unexplained
+JsonBehavior.btype = JsonBehaviorType::JSON_BEHAVIOR_EMPTY	unexplained
+JsonBehavior.coerce	unexplained
+NullTest.argisrow	unexplained
+SetToDefault.typeId	unexplained
+SetToDefault.typeMod	unexplained
+SetToDefault.collation	unexplained
+CurrentOfExpr.cvarno	unexplained
+CurrentOfExpr.cursor_param	unexplained
+JoinExpr.jointype = JoinType::JOIN_SEMI	unexplained
+JoinExpr.jointype = JoinType::JOIN_ANTI	unexplained
+JoinExpr.jointype = JoinType::JOIN_RIGHT_SEMI	unexplained
+JoinExpr.jointype = JoinType::JOIN_RIGHT_ANTI	unexplained
+JoinExpr.jointype = JoinType::JOIN_UNIQUE_OUTER	unexplained
+JoinExpr.jointype = JoinType::JOIN_UNIQUE_INNER	unexplained
+JoinExpr.rtindex	unexplained
+FromExpr.fromlist	unexplained
+FromExpr.quals	unexplained
+OnConflictExpr.action	unexplained
+OnConflictExpr.action = OnConflictAction::ONCONFLICT_NONE	unexplained
+OnConflictExpr.action = OnConflictAction::ONCONFLICT_NOTHING	unexplained
+OnConflictExpr.action = OnConflictAction::ONCONFLICT_UPDATE	unexplained
+OnConflictExpr.arbiterElems	unexplained
+OnConflictExpr.arbiterWhere	unexplained
+OnConflictExpr.constraint	unexplained
+OnConflictExpr.onConflictSet	unexplained
+OnConflictExpr.onConflictWhere	unexplained
+OnConflictExpr.exclRelIndex	unexplained
+OnConflictExpr.exclRelTlist	unexplained
+Query.commandType	unexplained
+Query.commandType = CmdType::CMD_UNKNOWN	unexplained
+Query.commandType = CmdType::CMD_SELECT	unexplained
+Query.commandType = CmdType::CMD_UPDATE	unexplained
+Query.commandType = CmdType::CMD_INSERT	unexplained
+Query.commandType = CmdType::CMD_DELETE	unexplained
+Query.commandType = CmdType::CMD_MERGE	unexplained
+Query.commandType = CmdType::CMD_UTILITY	unexplained
+Query.commandType = CmdType::CMD_NOTHING	unexplained
+Query.querySource	unexplained
+Query.querySource = QuerySource::QSRC_ORIGINAL	unexplained
+Query.querySource = QuerySource::QSRC_PARSER	unexplained
+Query.querySource = QuerySource::QSRC_INSTEAD_RULE	unexplained
+Query.querySource = QuerySource::QSRC_QUAL_INSTEAD_RULE	unexplained
+Query.querySource = QuerySource::QSRC_NON_INSTEAD_RULE	unexplained
+Query.queryId	unexplained
+Query.canSetTag	unexplained
+Query.utilityStmt	unexplained
+Query.resultRelation	unexplained
+Query.hasAggs	unexplained
+Query.hasWindowFuncs	unexplained
+Query.hasTargetSRFs	unexplained
+Query.hasSubLinks	unexplained
+Query.hasDistinctOn	unexplained
+Query.hasRecursive	unexplained
+Query.hasModifyingCTE	unexplained
+Query.hasForUpdate	unexplained
+Query.hasRowSecurity	unexplained
+Query.hasGroupRTE	unexplained
+Query.isReturn	unexplained
+Query.cteList	unexplained
+Query.rtable	unexplained
+Query.rteperminfos	unexplained
+Query.jointree	unexplained
+Query.mergeActionList	unexplained
+Query.mergeTargetRelation	unexplained
+Query.mergeJoinCondition	unexplained
+Query.targetList	unexplained
+Query.override	unexplained
+Query.override = OverridingKind::OVERRIDING_NOT_SET	unexplained
+Query.override = OverridingKind::OVERRIDING_USER_VALUE	unexplained
+Query.override = OverridingKind::OVERRIDING_SYSTEM_VALUE	unexplained
+Query.onConflict	unexplained
+Query.returningOldAlias	unexplained
+Query.returningNewAlias	unexplained
+Query.returningList	unexplained
+Query.groupClause	unexplained
+Query.groupDistinct	unexplained
+Query.groupingSets	unexplained
+Query.havingQual	unexplained
+Query.windowClause	unexplained
+Query.distinctClause	unexplained
+Query.sortClause	unexplained
+Query.limitOffset	unexplained
+Query.limitCount	unexplained
+Query.limitOption	unexplained
+Query.limitOption = LimitOption::LIMIT_OPTION_COUNT	unexplained
+Query.limitOption = LimitOption::LIMIT_OPTION_WITH_TIES	unexplained
+Query.rowMarks	unexplained
+Query.setOperations	unexplained
+Query.constraintDeps	unexplained
+Query.withCheckOptions	unexplained
+TypeName.typeOid	unexplained
+FuncCall.funcformat = CoercionForm::COERCE_EXPLICIT_CAST	unexplained
+FuncCall.funcformat = CoercionForm::COERCE_IMPLICIT_CAST	unexplained
+ColumnDef.inhcount	unexplained
+ColumnDef.is_not_null	unexplained
+ColumnDef.is_from_type	unexplained
+ColumnDef.storage	unexplained
+ColumnDef.cooked_default	unexplained
+ColumnDef.identity	unexplained
+ColumnDef.identitySequence	unexplained
+ColumnDef.generated	unexplained
+ColumnDef.collOid	unexplained
+TableLikeClause.relationOid	unexplained
+IndexElem.indexcolname	unexplained
+IndexElem.ordering = SortByDir::SORTBY_USING	unexplained
+LockingClause.strength = LockClauseStrength::LCS_NONE	unexplained
+GroupingSet.kind = GroupingSetKind::GROUPING_SET_SIMPLE	unexplained
+OnConflictClause.action = OnConflictAction::ONCONFLICT_NONE	unexplained
+CTECycleClause.cycle_mark_type	unexplained
+CTECycleClause.cycle_mark_typmod	unexplained
+CTECycleClause.cycle_mark_collation	unexplained
+CTECycleClause.cycle_mark_neop	unexplained
+CommonTableExpr.cterecursive	unexplained
+CommonTableExpr.cterefcount	unexplained
+CommonTableExpr.ctecolnames	unexplained
+CommonTableExpr.ctecoltypes	unexplained
+CommonTableExpr.ctecoltypmods	unexplained
+CommonTableExpr.ctecolcollations	unexplained
+MergeWhenClause.commandType = CmdType::CMD_UNKNOWN	unexplained
+MergeWhenClause.commandType = CmdType::CMD_SELECT	unexplained
+MergeWhenClause.commandType = CmdType::CMD_MERGE	unexplained
+MergeWhenClause.commandType = CmdType::CMD_UTILITY	unexplained
+JsonFuncExpr.op = JsonExprOp::JSON_TABLE_OP	unexplained
+JsonFuncExpr.column_name	unexplained
+JsonTableColumn.wrapper = JsonWrapper::JSW_CONDITIONAL	unexplained
+JsonParseExpr.output	unexplained
+JsonScalarExpr.output	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_AGGREGATE	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_CAST	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_COLUMN	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_COLLATION	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_CONVERSION	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_DATABASE	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_DOMAIN	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_EXTENSION	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_FDW	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_FUNCTION	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_LANGUAGE	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_OPCLASS	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_OPERATOR	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_OPFAMILY	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_PROCEDURE	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_PUBLICATION	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_ROLE	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_ROUTINE	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_RULE	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_SCHEMA	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_TABLESPACE	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_TRANSFORM	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_TSPARSER	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	unexplained
+AlterTableStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
+AlterTableCmd.subtype = AlterTableType::AT_AddColumnToView	unexplained
+AlterTableCmd.subtype = AlterTableType::AT_CookedColumnDefault	unexplained
+AlterTableCmd.subtype = AlterTableType::AT_AddIndex	unexplained
+AlterTableCmd.subtype = AlterTableType::AT_ReAddIndex	unexplained
+AlterTableCmd.subtype = AlterTableType::AT_ReAddConstraint	unexplained
+AlterTableCmd.subtype = AlterTableType::AT_ReAddDomainConstraint	unexplained
+AlterTableCmd.subtype = AlterTableType::AT_AddIndexConstraint	unexplained
+AlterTableCmd.subtype = AlterTableType::AT_ReAddComment	unexplained
+AlterTableCmd.subtype = AlterTableType::AT_ReplaceRelOptions	unexplained
+AlterTableCmd.subtype = AlterTableType::AT_ReAddStatistics	unexplained
+AlterTableCmd.recurse	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_AGGREGATE	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_CAST	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_COLUMN	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_COLLATION	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_CONVERSION	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_EXTENSION	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_INDEX	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_MATVIEW	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_OPCLASS	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_OPERATOR	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_OPFAMILY	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_PUBLICATION	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_ROLE	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_RULE	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_TRANSFORM	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_TSPARSER	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
+GrantStmt.objtype = ObjectType::OBJECT_VIEW	unexplained
+CreateStmt.constraints	unexplained
+CreateStmt.nnconstraints	unexplained
+Constraint.cooked_expr	unexplained
+Constraint.reset_default_tblspc	unexplained
+Constraint.old_conpfeqop	unexplained
+Constraint.old_pktable_oid	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_AGGREGATE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_CAST	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_COLUMN	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_COLLATION	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_CONVERSION	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DATABASE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DOMAIN	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_EXTENSION	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_FDW	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_FUNCTION	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_LANGUAGE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_OPCLASS	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_OPERATOR	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_OPFAMILY	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PROCEDURE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PUBLICATION	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_ROLE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_ROUTINE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_RULE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_SCHEMA	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_SEQUENCE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TABLESPACE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TRANSFORM	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TSPARSER	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TYPE	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_VIEW	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_COLUMN	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_RULE	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
+CreateForeignTableStmt.base.partspec	unexplained
+CreateForeignTableStmt.base.ofTypename	unexplained
+CreateForeignTableStmt.base.constraints	unexplained
+CreateForeignTableStmt.base.nnconstraints	unexplained
+CreateForeignTableStmt.base.options	unexplained
+CreateForeignTableStmt.base.oncommit	unexplained
+CreateForeignTableStmt.base.oncommit = OnCommitAction::ONCOMMIT_PRESERVE_ROWS	unexplained
+CreateForeignTableStmt.base.oncommit = OnCommitAction::ONCOMMIT_DELETE_ROWS	unexplained
+CreateForeignTableStmt.base.oncommit = OnCommitAction::ONCOMMIT_DROP	unexplained
+CreateForeignTableStmt.base.tablespacename	unexplained
+CreateForeignTableStmt.base.accessMethod	unexplained
+CreateSeqStmt.ownerId	unexplained
+CreateSeqStmt.for_identity	unexplained
+AlterSeqStmt.for_identity	unexplained
+DefineStmt.kind = ObjectType::OBJECT_ACCESS_METHOD	unexplained
+DefineStmt.kind = ObjectType::OBJECT_AMOP	unexplained
+DefineStmt.kind = ObjectType::OBJECT_AMPROC	unexplained
+DefineStmt.kind = ObjectType::OBJECT_ATTRIBUTE	unexplained
+DefineStmt.kind = ObjectType::OBJECT_CAST	unexplained
+DefineStmt.kind = ObjectType::OBJECT_COLUMN	unexplained
+DefineStmt.kind = ObjectType::OBJECT_CONVERSION	unexplained
+DefineStmt.kind = ObjectType::OBJECT_DATABASE	unexplained
+DefineStmt.kind = ObjectType::OBJECT_DEFAULT	unexplained
+DefineStmt.kind = ObjectType::OBJECT_DEFACL	unexplained
+DefineStmt.kind = ObjectType::OBJECT_DOMAIN	unexplained
+DefineStmt.kind = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
+DefineStmt.kind = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
+DefineStmt.kind = ObjectType::OBJECT_EXTENSION	unexplained
+DefineStmt.kind = ObjectType::OBJECT_FDW	unexplained
+DefineStmt.kind = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
+DefineStmt.kind = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
+DefineStmt.kind = ObjectType::OBJECT_FUNCTION	unexplained
+DefineStmt.kind = ObjectType::OBJECT_INDEX	unexplained
+DefineStmt.kind = ObjectType::OBJECT_LANGUAGE	unexplained
+DefineStmt.kind = ObjectType::OBJECT_LARGEOBJECT	unexplained
+DefineStmt.kind = ObjectType::OBJECT_MATVIEW	unexplained
+DefineStmt.kind = ObjectType::OBJECT_OPCLASS	unexplained
+DefineStmt.kind = ObjectType::OBJECT_OPFAMILY	unexplained
+DefineStmt.kind = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+DefineStmt.kind = ObjectType::OBJECT_POLICY	unexplained
+DefineStmt.kind = ObjectType::OBJECT_PROCEDURE	unexplained
+DefineStmt.kind = ObjectType::OBJECT_PUBLICATION	unexplained
+DefineStmt.kind = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+DefineStmt.kind = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+DefineStmt.kind = ObjectType::OBJECT_ROLE	unexplained
+DefineStmt.kind = ObjectType::OBJECT_ROUTINE	unexplained
+DefineStmt.kind = ObjectType::OBJECT_RULE	unexplained
+DefineStmt.kind = ObjectType::OBJECT_SCHEMA	unexplained
+DefineStmt.kind = ObjectType::OBJECT_SEQUENCE	unexplained
+DefineStmt.kind = ObjectType::OBJECT_SUBSCRIPTION	unexplained
+DefineStmt.kind = ObjectType::OBJECT_STATISTIC_EXT	unexplained
+DefineStmt.kind = ObjectType::OBJECT_TABCONSTRAINT	unexplained
+DefineStmt.kind = ObjectType::OBJECT_TABLE	unexplained
+DefineStmt.kind = ObjectType::OBJECT_TABLESPACE	unexplained
+DefineStmt.kind = ObjectType::OBJECT_TRANSFORM	unexplained
+DefineStmt.kind = ObjectType::OBJECT_TRIGGER	unexplained
+DefineStmt.kind = ObjectType::OBJECT_USER_MAPPING	unexplained
+DefineStmt.kind = ObjectType::OBJECT_VIEW	unexplained
+DropStmt.removeType = ObjectType::OBJECT_AMOP	unexplained
+DropStmt.removeType = ObjectType::OBJECT_AMPROC	unexplained
+DropStmt.removeType = ObjectType::OBJECT_ATTRIBUTE	unexplained
+DropStmt.removeType = ObjectType::OBJECT_COLUMN	unexplained
+DropStmt.removeType = ObjectType::OBJECT_DATABASE	unexplained
+DropStmt.removeType = ObjectType::OBJECT_DEFAULT	unexplained
+DropStmt.removeType = ObjectType::OBJECT_DEFACL	unexplained
+DropStmt.removeType = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
+DropStmt.removeType = ObjectType::OBJECT_LARGEOBJECT	unexplained
+DropStmt.removeType = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+DropStmt.removeType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+DropStmt.removeType = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+DropStmt.removeType = ObjectType::OBJECT_ROLE	unexplained
+DropStmt.removeType = ObjectType::OBJECT_SUBSCRIPTION	unexplained
+DropStmt.removeType = ObjectType::OBJECT_TABCONSTRAINT	unexplained
+DropStmt.removeType = ObjectType::OBJECT_TABLESPACE	unexplained
+DropStmt.removeType = ObjectType::OBJECT_USER_MAPPING	unexplained
+CommentStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
+CommentStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
+CommentStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
+CommentStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
+CommentStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
+CommentStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
+CommentStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+CommentStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+CommentStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+CommentStmt.objtype = ObjectType::OBJECT_SCHEMA	unexplained
+CommentStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_CAST	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_FDW	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_OPCLASS	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_OPERATOR	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_OPFAMILY	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_PUBLICATION	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_RULE	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_SCHEMA	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_TRANSFORM	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
+SecLabelStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
+IndexStmt.excludeOpNames	unexplained
+IndexStmt.idxcomment	unexplained
+IndexStmt.indexOid	unexplained
+IndexStmt.oldNumber	unexplained
+IndexStmt.oldCreateSubid	unexplained
+IndexStmt.oldFirstRelfilelocatorSubid	unexplained
+IndexStmt.primary	unexplained
+IndexStmt.isconstraint	unexplained
+IndexStmt.iswithoutoverlaps	unexplained
+IndexStmt.deferrable	unexplained
+IndexStmt.initdeferred	unexplained
+IndexStmt.transformed	unexplained
+IndexStmt.reset_default_tblspc	unexplained
+CreateStatsStmt.stxcomment	unexplained
+CreateStatsStmt.transformed	unexplained
+CreateStatsStmt.owner	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_AGGREGATE	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_CAST	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_COLUMN	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_COLLATION	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_CONVERSION	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_DATABASE	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_DOMAIN	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_EXTENSION	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_FDW	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_INDEX	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_LANGUAGE	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_MATVIEW	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_OPCLASS	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_OPERATOR	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_OPFAMILY	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_PUBLICATION	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_ROLE	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_RULE	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_SCHEMA	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_SEQUENCE	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TABLE	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TABLESPACE	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TRANSFORM	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TSPARSER	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TYPE	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
+AlterFunctionStmt.objtype = ObjectType::OBJECT_VIEW	unexplained
+CallStmt.funcexpr	unexplained
+CallStmt.outargs	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_ACCESS_METHOD	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_AMOP	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_AMPROC	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_CAST	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_DEFAULT	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_DEFACL	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_EXTENSION	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_LARGEOBJECT	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_OPERATOR	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_TRANSFORM	unexplained
+RenameStmt.renameType = ObjectType::OBJECT_USER_MAPPING	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_AGGREGATE	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_AMOP	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_AMPROC	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_ATTRIBUTE	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_CAST	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_COLUMN	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_COLLATION	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_CONVERSION	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_DATABASE	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_DEFAULT	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_DEFACL	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_DOMAIN	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_EXTENSION	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_FDW	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_FUNCTION	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_INDEX	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_LANGUAGE	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_LARGEOBJECT	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_OPCLASS	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_OPERATOR	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_OPFAMILY	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_POLICY	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_PROCEDURE	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_PUBLICATION	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_ROLE	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_ROUTINE	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_RULE	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_SCHEMA	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_SEQUENCE	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_SUBSCRIPTION	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_STATISTIC_EXT	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_TABCONSTRAINT	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_TABLESPACE	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_TRANSFORM	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_TRIGGER	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_TSCONFIGURATION	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_TSDICTIONARY	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_TSPARSER	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_TSTEMPLATE	unexplained
+RenameStmt.relationType = ObjectType::OBJECT_USER_MAPPING	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_ACCESS_METHOD	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_AGGREGATE	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_AMOP	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_AMPROC	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_ATTRIBUTE	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_CAST	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_COLUMN	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_COLLATION	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_CONVERSION	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DATABASE	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DEFAULT	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DEFACL	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DOMAIN	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_EXTENSION	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_FDW	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_LANGUAGE	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_LARGEOBJECT	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_OPCLASS	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_OPERATOR	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_OPFAMILY	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_POLICY	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_PUBLICATION	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_ROLE	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_RULE	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_SCHEMA	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_SEQUENCE	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_SUBSCRIPTION	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_STATISTIC_EXT	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TABCONSTRAINT	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TABLE	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TABLESPACE	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TRANSFORM	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TSCONFIGURATION	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TSDICTIONARY	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TSPARSER	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TSTEMPLATE	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TYPE	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_USER_MAPPING	unexplained
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_VIEW	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_ACCESS_METHOD	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_AMOP	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_AMPROC	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_ATTRIBUTE	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_CAST	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_COLUMN	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_DATABASE	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_DEFAULT	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_DEFACL	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_FDW	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_INDEX	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_LANGUAGE	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_LARGEOBJECT	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_POLICY	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_PUBLICATION	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_ROLE	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_RULE	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_SCHEMA	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_SUBSCRIPTION	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_TABCONSTRAINT	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_TABLESPACE	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_TRANSFORM	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_TRIGGER	unexplained
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_USER_MAPPING	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_ACCESS_METHOD	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_AMOP	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_AMPROC	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_ATTRIBUTE	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_CAST	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_COLUMN	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_DEFAULT	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_DEFACL	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_EXTENSION	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_INDEX	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_MATVIEW	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_POLICY	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_ROLE	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_RULE	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_SEQUENCE	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_TABCONSTRAINT	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_TABLE	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_TRANSFORM	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_TRIGGER	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_TSPARSER	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_TSTEMPLATE	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_USER_MAPPING	unexplained
+AlterOwnerStmt.objectType = ObjectType::OBJECT_VIEW	unexplained
+AlterOwnerStmt.relation	unexplained
+RuleStmt.event = CmdType::CMD_UNKNOWN	unexplained
+RuleStmt.event = CmdType::CMD_MERGE	unexplained
+RuleStmt.event = CmdType::CMD_UTILITY	unexplained
+RuleStmt.event = CmdType::CMD_NOTHING	unexplained
+VacuumRelation.oid	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_AGGREGATE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_CAST	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_COLUMN	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_COLLATION	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_CONVERSION	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_DATABASE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_DOMAIN	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_EXTENSION	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_FDW	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_FUNCTION	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_INDEX	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_LANGUAGE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_OPCLASS	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_OPERATOR	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_OPFAMILY	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_PROCEDURE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_PUBLICATION	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_ROLE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_ROUTINE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_RULE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_SCHEMA	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_SEQUENCE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TABLESPACE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TRANSFORM	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TSPARSER	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TYPE	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
+CreateTableAsStmt.objtype = ObjectType::OBJECT_VIEW	unexplained
+CreateTableAsStmt.is_select_into	unexplained
+CreateCastStmt.context = CoercionContext::COERCION_PLPGSQL	unexplained
+PublicationObjSpec.pubobjtype = PublicationObjSpecType::PUBLICATIONOBJ_CONTINUATION	unexplained
+AlterPublicationStmt.for_all_tables	unexplained
