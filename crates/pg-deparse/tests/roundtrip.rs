@@ -1725,6 +1725,184 @@ fn event_triggers() {
 }
 
 #[test]
+fn roles() {
+    expect(&[
+        ("create role r", "CREATE ROLE r"),
+        // WITH leaves nothing in the tree; the words that are no
+        // keywords reach gram.y as an IDENT.
+        (
+            "create role r with superuser nosuperuser createrole nocreaterole replication noreplication createdb nocreatedb login nologin bypassrls nobypassrls inherit noinherit",
+            "CREATE ROLE r SUPERUSER NOSUPERUSER CREATEROLE NOCREATEROLE REPLICATION NOREPLICATION CREATEDB NOCREATEDB LOGIN NOLOGIN BYPASSRLS NOBYPASSRLS INHERIT NOINHERIT",
+        ),
+        // ENCRYPTED PASSWORD is PASSWORD.
+        (
+            "create user u password 'x' encrypted password 'it''s \\ y' password null valid until '2030-01-01' connection limit -1",
+            "CREATE USER u PASSWORD 'x' PASSWORD E'it''s \\\\ y' PASSWORD NULL VALID UNTIL '2030-01-01' CONNECTION LIMIT -1",
+        ),
+        // ROLE and USER give the members, IN ROLE and IN GROUP the
+        // roles to join.
+        (
+            "create group g sysid 7 admin a, b role c user d in role e in group public",
+            "CREATE GROUP g SYSID 7 ADMIN a, b ROLE c ROLE d IN ROLE e IN ROLE PUBLIC",
+        ),
+        // RoleId is a NonReservedWord, other than public and none.
+        ("create role \"PUBLIC\"", "CREATE ROLE \"PUBLIC\""),
+        ("create role if", "CREATE ROLE if"),
+        (
+            "create user mapping password 'm'",
+            "CREATE USER mapping PASSWORD 'm'",
+        ),
+        (
+            "create role \"current_user\"",
+            "CREATE ROLE \"current_user\"",
+        ),
+        ("alter role r", "ALTER ROLE r"),
+        (
+            "alter role r with superuser password 'p' user a, b",
+            "ALTER ROLE r SUPERUSER PASSWORD 'p' USER a, b",
+        ),
+        // ALTER USER is ALTER ROLE, and ALTER GROUP's ADD USER its USER
+        // option.
+        (
+            "alter user current_user nologin",
+            "ALTER ROLE CURRENT_USER NOLOGIN",
+        ),
+        (
+            "alter role public connection limit 3",
+            "ALTER ROLE PUBLIC CONNECTION LIMIT 3",
+        ),
+        ("alter group g add user a, b", "ALTER ROLE g USER a, b"),
+        (
+            "alter group g drop user a, session_user",
+            "ALTER GROUP g DROP USER a, SESSION_USER",
+        ),
+        // DROP USER and DROP GROUP are DROP ROLE.
+        ("drop role r", "DROP ROLE r"),
+        ("drop user if exists a, b", "DROP ROLE IF EXISTS a, b"),
+        ("drop group if, exists", "DROP ROLE if, exists"),
+    ]);
+}
+
+#[test]
+fn role_settings() {
+    expect(&[
+        (
+            "alter role r set work_mem = '1MB'",
+            "ALTER ROLE r SET work_mem TO '1MB'",
+        ),
+        (
+            "alter role all in database d reset all",
+            "ALTER ROLE ALL IN DATABASE d RESET ALL",
+        ),
+        (
+            "alter user r in database \"DB\" set search_path to a, b",
+            "ALTER ROLE r IN DATABASE \"DB\" SET search_path TO 'a', 'b'",
+        ),
+        (
+            "alter role \"all\" set search_path from current",
+            "ALTER ROLE \"all\" SET search_path FROM CURRENT",
+        ),
+        // set_rest adds the transaction modes to set_rest_more.
+        (
+            "alter role current_role set transaction isolation level serializable, read only",
+            "ALTER ROLE CURRENT_ROLE SET TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY",
+        ),
+        (
+            "alter role r set session characteristics as transaction read write deferrable not deferrable isolation level read committed",
+            "ALTER ROLE r SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE, DEFERRABLE, NOT DEFERRABLE, ISOLATION LEVEL READ COMMITTED",
+        ),
+        (
+            "alter role r set transaction snapshot 'x'",
+            "ALTER ROLE r SET TRANSACTION SNAPSHOT 'x'",
+        ),
+        (
+            "alter role r reset transaction isolation level",
+            "ALTER ROLE r RESET transaction_isolation",
+        ),
+        (
+            "alter role r set time zone 'UTC'",
+            "ALTER ROLE r SET TIME ZONE 'UTC'",
+        ),
+    ]);
+}
+
+#[test]
+fn policies() {
+    expect(&[
+        ("create policy p on t", "CREATE POLICY p ON t"),
+        // AS PERMISSIVE, FOR ALL and TO public are what gram.y fills
+        // in.
+        (
+            "create policy p on s.t as permissive for all to public",
+            "CREATE POLICY p ON s.t",
+        ),
+        (
+            "create policy p on t as restrictive for select to a, current_user using (a > 1) with check (b)",
+            "CREATE POLICY p ON t AS RESTRICTIVE FOR SELECT TO a, CURRENT_USER USING (a > 1) WITH CHECK (b)",
+        ),
+        (
+            "create policy p on t for insert with check (true)",
+            "CREATE POLICY p ON t FOR INSERT WITH CHECK (TRUE)",
+        ),
+        (
+            "create policy p on t for update to public, a using (exists (select 1 from u where u.a = t.a))",
+            "CREATE POLICY p ON t FOR UPDATE TO PUBLIC, a USING (EXISTS (SELECT 1 FROM u WHERE u.a = t.a))",
+        ),
+        (
+            "create policy \"Select\" on \"T\".\"U\" for delete to \"Public\"",
+            "CREATE POLICY \"Select\" ON \"T\".\"U\" FOR DELETE TO \"Public\"",
+        ),
+        ("alter policy p on t", "ALTER POLICY p ON t"),
+        (
+            "alter policy p on t to public using (a) with check (b = 1)",
+            "ALTER POLICY p ON t TO PUBLIC USING (a) WITH CHECK (b = 1)",
+        ),
+        ("alter policy p on t to a, b", "ALTER POLICY p ON t TO a, b"),
+    ]);
+}
+
+#[test]
+fn statistics() {
+    expect(&[
+        (
+            "create statistics s on a, b from t",
+            "CREATE STATISTICS s ON a, b FROM t",
+        ),
+        // An expression prints in brackets, which give a function call
+        // the tree it has without them.
+        (
+            "create statistics if not exists s.x (ndistinct, dependencies) on a, (b + 1), lower(c) from t",
+            "CREATE STATISTICS IF NOT EXISTS s.x (ndistinct, dependencies) ON a, (b + 1), (lower(c)) FROM t",
+        ),
+        (
+            "create statistics on (a), ((a, b)), (cast(a as int)) from t, u join v using (x)",
+            "CREATE STATISTICS ON (a), ((a, b)), (a::pg_catalog.int4) FROM t, u JOIN v USING (x)",
+        ),
+        (
+            "create statistics (mcv) on a, b from only t",
+            "CREATE STATISTICS (mcv) ON a, b FROM ONLY t",
+        ),
+        // IF is a name, unless NOT follows it.
+        (
+            "create statistics if on a, b from (select 1) x",
+            "CREATE STATISTICS if ON a, b FROM (SELECT 1) AS x",
+        ),
+        (
+            "alter statistics s set statistics +5",
+            "ALTER STATISTICS s SET STATISTICS 5",
+        ),
+        (
+            "alter statistics if exists s.x set statistics -1",
+            "ALTER STATISTICS IF EXISTS s.x SET STATISTICS -1",
+        ),
+        (
+            "alter statistics s set statistics default",
+            "ALTER STATISTICS s SET STATISTICS DEFAULT",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (

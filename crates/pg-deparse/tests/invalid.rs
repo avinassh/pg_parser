@@ -6,20 +6,21 @@
 use pg_ast::walk::preorder;
 use pg_ast::{
     AConst, AStar, AlterDomainStmt, AlterEnumStmt, AlterEventTrigStmt, AlterExtensionContentsStmt,
-    AlterFunctionStmt, AlterOpFamilyStmt, AlterSeqStmt, AlterTableCmd, AlterTableStmt,
-    AlterTableType, AlterTsConfigType, AlterTsConfigurationStmt, AlterTsDictionaryStmt,
-    AlterTypeStmt, Ast, AtAlterConstraint, BitString, Boolean, CmdType, CoercionContext,
-    CollateClause, ConstrType, Constraint, CreateCastStmt, CreateConversionStmt, CreateEnumStmt,
-    CreateFunctionStmt, CreateOpClassItem, CreateOpClassStmt, CreateSchemaStmt, CreateSeqStmt,
-    CreateStmt, CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DefElem, DefineStmt,
-    DropBehavior, DropStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, Float,
+    AlterFunctionStmt, AlterOpFamilyStmt, AlterRoleStmt, AlterSeqStmt, AlterTableCmd,
+    AlterTableStmt, AlterTableType, AlterTsConfigType, AlterTsConfigurationStmt,
+    AlterTsDictionaryStmt, AlterTypeStmt, Ast, AtAlterConstraint, BitString, Boolean, CmdType,
+    CoercionContext, CollateClause, ConstrType, Constraint, CreateCastStmt, CreateConversionStmt,
+    CreateEnumStmt, CreateFunctionStmt, CreateOpClassItem, CreateOpClassStmt, CreatePolicyStmt,
+    CreateRoleStmt, CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt, CreateStmt,
+    CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DefElem, DefineStmt, DropBehavior,
+    DropRoleStmt, DropStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, Float,
     FunctionParameter, FunctionParameterMode, GrantStmt, IndexStmt, InsertStmt, Integer,
     IntoClause, List, ListId, ListRef, MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef,
     NodeId, NodeKind, OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction,
     OnConflictAction, OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd,
     PartitionSpec, PgString, RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt, ResTarget,
-    ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, TableLikeClause, TypeName, Value,
-    VariableSetStmt, ViewStmt,
+    ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, StatsElem, TableLikeClause, TypeName,
+    Value, VariableSetStmt, ViewStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{
@@ -1067,4 +1068,159 @@ fn schemas_and_triggers_must_be_what_gram_y_builds() {
     let state =
         with_nth::<AlterEventTrigStmt>("ALTER EVENT TRIGGER et DISABLE", 0, |s| s.tgenabled = b'x');
     refused(&state, "an event trigger in a state that has no keyword");
+}
+
+#[test]
+fn roles_policies_and_statistics_must_be_what_gram_y_builds() {
+    // A role's name is a RoleId (L17461-L17500), never public or none.
+    for name in ["public", "none"] {
+        let mut out = parsed("CREATE ROLE r");
+        let text = out.ast.strs_mut().push(name).expect("room for the text");
+        let role = out
+            .ast
+            .cast::<CreateRoleStmt>(nth::<CreateRoleStmt>(&out, 0))
+            .expect("the role");
+        out.ast.get_mut(role).role = Some(text);
+        refused(&out, name);
+    }
+    // SYSID, ADMIN and IN ROLE are CREATE's alone (CreateOptRoleElem,
+    // L1290-L1313); SYSID is an Iconst, and CONNECTION LIMIT a
+    // SignedIconst (AlterOptRoleElem, L1198-L1288).
+    for sql in [
+        "CREATE ROLE r SYSID 7",
+        "CREATE ROLE r ADMIN a",
+        "CREATE ROLE r IN ROLE a",
+    ] {
+        let mut out = parsed(&format!("{sql}; ALTER ROLE r"));
+        let create = out
+            .ast
+            .cast::<CreateRoleStmt>(nth::<CreateRoleStmt>(&out, 0))
+            .expect("CREATE ROLE");
+        let options = out.ast.get(create).options;
+        let alter = out
+            .ast
+            .cast::<AlterRoleStmt>(nth::<AlterRoleStmt>(&out, 0))
+            .expect("ALTER ROLE");
+        out.ast.get_mut(alter).options = options;
+        refused(&out, sql);
+    }
+    let sysid = with_nth::<Integer>("CREATE ROLE r SYSID 7", 0, |i| i.ival = -1);
+    refused(&sysid, "a negative SYSID");
+    let limit = with_nth::<Integer>("CREATE ROLE r CONNECTION LIMIT 7", 0, |i| i.ival = i32::MIN);
+    refused(&limit, "a connection limit below -2147483647");
+    // ALTER ROLE's action is +1, and ALTER GROUP's -1 drops the members
+    // that are its one option (AlterGroupStmt, L1493-L1504).
+    let sql = "ALTER GROUP g DROP USER a";
+    let action = with_nth::<AlterRoleStmt>(sql, 0, |s| s.action = 0);
+    refused(&action, "ALTER ROLE whose action is 0");
+    let members = with_nth::<AlterRoleStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&members, "ALTER GROUP DROP USER without its members");
+    let mut out = parsed("ALTER ROLE r LOGIN; ALTER GROUP g DROP USER a");
+    let login = out
+        .ast
+        .cast::<AlterRoleStmt>(nth::<AlterRoleStmt>(&out, 0))
+        .expect("ALTER ROLE");
+    let options = out.ast.get(login).options;
+    let group = out
+        .ast
+        .cast::<AlterRoleStmt>(nth::<AlterRoleStmt>(&out, 1))
+        .expect("ALTER GROUP");
+    out.ast.get_mut(group).options = options;
+    refused(&out, "ALTER GROUP DROP whose option is LOGIN");
+    // A role_list has a role or more (L17544-L17548).
+    let nobody = with_nth::<DropRoleStmt>("DROP ROLE a", 0, |s| s.roles = ListId::NIL);
+    refused(&nobody, "DROP ROLE without a role");
+    // ALTER ROLE's SET is set_rest (L1630-L1654), never SET LOCAL, and
+    // its transaction modes are transaction_mode_item's
+    // (L11237-L11253).
+    let local = with_nth::<VariableSetStmt>("ALTER ROLE r SET work_mem TO 1", 0, |v| {
+        v.is_local = true;
+    });
+    refused(&local, "SET LOCAL in ALTER ROLE");
+    let string = |sval| Value::String(PgString { sval });
+    let sql = "ALTER ROLE r SET TRANSACTION ISOLATION LEVEL SERIALIZABLE";
+    refused(
+        &with_const(sql, "chaos", string),
+        "an isolation level with no keywords",
+    );
+    let sql = "ALTER ROLE r SET TRANSACTION READ ONLY";
+    let two = with_nth::<AConst>(sql, 0, |c| {
+        c.val = Some(Value::Integer(Integer { ival: 2 }));
+    });
+    refused(&two, "a transaction that is read-only 2");
+    let modes = with_nth::<VariableSetStmt>(sql, 0, |v| v.args = ListId::NIL);
+    refused(&modes, "SET TRANSACTION without a mode");
+    let sql = "ALTER ROLE r SET TRANSACTION SNAPSHOT 'x'";
+    let snapshot = with_nth::<VariableSetStmt>(sql, 0, |v| v.jumble_args = true);
+    refused(
+        &snapshot,
+        "a SET of transaction modes named TRANSACTION SNAPSHOT",
+    );
+    // A function's SET is set_rest_more (FunctionSetResetClause,
+    // L1960-L1963), which has no transaction modes.
+    let mut out = parsed("ALTER FUNCTION f() SET TRANSACTION SNAPSHOT 'x'");
+    let text = out
+        .ast
+        .strs_mut()
+        .push("TRANSACTION")
+        .expect("room for the text");
+    let set = out
+        .ast
+        .cast::<VariableSetStmt>(nth::<VariableSetStmt>(&out, 0))
+        .expect("the SET");
+    let v = out.ast.get_mut(set);
+    v.name = Some(text);
+    v.jumble_args = true;
+    refused(&out, "a function's SET TRANSACTION");
+    // A policy's command is row_security_cmd's (L5976-L5982), and its
+    // roles are never empty: without TO, gram.y gives public alone
+    // (RowSecurityDefaultToRole, L5943-L5946).
+    let mut out = parsed("CREATE POLICY p ON t");
+    let text = out
+        .ast
+        .strs_mut()
+        .push("truncate")
+        .expect("room for the text");
+    let policy = out
+        .ast
+        .cast::<CreatePolicyStmt>(nth::<CreatePolicyStmt>(&out, 0))
+        .expect("the policy");
+    out.ast.get_mut(policy).cmd_name = Some(text);
+    refused(&out, "a policy FOR TRUNCATE");
+    let nobody = with_nth::<CreatePolicyStmt>("CREATE POLICY p ON t", 0, |s| {
+        s.roles = ListId::NIL;
+    });
+    refused(&nobody, "a policy for no role");
+    // gram.y leaves CREATE STATISTICS's comment, owner and transformed
+    // unset, and IF NOT EXISTS comes with a name (L4707-L4734).
+    let sql = "CREATE STATISTICS s ON a, b FROM t";
+    let transformed = with_nth::<CreateStatsStmt>(sql, 0, |s| s.transformed = true);
+    refused(&transformed, "statistics already transformed");
+    let owned = with_nth::<CreateStatsStmt>(sql, 0, |s| s.owner = 10);
+    refused(&owned, "statistics with an owner");
+    let nameless = with_nth::<CreateStatsStmt>("CREATE STATISTICS ON a, b FROM t", 0, |s| {
+        s.if_not_exists = true;
+    });
+    refused(&nameless, "CREATE STATISTICS IF NOT EXISTS without a name");
+    // A parameter is a column's name or an expression (stats_param,
+    // L4747-L4765).
+    let mut out = parsed("CREATE STATISTICS s ON (a + 1), b FROM t");
+    let first = out
+        .ast
+        .cast::<StatsElem>(nth::<StatsElem>(&out, 0))
+        .expect("the expression");
+    let expr = out.ast.get(first).expr;
+    let second = out
+        .ast
+        .cast::<StatsElem>(nth::<StatsElem>(&out, 1))
+        .expect("the column");
+    out.ast.get_mut(second).expr = expr;
+    refused(&out, "a parameter that is a column and an expression");
+    let neither = with_nth::<StatsElem>(sql, 0, |e| e.name = None);
+    refused(&neither, "a parameter that is neither");
+    // ALTER STATISTICS's target is a SignedIconst (set_statistics_value,
+    // L3135-L3138).
+    let sql = "ALTER STATISTICS s SET STATISTICS 5";
+    let target = with_nth::<Integer>(sql, 0, |i| i.ival = i32::MIN);
+    refused(&target, "a statistics target below -2147483647");
 }
