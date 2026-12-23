@@ -426,3 +426,511 @@ pub(crate) fn target<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     }
     Ok(())
 }
+
+/// An item of FROM (`table_ref`, gram.y L13611-L13699).
+pub(crate) fn from_item<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    match node {
+        NodeRef::RangeVar(rel) => {
+            if rel.relpersistence() != PERMANENT {
+                return Err(invalid(
+                    Some(NodeTag::RangeVar),
+                    "a table in FROM with a persistence",
+                ));
+            }
+            if !rel.inh() {
+                p.kw("ONLY");
+            }
+            qualified_name(p, rel)?;
+            if let Some(a) = rel.alias() {
+                alias(p, a)?;
+            }
+            Ok(())
+        }
+        NodeRef::RangeSubselect(r) => {
+            if r.lateral() {
+                p.kw("LATERAL");
+            }
+            let q = r.subquery().ok_or_else(|| {
+                invalid(Some(NodeTag::RangeSubselect), "a subquery without a query")
+            })?;
+            p.node(q, Role::Select(Sel::Parens));
+            if let Some(a) = r.alias() {
+                alias(p, a)?;
+            }
+            Ok(())
+        }
+        NodeRef::RangeFunction(f) => range_function(p, f),
+        NodeRef::RangeTableSample(t) => {
+            let tag = NodeTag::RangeTableSample;
+            let Some(NodeRef::RangeVar(_)) = t.relation() else {
+                return Err(invalid(
+                    Some(tag),
+                    "TABLESAMPLE of something other than a table",
+                ));
+            };
+            p.req(t.relation(), tag, Role::From)?;
+            p.kw("TABLESAMPLE");
+            func_name(p, t.method(), tag)?;
+            if t.args().is_empty() {
+                return Err(invalid(Some(tag), "TABLESAMPLE without arguments"));
+            }
+            p.p(Punct::Call);
+            p.list(t.args(), Sep::Comma, Role::Expr(Ex::TOP));
+            p.p(Punct::Close);
+            if let Some(r) = t.repeatable() {
+                p.kw("REPEATABLE");
+                p.p(Punct::Open);
+                p.node(r, Role::Expr(Ex::TOP));
+                p.p(Punct::Close);
+            }
+            Ok(())
+        }
+        NodeRef::JoinExpr(j) => match j.alias() {
+            // `'(' joined_table ')' alias_clause`.
+            Some(a) => {
+                p.p(Punct::Open);
+                join(p, j)?;
+                p.p(Punct::Close);
+                alias(p, a)
+            }
+            None => join(p, j),
+        },
+        NodeRef::RangeTableFunc(_) | NodeRef::JsonTable(_) => {
+            Err(crate::machine::unsupported(node.tag()))
+        }
+        _ => Err(invalid(
+            Some(node.tag()),
+            "an item of FROM that gram.y does not build",
+        )),
+    }
+}
+
+/// `joined_table` (gram.y L13719-L13808), without its alias. JOIN is
+/// `%left` (gram.y L903), so a join on the left needs no parentheses, and
+/// one on the right always gets them.
+fn join<'a>(p: &mut Printer<'a>, j: View<'a, JoinExpr>) -> R {
+    let tag = NodeTag::JoinExpr;
+    let larg = j
+        .larg()
+        .ok_or_else(|| invalid(Some(tag), "a join without a left side"))?;
+    let rarg = j
+        .rarg()
+        .ok_or_else(|| invalid(Some(tag), "a join without a right side"))?;
+    let using = !j.using_clause().is_empty();
+    if j.join_using_alias().is_some() && !using {
+        return Err(invalid(Some(tag), "a USING alias without USING"));
+    }
+    if using && j.quals().is_some() {
+        return Err(invalid(Some(tag), "a join with both USING and ON"));
+    }
+    let kind = match j.jointype() {
+        JoinType::JoinInner => None,
+        JoinType::JoinLeft => Some("LEFT"),
+        JoinType::JoinFull => Some("FULL"),
+        JoinType::JoinRight => Some("RIGHT"),
+        _ => return Err(invalid(Some(tag), "a join type gram.y does not build")),
+    };
+    p.node(larg, Role::From);
+    if j.is_natural() {
+        if using || j.quals().is_some() {
+            return Err(invalid(Some(tag), "NATURAL with USING or ON"));
+        }
+        p.kw("NATURAL");
+        if let Some(k) = kind {
+            p.kw(k);
+        }
+        p.kw("JOIN");
+    } else if kind.is_none() && !using && j.quals().is_none() {
+        p.kw("CROSS JOIN");
+    } else if !using && j.quals().is_none() {
+        return Err(invalid(Some(tag), "an outer join without USING or ON"));
+    } else {
+        if let Some(k) = kind {
+            p.kw(k);
+        }
+        p.kw("JOIN");
+    }
+    match rarg {
+        NodeRef::JoinExpr(r) if r.alias().is_none() => {
+            p.p(Punct::Open);
+            p.node(rarg, Role::From);
+            p.p(Punct::Close);
+        }
+        _ => p.node(rarg, Role::From),
+    }
+    if using {
+        p.kw("USING");
+        p.name_list(j.using_clause(), Class::ColId);
+        if let Some(a) = j.join_using_alias() {
+            // `opt_alias_clause_for_join_using`: `AS ColId`, no columns.
+            if !a.colnames().is_empty() {
+                return Err(invalid(Some(tag), "a USING alias with columns"));
+            }
+            alias(p, a)?;
+        }
+    } else if let Some(q) = j.quals() {
+        p.kw("ON");
+        p.node(q, Role::Expr(Ex::TOP));
+    }
+    Ok(())
+}
+
+/// A function in FROM (`func_table` and `func_alias_clause`, gram.y
+/// L14032-L14071, L13859-L13886).
+fn range_function<'a>(p: &mut Printer<'a>, f: View<'a, pg_ast::RangeFunction>) -> R {
+    let tag = NodeTag::RangeFunction;
+    if f.lateral() {
+        p.kw("LATERAL");
+    }
+    let functions = f.functions();
+    // Each item is the list (function, column definitions or NIL).
+    let item =
+        |n: Option<NodeRef<'a>>| -> Result<(NodeRef<'a>, Option<ListRef<'a>>), DeparseError> {
+            let Some(NodeRef::List(pair)) = n else {
+                return Err(invalid(Some(tag), "a function item that is not a list"));
+            };
+            let items = pair.items();
+            match (items.len(), items.get(0), items.get(1)) {
+                (2, Some(Some(func)), Some(None)) => Ok((func, None)),
+                (2, Some(Some(func)), Some(Some(NodeRef::List(defs))))
+                    if !defs.items().is_empty() =>
+                {
+                    Ok((func, Some(defs.items())))
+                }
+                _ => Err(invalid(
+                    Some(tag),
+                    "a function item that is not (function, column definitions)",
+                )),
+            }
+        };
+    if f.is_rowsfrom() {
+        if functions.is_empty() {
+            return Err(invalid(Some(tag), "ROWS FROM without functions"));
+        }
+        p.kw("ROWS FROM");
+        p.p(Punct::Open);
+        for (i, n) in functions.iter().enumerate() {
+            if i > 0 {
+                p.p(Punct::Comma);
+            }
+            let (func, defs) = item(n)?;
+            p.node(func, Role::Expr(Ex::FUNC));
+            if let Some(defs) = defs {
+                p.kw("AS");
+                p.paren_list(defs, Role::ColDef);
+            }
+        }
+        p.p(Punct::Close);
+    } else {
+        let (1, Some(n)) = (functions.len(), functions.get(0)) else {
+            return Err(invalid(
+                Some(tag),
+                "a function in FROM that is not one function",
+            ));
+        };
+        let (func, defs) = item(n)?;
+        if defs.is_some() {
+            return Err(invalid(
+                Some(tag),
+                "column definitions inside a lone function",
+            ));
+        }
+        p.node(func, Role::Expr(Ex::FUNC));
+    }
+    if f.ordinality() {
+        p.kw("WITH ORDINALITY");
+    }
+    let coldefs = f.coldeflist();
+    match f.alias() {
+        Some(a) if !coldefs.is_empty() => {
+            if !a.colnames().is_empty() {
+                return Err(invalid(
+                    Some(tag),
+                    "an alias with both columns and column definitions",
+                ));
+            }
+            p.kw("AS");
+            p.req_name(a.aliasname(), NodeTag::Alias, Class::ColId)?;
+            p.paren_list(coldefs, Role::ColDef);
+        }
+        Some(a) => alias(p, a)?,
+        None if !coldefs.is_empty() => {
+            p.kw("AS");
+            p.paren_list(coldefs, Role::ColDef);
+        }
+        None => {}
+    }
+    Ok(())
+}
+
+/// A column definition of a function in FROM: `name type [COLLATE x]`
+/// (`TableFuncElement`, gram.y L14111-L14130).
+pub(crate) fn col_def<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let tag = NodeTag::ColumnDef;
+    let NodeRef::ColumnDef(c) = node else {
+        return Err(invalid(
+            Some(node.tag()),
+            "a column definition that is not a ColumnDef",
+        ));
+    };
+    if c.compression().is_some()
+        || c.inhcount() != 0
+        || !c.is_local()
+        || c.is_not_null()
+        || c.is_from_type()
+        || c.storage() != 0
+        || c.storage_name().is_some()
+        || c.raw_default().is_some()
+        || c.cooked_default().is_some()
+        || c.identity() != 0
+        || c.identity_sequence().is_some()
+        || c.generated() != 0
+        || c.coll_oid() != 0
+        || !c.constraints().is_empty()
+        || !c.fdwoptions().is_empty()
+    {
+        return Err(invalid(
+            Some(tag),
+            "a column definition with more than a name, a type and a collation",
+        ));
+    }
+    p.req_name(c.colname(), tag, Class::ColId)?;
+    let ty = c
+        .type_name()
+        .ok_or_else(|| invalid(Some(tag), "a column without a type"))?;
+    p.node(NodeRef::TypeName(ty), Role::Type);
+    if let Some(coll) = c.coll_clause() {
+        if coll.arg().is_some() {
+            return Err(invalid(Some(tag), "a column's COLLATE with an argument"));
+        }
+        p.kw("COLLATE");
+        p.dotted(coll.collname(), Class::ColId, NodeTag::CollateClause)?;
+    }
+    Ok(())
+}
+
+/// A `SortBy` (`sortby`, gram.y L13240-L13258).
+pub(crate) fn sort_by<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let tag = NodeTag::SortBy;
+    let NodeRef::SortBy(s) = node else {
+        return Err(invalid(Some(node.tag()), "a sort key that is not a SortBy"));
+    };
+    p.req(s.node(), tag, Role::Expr(Ex::TOP))?;
+    match s.sortby_dir() {
+        SortByDir::SortbyDefault | SortByDir::SortbyAsc | SortByDir::SortbyDesc
+            if !s.use_op().is_empty() =>
+        {
+            return Err(invalid(Some(tag), "an operator without USING"));
+        }
+        SortByDir::SortbyDefault => {}
+        SortByDir::SortbyAsc => p.kw("ASC"),
+        SortByDir::SortbyDesc => p.kw("DESC"),
+        SortByDir::SortbyUsing => {
+            p.kw("USING");
+            any_op(p, s.use_op(), tag)?;
+        }
+    }
+    match s.sortby_nulls() {
+        SortByNulls::SortbyNullsDefault => {}
+        SortByNulls::SortbyNullsFirst => p.kw("NULLS FIRST"),
+        SortByNulls::SortbyNullsLast => p.kw("NULLS LAST"),
+    }
+    Ok(())
+}
+
+/// An item of GROUP BY (`group_by_item` and the grouping sets, gram.y
+/// L13480-L13520).
+pub(crate) fn group_item<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let NodeRef::GroupingSet(g) = node else {
+        return expr::expr(p, node, Ex::TOP);
+    };
+    let tag = NodeTag::GroupingSet;
+    let content = g.content();
+    match g.kind() {
+        GroupingSetKind::GroupingSetEmpty => {
+            if !content.is_empty() {
+                return Err(invalid(Some(tag), "an empty grouping set with content"));
+            }
+            p.p(Punct::Open);
+            p.p(Punct::Close);
+            return Ok(());
+        }
+        GroupingSetKind::GroupingSetCube => p.kw("CUBE"),
+        GroupingSetKind::GroupingSetRollup => p.kw("ROLLUP"),
+        GroupingSetKind::GroupingSetSets => p.kw("GROUPING SETS"),
+        GroupingSetKind::GroupingSetSimple => {
+            return Err(invalid(
+                Some(tag),
+                "a simple grouping set, which only analysis builds",
+            ));
+        }
+    }
+    if content.is_empty() {
+        return Err(invalid(Some(tag), "a grouping set without content"));
+    }
+    let role = if g.kind() == GroupingSetKind::GroupingSetSets {
+        Role::Group
+    } else {
+        Role::Expr(Ex::TOP)
+    };
+    p.paren_list(content, role);
+    Ok(())
+}
+
+/// A window of the WINDOW clause: `name AS (specification)`
+/// (`window_definition`, gram.y L16387-L16395).
+pub(crate) fn window_clause<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let tag = NodeTag::WindowDef;
+    let NodeRef::WindowDef(w) = node else {
+        return Err(invalid(
+            Some(node.tag()),
+            "a window that is not a WindowDef",
+        ));
+    };
+    p.req_name(w.name(), tag, Class::ColId)?;
+    p.kw("AS");
+    window_spec(p, w)
+}
+
+/// A common table expression (`common_table_expr`, gram.y
+/// L13040-L13117).
+pub(crate) fn cte<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let NodeRef::CommonTableExpr(c) = node else {
+        return Err(invalid(
+            Some(node.tag()),
+            "a WITH query that is not a CommonTableExpr",
+        ));
+    };
+    cte_view(p, c)
+}
+
+fn cte_view<'a>(p: &mut Printer<'a>, c: View<'a, CommonTableExpr>) -> R {
+    p.req_name(c.ctename(), NodeTag::CommonTableExpr, Class::ColId)?;
+    if !c.aliascolnames().is_empty() {
+        p.column_names(c.aliascolnames());
+    }
+    p.kw("AS");
+    match c.ctematerialized() {
+        CteMaterialize::Default => {}
+        CteMaterialize::Always => p.kw("MATERIALIZED"),
+        CteMaterialize::Never => p.kw("NOT MATERIALIZED"),
+    }
+    let q = c.ctequery().ok_or_else(|| {
+        invalid(
+            Some(NodeTag::CommonTableExpr),
+            "a WITH query without a query",
+        )
+    })?;
+    match q {
+        NodeRef::SelectStmt(_) => p.node(q, Role::Select(Sel::Parens)),
+        // `'(' PreparableStmt ')'`.
+        NodeRef::InsertStmt(_)
+        | NodeRef::UpdateStmt(_)
+        | NodeRef::DeleteStmt(_)
+        | NodeRef::MergeStmt(_) => {
+            p.p(Punct::Open);
+            p.node(q, Role::Stmt);
+            p.p(Punct::Close);
+        }
+        _ => {
+            return Err(invalid(
+                Some(q.tag()),
+                "a WITH query that is no SELECT, INSERT, UPDATE, DELETE or MERGE",
+            ));
+        }
+    }
+    if let Some(s) = c.search_clause() {
+        let tag = NodeTag::CtesearchClause;
+        p.kw(if s.search_breadth_first() {
+            "SEARCH BREADTH FIRST BY"
+        } else {
+            "SEARCH DEPTH FIRST BY"
+        });
+        if s.search_col_list().is_empty() {
+            return Err(invalid(Some(tag), "SEARCH without columns"));
+        }
+        p.list(s.search_col_list(), Sep::Comma, Role::Name(Class::ColId));
+        p.kw("SET");
+        p.req_name(s.search_seq_column(), tag, Class::ColId)?;
+    }
+    if let Some(y) = c.cycle_clause() {
+        let tag = NodeTag::CtecycleClause;
+        if y.cycle_col_list().is_empty() {
+            return Err(invalid(Some(tag), "CYCLE without columns"));
+        }
+        p.kw("CYCLE");
+        p.list(y.cycle_col_list(), Sep::Comma, Role::Name(Class::ColId));
+        p.kw("SET");
+        p.req_name(y.cycle_mark_column(), tag, Class::ColId)?;
+        // The short form's TRUE and FALSE are constants as the long
+        // form's are (`opt_cycle_clause`, gram.y L13088-L13117).
+        p.kw("TO");
+        let value = y
+            .cycle_mark_value()
+            .ok_or_else(|| invalid(Some(tag), "CYCLE without a mark value"))?;
+        p.node(value, Role::Const);
+        p.kw("DEFAULT");
+        let default = y
+            .cycle_mark_default()
+            .ok_or_else(|| invalid(Some(tag), "CYCLE without a mark default"))?;
+        p.node(default, Role::Const);
+        p.kw("USING");
+        p.req_name(y.cycle_path_column(), tag, Class::ColId)?;
+    }
+    Ok(())
+}
+
+/// A locking clause (`for_locking_item`, gram.y L13542-L13564).
+pub(crate) fn locking<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let tag = NodeTag::LockingClause;
+    let NodeRef::LockingClause(l) = node else {
+        return Err(invalid(
+            Some(node.tag()),
+            "a locking clause that is not a LockingClause",
+        ));
+    };
+    p.kw(match l.strength() {
+        LockClauseStrength::LcsForupdate => "FOR UPDATE",
+        LockClauseStrength::LcsFornokeyupdate => "FOR NO KEY UPDATE",
+        LockClauseStrength::LcsForshare => "FOR SHARE",
+        LockClauseStrength::LcsForkeyshare => "FOR KEY SHARE",
+        LockClauseStrength::LcsNone => {
+            return Err(invalid(Some(tag), "a locking clause without a strength"));
+        }
+    });
+    if !l.locked_rels().is_empty() {
+        p.kw("OF");
+        p.list(l.locked_rels(), Sep::Comma, Role::Rel);
+    }
+    match l.wait_policy() {
+        LockWaitPolicy::LockWaitBlock => {}
+        LockWaitPolicy::LockWaitSkip => p.kw("SKIP LOCKED"),
+        LockWaitPolicy::LockWaitError => p.kw("NOWAIT"),
+    }
+    Ok(())
+}
+
+/// A row of VALUES: a `List` of expressions.
+pub(crate) fn values_row<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let NodeRef::List(row) = node else {
+        return Err(invalid(
+            Some(node.tag()),
+            "a row of VALUES that is not a List",
+        ));
+    };
+    if row.items().is_empty() {
+        return Err(invalid(Some(NodeTag::List), "an empty row of VALUES"));
+    }
+    p.paren_list(row.items(), Role::Expr(Ex::TOP));
+    Ok(())
+}
+
+/// A table name in a list of them (FOR UPDATE OF).
+pub(crate) fn rel<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    plain_rel(p, node)
+}
+
+/// A constant (`AexprConst`).
+pub(crate) fn constant<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    aexpr_const(p, node)
+}
