@@ -6,13 +6,15 @@
 use pg_ast::walk::preorder;
 use pg_ast::{
     AConst, AStar, AlterDomainStmt, AlterEnumStmt, AlterExtensionContentsStmt, AlterFunctionStmt,
-    AlterTableCmd, AlterTableStmt, AlterTableType, AlterTypeStmt, Ast, AtAlterConstraint,
+    AlterOpFamilyStmt, AlterTableCmd, AlterTableStmt, AlterTableType, AlterTsConfigType,
+    AlterTsConfigurationStmt, AlterTsDictionaryStmt, AlterTypeStmt, Ast, AtAlterConstraint,
     BitString, Boolean, CmdType, CoercionContext, CollateClause, ConstrType, Constraint,
-    CreateCastStmt, CreateEnumStmt, CreateFunctionStmt, CreateStmt, CreateTransformStmt,
-    CurrentOfExpr, DefElem, DefineStmt, DropBehavior, DropStmt, FKCONSTR_ACTION_CASCADE,
-    FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter, FunctionParameterMode, IndexStmt, InsertStmt,
-    Integer, IntoClause, List, ListId, ListRef, MergeMatchKind, MergeStmt, MergeWhenClause,
-    MultiAssignRef, NodeId, NodeKind, ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction,
+    CreateCastStmt, CreateConversionStmt, CreateEnumStmt, CreateFunctionStmt, CreateOpClassItem,
+    CreateOpClassStmt, CreateStmt, CreateTransformStmt, CurrentOfExpr, DefElem, DefineStmt,
+    DropBehavior, DropStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, Float,
+    FunctionParameter, FunctionParameterMode, IndexStmt, InsertStmt, Integer, IntoClause, List,
+    ListId, ListRef, MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind,
+    OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction,
     OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString,
     RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec,
     SecLabelStmt, SelectStmt, TableLikeClause, TypeName, Value, VariableSetStmt,
@@ -825,4 +827,92 @@ fn a_lock_strength_belongs_to_do_select() {
         c.lock_strength = pg_ast::LockClauseStrength::LcsForupdate;
     });
     refused(&locked, "DO UPDATE with a lock strength");
+}
+
+#[test]
+fn operator_classes_and_families_must_be_what_gram_y_builds() {
+    // A class has a Typename and one item at least (gram.y L6677-L6696).
+    let sql = "CREATE OPERATOR CLASS c FOR TYPE int4 USING btree AS STORAGE int4";
+    let none = with_nth::<CreateOpClassStmt>(sql, 0, |s| s.datatype = None);
+    refused(&none, "a class without a type");
+    let pct = with_nth::<TypeName>(sql, 0, |t| t.pct_type = true);
+    refused(&pct, "a class's type with %TYPE");
+    let empty = with_nth::<CreateOpClassStmt>(sql, 0, |s| s.items = ListId::NIL);
+    refused(&empty, "a class without items");
+    // Each kind of item sets its own fields (L6698-L6749), and the
+    // number is an Iconst.
+    let number = with_nth::<CreateOpClassItem>(sql, 0, |i| i.number = 1);
+    refused(&number, "STORAGE with a number");
+    let kind = with_nth::<CreateOpClassItem>(sql, 0, |i| i.itemtype = 4);
+    refused(&kind, "an item of no kind");
+    let sql = "CREATE OPERATOR CLASS c FOR TYPE int4 USING gist AS OPERATOR 1 < FOR ORDER BY f, FUNCTION 1 g";
+    let negative = with_nth::<CreateOpClassItem>(sql, 0, |i| i.number = -1);
+    refused(&negative, "a negative strategy number");
+    let mut order = parsed(sql);
+    let op = order
+        .ast
+        .cast::<CreateOpClassItem>(nth::<CreateOpClassItem>(&order, 0))
+        .expect("an item");
+    let family = order.ast.get(op).order_family;
+    let func = order
+        .ast
+        .cast::<CreateOpClassItem>(nth::<CreateOpClassItem>(&order, 1))
+        .expect("an item");
+    order.ast.get_mut(func).order_family = family;
+    refused(&order, "a function FOR ORDER BY");
+    // An operator without types is an ObjectWithArgs of its name alone.
+    let unspecified = with_nth::<ObjectWithArgs>(sql, 0, |o| o.args_unspecified = true);
+    refused(&unspecified, "an operator with unspecified arguments");
+    // DROP's items are a number and types, ADD's more (L6776-L6823).
+    let sql = "ALTER OPERATOR FAMILY f USING btree ADD OPERATOR 1 < (int4, int4)";
+    let add = with_nth::<AlterOpFamilyStmt>(sql, 0, |s| s.is_drop = true);
+    refused(&add, "DROP with an item of ADD");
+    let sql = "ALTER OPERATOR FAMILY f USING btree DROP FUNCTION 1 (int4)";
+    let drop = with_nth::<AlterOpFamilyStmt>(sql, 0, |s| s.is_drop = false);
+    refused(&drop, "ADD with an item of DROP");
+    let types = with_nth::<CreateOpClassItem>(sql, 0, |i| i.class_args = ListId::NIL);
+    refused(&types, "DROP FUNCTION without types");
+    let storage = with_nth::<CreateOpClassItem>(sql, 0, |i| {
+        i.itemtype = OPCLASS_ITEM_STORAGETYPE;
+    });
+    refused(&storage, "DROP STORAGE");
+}
+
+#[test]
+fn conversions_and_text_search_must_be_what_gram_y_builds() {
+    // A conversion names both encodings (L11813-L11826).
+    let sql = "CREATE CONVERSION c FOR 'LATIN1' TO 'UTF8' FROM f";
+    let to = with_nth::<CreateConversionStmt>(sql, 0, |s| s.to_encoding_name = None);
+    refused(&to, "a conversion without its target");
+    // A dictionary's definition has an option at least (L11716-L11725).
+    let sql = "ALTER TEXT SEARCH DICTIONARY d (a = 1)";
+    let options = with_nth::<AlterTsDictionaryStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&options, "ALTER TEXT SEARCH DICTIONARY d ()");
+    // Each form of ALTER TEXT SEARCH CONFIGURATION sets its own fields,
+    // REPLACE without FOR alone has no tokens, and REPLACE two
+    // dictionaries (L11727-L11796).
+    let sql = "ALTER TEXT SEARCH CONFIGURATION c ADD MAPPING FOR a WITH b, c, d";
+    let added = with_nth::<AlterTsConfigurationStmt>(sql, 0, |s| s.r#override = true);
+    refused(&added, "ADD MAPPING with override");
+    let dropped = with_nth::<AlterTsConfigurationStmt>(sql, 0, |s| {
+        s.kind = AlterTsConfigType::AlterTsconfigDropMapping;
+    });
+    refused(&dropped, "DROP MAPPING with dictionaries");
+    let three = with_nth::<AlterTsConfigurationStmt>(sql, 0, |s| {
+        s.kind = AlterTsConfigType::AlterTsconfigReplaceDictForToken;
+        s.replace = true;
+    });
+    refused(&three, "REPLACE of three dictionaries");
+    let names = with_nth::<AlterTsConfigurationStmt>(sql, 0, |s| s.dicts = s.tokentype);
+    refused(&names, "a dictionary whose name is not a List");
+    let sql = "ALTER TEXT SEARCH CONFIGURATION c ALTER MAPPING FOR a REPLACE b WITH c";
+    let tokens = with_nth::<AlterTsConfigurationStmt>(sql, 0, |s| {
+        s.kind = AlterTsConfigType::AlterTsconfigReplaceDict;
+    });
+    refused(&tokens, "REPLACE without FOR, with tokens");
+    let sql = "ALTER TEXT SEARCH CONFIGURATION c ALTER MAPPING REPLACE b WITH c";
+    let none = with_nth::<AlterTsConfigurationStmt>(sql, 0, |s| {
+        s.kind = AlterTsConfigType::AlterTsconfigReplaceDictForToken;
+    });
+    refused(&none, "REPLACE for no tokens");
 }
