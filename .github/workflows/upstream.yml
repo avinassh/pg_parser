@@ -7,13 +7,38 @@ on:
   schedule:
     - cron: "23 6 * * *"
   workflow_dispatch:
+  # The script's own tests, offline, when it or this workflow changes.
+  push:
+    paths:
+      - scripts/upstream-check.sh
+      - scripts/test-upstream-check.sh
+      - .github/workflows/upstream.yml
+  pull_request:
+    paths:
+      - scripts/upstream-check.sh
+      - scripts/test-upstream-check.sh
+      - .github/workflows/upstream.yml
 
 permissions:
   contents: read
   issues: write
 
 jobs:
+  test:
+    # A stand-in for gh answers from fixture files (AGENT.md, "Watching
+    # upstream"); this job writes nothing, so it reads only.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash scripts/test-upstream-check.sh
+
   check:
+    # A push or pull request runs the tests alone; the check, which writes
+    # issues, runs on its schedule and on request, once the tests pass.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    needs: test
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
