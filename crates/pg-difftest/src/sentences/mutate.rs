@@ -83,6 +83,7 @@ use super::generate::{Sentence, Target};
 use super::render::Mode;
 use super::validate::Report;
 use crate::corpus::{self, Statement};
+use crate::rng::Rng;
 
 /// The categories, in kwlist.h's order of reservation.
 pub const CATEGORIES: [KeywordCategory; 4] = [
@@ -398,13 +399,13 @@ fn lex_all(source: &mut dyn TokenSource) -> Option<Vec<Token>> {
 
 /// `pg_lexer::Lexer`'s tokens under the default settings; `None` on an
 /// error.
-fn core_tokens(sql: &str) -> Option<Vec<Token>> {
+pub(super) fn core_tokens(sql: &str) -> Option<Vec<Token>> {
     lex_all(&mut Lexer::new(sql, LexConfig::default()))
 }
 
 /// The grammar's tokens for `sql`, as `pg_lexer::Filter` gives them;
 /// `None` on an error or for a character the grammar has no token for.
-fn filtered_kinds(sql: &str) -> Option<Vec<SymbolKind>> {
+pub(crate) fn filtered_kinds(sql: &str) -> Option<Vec<SymbolKind>> {
     let tokens = lex_all(&mut Filter::new(Lexer::new(sql, LexConfig::default())))?;
     tokens
         .iter()
@@ -512,38 +513,6 @@ fn table(out: &mut String, title: &str, cell: impl Fn(usize, usize) -> String) {
     }
 }
 
-/// SplitMix64 (Steele, Lea and Flood, "Fast splittable pseudorandom
-/// number generators", 2014): small, and the same numbers everywhere.
-struct Rng(u64);
-
-impl Rng {
-    fn new(seed: u64) -> Rng {
-        Rng(seed)
-    }
-
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    /// A number below `n`, which must not be 0. The modulo's bias is
-    /// below 2^-40 for the lengths used here.
-    fn below(&mut self, n: usize) -> usize {
-        (self.next() % n as u64) as usize
-    }
-
-    /// Fisher-Yates.
-    fn shuffle<T>(&mut self, items: &mut [T]) {
-        for i in (1..items.len()).rev() {
-            let j = self.below(i + 1);
-            items.swap(i, j);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use pg_psql_split::{Protocol, Settings};
@@ -578,14 +547,6 @@ mod tests {
         .into_iter()
         .map(statement)
         .collect()
-    }
-
-    #[test]
-    fn the_generator_is_splitmix64() {
-        let mut rng = Rng::new(0);
-        assert_eq!(rng.next(), 0xe220_a839_7b1d_cdaf);
-        assert_eq!(rng.next(), 0x6e78_9e6a_a1b9_65f4);
-        assert_eq!(rng.next(), 0x06c4_5d18_8009_454f);
     }
 
     #[test]

@@ -4552,3 +4552,1200 @@ parser's remaining allocations come from, per text:
 - `reduce` cannot reduce a text on which the oracle's process dies,
   such as the `exprLocation` statement among the known differences:
   every candidate needs the oracle's answer.
+
+## D92. Splices: a node of a statement's derivation replaced by another statement's fragment for the same nonterminal
+
+**Decision.**
+
+- A *fragment* is the text that a node of a statement's derivation
+  covers, from its first token to its last, and its nonterminal is the
+  node's (TODO.md item 31). The derivation is the reducer's (D91): the LR
+  driver on `pg_lexer`'s filtered tokens, with a reducer that runs no
+  action. A *splice* puts a fragment of one statement in place of a node
+  of the same nonterminal in another, as text, with a space where two
+  tokens would otherwise run together (D91's rule for cuts):
+
+  ```text
+  statement   SELECT a FROM t WHERE b = 1
+  its node    a_expr "b = 1"
+  a fragment  a_expr "x IS DISTINCT FROM y", of another statement
+  the splice  SELECT a FROM t WHERE x IS DISTINCT FROM y
+  ```
+
+  A node that derived nothing, an optional clause left out, is a
+  fragment and a place for one, a *site*: a splice there puts a clause
+  in, and the empty fragment takes one out. A node is no site when only
+  white space and semicolons lie outside it, since a splice there gives
+  another statement of the pool.
+- `pg_difftest::splice::Fragments` holds the fragments by nonterminal,
+  each text once for each nonterminal that derives it, up to 256 bytes.
+  The regression corpus's pool takes the statements that the tables
+  accept under the default settings: in 18, 51,558 statements, 2,213,006
+  nodes and 570,373 fragments of up to 256 bytes (586,974 of any
+  length), in 0.7 s in a release build.
+- `sentences --set splices` is a seeded set of splices of the corpus
+  (`--seed`, default 0, and `--count`):
+  - Its sources are the corpus statements under the default settings,
+    of up to 256 bytes, that `pg_lexer` lexes and the tables accept:
+    50,194 of 51,936 in 18, 53,308 of 55,130 in 19. Each node of a
+    source gives its nonterminal a fragment, and is a site unless it
+    covers the source.
+  - The nonterminals that have a site and two fragments, 588 in 18 and
+    595 in 19, are shuffled and spliced into in turn, eight times each
+    by default, so that each is spliced into before any is twice: 4,704
+    splices are tried in 18.
+  - A splice takes a random site of its nonterminal and a random
+    fragment of it whose text is another. It is kept if no splice
+    before it has its text, if `pg_lexer::Lexer` lexes it to the
+    source's tokens before the site, then the fragment's, then the
+    source's after it, and if the filter accepts it. Otherwise another
+    site and fragment are tried, eight times at most.
+  - In 18: 4,645 splices (3,569 replace a node's text, 1,017 fill an
+    empty node and 59 empty one), and 59 not made. In 19: 4,711 (3,608,
+    1,032 and 71), and 49 not made. The oracle's automaton accepts every
+    one; `raw_parser`'s actions reject 46 in 18 and 52 in 19.
+  - A record names both statements, `splice N:B-E symbol<M:B-E`, and
+    quotes its SQL as the mutations' records do (D46).
+- `check --sentences splices` checks the set, and `--sentences all`
+  takes it in, so the default runs of `check`, `server-check` and
+  `stack` do.
+- The `diff` fuzz target has a mutator of its own (libfuzzer-sys's
+  `fuzz_mutator!`). Half of its calls splice: they derive the input as
+  far as the tables get, in its parse mode under its scanner settings,
+  and put a fragment of the corpus's pool for the same nonterminal, with
+  another text, in place of one node. The other half, and a call whose
+  splice is not made or would be longer than `-max_len`, run libFuzzer's
+  own mutations (`fuzzer_mutate`). The target builds the pool when it
+  starts, from the corpus in the oracle's source tree, and exits if it
+  cannot.
+
+**Why.**
+
+- Splicing fragments of real code has the best record in grammar-based
+  fuzzing: LangFuzz found 105 severe vulnerabilities in Mozilla's
+  JavaScript engine with it (Holler, Herzig and Zeller, USENIX Security
+  2012), and Superion splices the trees of any grammar (Wang et al.,
+  ICSE 2019). A mutation (D46) changes one token. A splice changes a
+  phrase, where the grammar takes a phrase of that kind, so it reaches
+  combinations of clauses that no regression test writes.
+- In a context-free grammar a splice is a sentence again. In gram.y,
+  precedence, the lookahead filter and the actions' checks make some
+  splices errors, and the oracle judges each, so such an error is no
+  false alarm. The tables accept all 4,645 of 18's splices. The actions
+  reject 46, with 25 different errors, such as "WITH TIES cannot be
+  specified without ORDER BY clause" and "only one PATH value per column
+  is allowed".
+- The token check keeps a record true: a splice whose text lexes to
+  other tokens is not the splice that the record names. A fragment `'x'`
+  put before a newline and a quote runs into the string after it
+  (scan.l's `quotecontinue`). No splice of the default set fails the
+  check in 18: the 1,282 tries thrown away gave the site's own text or
+  a text that an earlier splice had made.
+- The mutator was measured against libFuzzer's mutations alone: ten
+  minutes of each variant, side by side on 4 CPUs, from the same corpus
+  of 1,625 inputs (4,794 edges), with `-seed=1`, the SQL dictionary and
+  `-max_len=4096`, in PostgreSQL 18:
+
+  | Variant | Runs | Edges | Features | Inputs added |
+  |---|---|---|---|---|
+  | libFuzzer's mutations | 1,443,032 | 6,506 | 23,560 | 5,928 |
+  | the same, `-len_control=0` | 1,076,375 | 6,653 | 23,795 | 5,498 |
+  | the splice mutator | 778,086 | 34,439 | 77,526 | 12,686 |
+  | the mutator and a crossover | 534,441 | 32,439 | 82,402 | 15,057 |
+
+  libFuzzer turns `-len_control` off by default when a target has its
+  own mutator (FuzzerDriver.cpp), so the second row runs its mutations
+  with it off as well. The crossover spliced a node of another input of
+  the corpus into the input, as Superion's does; it gave fewer edges and
+  more features in fewer runs, no clear gain, so it was left out.
+- An hour of the mutator, from `fuzz/corpus/diff` and the corpus that
+  the ten-minute run of the splice mutator left (7,506 inputs, 34,439
+  edges), ran 4,147,062 inputs and reached 37,687 edges and 103,605
+  features. It found no difference, no panic and no input that the
+  oracle could not answer.
+
+**Consequences.**
+
+- `check` runs 567,786 statements in 18 (580,149 in 19), 26,691 of them
+  rejected by both sides (26,982), and `server-check` sends 563,205
+  (575,518). `stack` measures the same most as before (D89).
+- The set is a function of the corpus, the tables, the seed and the
+  count: a corpus bump or a pin bump changes it, and another `--seed`
+  gives other splices.
+- The `diff` target needs the oracle's source tree in the cache, which
+  the worker's build leaves there; CI's fuzz job has it.
+
+## D93. Walks of gram.y's tables: statements written a token at a time among those that the tables shift next
+
+**Decision.**
+
+- A *walk* (TODO.md item 6) starts in state 0, after the token of its
+  parse mode if it has one, and takes one token at a time, each one of
+  those that the tables shift next on the stack that the walk has built.
+  `pg_difftest::walk::Walker` computes that set exactly, for every token
+  at once. Before a token, `Machine::feed` (D41) reduces until the top
+  state shifts it, rejects it or accepts; the walker runs the same
+  reductions on groups of tokens that reduce alike, each group on its
+  own copy of the stack's top:
+
+  ```text
+  shiftable(stack):
+    work = [(stack, every token that has a spelling)]
+    while work holds (s, group):
+      if top(s) reduces by its default rule without a lookahead:
+        reduce s; go on with the same group
+      else for each token of the group, by top(s)'s row:
+        shift   -> a candidate (not when the push would reach YYMAXDEPTH,
+                   nor a shift into the accepting state)
+        error   -> dropped
+        reduce  -> into the group of its rule
+      each rule's group, on s reduced by that rule, joins work
+  ```
+
+  So the tables never reject a token that a walk takes, and the test
+  `the_shiftable_tokens_are_those_that_feed_shifts` checks the set
+  against `feed`, token by token. Two adjacent tokens must also be ones
+  that the filter gives in that order (`Renderer::can_follow`): `NOT_LA`
+  only before its triggers, a plain `NOT` never before one.
+- Bytes make the choices, as wasm-smith's bytes make a module that is
+  always valid:
+
+  ```text
+  byte 0      the parse mode: below 224 the default one, else one of the
+              five others ((byte - 224) % 5)
+  bytes 1..9  the swarm seed, a little-endian u64
+  each step   one byte that picks a token among the candidates; two when
+              there are more than 256, none when there is only one. Then,
+              for a token with several spellings, one byte: below 128 the
+              canonical one, else one of the others
+  the end     where the bytes run out, at 4,096 tokens, or within 64
+              states of YYMAXDEPTH
+  ```
+
+  wasm-smith's properties hold: every input gives a statement that the
+  tables accept in its parse mode, and that `pg_lexer` lexes and filters
+  to the walk's tokens; the same bytes give the same statement; more
+  bytes extend the walk; a changed spelling byte changes one token's
+  text, and a changed choice byte the walk from that token on.
+- *Swarm testing* (Groce et al., ISSTA 2012): the top two bits of the
+  swarm seed leave out none, a quarter, half or three quarters of the
+  tokens, each by a hash of the seed and the token. A step chooses among
+  the candidates that the swarm keeps, or among all of them when it
+  keeps none.
+- Spellings: each token is written as `sentences` writes it (D41), with
+  a space between two, but a spelling byte can pick another for 9
+  tokens: quoted and Unicode identifiers, the 32 names that gram.y's
+  actions compare a name with (`strcmp` and `pg_strcasecmp`:
+  `superuser`, `permissive`, `utf8`, ...), so that their branches run,
+  integers in hex, octal, binary and with underscores, integers too large
+  for `int4` (`FCONST`), escape, dollar-quoted and Unicode strings, bit
+  and hex strings, other parameters and operators, and `!=` for `<>`.
+  Each lexes to its token alone, and a Unicode literal without its own
+  `UESCAPE` is never followed by the keyword, which the filter would join
+  to it (parser.c L253-L309). Tests check both, and the names against
+  the vendored gram.y.
+- The end: the cheapest completion of the walk's stack (D41's
+  `derive::complete`) ends the statement. The completion writes each
+  symbol's cheapest yield, and the filter decides some words by the
+  token after them (`WITH` or `WITH_LA`, `NOT` or `NOT_LA`, parser.c
+  L194-L309), so the walk and its completion can lex to other tokens.
+  The walker checks the filter on the whole statement and replays the
+  completion; where either fails, it tries the cheapest completion
+  through each kernel item of the top state (`derive::complete_via`),
+  then gives back the last token and tries again, 16 times at most,
+  and then writes the mode's cheapest statement.
+- The `walk` fuzz target (`fuzz/fuzz_targets/walk.rs`) compares each
+  walk's statement with PostgreSQL as the `diff` target does (D60): at
+  L0-L3 and in the notices, under the default scanner settings, through
+  the same worker. It has no dictionary, since its bytes are choices,
+  and its own corpus, `fuzz/corpus/walk`. A difference that the known
+  differences do not explain panics, so libFuzzer saves the input, and
+  `pg-difftest reduce --walk FILE` reads it (D91): the statement that its
+  bytes walk to, in the parse mode they pick. An error of the walker
+  panics too: it is a bug of the walker, not of the parser.
+- The target counts the statements that `raw_parser` rejects by the
+  message's kind, its text up to the first quote or colon, and prints
+  the counts at 1,024 walks and each power of two after. TODO.md asked
+  for counts by state and lookahead, as Lrama's random sentences report
+  those that precedence rejects. Lrama derives from the rules, so the
+  tables can reject a sentence; a walk follows the tables, precedence
+  included, so the oracle's automaton accepts every walk, and no state
+  or lookahead rejects one. Only actions do, and the message names the
+  check.
+- `sentences --set walks` is a seeded set of walks (`--seed`, default
+  0, and `--count`, default 2,048). Walk `i` of seed `s` reads its
+  bytes from SplitMix64 (`rng.rs`) seeded with `s + i * 2^32`: byte 0 is
+  0, the default parse mode, then 8 bytes of swarm seed and 1 to 128
+  choice bytes. The states of two walks of a run differ by a multiple of
+  2^32 and the generator adds an odd constant at each draw, so no two
+  walks share a stretch of its output. A walk whose text an earlier one
+  wrote is not kept. A record names the walk, `walk s:i`, which
+  `--seed s --count i+1` writes again. The set takes the default parse
+  mode only: in the others, the oracle has no recognizer to tell the
+  tables' "syntax error" from an action's (the `validate` module), and
+  actions raise "syntax error" for a name through `check_qualified_name`
+  and `check_func_name` (gram.y L18892-L18925). The fuzz target compares
+  with `raw_parser` alone, so it walks in every mode.
+- `check --sentences walks` checks the set, and `--sentences all` takes
+  it in, so the default runs of `check`, `server-check` and `stack` do.
+  CI runs `sentences --set walks --check` and a minute of the target in
+  its `fuzz` job.
+
+**Why.**
+
+- Byte-level fuzzing makes mostly syntax errors near the start of the
+  input, and the derived sets (D41, D87, D90) reach each rule, action
+  and context once, each in its cheapest setting. A walk combines rules
+  at random, deep into long statements, and the oracle judges each one.
+- Exact candidates keep every byte useful: no step is spent on a token
+  that the tables reject, and no walk ends in a statement that they
+  reject. The completion writes few of the tokens, and gives back
+  fewer:
+
+  | | PostgreSQL 18 | PostgreSQL 19 |
+  |---|---|---|
+  | statements, of 2,048 walks | 2,047 | 2,045 |
+  | tokens per walk, chosen | 64.3 | 64.1 |
+  | tokens per walk, by the completion | 5.8 | 6.0 |
+  | walks that gave a token back | 12 | 11 |
+  | walks ended through a kernel item | 0 | 0 |
+  | rules reduced | 2,342 of 3,434 | 2,303 of 3,476 |
+  | `raw_parser` accepts | 1,455 | 1,460 |
+  | its actions reject | 592 | 585 |
+
+  In 18 the swarms left out no tokens in 515 walks, a quarter in 472,
+  half in 538 and three quarters in 522. Of the 12 walks that gave a
+  token back, 11 gave back a `with` and one a `not`, and none needed a
+  completion through a kernel item. The set takes 1.2 s to make in a
+  release build and 15 s in a debug one.
+- The oracle's automaton accepts every walk in both majors, and our
+  driver agrees with it on the oracle's tokens and on `pg_lexer`'s. Of
+  the 592 statements that actions reject in 18, at least 423 get "syntax
+  error" from `check_qualified_name` or `check_func_name`: the grammar
+  takes subscripts and `*` in `qualified_name` and `func_name`, and
+  these refuse them ("It's easiest to let the grammar production for
+  qualified_name allow subscripts and '*', which we then must reject
+  here", gram.y L18892-L18925). The others are checks such as "WITH TIES
+  cannot be specified without ORDER BY clause" (21) and "UNIQUE
+  predicate is not yet implemented" (34), 94 messages in all. `check`
+  finds no difference on any walk in either major.
+- An hour of the target, on nightly under AddressSanitizer, from the
+  2,075 inputs that shorter runs had left in `fuzz/corpus/walk`, ran
+  675,934 walks, 187 a second, and reached 35,860 edges and 153,666
+  features (8,212 inputs). It found no difference, no panic and no
+  input that the oracle could not answer. Of the first 524,288 walks,
+  `raw_parser` accepted 432,783, and actions rejected the others with
+  60 messages: "syntax error" most (60,089), which in a statement that
+  the tables accept only `check_qualified_name` and `check_func_name`
+  raise (gram.y L18905 and L18922), then "improper qualified name (too
+  many dotted names)" (10,946) and "WITH TIES cannot be specified
+  without ORDER BY clause" (5,673).
+
+**Consequences.**
+
+- `check` runs 569,833 statements in 18 (582,194 in 19), 27,283 of them
+  rejected by both sides (27,567), and `server-check` sends 565,252
+  (577,563). `stack` measures the same most as before (D89).
+- The set is a function of the tables, the spellings, the seed and the
+  count: a pin bump changes it, and another `--seed` gives other walks.
+- A walk input means a statement only to the walker that read it: a
+  change to the tables, the spellings or the byte format gives the same
+  bytes another statement. A finding is kept as the statement that
+  `reduce --walk` prints, not as its bytes, and a kept corpus of the
+  target (TODO.md item 25) keeps its coverage but not its statements.
+- TODO.md item 5's workflow is to run the target for an hour and the
+  set with a new seed each day. A recognizer with parse modes would let
+  the set take every mode.
+
+## D94. The automaton's changes at a pin bump: states matched across two of Bison's reports, and a statement for each action that changed
+
+**Decision.**
+
+- `cargo xtask automaton-diff <old> <new> [--states FILE]` (TODO.md
+  item 34) compares the automata of two grammars, each a major (`18`)
+  or the path to a gram.y. Bison 3.8.2 writes each one's report,
+  `--report=state,solved`, in the C locale (`bison::run`): every
+  state's kernel items, its actions, its default reduction, its gotos
+  and each conflict that precedence resolved. The closure items that
+  `--report=itemset` would add follow from the kernel, so the kernel is
+  what names a state. `automaton::Automaton::from_report` reads the
+  grammar's rules, terminals and nonterminals and every state, and
+  fails on a line that it does not know, so that a change of format
+  cannot pass for a smaller automaton.
+- States are matched as Lrama's `diff` matches them
+  (`lib/lrama/automaton/diff/matcher.rb`, at Lrama's f73609fcfc09), in
+  four stages, each taking only the states that the stages before it
+  left:
+
+  ```text
+  initial   state 0 with state 0
+  kernel    the same kernel items, each a rule by its text with the
+            dot, where each automaton has one state with that kernel
+  path      the same access path: the symbols on the first path to the
+            state that a breadth-first search from state 0 finds,
+            taking each state's shifts and gotos in the order of their
+            symbols, with one numbering of paths for both automata
+  similar   kernels whose Jaccard index is 0.5 or more, the most
+            similar pair first, then by the old state's number and the
+            new one's
+  ```
+
+  Lrama has a fifth stage, `isocore`, for states that share a kernel,
+  which IELR(1) and canonical LR(1) split by their lookaheads. gram.y
+  is LALR(1), Bison's default (it sets no `lr.type`), in which no two
+  states share a kernel, so that stage is left out.
+- A matched pair is compared by what each state does with each
+  terminal that both grammars have: shift, to the old target's
+  counterpart or not; reduce, by a rule named by its text, since rule
+  numbers move; accept; or reject. A terminal that a state does not
+  list takes its default reduction, or is rejected. The terminals that
+  both states leave to their defaults are compared once, as `$default`.
+  Then come the gotos, the kernel as two sets, and the resolved
+  conflicts. A pair that differs in none of these is the same.
+- A terminal that only one grammar has, a new keyword above all, is not
+  compared state by state: a new unreserved keyword is shifted wherever
+  every unreserved keyword is, in a thousand states. It is described
+  once, by the states that list it, beside the terminal of both
+  grammars whose states are most like its own (Jaccard), with the
+  states where one acts and the other does not.
+- The report gives the counts (the states that are the same, changed,
+  added and removed, and the stage that matched them; the rules,
+  terminals, nonterminals and resolved conflicts), the rules added and
+  removed, the symbols that one grammar has and the other not, and
+  every changed, added and removed state.
+- `--states FILE` writes the (state, lookahead) actions of the new
+  automaton that the old one does not have, one state per line, after
+  a comment with the SHA-256 of the new gram.y:
+  - every action of an added state (`*`);
+  - in a matched state, each lookahead whose action or resolved
+    conflict changed: the terminal, if the state lists it, or else
+    `$default`, if the state has a default reduction;
+  - each new terminal, in the states where it acts and the terminal
+    most like it does not.
+
+  A pair that changed only its kernel or its gotos writes nothing: its
+  actions are the old ones.
+- `pg-difftest sentences --set actions --states FILE` reads such a file
+  (`Generator::targets_of_file`). It refuses a file whose gram.y is not
+  the build's, a name that is not a terminal, and a lookahead on which
+  the state does not act. It derives a statement for each action, as
+  `--set actions` does for every action (D41), without the `rules` set
+  after them, and `--check` checks them as it does the other sets.
+- `bump-pin` and `add-major` compare the automaton of the major's
+  gram.y before the move with the one after it (`bump.rs`). They print
+  the counts and the symbols that only one grammar has, write the
+  report to `target/xtask/<major>-automaton.txt` and the states file to
+  `target/xtask/<major>-states.tsv`, and, when an action changed, add
+  `sentences --set actions --states` to the next steps they print. A
+  move that changes no state writes neither file.
+- CI's `check-fresh` job, which installs Bison, runs `cargo test -p
+  xtask automaton`: the reader and the comparison on Bison's reports for
+  two small grammars, checked in with them (`xtask/tests/automaton/`)
+  and written again by Bison, and PostgreSQL 18's gram.y compared with
+  itself.
+
+**Why.**
+
+- `bump-pin` listed the vendored files, the actions and the error sites
+  that a move changed (D71), but not the tables, which decide what the
+  parser accepts. The derived sets already check every state of the new
+  tables against the new oracle. What was missing is the list of what
+  changed, for a person to read with the release notes, and statements
+  for the changes alone.
+- From PostgreSQL 18.7 to 19.0 (`cargo xtask automaton-diff 18 19`,
+  about 7 s in a debug build, 3 of them Bison's):
+
+  ```text
+  states        6,502 -> 6,574: 6,414 the same, 57 changed, 103 added,
+                31 removed; matched: initial 1, kernel 6,423, path 47
+  rules         3,435 -> 3,477: 64 added, 22 removed
+  terminals     541 -> 546: IGNORE_P, LSN_P, REPACK, RESPECT_P, WAIT
+  nonterminals  734 -> 744: 14 added, 4 removed (ClusterStmt,
+                opt_reindex_option_list, xml_attribute_el,
+                xml_attribute_list)
+  resolved conflicts  1,455 -> 1,455
+  ```
+
+  No pair needed the similar stage. The changed states are 19's new
+  syntax: `CHECKPOINT`, `REINDEX`, `ANALYZE`, `CLUSTER` and the new
+  `REPACK` take `opt_utility_option_list`, and `CLUSTER` became a form
+  of `RepackStmt`.
+- The new terminals show what kwlist.h says, without reading it.
+  `REPACK` and `WAIT` act in the 1,139 states where `ABORT` does, an
+  unreserved keyword that also starts a statement. `LSN` acts where
+  `ABSOLUTE` does, and in `WAIT FOR . LSN`. `IGNORE` and `RESPECT` act
+  where `ABSOLUTE` does but in state 1,384 (`a_expr: a_expr . '%'
+  a_expr` and 63 more items), where a bare column label can follow an
+  expression: they are `AS_LABEL` keywords, the others `BARE_LABEL`.
+  They also act in state 3,445, before `null_treatment`.
+- The states file names 7,082 actions in 130 states: the 103 added
+  states and 27 of the changed ones; the other 30 changed only their
+  kernels or gotos. Built for PostgreSQL 19 with the oracle,
+  `sentences --set actions --states` makes 6,559 statements in 0.3 s,
+  which reach 6,649 of the actions. The other 433 are state 5,759's,
+  `copy_generic_opt_elem: FORMAT_LA . copy_generic_opt_arg`: the filter
+  returns `FORMAT_LA` only before `JSON` (parser.c L197-L202 at
+  REL_19_0), so no text puts another token after it. The oracle's
+  automaton accepts all 6,559 statements, and `raw_parser` all but
+  three, which its actions reject: two with "invalid publication object
+  list" (`alter publication x set all tables , all tables`) and one with
+  "UNIQUE predicate is not yet implemented". Our driver agrees with the
+  oracle on every one.
+- In a clone without PostgreSQL 19's line in `pins.tsv`, its vendored
+  files and its generated files, `cargo xtask add-major --pg 19
+  REL_19_0` ran in 26 s and left `git status` empty: it rebuilt the tree
+  byte for byte, as for D71. Its report gives the automaton's counts and
+  new symbols, and the two files that it writes are byte for byte what
+  `automaton-diff 18 19 --states` writes.
+
+**Consequences.**
+
+- The report is of our design, not evidence about PostgreSQL: its
+  numbers change with the matcher, and a test that expects them can
+  change with it, as a decision.
+- `bump-pin` and `add-major` write into `target/xtask/`, besides the
+  files they wrote before, and need Bison for the comparison as for the
+  tables.
+- A statement in the states file's set shows a change of the tables;
+  the full sets still check everything else.
+
+## D95. Everything PostgreSQL's own tests parse: a copy of the oracle's tree that writes down each input of `raw_parser`, and a set of the distinct ones
+
+**Decision.**
+
+- `crates/pg-oracle/scripts/collect.patch` adds one call to the top of
+  `raw_parser` (parser.c), before the scanner starts:
+  `collect_input(str, mode)`. When the environment variable
+  `TURSO_PG_PARSER_COLLECT` names a directory, it writes the input to a
+  file of the process's own there, `<pid>.raw`, or `<pid>-<n>.raw` when
+  an earlier process had the same pid, after a header line of
+  tab-separated fields:
+
+  ```text
+  T1  mode  standard_conforming_strings  backslash_quote  escape_string_warning
+      encoding  backend type  application_name  length
+  the input's bytes, then a newline
+  ```
+
+  The mode is the `RawParseMode` (0 to 5), the three settings are the
+  scanner's, the encoding is the database's (`GetDatabaseEncodingName`),
+  and the backend type (`GetBackendTypeDesc`) and `application_name` say
+  where the input came from: pg_regress names each test
+  (`pg_regress/plpgsql`), the TAP tests their script (`002_pg_dump.pl`),
+  and initdb's standalone backend has no name. PostgreSQL 19 has neither
+  `standard_conforming_strings` nor `escape_string_warning`, so the patch
+  writes 1, on, for both. A process opens its file at its first input,
+  with `O_EXCL`, trying the next name while one exists; a child that
+  `fork` gave its parent's descriptor opens its own; a failed write
+  closes the file; and `errno` is kept. Nothing else changes, so every
+  test runs as on vanilla PostgreSQL. The patch applies to both pins as
+  it is.
+- `crates/pg-oracle/scripts/collect-pg.sh <tag> <commit>` makes a second
+  tree beside the oracle's, `<tag>-<commit>-collect`, from the same
+  commit (`git archive` of build-pg.sh's clone), applies the patch,
+  configures it as build-pg.sh configures the oracle's, plus
+  `TURSO_PG_PARSER_COLLECT_CONFIGURE` (CI gives `--with-perl
+  --with-python --enable-tap-tests`), and installs it. Then, in the
+  C.UTF-8 locale and with `TURSO_PG_PARSER_COLLECT` set, it runs:
+  1. `make -k check-world ENCODING=UTF8`: the regression, isolation,
+     PL/pgSQL, PL/Perl, PL/Python, contrib, src/test/modules and ecpg
+     suites, and the TAP tests, each on its own temporary servers;
+  2. on a server of the installation: the regression tests again (`make
+     installcheck`); pg_dump of the database `regression` that they
+     leave, restored with psql into a new database; and `pg_dumpall
+     --globals-only`, restored over itself.
+
+  It writes `collected/info`, with the pin, the flags, each step's exit
+  status and the suites, tests and failures that pg_regress and prove
+  report, and then `.done`, with the checksums of the script and the
+  patch and the flags: a collection without that stamp is made again
+  from scratch. A step that fails is reported, not fatal; it only
+  changes which inputs arrive.
+- `pg_difftest::collected::read` reads a collection of the build's pin
+  (its `info` must name it), and keeps each distinct input once: its
+  text, parse mode and settings, with the least of the labels of the
+  processes that parsed it (`pg_regress/plpgsql (client backend)`) and
+  how many times they did. It leaves out, and counts, the records of
+  databases whose encoding is not UTF8, text that is not UTF-8 and a
+  last record cut short. A record cut short anywhere else, and a
+  PostgreSQL 19 record with either setting off, are errors.
+- `check --collected DIR` adds the set `collected`: each input in its
+  parse mode and under its settings, compared at L0-L3 and in the
+  notices as every set is, and labelled with where it was first seen and
+  how many times the tests parsed it (`... (x12)`). `server-check
+  --collected DIR` sends those in the default parse mode, under their
+  settings. Neither command reads the set unless asked: a collection is
+  minutes of PostgreSQL's tests, and lives outside the repository.
+- CI's `collected` job, a row per major, restores the oracle's tree from
+  the oracle job's cache without saving it, caches the collection alone
+  (not the tree) by the pins, build-pg.sh, collect-pg.sh and the patch,
+  prints `info`, and runs both commands.
+
+**Why.**
+
+- Much of what PostgreSQL's tests parse is written in no file that the
+  regression corpus (D36) reads: the suites of contrib, the procedural
+  languages, src/test/modules, isolation and ecpg, and the TAP tests;
+  SQL that the tests build as they run (PL/pgSQL's `EXECUTE`,
+  `format()`, the bodies of SQL functions); psql's `\d` queries;
+  pg_dump's own queries and the dump that it writes; initdb's setup; and
+  every input of the five parse modes besides the default, PL/pgSQL's
+  expressions and assignments and the type names that `regtype` and
+  PL/pgSQL's declarations parse. A hook in `raw_parser` sees each input
+  as the parser does, with its mode and the settings in force;
+  `log_statement` logs only what clients send, and only in the default
+  mode.
+- With CI's flags, on 4 CPUs, every suite passed, and neither command
+  found a difference:
+
+  ```text
+                          PostgreSQL 18        PostgreSQL 19
+  pg_regress suites       88 (728 tests)       96 (766 tests)
+  TAP suites              55 (259 scripts)     63 (288 scripts)
+  installcheck            235 tests            243 tests
+  time, once the oracle's
+    tree is built         340 s                380 s
+  records                 460,351              563,278
+  processes that parsed   11,605               13,329
+  distinct inputs         102,835              113,265
+    in the default mode   101,214              111,606
+    type names            273                  276
+    PL/pgSQL expressions  857                  882
+    PL/pgSQL assignments  491                  501
+    not in the corpus     63,989               71,966
+  check                   4.4 s                4.2 s
+  server-check            12.0 s               11.8 s
+  ```
+
+  "Not in the corpus" counts the inputs in the default mode that are no
+  statement of the regression corpus, and every input in another mode.
+  By the least label, PostgreSQL 18's come from pg_regress's suites
+  (72,610, 33,884 of them not in the corpus), the TAP scripts (21,418),
+  psql restoring the dump (4,136), the isolation tests (1,729),
+  pg_dump's own queries (816), initdb (734), ecpg's programs (440), and
+  logical replication's workers, background workers and postgres_fdw's
+  connections (952). The directory takes 1.1 GB of disk, of which the
+  records are 85 MB (103 MB for 19). With `--with-python` alone,
+  without the TAP tests and PL/Perl, PostgreSQL 18 gives 73,275 distinct
+  inputs in 178 s.
+
+- `ENCODING=UTF8` makes UTF8 the test databases of the suites that ask
+  for no locale (`test_extensions`). pg_regress gives `--no-locale` to
+  initdb and the encoding only to `CREATE DATABASE`, so initdb's own
+  setup in those clusters stays SQL_ASCII, as do the clusters that TAP
+  tests make with `--no-locale` or `--encoding` (pgbench's, pg_upgrade's,
+  the connection strings'). The oracle reads UTF8 only, and the scanner
+  reads text otherwise in another encoding (Unicode escapes above U+007F,
+  the length of a multibyte character), so those records are left out
+  rather than compared in an encoding that PostgreSQL did not parse them
+  in. For PostgreSQL 18 they are 14,170 records and 2,449 distinct
+  inputs, of which a UTF8 database parsed all but 612 (0.6% of the
+  set); for 19, 12,746 records, 2,266 inputs and 610.
+- A file for each process, never one that an earlier process with the
+  same pid wrote: pids come round again within a run (`pid_max` was
+  32,768 on the machine that collected), and in the runs above 977
+  processes that parsed (1,235 for 19) had the pid of an earlier one
+  that had. In a shared file, a process would write its records after
+  one that the earlier process left cut short, if it died while it
+  wrote, where no reader could tell where the next record starts. At
+  the end of its own file, the reader leaves such a record out, and
+  the files count the processes.
+- The tree is a copy, so that the oracle's stays vanilla: it is what
+  pg-oracle links, what `server-check` installs and what CI caches as
+  the oracle (rules 1 and 3 of AGENT.md). The copy's patch only writes;
+  every expected result still comes from the vanilla oracle and server.
+- The least label, not the first: suites run in parallel, so which
+  process parses an input first changes from run to run, and the least
+  label does not. The inputs are ordered by mode, text and settings for
+  the same reason.
+
+**Consequences.**
+
+- The set is not reproducible to the input: tests interpolate OIDs,
+  LSNs, process ids and times into the SQL that they build, so two runs
+  of the same pin differ by about a hundred inputs (three of PostgreSQL
+  18 gave 102,797, 102,891 and 102,835). The counts here are a
+  snapshot, and nothing of the set is checked in.
+- The set changes with PostgreSQL's tests at every pin bump, and the
+  cache key with the pins: CI collects again after each bump.
+- A difference in a collected input is a finding like any other:
+  `pg-difftest reduce` makes it small, and it becomes a golden case
+  whose expected result comes from the oracle.
+- The test suites of client drivers and ORMs, which TODO.md item 2
+  leaves for later, would run against this installation with
+  `TURSO_PG_PARSER_COLLECT` set (item 4 lists the ORMs' queries too).
+- As root, the script runs as another user, with a cache of that
+  user's, where build-pg.sh builds the oracle's tree as well.
+
+## D96. Computed strings in a buffer of their own
+
+**Decision.** This revisits D19's single text buffer and D33's strings
+that actions add. The string heap keeps two buffers:
+
+- the text: the copy of the source, what the lexer writes, and the
+  constants that `StrHeap::intern` stores. As before, it is bytes while
+  the parse runs, and `StrHeap::seal` checks it as UTF-8 once, after an
+  accepted parse;
+- the computed strings, which `StrHeap::push` adds: a `String`, since
+  each is made of `&str`s. Nothing checks it, and `StrHeap::get` reads
+  one as a slice before the seal as after it.
+
+A computed string's offset counts from `3n + 64 KiB`, where `n` is the
+source's length. That is the end of the room that D33's bound keeps for
+the source copy, the lexer and the constants, which the text never
+passes, so an offset says which buffer holds a string, and an entry
+stays 8 bytes. `push` checks the same sum as before, so its strings
+still end below the `u32` bound.
+
+A string that `psprintf("%s...", s, ...)` makes is made on `s`'s own
+bytes where it can be (`StrHeap::extend`, through `Cx::push_after`,
+which gen-actions emits for a format that starts with `%s`). When `s`
+is the computed string that ends the computed strings, only the rest
+is appended, and the new string's span starts where `s`'s does.
+Strings never change in place, so `s` still reads as itself, and
+nothing can tell the two from copies. `var_name` and `parameter_name`
+(gram.y L1809 and L7789) then write each part of a name once, where C
+writes a name of `k` parts about `k / 2` times over. Anywhere else,
+`s` is copied, as before.
+
+`doNegateFloat` (gram.y L19177-L19188) shares bytes too. It strips a
+`-` with `oldval + 1`, a pointer into the same string, which
+`StrHeap::tail` does: a string of the same bytes after the first
+`skip`. It prepends a `-` with `psprintf("-%s")`, and `StrHeap::widen`
+makes that string on the old one's bytes when a `-` is just before
+them in the buffer that holds them: the source's own in `SELECT -1.5`,
+or the one that the last negation of a chain such as `- - - 1.5`
+stripped. Otherwise the text is copied, once per chain. Each of the
+three adds a string under the same bound as `push`.
+
+**Why.** TODO.md item 24's search for slow inputs found `SET` with a
+name of 326 parts, 7.5 KB, at 6.8 times `raw_parser`'s time: 657 µs
+against 96 µs. `var_name: var_name '.' ColId` formats the whole name
+again at each dot (`psprintf("%s.%s")`, gram.y L1809), and so does
+`parameter_name` (L7789). C copies the name once per dot, a cost
+quadratic in the number of parts that is PostgreSQL's own. Here each
+dot also read the name so far through `get`, which checks a string's
+bytes until the heap is sealed, and `seal` then checked every partial
+name again. For the input found, the checks took 94% of the parse's
+instructions (callgrind). The fastest of three timings of each side,
+in one process (`pg_difftest::fuzz::time`, release build, one CPU):
+
+| Input | Size | Before | After | PostgreSQL |
+|---|---|---|---|---|
+| the input found | 7.5 KB | 657 µs | 78 µs | 96-112 µs |
+| `SET é.é.…`, parts of seven `é` | 4 KB | 752 µs | 52 µs | 60 µs |
+| the same | 16 KB | 9.9 ms | 0.76 ms | 0.67-0.71 ms |
+| the same | 64 KB | 239 ms | 71 ms | 18-20 ms |
+| `SET abcdefgh.abcdefgh.…` | 16 KB | 2.8 ms | 1.6 ms | 1.15 ms |
+
+That left the copies, quadratic in the number of parts as in C, and
+their memory: the partial names of a 64 KB `SET abcdefgh.…` take 227
+MB, in C as well, and the time then went to the kernel's page faults
+as much as to the copies, so the ratio depended on what each side's
+allocator kept from earlier parses (3.6 in the table's run, 1.6 with
+each side alone in its own process). Writing each part once makes the
+names linear in time and memory. In the same runs:
+
+| Input | Size | Copies | Shared | PostgreSQL |
+|---|---|---|---|---|
+| `SET é.é.…` | 16 KB | 0.76 ms | 0.12 ms | 0.67-0.92 ms |
+| the same | 64 KB | 71 ms | 0.42 ms | 18-20 ms |
+| `SET abcdefgh.…` | 64 KB | 118 ms | 0.51 ms | 31-33 ms |
+| `SET a.a.….a` | 64 KB | 514 ms | 2.1 ms | 159-264 ms |
+
+`parameter_name` shares as `var_name` does: a 64 KB `GRANT SET ON
+PARAMETER é.é.… TO u` takes 0.48 ms against PostgreSQL's 20 ms.
+
+Chains of negations of a float, `SELECT - - … - 1.5555…`, copied the
+float's text at each `-`, where C copies it at every other one. The
+copies alone made the parse 2.3 to 8.5 times as long as PostgreSQL's,
+since the time went to the memory they take more than to the parse:
+3,000 negations of 30,000 digits took 54 ms against 6.4 ms. With the
+text shared, the same statement takes 0.14 ms (PostgreSQL 6.4 to 24
+ms, as much as its allocator's earlier blocks allow), and every shape
+tried takes at most 0.02 of PostgreSQL's time when both accept: 1,000
+to 9,000 negations of 2,000 to 56,000 digits, with spaces or brackets
+between them. `SELECT -1.5555…` copies nothing at all. Five
+parses of the 64 KB `SET abcdefgh.…` in a process of their own
+take 7 ms, 425 page faults and 13 MB at most, against 597 ms, 278,182
+faults and 226 MB with copies.
+
+**Consequences.**
+
+- During the parse, `get` costs nothing for a computed string and still
+  checks a string of the text, so code that reads strings then prefers
+  `StrHeap::bytes`, as before.
+- A heap allocates its second buffer when an action first computes a
+  string. Constants stay in the text, where `seal` checks each once, so
+  that a statement whose actions only intern constants still needs no
+  second allocation. `StrBuffers` carries both buffers to the next
+  parse.
+- D33's example of a statement that fills the heap, `SET a.a.….a = 1`
+  with 65,536 parts (131 KB), now takes 131 KB of computed strings
+  where C takes 4 GiB. A machine with less memory than that makes
+  PostgreSQL fail where the parser does not (UNVERIFIED, as D33 says:
+  the oracle cannot compare such input).
+- Only the string that ends the computed strings can be extended, so
+  a name is shared only while nothing else is computed between its
+  dots. No rule of gram.y computes a string between two of a name's
+  dots: `ColId` interns or spans its text.
+- D33's "Revisit if" said that an action needing part of a string
+  without a copy would revisit it, and named `doNegateFloat`'s
+  `oldval + 1`: `tail` is that.
+
+## D97. The `cost` fuzz target: our parse's time against `raw_parser`'s on the same input
+
+**Decision.**
+
+- The `cost` fuzz target (`fuzz/fuzz_targets/cost.rs`, TODO.md item
+  24) times `pg_parser::parse` and the oracle's `raw_parser` on the
+  same input. It fails on an input on which ours takes `Cost::RATIO`,
+  4, times as long or more, once ours takes `Cost::FLOOR`, 1 ms, or
+  more.
+- Both sides are timed in the worker, `pg-difftest oracle-worker`,
+  through a request of its own (op 6, `pg_difftest::fuzz::time`):
+  - ours is `pg_parser::parse`, the call that turso makes, and the drop
+    of what it returns, timed with `Instant`;
+  - PostgreSQL's is `raw_parser` and the reset of its memory context,
+    timed inside C (`pgo_time_parse`, `pg_oracle::time_parse`) as
+    `bench` times it (D57), in any parse mode and through an ERROR;
+  - the runs alternate between the sides, and so does which side goes
+    first, all on the oracle's thread, and each side keeps its fastest
+    run;
+  - the worker says whether it was built with debug assertions, and
+    the target refuses a debug worker, whose times say little about
+    the parser's.
+
+  The fuzzer's own build of our parser carries libFuzzer's counters,
+  and often AddressSanitizer, and PostgreSQL never runs in its address
+  space (D60), so neither side is timed there. The target still parses
+  each input itself, for libFuzzer's coverage, and checks that its
+  verdict is the worker's.
+- An input is timed with `Cost::RUNS`, 3, runs a side. A timing that
+  is slow is taken again with `Cost::CONFIRM_RUNS`, 9, and the input is
+  slow only if that one is slow too. The report gives both timings, the
+  input's length, parse mode and settings, and its first 200
+  characters, and libFuzzer saves the input. An input that one side
+  accepts and the other rejects fails too, with the input as an
+  `INPUT` line, for the `diff` target and `reduce`. An input on which
+  the worker dies is printed, the first 20 times, and kept out of the
+  corpus.
+- Coverage alone does not lead to slow inputs: an input that makes the
+  parser slow runs the code that a fast one runs, only more often. The
+  target tells libFuzzer how slow each input was, as PerfFuzz does with
+  counts of each edge (Lemieux et al., ISSTA 2018), but with no
+  instrumentation of its own. It calls one of 112 functions, each
+  `#[inline(never)]` with a coverage counter of its own, for the cell
+  of a grid that the timing falls in (`Timing::cell`):
+
+  ```text
+  ratio bucket  floor(2 log2(ours / theirs)) + 5, clamped to 0..13:
+                half octaves, from below 1/4 (0) through [1, 1.41) (5)
+                to 16 and above (13)
+  time level    our time in steps of four: below 4 µs (0), below
+                16 µs (1), ... 16.4 ms and above (7)
+  ```
+
+  libFuzzer counts the first input to call a cell's function as new
+  coverage and keeps it, so the corpus holds, at each length of time,
+  inputs as slow against PostgreSQL as any found, and libFuzzer mutates
+  them further. The first input to reach each cell whose ratio is 2 or
+  more is printed with its timing, so that a run's log shows how near
+  it came to the bound at each length of time.
+- Mutations: a quarter splice a fragment of the regression corpus in
+  place of a node of the input's derivation (D92); a quarter repeat a
+  run of one to eight whole tokens in place
+  (`pg_difftest::fuzz::repeat`), which grows lists, chains of operators
+  and nesting, where a cost that grows faster than PostgreSQL's would
+  show; the rest are libFuzzer's own. `repeat` adds up to as many
+  copies as double the input, or 63 if that is more, each octave of the
+  number as likely, so that an input doubles about as often as it grows
+  by one copy: libFuzzer keeps an input only when it reaches a new
+  cell, and the next cell may need a list half as long again. The
+  input is read as the `diff` target reads it: the first byte picks the
+  scanner settings and the parse mode (`pg_difftest::fuzz::settings`),
+  and the rest is the SQL. So `pg-difftest reduce --artifact` reads a
+  finding, and either target's corpus serves the other.
+- The target runs with `-max_len=65536`. Without it, libFuzzer limits
+  inputs to the longest input of the corpus, or to 4,096 bytes if that
+  is more, and a cost that grows faster than PostgreSQL's passes the
+  floor only from some length, which depends on how fast it grows: the
+  dotted names of D96 took 6.8 times PostgreSQL's time at 7.5 KB.
+  Within 4,096 bytes, a parse whose cost grows with the length stays
+  far below the floor: a chain of `+` in an expression, among the
+  slowest per byte of the shapes measured, takes about 45 ns a byte on
+  either side, 0.2 ms at 4,096 bytes.
+- The target keeps no input on which `raw_parser` takes
+  `Cost::KEEP_BELOW`, 16 ms, or more, unless it is slow, and prints the
+  first 20 of them: PostgreSQL is slow on it too.
+- CI's `fuzz` job runs it for a minute, from an empty corpus, as it
+  runs the other targets, in PostgreSQL 18 only (D75).
+
+**Why.**
+
+- TODO.md item 24: a parser inside a server must not take time that
+  grows faster than its input on an input built for that purpose, and
+  corpora seldom hold such inputs. sqlparser-rs's `fuzz_stage_cost`
+  compares a parse with its own tokenizing; here PostgreSQL's parser on
+  the same input is the baseline, and where it is slow too, matching it
+  is right.
+- The bound. Over 155,725 inputs (the regression corpus, the fuzz
+  corpora and what PostgreSQL's own tests parse, D95), timed twice, the
+  fastest of three runs of each side:
+
+  | Our time | Inputs (first pass) | Largest ratio, each pass |
+  |---|---|---|
+  | below 1 µs | 75,663 | 4.96, 3.73 |
+  | 1 to 2 µs | 32,800 | 5.27, 3.19 |
+  | 2 to 4 µs | 22,370 | 3.17, 2.87 |
+  | 4 to 10 µs | 17,241 | 2.47, 2.31 |
+  | 10 to 100 µs | 7,635 | 1.93, 2.31 |
+  | 100 µs and more | 16 | 1.04, 1.01 |
+
+  Few inputs of any corpus take 100 µs, so 39 shapes of input grown
+  from 1 KB to 1 MB, and six of them to 8 MB, cover the long end. Once
+  the search for the NUL below was fixed, their ratio from 100 µs on
+  was at most 1.68, on a `VALUES` list of 1 MB, and at most 1.64 for
+  the six. Below a few microseconds, fixed costs make
+  ratios of 3 to 5, which a floor of 1 ms leaves out. A ratio of 4
+  above it is twice what any measured input reached, and a cost that
+  grows faster than PostgreSQL's passes it as the input grows.
+- Two timings. A timing in the worker is as exact as one in the
+  process that parses: six inputs timed both ways agreed, and evicting
+  the caches between inputs, pauses of 2 ms, or a 65 KB input between
+  small ones changed nothing but the time of inputs of 26 bytes, at
+  most from 1.0 µs to 2.0. But one timing can be far off on a virtual
+  machine, whose steal time here came in bursts: 1,106 s over 16.4
+  hours, and none in 10 s of a run. The log's timing of a cell is the
+  first that reached it, the worst of many, and three inputs that
+  printed 5.85, 3.20 and 48.8 times (145.1 µs against 3.0 µs) took 0.9
+  to 1.1 times when timed again. A moment when the machine is busy
+  elsewhere slows a run and never speeds one up, so each side keeps its
+  fastest run, and a finding needs both a slow first timing and nine
+  more alternating runs a side in which ours is still slow, at 1 ms or
+  more: such a moment would have to slow all nine of our runs and spare
+  one of `raw_parser`'s at least, which alternate with them.
+- What it found, each fixed before this decision:
+  - `Lexer::new` searched the input for its NUL a byte at a time, after
+    `run` had searched it with `str::find`: ten times `raw_parser`'s
+    time on an input rejected at its first token, where the search is
+    most of the parse (105b01d);
+  - an error or a notice that an action raised read the source through
+    `Ast::source`, which checked all of it as UTF-8 while the parse ran:
+    8 times `raw_parser`'s time on a 16 KB input that the target wrote
+    (1a8ee13). A notice in each of many statements paid the check for
+    each, a cost quadratic in the input that C has too, since
+    `scanner_errposition` counts the characters before each location,
+    so the comparison does not flag it;
+  - `SET` with a name of 326 dotted parts, 7.5 KB, at 6.8 times: each
+    dot checked the name so far as UTF-8, and the copies of the partial
+    names, quadratic in C as well, took memory that made chains of
+    negations up to 8.5 times as slow too (D96).
+- The planted check. For these runs alone, a slowdown was planted in
+  `lappend`: each append visited every element of the list, so that a
+  list of `n` elements cost `n²`. Each run started from the same 500
+  inputs of the `diff` target's corpus, with `-max_len=65536`, on two
+  CPUs of that virtual machine:
+  - before D96's fixes, a run found the dotted names above, which are
+    no plant, after 533 s;
+  - with a `repeat` that added 1 to 63 copies, each as likely, two runs
+    of 16 and 25 minutes, 1.84 million inputs in all, found nothing.
+    Their nearest input, a list of 18.8 KB, took 0.86 ms at 5.79
+    times; a list a tenth longer would have passed the floor, but the
+    next cell of the grid was at that floor, libFuzzer seldom keeps an
+    input that reaches no new cell, and 63 copies of a run of a few
+    bytes add 1% to such a list;
+  - with `repeat` as it is, a run found the plant after 166 s and
+    85,805 inputs: a target list of 18,855 bytes, 1.89 ms against
+    0.45 ms, 4.18 times, and 4.15 when timed again;
+  - with the keep rule above too, runs with three seeds found it after
+    26, 44 and 103 s (20,515, 31,430 and 69,604 inputs), in lists of
+    array elements and function arguments of 8.6 to 63 KB, at 6.4 to
+    10 times.
+
+  Without the plant, those four inputs took 0.75 to 1.22 times
+  `raw_parser`'s time.
+- What it keeps. Before the keep rule, the runs of `+` signs below grew
+  in a planted run's corpus to 30,000 signs, each mutation of one took
+  11 to 21 s, and the run's rate fell from about 900 inputs a second
+  to 134. Within 64 KB, only a cost that grows faster than the input
+  reaches 16 ms on PostgreSQL's side: the slowest shape of linear cost
+  measured took 92 ns a byte at 8 MB, which would be 6 ms at 64 KB.
+- The hour. Without the plant, a run of an hour from the `diff`
+  target's corpus, 21,190 inputs of which libFuzzer kept 5,613, ran
+  2,709,351 inputs, 752 a second, and found no slow input, no
+  difference and no input on which the worker died; no first timing was
+  slow either. Its corpus grew to 10,458 inputs, the longest of 65,536
+  bytes. The largest ratio that it printed from 100 µs on, 9.07
+  (102.5 µs against 11.3 µs, on 881 bytes), was a first timing: timed
+  again, that input took 13.6 µs against 14.0. On the idle machine,
+  the 31,567 inputs of the run's directory, its seeds included, took
+  at most 1.52 times `raw_parser`'s time from 10 µs on (152 µs against
+  95 µs, on 10.8 KB), and at most 1.14 from 1 ms on (10 inputs). The
+  keep rule turned away inputs of 3 to 22 KB on which `raw_parser` took
+  17 to 263 ms and ours 0.34 to 0.56 of that, the ratios of runs of `+`
+  signs. The slowest input kept, 2,077 `+` signs in 2,100 bytes, took
+  12.2 ms in `raw_parser` and 4.2 ms on ours.
+
+**Consequences.**
+
+- A finding is a shape to understand, not a statement to fix: find what
+  grows faster than PostgreSQL's cost, make it a shape of `bench`'s or
+  a test at a size where it shows, or record with the input that
+  PostgreSQL does as much work.
+- An input on which both parsers are slow is no finding: in a run of
+  `+` signs, which both lexers match whole and then give back but for
+  its first character (scan.l L886-L992), each sign costs the rest of
+  the run, until the parser's stack limit ends a run of unary `+` at
+  about 10,000 signs. One run of 9,000 signs takes 78 ms on ours and
+  143 ms in `raw_parser`, and a statement of 63 KB in seven such runs
+  0.55 s and 0.98 s, where 64 KB of `1 + 1 + ...` takes 1.3 ms and
+  1.4 ms. It is PostgreSQL's behaviour, and TODO-TASKS.md item 12 asks
+  for a lexer that gives the same tokens in linear time.
+  Below the keep rule's 16 ms, each mutation of such an input still
+  costs the fuzzer up to about a tenth of a second; if a run slows, the
+  corpus's slowest inputs are where to look.
+- A run in CI fails on noise only if the machine slows all nine runs
+  of ours and spares one of `raw_parser`'s at least, on an input that
+  the first timing already found slow, at 1 ms or more.
+- Item 24's other bullets, the limits on allocation in the `lex` and
+  `parse` targets and libFuzzer's `-timeout` and `-max_len` in CI's
+  commands, are prompt 24a's (TODO-PROMPTS.md). The `cost` target's
+  `-max_len` is this decision's.
+
+## D98. Guards in the `walk` fuzz target: each walk checked, a share that PostgreSQL must accept, and each input counted once
+
+**Decision.**
+
+- `Walker::check` checks what the walker promises of a walk: the tables
+  accept its tokens; the first is the token that `raw_parser` injects
+  for the walk's parse mode, when that mode has one; and `pg_lexer`'s
+  lexer and filter, under the default settings, read the other tokens
+  back from its text. The `walk` target (`fuzz/fuzz_targets/walk.rs`)
+  runs it on each walk before the comparison, and panics on an error,
+  which is a bug of the walker.
+- Where the target prints its counts, after 1,024 walks and then at
+  each power of two, it fails if `raw_parser` has accepted fewer than
+  one walk in eight (`pg_difftest::walk::too_few_accepted`, with
+  `ACCEPTED_ONE_IN` and `ACCEPTED_AFTER`; TODO.md item 28, third
+  bullet).
+- `pg_difftest::fuzz::Reruns` tells a target that libFuzzer is running
+  the input of the call before. The `walk` target compares such a run
+  again and does not count it.
+
+**Why.**
+
+- The comparison passes whenever both parsers read a text alike. A walk
+  whose text is not the statement that its tokens say (a spelling that
+  lexes to another token, a token that the filter rewrites, a mode
+  token that is not its mode's) is compared and passes, and the
+  statement that the tables chose goes untested. `sentences --set walks
+  --check` checks that the oracle lexes each of its 2,047 walks, all in
+  the default mode, to its tokens (D93), and a unit test checks 300
+  random walks, a third of them in the five other parse modes, with
+  `pg_lexer`; the target checked none of its own.
+- A run in which PostgreSQL rejects most walks tests little but its
+  errors, and passes, since both parsers reject alike. TODO.md's
+  example is OSS-Fuzz's harness, which parses every input as a type
+  name. Built to send every walk in the type-name mode, the target
+  agreed with PostgreSQL on each of the first 1,024 walks of 2,048
+  files of 64 random bytes; PostgreSQL accepted 30 of them, and the
+  check stopped the run there.
+- The floor. PostgreSQL accepts fewer walks the longer they are, and
+  the share stops falling where walks reach the walker's limit of
+  4,096 tokens (`MAX_TOKENS`). Counted in-process, each walk once, on
+  2,048 inputs of random bytes per length:
+
+  | Bytes | PostgreSQL 18 | PostgreSQL 19 |
+  |---|---|---|
+  | 64 | 72.8% | 71.0% |
+  | 256 | 62.0% | 62.5% |
+  | 1,024 | 50.9% | 50.0% |
+  | 4,096 | 33.2% | 35.4% |
+  | 16,384 | 32.9% | 33.8% |
+
+  Of the walks of 16,384 bytes, 2,015 and 2,002 reach the limit, and
+  32.0% and 32.7% of those go through. The least share of one parse
+  mode at one length is 25% (10 of 40 walks, in PostgreSQL 19); the
+  five modes other than the default have 35 to 61 walks a length.
+  libFuzzer grows its inputs slowly, and keeps most walks short: the
+  target's corpus here, 8,571 inputs whose walks choose 35 tokens on
+  average, goes through 89% (7,650), and a minute from an empty corpus,
+  as in CI, 98.7% (32,354 of the first 32,768). One in eight lies
+  between the 3% of the run in the wrong mode and the least share of a
+  sound run, 32%, a factor of 2.5 or more from each.
+- Each input counted once. libFuzzer runs an input a second time, at
+  once, when the first run allocated more than it freed, to look for a
+  leak (its `-detect_leaks`, on whenever LeakSanitizer is linked, as in
+  `cargo fuzz`'s AddressSanitizer builds). The target keeps state from
+  one input to the next, and `Diff` keeps the last error, so a walk
+  that PostgreSQL rejects after one that it accepted allocates. On the
+  2,048 files of 64 random bytes, two runs of the target made 2,459 and
+  2,470 calls for its 2,049 inputs (libFuzzer adds an empty one), and,
+  counting every call, found 1,245 and 1,239 of its first 2,048 walks
+  accepted (61%). The same files, compared outside libFuzzer, give
+  1,492 (73%). With `Reruns`, the target makes 2,460 calls and counts
+  1,492, as it does in 2,049 calls with `-detect_leaks=0`.
+
+**Consequences.**
+
+- D93's counts of its hour of the target include such second runs: its
+  675,934 walks are libFuzzer's runs, and its first 524,288 counted a
+  walk twice whenever libFuzzer ran it again. So its 82.5% accepted is
+  low, and its counts by message high. On the corpus that the target
+  holds here, most of it from that hour, the target counted 82.2% of
+  the first 8,192 walks accepted before `Reruns`, and counts 89.4% with
+  it.
+- A walk that `Walker::check` refuses stops the run, as a walker error
+  does, with the walk's text and mode in the message. The check replays
+  the tables and lexes the text, about 2.5% of the time that making and
+  comparing the walk take: 6 µs of 290 µs a walk of the target's
+  corpus, and 0.4 ms of 16.8 ms a walk of 4,096 random bytes (release
+  builds, outside libFuzzer).
+- The floor holds at any `-max_len`: walks stop at 4,096 tokens, where
+  a third go through. If a pin bump, or a change to the walker or its
+  spellings, moves the share, the measurement to repeat is the table
+  above.
+- No other target checks a count; one that will should count with
+  `Reruns`. The first two bullets of item 28, a fixed statement that
+  each fuzz target runs first and a count of the inputs that are not
+  comparable in each command of the pool, are prompt 28's
+  (TODO-PROMPTS.md).
+
+## D99. Coverage of PostgreSQL's parser C: gcov on a copy of the oracle's tree, and a reason for each line and branch that `check` does not run
+
+**Decision.**
+
+- `cargo xtask c-coverage [--pg NN] [--write] [--no-run]`
+  (`xtask/src/c_coverage.rs`) measures which lines and branches of
+  PostgreSQL's parser C `pg-difftest check` runs (TODO.md item 12, for
+  PostgreSQL's side):
+  - `crates/pg-oracle/scripts/coverage-pg.sh` builds a copy of the
+    oracle's tree with PostgreSQL's `--enable-coverage` (gcc's gcov),
+    at `-O0` and with `-fcallgraph-info`, in a cache of its own, once
+    per pin;
+  - pg-difftest is built with the oracle against that copy, in
+    `target/c-coverage/`;
+  - `check` runs its default sets, and lcov 2.0 gathers the counts.
+- The scope is the C that `raw_parser` reaches: the functions that the
+  objects' call graphs reach from it by direct calls, in PostgreSQL's
+  tree, outside the runtime the parser runs on (memory contexts,
+  elog.c, the stack check, formatting, and the functions that copy,
+  compare and print nodes). A line of gram.y's or scan.l's rules
+  belongs to its rule, which `base_yyparse` or `core_yylex` runs. The
+  `%%` that ends scan.l's rules is a rule of its own: flex gives that
+  line to its default rule.
+- A gap is a line of the scope that never runs, or a branch never taken
+  on a line that runs. The first two branches of a line that starts an
+  `ereport`, `elog`, `errsave` or `ereturn` are not counted.
+- Each major has a record,
+  `crates/pg-difftest/baselines/<major>-c-coverage.tsv`: the pin, gcc's
+  major version, the totals, then a line per function or rule with
+  gaps, with its lines, its branches and a reason written by hand. A
+  reason cites the pin's lines. The command fails on gaps that the
+  record does not list as they are, on an entry with no gaps, and on an
+  entry without a reason. `--write` rewrites the record and keeps the
+  reason of each function or rule that still has gaps.
+- Each gap that some input can reach got one: 99 statements in
+  `inputs/recognizer.txt`, which `check`, `recognizer-check`,
+  `server-check` and `coverage` read. Every other gap has a reason.
+- A CI job, `c-coverage`, runs the command for each major.
+- Three changes outside the command came with it:
+  - pg-oracle's `build.rs` writes a `#line` directive before each
+    function that it copies out of PostgreSQL's files
+    (`NameListToString`, `defGetInt32`), so that gcov counts each at
+    its own file's lines;
+  - `pg-grammar-tables/tests/safety.rs` checks that three bounds checks
+    of yacc.c never fail on either major's tables:
+    `yacc_c_lookups_stay_in_bounds_without_their_checks`;
+  - `csrc/backend_stubs.c` defines PostgreSQL 19's `CheckXidAlive` and
+    `bsysscan`, with a backend's values.
+
+**Why.**
+
+- `coverage` counts the rules reduced and the error sites hit (D50,
+  D65). It cannot see the branches inside an action or a helper, which
+  the port reproduces one by one. A branch that no input runs is one
+  that `check` never compares. Item 12 asks for an input or a reason
+  for each, as D67 gives for error sites.
+- gcov, not one llvm-cov report of the C and the Rust, TODO.md's first
+  choice. One report needs the C built by a clang that writes the raw
+  profiles that rustc's LLVM writes, and Ubuntu 24.04 packages none:
+  Rust 1.100.1's LLVM is 23.1.5, whose raw profiles are version 11;
+  Ubuntu's default clang is 18.1.3, whose `llvm-profdata merge` refuses
+  them ("raw profile version mismatch ... expected version = 9"), and
+  its newest is 20.1.2. gcov needs only gcc and lcov, both Ubuntu's
+  packages, and PostgreSQL builds for it itself (`--enable-coverage`,
+  `make coverage-html`). Nothing in the C's reasons needs the Rust
+  report, which prompt 12a makes (TODO-PROMPTS.md).
+- `check` alone. It runs `raw_parser`, which is what the record covers,
+  on every input set that compares a parse, in about 22 s under gcov. A
+  gap that only some setting of the scanner reaches gets an input with
+  that setting in `recognizer.txt`, which `check` runs with it.
+- The scope. Without it, the counts include the runtime that the
+  oracle links and the node functions that print a tree for level L2,
+  which our parser does not port. Calls through pointers are not
+  followed: in the parser's C they go to the memory contexts' methods
+  and, through `pg_wchar_table`, to the database encoding's functions.
+- The first two branches of a report are errstart's answer (or
+  errsave_start's): yes for every error, and for every notice that the
+  oracle reports, and no for a soft error, on every input. Counted,
+  they would make each error site a gap with that same reason.
+- Reasons by function or rule, not by line. One cause usually leaves
+  several lines and branches of a function untaken, and the key
+  survives a change elsewhere in the file, so `--write` keeps the
+  reason. The lines that a reason cites move with the pin, though, so
+  after a bump each kept reason needs reading again.
+- gcc's major in the record. Which branches gcov counts on a line, and
+  in which order, belongs to the compiler, so a record compares only
+  with counts from the same gcc. The command refuses another; CI's
+  runner has gcc 13.
+- `#line` for the copied functions. Without it, gcov counts the copies
+  at the lines of pg-oracle's own file, and the record would cite that
+  file instead of namespace.c and define.c.
+- yacc.c's checks. Three of `base_yyparse`'s untaken branches are tests
+  that never fail on these tables: yybackup's index below 0 (no state's
+  yypact is negative but YYPACT_NINF), a goto's index past YYLAST, and
+  yyerrlab's test for a lookahead (each state that reads none has a
+  default reduction). A test shows each for both majors, so the reason
+  cites it, and a pin whose tables break one fails the test.
+- PostgreSQL 19's tableam.h defines `table_beginscan_common` as a
+  static function that reads `CheckXidAlive` and `bsysscan`, not an
+  inline one. gcc at `-O0` keeps it in every object that includes the
+  header, and the copy's link failed on the two; an optimized build
+  drops it. No parse starts a table scan.
+
+**Consequences.**
+
+- PostgreSQL 18's scope is 14,067 lines and 3,903 branches. Before the
+  99 inputs, `check` ran 13,442 of the lines and took 3,484 of the
+  branches, in 93 functions and rules with gaps. Now it runs 13,606
+  and takes 3,596, and 70 have gaps: the inputs closed 23, 11 of them
+  scan.l's rules and helpers. PostgreSQL 19's scope is 14,277 lines and
+  3,939 branches, of which `check` runs 13,814 and takes 3,626, with
+  70 entries. A run takes about 30 s once its builds are made, and
+  coverage-pg.sh about 40 s and 380 MB per pin.
+- The 99 inputs found no difference from PostgreSQL, but they compare
+  paths that nothing compared before. Before them, `exprLocation`'s
+  switch took 3 of its 85 branches, through the errors for a second
+  ORDER BY or WITH, so the location of most kinds of raw expression
+  went unchecked; it now takes 33. In scan.l, 19 rules and functions
+  had gaps, among them the operators, comments, escapes and literals
+  long enough to grow the buffer; 8 have them now.
+- The reasons fall in a few kinds: flex's skeleton (each `raw_parser`
+  call scans one C string from `yy_scan_buffer`, so the paths that
+  read files, refill or grow buffers and handle a NUL inside the text
+  never run, and palloc raises rather than return NULL); yacc.c's error
+  recovery (`base_yyerror` raises, so it never starts) and its bounds
+  checks; the oracle's database encoding, UTF8, which leaves the paths
+  for single-byte and other encodings unrun; lists that the grammar
+  never leaves empty; switch cases and defaults that no value reaches;
+  and checks that every caller has already made.
+- A new input that takes a listed branch, or a change in the inputs
+  that `check` makes or in PostgreSQL's C, fails the command until
+  `--write` and a look at the reasons. So does a pin bump: `bump-pin` and `add-major` leave the
+  record for `c-coverage --write`, whose kept reasons cite the old
+  pin's lines.
+- Item 12 is done for PostgreSQL's C. The report of our crates, and an
+  input or a reason for each of their gaps, remain (prompt 12a and what
+  follows it).

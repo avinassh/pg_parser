@@ -140,13 +140,18 @@ fn cursor(position: Option<u32>, source: &str) -> i32 {
 /// offsets in the de-quoted string. Confirmed against vanilla PostgreSQL
 /// with `pg-oracle`, which links elog.c: an error raised while another is
 /// being finished replaces it (`crates/pg-oracle/tests/messages.rs`).
-pub fn errposition(source: &str, location: i32) -> Result<Option<u32>, PgError> {
+///
+/// `source` is the input's bytes, as C's `scanbuf` is. The parser's copy
+/// of the source is a byte buffer until the parse ends, and making it a
+/// `str` for each error and notice checked all of it as UTF-8 each time
+/// (TODO.md item 24).
+pub fn errposition(source: &[u8], location: i32) -> Result<Option<u32>, PgError> {
     let Ok(position) = u32::try_from(location) else {
         return Ok(None);
     };
-    let bytes = source.as_bytes();
+    let bytes = source;
     let limit = usize::try_from(position).map_or(bytes.len(), |p| p.min(bytes.len()));
-    if source.is_char_boundary(limit) {
+    if is_char_boundary(bytes, limit) {
         return Ok(Some(position));
     }
     // pg_mbstrlen_with_len reaches the character that straddles `limit` with
@@ -154,13 +159,21 @@ pub fn errposition(source: &str, location: i32) -> Result<Option<u32>, PgError> 
     // bytes that are left (mbutils.c, report_invalid_encoding_db).
     let start = (0..limit)
         .rev()
-        .find(|&i| source.is_char_boundary(i))
+        .find(|&i| is_char_boundary(bytes, i))
         .unwrap_or(0);
     // `start < limit <= bytes.len()`: `limit` is not a boundary, so it is
     // neither 0 nor the end.
     let straddling = bytes.get(start..limit).unwrap_or_default();
     let lead = straddling.first().copied().unwrap_or(0);
     Err(report_invalid_encoding_int(straddling, utf8_mblen(lead)))
+}
+
+/// `str::is_char_boundary` on the bytes of a `str`: `i` is the end, or a
+/// byte that is not a continuation byte (`0b10xx_xxxx`).
+fn is_char_boundary(bytes: &[u8], i: usize) -> bool {
+    bytes
+        .get(i)
+        .map_or(i == bytes.len(), |b| !(0x80..0xc0).contains(b))
 }
 
 /// `MemoryContextSizeFailure(context, size, flags)` (mcxt.c L1178-L1181):
@@ -365,12 +378,12 @@ impl Notice {
 /// length is C's, which counts the input's bytes (decision D80).
 pub fn scanner_yyerror(
     site: Site,
-    source: &str,
+    source: &[u8],
     message: &str,
     location: u32,
     match_end: u32,
 ) -> PgError {
-    let bytes = source.as_bytes();
+    let bytes = source;
     let start = usize::try_from(location).map_or(bytes.len(), |l| l.min(bytes.len()));
     let end = usize::try_from(match_end).map_or(bytes.len(), |e| e.clamp(start, bytes.len()));
     // scan.l L1226: `*loc == YY_END_OF_BUFFER_CHAR`.
@@ -452,11 +465,12 @@ mod tests {
 
     #[test]
     fn errposition_rejects_positions_inside_a_character() {
-        assert_eq!(errposition("abc", -1), Ok(None));
-        assert_eq!(errposition("é", 0), Ok(Some(0)));
-        assert_eq!(errposition("é", 2), Ok(Some(2)));
+        assert_eq!(errposition(b"abc", -1), Ok(None));
+        assert_eq!(errposition("é".as_bytes(), 0), Ok(Some(0)));
+        assert_eq!(errposition("é".as_bytes(), 2), Ok(Some(2)));
+        assert_eq!(errposition("é".as_bytes(), 9), Ok(Some(9)));
         // The message of `U&'''é\z'` in tests/golden/pg18/base_yylex_filter_cases.txt.
-        let err = errposition("é", 1).unwrap_err();
+        let err = errposition("é".as_bytes(), 1).unwrap_err();
         assert_eq!(err.sqlstate, ERRCODE_CHARACTER_NOT_IN_REPERTOIRE);
         assert_eq!(err.site, crate::site::mbutils_c::L1849);
         assert_eq!(
@@ -465,7 +479,7 @@ mod tests {
         );
         assert_eq!(err.cursor("é"), 0);
         // Only the bytes before the position are listed.
-        let err = errposition("a😀", 3).unwrap_err();
+        let err = errposition("a😀".as_bytes(), 3).unwrap_err();
         assert_eq!(
             err.message,
             "invalid byte sequence for encoding \"UTF8\": 0xf0 0x9f"
@@ -475,17 +489,23 @@ mod tests {
     /// Expected lines from the golden files of both crates.
     #[test]
     fn scanner_yyerror_formats_like_scan_l() {
-        let err = scanner_yyerror(scan_l::L483, "😀 /* x", "unterminated /* comment", 5, 9);
+        let err = scanner_yyerror(
+            scan_l::L483,
+            "😀 /* x".as_bytes(),
+            "unterminated /* comment",
+            5,
+            9,
+        );
         assert_eq!(err.sqlstate, ERRCODE_SYNTAX_ERROR);
         assert_eq!(err.site, scan_l::L483);
         assert_eq!(err.message, "unterminated /* comment at or near \"/* x\"");
         assert_eq!(err.cursor("😀 /* x"), 3);
 
         // crates/pg-parser/tests/golden/pg18/parse.txt
-        let err = scanner_yyerror(gram_y::L18694, "SELECT 1 FROM", "syntax error", 13, 13);
+        let err = scanner_yyerror(gram_y::L18694, b"SELECT 1 FROM", "syntax error", 13, 13);
         assert_eq!(err.message, "syntax error at end of input");
         assert_eq!(err.cursor("SELECT 1 FROM"), 14);
-        let err = scanner_yyerror(gram_y::L18694, "SELEC 1", "syntax error", 0, 5);
+        let err = scanner_yyerror(gram_y::L18694, b"SELEC 1", "syntax error", 0, 5);
         assert_eq!(err.message, "syntax error at or near \"SELEC\"");
         assert_eq!(err.cursor("SELEC 1"), 1);
     }
@@ -572,7 +592,7 @@ mod tests {
         let longest = crate::MAX_MESSAGE_LEN - message.len() - 14;
         let source = "a".repeat(longest + 2);
         let end = |len: usize| u32::try_from(len).unwrap();
-        let err = scanner_yyerror(scan_l::L483, &source, message, 0, end(longest));
+        let err = scanner_yyerror(scan_l::L483, source.as_bytes(), message, 0, end(longest));
         assert_eq!(err.sqlstate, ERRCODE_SYNTAX_ERROR);
         assert_eq!(err.message.len(), crate::MAX_MESSAGE_LEN);
         assert_eq!(err.cursor(&source), 1);
@@ -581,7 +601,7 @@ mod tests {
             (longest + 1, "string buffer"),
             (longest + 2, "out of memory"),
         ] {
-            let err = scanner_yyerror(scan_l::L483, &source, message, 0, end(len));
+            let err = scanner_yyerror(scan_l::L483, source.as_bytes(), message, 0, end(len));
             assert_eq!(err.sqlstate, ERRCODE_PROGRAM_LIMIT_EXCEEDED);
             assert!(err.message.starts_with(too_long), "{}", err.message);
             assert_eq!(err.cursor(&source), 0);
@@ -591,7 +611,13 @@ mod tests {
     #[test]
     fn scanner_yyerror_never_panics_on_bad_spans() {
         for (location, end) in [(0, 0), (3, 1), (1, 2), (9, 99), (u32::MAX, u32::MAX)] {
-            let _ = scanner_yyerror(gram_y::L18694, "aé", "syntax error", location, end);
+            let _ = scanner_yyerror(
+                gram_y::L18694,
+                "aé".as_bytes(),
+                "syntax error",
+                location,
+                end,
+            );
         }
     }
 

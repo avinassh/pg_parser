@@ -31,7 +31,7 @@ use super::{nth, text_or_empty};
 use crate::context::Cx;
 use crate::errors::{
     ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INTERNAL_ERROR, ERRCODE_INVALID_PARAMETER_VALUE,
-    ERRCODE_SYNTAX_ERROR,
+    ERRCODE_SYNTAX_ERROR, out_of_memory,
 };
 use crate::runtime::gram_private::SelectLimit;
 
@@ -1312,10 +1312,29 @@ fn insert_with_clause(
 }
 
 /// `doNegateFloat`'s rewrite of the text (gram.y L19180-L19187): skip one
-/// leading `+`, then strip a leading `-` or prepend one. C strips with
-/// `oldval + 1`, a pointer into the same string; here that is a copy
-/// (decision D33).
+/// leading `+`, then strip a leading `-` or prepend one.
+///
+/// C strips with `oldval + 1`, a pointer into the same string, and so does
+/// [`pg_ast::StrHeap::tail`]. A `-` to prepend is often just before the
+/// text already: the source's own in `SELECT -1.5`, or the one that the
+/// last negation of a chain such as `- - - 1.5` stripped. The string is
+/// then made on those bytes ([`pg_ast::StrHeap::widen`]); otherwise it is
+/// a copy, as C's `psprintf("-%s")` is. A chain of `k` negations thus
+/// copies the text at most once, where C copies it `k / 2` times (decision
+/// D96).
 fn negate_float_text(cx: &mut Cx, fval: StrId) -> PgResult<StrId> {
+    let old = cx.ast.strs().bytes(fval);
+    let plus = usize::from(old.first() == Some(&b'+'));
+    let shared = if old.get(plus) == Some(&b'-') {
+        cx.ast.strs_mut().tail(fval, plus + 1)
+    } else if plus == 0 {
+        cx.ast.strs_mut().widen(fval, "-")
+    } else {
+        None
+    };
+    if let Some(id) = shared {
+        return id.map_err(|_| out_of_memory().into());
+    }
     cx.push_built(|strs, out| {
         let old = strs.get(fval);
         let old = old.strip_prefix('+').unwrap_or(old);
@@ -2122,6 +2141,41 @@ mod tests {
             let f = make_float(&mut cx, Some(s));
             do_negate_float(&mut cx, Some(f)).unwrap();
             assert_eq!(cx.ast.strs().get(cx.ast.get(f).fval), new, "{old}");
+        }
+    }
+
+    /// gram.y L19185 strips a `-` by pointer; a `-` to prepend is shared
+    /// where the text already has one before it, so that a chain of
+    /// negations copies the float's text once.
+    #[test]
+    fn do_negate_float_shares_the_text() {
+        let mut cx = cx_for("SELECT -1.5, - 2.5");
+        // "-1.5": the source's own '-', with no copy, then stripped again.
+        let one_five = cx.ast.strs_mut().span(8, 3);
+        let f = make_float(&mut cx, Some(one_five));
+        do_negate_float(&mut cx, Some(f)).unwrap();
+        let minus = cx.ast.get(f).fval;
+        do_negate_float(&mut cx, Some(f)).unwrap();
+        let plain = cx.ast.get(f).fval;
+        let strs = cx.ast.strs();
+        assert_eq!((strs.get(minus), strs.get(plain)), ("-1.5", "1.5"));
+        let at = strs.bytes(one_five).as_ptr();
+        assert_eq!(strs.bytes(minus).as_ptr(), at.wrapping_sub(1));
+        assert_eq!(strs.bytes(plain).as_ptr(), at);
+        // "- 2.5": a copy, which the rest of the chain shares.
+        let two_five = cx.ast.strs_mut().span(15, 3);
+        let g = make_float(&mut cx, Some(two_five));
+        do_negate_float(&mut cx, Some(g)).unwrap();
+        let copy = cx.ast.get(g).fval;
+        assert_eq!(cx.ast.strs().get(copy), "-2.5");
+        for want in ["2.5", "-2.5", "2.5", "-2.5"] {
+            do_negate_float(&mut cx, Some(g)).unwrap();
+            let strs = cx.ast.strs();
+            let s = cx.ast.get(g).fval;
+            assert_eq!(strs.get(s), want);
+            let skip = usize::from(!want.starts_with('-'));
+            let at = strs.bytes(copy).as_ptr().wrapping_add(skip);
+            assert_eq!(strs.bytes(s).as_ptr(), at, "{want}");
         }
     }
 

@@ -468,7 +468,13 @@ mod tests {
         };
 
         let src = "😀 /* x";
-        let err = scanner_yyerror(scan_l::L483, src, "unterminated /* comment", 5, 9);
+        let err = scanner_yyerror(
+            scan_l::L483,
+            src.as_bytes(),
+            "unterminated /* comment",
+            5,
+            9,
+        );
         assert_eq!(written(&err, src), expected(src));
 
         let src = "E'\\xff'";

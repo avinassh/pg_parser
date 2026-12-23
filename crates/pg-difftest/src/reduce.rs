@@ -3,7 +3,7 @@
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- reduce
-//!     (--input FILE | --artifact FILE | --failures FILE [--line N])
+//!     (--input FILE | --artifact FILE | --walk FILE | --failures FILE [--line N])
 //!     [--mode NAME] [--level L0,L1,L2,L3,notices,panic] [--known] [--out FILE]
 //! ```
 //!
@@ -28,6 +28,7 @@
 //! |---|---|
 //! | `--input FILE` | text with an `INPUT` line, as golden files, `check`, `lexcheck` and the `diff` fuzz target print them (the first that is whole), and the parse mode from a `mode NAME` line after it, as `check` prints it; `-` reads standard input |
 //! | `--artifact FILE` | an input of the `diff` fuzz target (`fuzz/artifacts/diff/...`): the first byte picks the scanner settings and the parse mode, as the target reads it ([`crate::fuzz::settings`]), and the rest is the text, up to its first NUL |
+//! | `--walk FILE` | an input of the `walk` fuzz target (`fuzz/artifacts/walk/...`): the statement that its bytes walk to ([`crate::walk`]), in the parse mode they pick, under the default settings |
 //! | `--failures FILE` | `check --failures`'s JSON lines, line `--line N` (1 by default), whose `INPUT` lines `check` cuts at 2,000 characters |
 //!
 //! `--mode NAME` sets the parse mode (`default`, `type_name`,
@@ -64,8 +65,8 @@
 //! takes the line and which command writes its expected result.
 
 mod marks;
-mod passes;
-mod tree;
+pub(crate) mod passes;
+pub(crate) mod tree;
 
 use std::io::Read as _;
 use std::path::PathBuf;
@@ -95,6 +96,7 @@ struct Finding {
 enum Source {
     Input(PathBuf),
     Artifact(PathBuf),
+    Walk(PathBuf),
     Failures(PathBuf, usize),
 }
 
@@ -115,6 +117,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         match arg.as_str() {
             "--input" => source = Some(Source::Input(value()?.into())),
             "--artifact" => source = Some(Source::Artifact(value()?.into())),
+            "--walk" => source = Some(Source::Walk(value()?.into())),
             "--failures" => source = Some(Source::Failures(value()?.into(), 1)),
             "--line" => {
                 let v = value()?;
@@ -137,7 +140,11 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     let source = match source {
         Some(Source::Failures(path, _)) => Source::Failures(path, line),
         Some(source) => source,
-        None => return Err("reduce needs --input FILE, --artifact FILE or --failures FILE".into()),
+        None => {
+            return Err(
+                "reduce needs --input FILE, --artifact FILE, --walk FILE or --failures FILE".into(),
+            );
+        }
     };
     let mut finding = read(&source)?;
     if let Some(mode) = mode {
@@ -274,6 +281,9 @@ fn read(source: &Source) -> Result<Finding, String> {
             from_input_lines(&text(path)?).map_err(|e| format!("{}: {e}", path.display()))
         }
         Source::Artifact(path) => Ok(from_artifact(&bytes(path)?)),
+        Source::Walk(path) => {
+            from_walk(&bytes(path)?).map_err(|e| format!("{}: {e}", path.display()))
+        }
         Source::Failures(path, line) => {
             let text = text(path)?;
             let record = text
@@ -354,6 +364,18 @@ fn from_failure(record: &str) -> Result<Finding, String> {
     Ok(Finding { sql, config, mode })
 }
 
+/// An input of the `walk` fuzz target: the statement that its bytes walk
+/// to, in its parse mode, under the default settings, as the target reads
+/// it.
+fn from_walk(bytes: &[u8]) -> Result<Finding, String> {
+    let walk = crate::walk::Walker::new()?.walk(bytes)?;
+    Ok(Finding {
+        sql: walk.sql,
+        config: LexConfig::default(),
+        mode: crate::fuzz::mode_of(walk.mode),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -386,6 +408,16 @@ mod tests {
         assert_eq!(finding.mode, Mode::TypeName);
         assert_eq!(finding.config.backslash_quote, BackslashQuote::Off);
         assert_eq!(from_artifact(b"").sql, "");
+    }
+
+    #[test]
+    fn a_walk_is_read_as_the_walk_target_reads_it() {
+        // 224: the mode type_name; no choice bytes: its cheapest statement.
+        let finding = from_walk(&[224]).expect("a walk");
+        assert_eq!(finding.mode, Mode::TypeName);
+        assert_eq!(finding.config, LexConfig::default());
+        let walk = crate::walk::Walker::new().expect("a walker").walk(&[224]);
+        assert_eq!(Ok(finding.sql), walk.map(|w| w.sql));
     }
 
     #[test]

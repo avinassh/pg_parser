@@ -49,6 +49,8 @@
 //! [`on_oracle_thread`] lets a benchmark time Rust code on the same thread
 //! (`pg-difftest bench`). [`bench_memory`] runs `raw_parser` the same way,
 //! untimed, and counts what each statement asks of its memory context.
+//! [`time_parse`] times one call of `raw_parser`, in any parse mode and
+//! through an ERROR, for the `cost` fuzz target (TODO.md item 24).
 //!
 //! ## One thread, a known stack, and subprocesses (decision D22)
 //!
@@ -76,10 +78,12 @@
 //! |---|---|---|
 //! | `scripts/build-pg.sh`, `build.rs`, `csrc/` | M1 | done |
 //! | `scripts/install-pg.sh`: the same build, installed for `pg-difftest server-check` | M4 | done |
+//! | `scripts/collect-pg.sh` and `scripts/collect.patch`: a copy of the build whose `raw_parser` writes down each input while PostgreSQL's own tests run, for `pg-difftest check --collected` (decision D95) | TODO.md item 2 | done |
 //! | [`parse`], [`lex`], [`recognize`], [`pin`], [`max_stack_depth_kb`] | M1 | done |
 //! | [`parse_error_bytes`]: an error's texts before [`Message`] decodes them, for the one that is not UTF-8 | M4 | done |
 //! | [`bench`](fn@bench) (`raw_parser`, `core_yylex`, `base_yylex` and the action-free automaton timed inside C), [`on_oracle_thread`] | M5 | done; `pg-difftest bench` uses them (`tests/bench.rs`) |
 //! | [`bench_memory`]: what each statement asks of `raw_parser`'s memory context, untimed | M5 | done; `pg-difftest bench` built with `count-allocations` reports it (`tests/bench.rs`) |
+//! | [`time_parse`]: one call of `raw_parser`, in any parse mode, an ERROR included, timed inside C | TODO.md item 24 | done; the `cost` fuzz target's worker uses it (`tests/bench.rs`) |
 //! | `tests/` | M1 | done: soft errors; the thread and stack contract (`contract.rs`); depth limits (`depth.rs`); messages and their order (`messages.rs`); both scanner entry points and the scanner behaviours that `pg-lexer`'s golden files now hold, notices and settings included (`lex.rs`) |
 //!
 //! `pg-difftest golden` checks the golden files of `pg-lexer` and
@@ -463,6 +467,42 @@ pub fn bench_memory(batch: &BenchBatch) -> Result<Vec<StmtMemory>, Box<BenchErro
     }
     #[cfg(not(feature = "oracle"))]
     no_oracle("", batch, Gucs::default())
+}
+
+/// One call of `raw_parser`, from [`time_parse`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParseTime {
+    /// `CLOCK_MONOTONIC`, read in C before the call and after the reset of
+    /// its memory context.
+    pub elapsed: std::time::Duration,
+    /// `raw_parser` returned; false if it raised an ERROR.
+    pub accepted: bool,
+}
+
+/// Times one call of `raw_parser(sql, mode)` inside C, under `gucs`, as
+/// [`bench`](fn@bench) times a statement: in a memory context that is
+/// created before the clock starts and reset, as a backend resets
+/// `MessageContext`, before it stops. Unlike [`bench`](fn@bench), it takes
+/// any parse mode, and an ERROR is timed too: elog.c's work up to the
+/// longjmp, and `FlushErrorState`. Nothing is kept, and notices are not
+/// captured. The text ends at its first NUL (decision D6), and is copied
+/// before the clock starts.
+///
+/// The `cost` fuzz target's worker compares it with our parser's time on
+/// the same input, on the same thread ([`on_oracle_thread`]; TODO.md item
+/// 24).
+pub fn time_parse(sql: &str, mode: RawParseMode, gucs: Gucs) -> ParseTime {
+    #[cfg(feature = "oracle")]
+    {
+        let sql = sql.to_owned();
+        let (ns, accepted) = worker::run(move || ffi::time_parse(&sql, mode as i32, gucs));
+        ParseTime {
+            elapsed: std::time::Duration::from_nanos(u64::try_from(ns).unwrap_or(0)),
+            accepted,
+        }
+    }
+    #[cfg(not(feature = "oracle"))]
+    no_oracle(sql, mode, gucs)
 }
 
 /// Runs `f` on the oracle thread and returns what it returns; a panic in

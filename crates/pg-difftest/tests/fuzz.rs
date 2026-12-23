@@ -1,14 +1,15 @@
 //! The `diff` fuzz target's comparison (`pg_difftest::fuzz`), with the
 //! oracle in a worker process of this crate's binary, as
-//! `fuzz/fuzz_targets/diff.rs` runs it.
+//! `fuzz/fuzz_targets/diff.rs` runs it; and the `cost` target's timing.
 //!
 //! `cargo test -p pg-difftest --features oracle --test fuzz`
 
 #![cfg(feature = "oracle")]
 
 use std::path::Path;
+use std::time::Duration;
 
-use pg_difftest::fuzz::{Comparison, Diff};
+use pg_difftest::fuzz::{Comparison, Cost, Diff, Judgement, time};
 use pg_parser::{BackslashQuote, LexConfig, RawParseMode};
 
 fn diff() -> Diff {
@@ -96,4 +97,75 @@ fn a_crash_of_the_oracle_is_not_comparable_and_the_next_input_is() {
     let next = diff.compare("SELECT 2", RawParseMode::Default, LexConfig::default());
     assert_eq!(next, Comparison::Agree);
     assert_eq!(diff.crashes(), 1);
+}
+
+/// `fuzz::time` times both parsers on the same text, in its mode and under
+/// its settings, and both stop at a NUL.
+#[test]
+fn both_parsers_are_timed_on_the_same_input() {
+    let pg = LexConfig::default();
+    let off = LexConfig {
+        backslash_quote: BackslashQuote::Off,
+        ..pg
+    };
+    let cases = [
+        (
+            "SELECT a FROM t; UPDATE t SET a = 1",
+            RawParseMode::Default,
+            pg,
+            true,
+        ),
+        ("SELECT FROM WHERE", RawParseMode::Default, pg, false),
+        ("int[3]", RawParseMode::TypeName, pg, true),
+        ("int[3]", RawParseMode::Default, pg, false),
+        ("a.b := 1", RawParseMode::PlpgsqlAssign2, pg, true),
+        ("SELECT E'a\\'b'", RawParseMode::Default, pg, true),
+        ("SELECT E'a\\'b'", RawParseMode::Default, off, false),
+        ("SELECT 1\0 FROM FROM", RawParseMode::Default, pg, true),
+    ];
+    for (sql, mode, config, accepted) in cases {
+        let t = time(sql, mode, config, 3);
+        assert_eq!(
+            (t.ours_accepted, t.theirs_accepted),
+            (accepted, accepted),
+            "{sql:?}"
+        );
+        assert!(
+            t.ours > Duration::ZERO && t.theirs > Duration::ZERO,
+            "{sql:?}"
+        );
+        assert_eq!(t.debug, cfg!(debug_assertions));
+    }
+}
+
+/// The `cost` target's client starts a worker and times there, but only
+/// in a release build: a debug build's times are not the parser's. This
+/// test's worker is the build of the test, so it is refused in a debug
+/// build, after it answered the probe with its timing.
+#[test]
+fn cost_times_in_a_release_worker_and_refuses_a_debug_one() {
+    let worker = Cost::new(Path::new(env!("CARGO_BIN_EXE_pg-difftest")));
+    match (worker, cfg!(debug_assertions)) {
+        (Err(error), true) => assert!(error.contains("is a debug build"), "{error}"),
+        (Err(error), false) => panic!("a release worker is refused: {error}"),
+        (Ok(_), true) => panic!("a debug worker is not refused"),
+        (Ok(mut cost), false) => {
+            assert!(cost.pin().starts_with(&format!("{} ", tag())));
+            let t = cost
+                .time("SELECT 1 +", RawParseMode::Default, LexConfig::default(), 3)
+                .expect("a timing");
+            assert!(!t.ours_accepted && !t.theirs_accepted && !t.debug, "{t:?}");
+            // Neither is slow: our parse is far below the floor.
+            for sql in ["SELECT 1", "SELECT 1 +", "int[]"] {
+                match cost.judge(sql, RawParseMode::TypeName, LexConfig::default()) {
+                    Judgement::Fast(t) => assert!(t.ours < Cost::FLOOR, "{t:?}"),
+                    other => panic!("{sql}: {other:?}"),
+                }
+            }
+            assert_eq!(cost.crashes(), 0);
+        }
+    }
+    let error = Cost::new(Path::new("/nonexistent/pg-difftest")).err();
+    let error = error.expect("no worker");
+    assert!(error.contains("oracle-worker gave no answer"), "{error}");
 }

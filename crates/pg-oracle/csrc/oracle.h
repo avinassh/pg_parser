@@ -204,6 +204,25 @@ void		pgo_bench_memory(const char *texts, size_t len, size_t n,
 							 const PgoGucs *gucs, PgoStmtMemory *stmt_out,
 							 PgoBenchResult *out);
 
+/*
+ * Timing of one input, for the cost fuzz target (TODO.md item 24):
+ * raw_parser(sql, mode) once, in any parse mode, timed inside C as
+ * pgo_bench times a statement. The memory context is created before the
+ * clock starts and reset before it stops, as a backend resets
+ * MessageContext once per query; the reset is timed. An ERROR does not
+ * stop the clock early: elog.c's work up to the longjmp and
+ * FlushErrorState in PG_CATCH are part of the time, and accepted is 0.
+ * Notices are not captured. Nothing is kept.
+ */
+typedef struct PgoTimeResult
+{
+	int64_t		elapsed_ns;
+	int			accepted;
+} PgoTimeResult;
+
+void		pgo_time_parse(const char *sql, int mode, const PgoGucs *gucs,
+						   PgoTimeResult *out);
+
 /* "<tag> <commit>" of the PostgreSQL this library was built from. */
 const char *pgo_pin(void);
 

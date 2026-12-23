@@ -1,10 +1,11 @@
 //! `sentences`: generate test statements from the automaton itself, and
-//! from the corpus with keywords swapped.
+//! from the corpus with keywords swapped or fragments spliced.
 //!
 //! ```text
 //! cargo run -p pg-difftest -- sentences
-//!     [--set rules|actions|depth|mutations|errors|contexts]
-//!     [--seed N] [--count N] [--out FILE|-] [--check] [--jobs N]
+//!     [--set rules|actions|depth|mutations|splices|errors|contexts|walks]
+//!     [--seed N] [--count N] [--states FILE] [--out FILE|-] [--check]
+//!     [--jobs N]
 //! ```
 //!
 //! Because the parser *is* Bison's automaton, the best generator is the
@@ -23,6 +24,8 @@
 //! | `generate` | plans for each target, kept only if the replay and the lookahead filter agree; for contexts, `Parser::parse` too, and repairs |
 //! | `render` | tokens to SQL text: kwlist.h spellings, canonical literals, other spellings (`U&"x"`, `UESCAPE`, `!=`), and the filter's rewrites |
 //! | `mutate` | corpus statements with one keyword swapped for one of the same or another category |
+//! | `splices` | corpus statements with one node of their derivation replaced by another statement's fragment for the same nonterminal ([`crate::splice`]) |
+//! | `walks` | statements that seeded walks of the tables write ([`crate::walk`]) |
 //! | `validate` | the oracle's lexer, recognizer and `raw_parser`, and our driver on the oracle's tokens and on `pg_lexer`'s |
 //!
 //! ## Sets
@@ -41,6 +44,16 @@
 //!   filter decided the token before them (`Miss::Unlexable`: anything
 //!   but `BETWEEN`, `IN`, ... after `NOT_LA`), and 16 only rejected
 //!   sentences reach (`WITH_LA` in role and database options).
+//!   `--states FILE` takes only the actions that a file of `cargo xtask
+//!   automaton-diff --states` names, the ones that changed between two
+//!   grammars (TODO.md item 34, decision D94), and not the rules after
+//!   them: a state and its lookaheads per line, by Bison's names, `*` for
+//!   all of a state's and `$default` for its default reduction, after a
+//!   comment that names the gram.y by its SHA-256, which must be this
+//!   build's (`Generator::targets_of_file`). For 18.7 to 19.0: 7,082
+//!   targets in 130 states, and 6,559 statements, which reach 6,649 of
+//!   them; the other 433 are state 5,759's, after `FORMAT_LA`, which the
+//!   filter returns only before `JSON` (parser.c L197-L202 at REL_19_0).
 //! * `depth`: the stack limit (`YYMAXDEPTH`, 10,000 states). For each
 //!   cycle of one or two transitions that leaves the stack deeper on
 //!   every turn (`(`, `-`, `not`, `case`, `x [`, `+ (`, ...), the deepest
@@ -59,6 +72,20 @@
 //!   ([`crate::corpus`]). For PG 18 with the defaults: 1,976 statements
 //!   from 51,558 sources, every keyword in the corpus replaced at least
 //!   once; the oracle's automaton accepts 442 of them.
+//! * `splices`: statements of the regression corpus with the text of one
+//!   node of their derivation replaced by a fragment of another statement
+//!   for the same nonterminal (TODO.md item 31, decision D92; [`crate::splice`]
+//!   says what fragments and sites are, the `splices` module how the set
+//!   is made). An empty node, an optional clause left out, can take a
+//!   clause, and a node can be emptied. A seeded generator picks them:
+//!   `--seed` (default 0) and `--count` (default eight for each
+//!   nonterminal that has a site and two fragments, every one of them in
+//!   turn before any twice). For PG 18 with the defaults: from 50,194
+//!   sources of up to 256 bytes, 536,586 fragments of up to 256 bytes,
+//!   588 nonterminals, 4,645 statements (3,569 with a node's text
+//!   replaced, 1,017 with an empty node filled, 59 with a node emptied);
+//!   the oracle's automaton accepts every one, and `raw_parser`'s actions
+//!   reject 46. PG 19: 4,711 from 53,308 sources, 595 nonterminals.
 //! * `errors`: statements the automaton rejects, for each state and
 //!   token. For each state but the final one, the cheapest path to it
 //!   written out, then each token (or the end of the input) that the
@@ -96,6 +123,14 @@
 //!   an action short of the target; beside 253 of them is a repaired one
 //!   that reaches it. 10 targets only rejected sentences reach, `WITH_LA`
 //!   before `ORDINALITY`, as for `rules`.
+//! * `walks`: statements that seeded walks of the tables write (TODO.md
+//!   item 6; [`crate::walk`] says what a walk is, the `walks` module how
+//!   the set is made). A walk takes one token at a time, each one of
+//!   those that the tables shift next, with bytes from a seeded generator
+//!   choosing among them and among their spellings, then ends with the
+//!   cheapest completion. `--seed` (default 0) and `--count` (default
+//!   2,048) choose the walks, in the default parse mode; a walk whose text
+//!   an earlier one wrote is not kept.
 //!
 //! The parse modes are covered by parsing in the mode rather than writing
 //! its token: a sentence that starts with `MODE_TYPE_NAME` is the rest of
@@ -146,19 +181,40 @@
 //! default     accept    mutation 35688:9 verbose>current_schema "explain (current_schema, costs off)\nselect * from testrngfunc();"
 //! ```
 //!
+//! For `splices` the SQL is quoted too, and the target is `splice
+//! N:B-E symbol<M:B-E`: statement N's bytes B to E, a node of nonterminal
+//! `symbol`, replaced by statement M's bytes B to E:
+//!
+//! ```text
+//! default     accept    splice 42177:18-18 opt_restart_seqs<46795:20-36 "TRUNCATE mcv_lists RESTART IDENTITY;"
+//! default     accept    splice 907:16-19 all_Op<32805:16-19            "CREATE OPERATOR <<< ( leftarg = int4, rightarg = int4, procedure = int4pl );"
+//! ```
+//!
+//! For `walks`, the target is `walk S:I`, walk I of seed S, which
+//! `--seed S --count I+1` writes again:
+//!
+//! ```text
+//! default     accept    walk 0:17                release old ; ( select )
+//! default     accept    walk 0:55                do U&'d\0061t\+000061' ;
+//! default     accept    walk 0:216               show label ; copy boolean ( xmltable ) from program stdout
+//! ```
+//!
 //! Other commands can take the same records, the SQL unquoted, in memory
-//! from [`corpus`] (and [`mutations`], for another seed or count).
+//! from [`corpus`] (and [`mutations`], [`splices`] and [`walks`], for
+//! another seed or count).
 //!
 //! ## Generated, not checked in
 //!
 //! The sentences are a pure function of the generated tables, kwlist.h and
-//! this code (the mutations also of the corpus, the seed and the count),
-//! and are quick to derive (`rules`: 0.2 s in a release build, 3 s in a
-//! debug one; `actions` and `depth`: about 5 s in a release build;
-//! `mutations`: 0.5 s, most of it splitting the corpus; `errors`: 0.8 s in
-//! a release build, 7 s in a debug one; `contexts`: 3.2 s in a release
-//! build, with the analysis), so they are
-//! generated when needed rather than checked in.
+//! this code (the mutations and the splices also of the corpus, the seed
+//! and the count; the walks of the seed and the count), and are quick to
+//! derive (`rules`: 0.2 s in a release build, 3 s in a debug one;
+//! `actions` and `depth`: about 5 s in a release build; `mutations`:
+//! 0.5 s, most of it splitting the corpus; `splices`: 1 s; `errors`:
+//! 0.8 s in a release build, 7 s in a debug one; `contexts`: 3.2 s in a
+//! release build, with the analysis; `walks`: 1.2 s in a release build,
+//! 15 s in a debug one), so they are generated when needed rather than
+//! checked in.
 //! Nothing then has to be kept fresh: `cargo xtask check-fresh` already
 //! guards the tables, and a checked-in copy could only be regenerated with
 //! this code anyway, never with the oracle, whose verdicts belong in a
@@ -178,7 +234,8 @@
 //! (SQLSTATE, message, detail, hint or cursor); errors that actions raise
 //! for accepted sentences are counted and listed, not failures. For
 //! `mutations`, a table then shows how many mutants the oracle's automaton
-//! accepts for each pair of categories.
+//! accepts for each pair of categories, and for `splices`, a line how
+//! many splices of each kind it accepts.
 
 pub(crate) mod automaton;
 mod derive;
@@ -186,7 +243,9 @@ mod generate;
 mod mutate;
 mod reach;
 mod render;
+mod splices;
 mod validate;
+mod walks;
 
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -195,14 +254,16 @@ use std::time::Instant;
 use pg_grammar_tables::Active;
 use pg_grammar_tables::Grammar;
 
-pub(crate) use derive::{Context, Yields};
+pub(crate) use derive::{Context, Machine, Step, Yields, complete, complete_via};
 pub(crate) use generate::Generator;
 pub use generate::{Sentence, Set, Target};
+pub(crate) use mutate::filtered_kinds;
 pub(crate) use reach::{KINDS, kind};
 pub use render::Mode;
 pub(crate) use render::Renderer;
 
 use crate::pool::Pool;
+use crate::walk::Walker;
 use automaton::Automaton;
 use generate::Miss;
 
@@ -235,12 +296,20 @@ impl Mode {
 }
 
 /// The generated corpus, for other commands (`check`, M3).
-/// [`Set::Mutations`] reads the regression corpus from the oracle's
-/// source tree ([`crate::corpus::regress`]) and uses the default seed and
-/// count; [`mutations`] takes others.
+/// [`Set::Mutations`] and [`Set::Splices`] read the regression corpus
+/// from the oracle's source tree ([`crate::corpus::regress`]) and use the
+/// default seed and count; [`mutations`] and [`splices`] take others.
+/// [`Set::Walks`] uses the default seed and count too, and [`walks`]
+/// takes others.
 pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
     if set == Set::Mutations {
         return mutations(mutate::SEED, mutate::default_count());
+    }
+    if set == Set::Splices {
+        return splices(splices::SEED, None);
+    }
+    if set == Set::Walks {
+        return walks(walks::SEED, walks::COUNT);
     }
     let a = Automaton::gram_y()?;
     let g = Generator::new(&a)?;
@@ -254,6 +323,22 @@ pub fn mutations(seed: u64, count: usize) -> Result<Vec<Record>, String> {
     let statements = crate::corpus::regress()?.statements;
     let m = mutate::generate(&a, &statements, seed, count)?;
     Ok(to_records(&a, &m.sentences))
+}
+
+/// Splices of the regression corpus, made with `seed`: `count` of them,
+/// or the default count (`--set splices --seed N --count N`).
+pub fn splices(seed: u64, count: Option<usize>) -> Result<Vec<Record>, String> {
+    let a = Automaton::gram_y()?;
+    let statements = crate::corpus::regress()?.statements;
+    let m = splices::generate(&a, &statements, seed, count)?;
+    Ok(to_records(&a, &m.sentences))
+}
+
+/// Walks `0..count` of `seed` (`--set walks --seed N --count N`).
+pub fn walks(seed: u64, count: usize) -> Result<Vec<Record>, String> {
+    let w = Walker::new()?;
+    let m = walks::generate(&w, seed, count)?;
+    Ok(to_records(w.automaton(), &m.sentences))
 }
 
 fn to_records(a: &Automaton, sentences: &[Sentence]) -> Vec<Record> {
@@ -275,6 +360,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
     let mut jobs = Pool::default_jobs();
     let mut seed = None;
     let mut count = None;
+    let mut states = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
@@ -284,12 +370,14 @@ pub fn run(args: &[String]) -> super::CmdResult {
                     Some("actions") => Set::Actions,
                     Some("depth") => Set::Depth,
                     Some("mutations") => Set::Mutations,
+                    Some("splices") => Set::Splices,
                     Some("errors") => Set::Errors,
                     Some("contexts") => Set::Contexts,
+                    Some("walks") => Set::Walks,
                     other => {
                         return Err(format!(
                             "sentences: --set takes rules, actions, depth, mutations, \
-                             errors or contexts, not {other:?}"
+                             splices, errors, contexts or walks, not {other:?}"
                         ));
                     }
                 }
@@ -315,6 +403,13 @@ pub fn run(args: &[String]) -> super::CmdResult {
                         .clone(),
                 );
             }
+            "--states" => {
+                states = Some(
+                    it.next()
+                        .ok_or("sentences: --states needs a file name")?
+                        .clone(),
+                );
+            }
             "--check" => check = true,
             "--jobs" => {
                 jobs = it
@@ -325,8 +420,14 @@ pub fn run(args: &[String]) -> super::CmdResult {
             other => return Err(format!("sentences: unknown argument {other:?}")),
         }
     }
-    if set != Set::Mutations && (seed.is_some() || count.is_some()) {
-        return Err("sentences: --seed and --count go with --set mutations".into());
+    let from_corpus = matches!(set, Set::Mutations | Set::Splices);
+    if !from_corpus && set != Set::Walks && (seed.is_some() || count.is_some()) {
+        return Err(
+            "sentences: --seed and --count go with --set mutations, splices or walks".into(),
+        );
+    }
+    if states.is_some() && set != Set::Actions {
+        return Err("sentences: --states goes with --set actions".into());
     }
 
     let started = Instant::now();
@@ -350,10 +451,56 @@ pub fn run(args: &[String]) -> super::CmdResult {
             corpus.commit
         );
         (m.sentences, title)
+    } else if set == Set::Splices {
+        let seed = seed.unwrap_or(splices::SEED);
+        let corpus = crate::corpus::regress()?;
+        let m = splices::generate(&a, &corpus.statements, seed, count)?;
+        splices::summarize(&m, &mut summary);
+        let title = format!(
+            "--set splices --seed {seed} --count {}: {} statements of the {} corpus\n# \
+             ({} {}), each with one node's text replaced by another statement's for the \
+             same nonterminal",
+            m.count,
+            m.sentences.len(),
+            corpus.name,
+            corpus.tag,
+            corpus.commit
+        );
+        (m.sentences, title)
+    } else if set == Set::Walks {
+        let seed = seed.unwrap_or(walks::SEED);
+        let count = count.unwrap_or(walks::COUNT);
+        let m = walks::generate(&Walker::new()?, seed, count)?;
+        walks::summarize(&a, &m, &mut summary);
+        let title = format!(
+            "--set walks --seed {seed} --count {count}: {} statements that walks of gram.y's \
+             automaton wrote\n# ({}, Bison {})",
+            m.sentences.len(),
+            Active::SOURCE,
+            Active::BISON_VERSION
+        );
+        (m.sentences, title)
+    } else if let Some(path) = &states {
+        let g = Generator::new(&a)?;
+        let text = std::fs::read_to_string(path).map_err(|e| format!("sentences: {path}: {e}"))?;
+        let targets = g
+            .targets_of_file(&text, Active::GRAM_Y_SHA256)
+            .map_err(|e| format!("sentences: {path}: {e}"))?;
+        let generated = g.action_sentences(&targets);
+        summarize(&g, set, &generated, Some(&targets), &mut summary);
+        let title = format!(
+            "--set actions --states {path}: {} statements for {} (state, lookahead) actions \
+             of gram.y's automaton\n# ({}, Bison {})",
+            generated.sentences.len(),
+            targets.len(),
+            Active::SOURCE,
+            Active::BISON_VERSION
+        );
+        (generated.sentences, title)
     } else {
         let g = Generator::new(&a)?;
         let generated = g.generate(set);
-        summarize(&g, set, &generated, &mut summary);
+        summarize(&g, set, &generated, None, &mut summary);
         if set == Set::Errors {
             broken = generated.errors.problem();
         }
@@ -370,7 +517,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
     let _ = writeln!(summary, "generated in {:.2?}", started.elapsed());
 
     if let Some(path) = &out {
-        let text = records(&a, &title, set == Set::Mutations, sentences);
+        let text = records(&a, &title, from_corpus, sentences);
         if path == "-" {
             std::io::stdout()
                 .write_all(text.as_bytes())
@@ -396,9 +543,12 @@ pub fn run(args: &[String]) -> super::CmdResult {
         validate::without_oracle(&a, sentences)
     };
     let mut text = String::new();
-    let failed = describe(&a, set, sentences, &report, &mut text);
+    let failed = describe(&a, set, sentences, &report, states.is_none(), &mut text);
     if set == Set::Mutations {
         mutate::results(sentences, &report, &mut text);
+    }
+    if set == Set::Splices {
+        splices::results(sentences, &report, &mut text);
     }
     let _ = writeln!(text, "checked in {:.2?}", started.elapsed());
     if out.as_deref() == Some("-") {
@@ -412,8 +562,15 @@ pub fn run(args: &[String]) -> super::CmdResult {
     broken.map_or(Ok(()), Err)
 }
 
-/// What the generator made and what the tables say it covers.
-fn summarize(g: &Generator<'_>, set: Set, generated: &generate::Generated, out: &mut String) {
+/// What the generator made and what the tables say it covers; `only`:
+/// the action targets that `--states` gave.
+fn summarize(
+    g: &Generator<'_>,
+    set: Set,
+    generated: &generate::Generated,
+    only: Option<&[Target]>,
+    out: &mut String,
+) {
     let a = g.automaton();
     let sentences = &generated.sentences;
     let rejects = sentences.iter().filter(|s| !s.accept).count();
@@ -450,7 +607,15 @@ fn summarize(g: &Generator<'_>, set: Set, generated: &generate::Generated, out: 
         usize::from(a.nrules()) - 1
     );
     if set == Set::Actions {
-        let (hit, targets) = g.actions_hit(sentences);
+        let all;
+        let targets = match only {
+            Some(targets) => targets,
+            None => {
+                all = g.action_targets();
+                &all
+            }
+        };
+        let (hit, targets) = g.actions_hit(sentences, targets);
         let _ = writeln!(out, "actions decided (tables): {hit} of {targets} targets");
     }
     if set == Set::Errors {
@@ -518,6 +683,7 @@ fn describe(
     set: Set,
     sentences: &[Sentence],
     report: &validate::Report,
+    whole: bool,
     out: &mut String,
 ) -> bool {
     let oracle = cfg!(feature = "oracle");
@@ -592,8 +758,9 @@ fn describe(
         usize::from(a.nrules()) - 1 - unreduced.len(),
         usize::from(a.nrules()) - 1
     );
-    // The depth set and the mutations do not aim at coverage.
-    if matches!(set, Set::Rules | Set::Actions) {
+    // The depth set, the mutations and the actions of some states only
+    // (`--states`) do not aim at coverage.
+    if whole && matches!(set, Set::Rules | Set::Actions) {
         for (rule, signature) in unreduced.iter().take(LIST) {
             let _ = writeln!(out, "    not reduced: rule {rule} {signature}");
         }
@@ -738,6 +905,17 @@ fn target_text(a: &Automaton, target: Target) -> String {
             mutate::keyword_name(from),
             mutate::keyword_name(to)
         ),
+        Target::Splice {
+            statement,
+            start,
+            end,
+            symbol,
+            from: (m, b, e),
+        } => format!(
+            "splice {statement}:{start}-{end} {}<{m}:{b}-{e}",
+            a.name(symbol)
+        ),
+        Target::Walk { seed, index } => format!("walk {seed}:{index}"),
     }
 }
 

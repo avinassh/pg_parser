@@ -24,7 +24,8 @@ Items 1-10 are ranked by value for cost, highest first. Items 1-3 cost
 little and help turso directly; items 4 and 5 come next. Items 8 and 9
 wait until turso needs them. Item 10 waits too: on 2026-12-21 we
 decided to write a deparser later. Item 11 was the one task of
-AGENT.md's task table, which this file replaces.
+AGENT.md's task table, which this file replaces. Item 12 comes from the
+`cost` fuzz target (decision D97).
 
 | # | Item | Size | Status |
 |---|---|---|---|
@@ -39,6 +40,7 @@ AGENT.md's task table, which this file replaces.
 | 9 | A jsonpath parser | M | open |
 | 10 | A deparser | L | open |
 | 11 | A warmed-up parser that allocates nothing | S | open |
+| 12 | Runs of operator characters in linear time | S/M | open |
 
 ## For turso
 
@@ -238,6 +240,36 @@ Paths in turso are relative to its repository's root.
 - **Done when:** `bench`, built with `count-allocations`, shows one
   statement that allocates in the reused parser's second pass: the one
   with a notice.
+
+## Time
+
+### 12. Runs of operator characters in linear time (S/M)
+
+- **What:** lex a run of operator characters in time that grows with
+  its length, not with its square, and give the same tokens. scan.l's
+  `{operator}` rule matches the whole run, keeps a part of it (up to a
+  comment's start, and without its trailing `+` and `-` unless the
+  part holds a character that SQL's operators do not), and gives the
+  rest back with `yyless` (scan.l L886-L992). From a run of `+` signs
+  it keeps one sign each time, so the next token matches the rest of
+  the run again. `pg_lexer` ports the rule as it is (`operators.rs`).
+  The run ends at the same place for every token that starts in it,
+  and its comment starts and the characters that keep a trailing `+`
+  can be found once, so each token can be cut without reading the rest
+  of the run again.
+- **Why:** the parser's stack limit ends a run of unary `+` at about
+  10,000 signs, which bounds the cost of one run but not of many: one
+  run of 9,000 signs takes 78 ms in our parser and 143 ms in
+  `raw_parser`, and a statement of 63 KB in seven such runs 0.55 s and
+  0.98 s, 420 and 700 times what 64 KB of `1 + 1 + ...` takes on each
+  side (decision D97). At that rate, a statement of 1 MB takes about
+  9 s in our parser and 16 s in `raw_parser`. PostgreSQL costs as
+  much, so this changes no output and no comparison: it spares a
+  server that parses its clients' statements.
+- **Where:** `crates/pg-lexer/src/operators.rs`.
+- **Done when:** the statement of seven runs takes about as long as
+  other statements of its length, as a shape of item 15 of TODO.md
+  measures it, and `lexcheck` and `check` pass.
 
 ## Parsers for PostgreSQL's other grammars
 

@@ -10,7 +10,7 @@ table in [README.md](README.md) describe the checks that exist:
 - the lexer compared with PostgreSQL's, token by token;
 - a real server that confirms the errors;
 - coverage of every rule, error site and keyword position;
-- three fuzz targets.
+- five fuzz targets.
 
 Each item says what to build, why, where it goes, and what shows that it
 is done. The sizes are relative:
@@ -42,17 +42,17 @@ part, to agent sessions, with a prompt for each session.
 | # | Item | Size | Status |
 |---|---|---|---|
 | 1 | PostgreSQL's other test SQL | S | open |
-| 2 | Everything PostgreSQL parses during its own tests | M | open |
+| 2 | Everything PostgreSQL parses during its own tests | M | done; the suites of client drivers and ORMs are left for later |
 | 3 | Several statements in one string | S | open |
 | 4 | SQL from outside PostgreSQL | S/M | open |
 | 5 | Nightly fuzzing in CI | S | open |
-| 6 | A fuzz target that writes valid SQL | M | open |
+| 6 | A fuzz target that writes valid SQL | M | open; the target is built and ran for an hour (D93), and waits for item 5's workflow |
 | 7 | A reused parser after a different statement | S | open |
 | 8 | Every tree read through the view | S | open |
 | 9 | A limit on native stack use | M | done |
 | 10 | Panic paths | M/L | done |
 | 11 | Citation check | S | open |
-| 12 | Code coverage of both parsers | M | open |
+| 12 | Code coverage of both parsers | M | open; PostgreSQL's C done (D99) |
 | 13 | Mutation testing | M | open |
 | 14 | Instruction counts on every push | S/M | open |
 | 15 | Scaling | S/M | open |
@@ -64,17 +64,17 @@ part, to agent sessions, with a prompt for each session.
 | 21 | Watch PostgreSQL upstream | S | open |
 | 22 | A round trip through the deparser | later | open |
 | 23 | Statements that must fail | S/M | open; first bullet done |
-| 24 | A search for slow inputs | S/M | open |
+| 24 | A search for slow inputs | S/M | open; first bullet done (D97) |
 | 25 | Fuzzing from a kept corpus | S | open |
 | 26 | Coverage of fields and enum values | S/M | open |
 | 27 | Our tree code on every tree | S | open |
-| 28 | Guards against a run that checks nothing | S | open |
+| 28 | Guards against a run that checks nothing | S | open; third bullet done (D98) |
 | 29 | Coverage of rules in context | M | done |
 | 30 | Comments and multibyte text | S | open |
-| 31 | Fragments of statements spliced together | M | open |
+| 31 | Fragments of statements spliced together | M | done |
 | 32 | A safety check of the tables | S/M | done |
 | 33 | A reducer for findings | S/M | open; the reducer is built (D91) and waits for a finding |
-| 34 | The automaton's changes at a pin bump | S/M | open |
+| 34 | The automaton's changes at a pin bump | S/M | done |
 
 ## More SQL to compare with PostgreSQL
 
@@ -134,6 +134,24 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   and a `pg-difftest` set that reads the collected inputs.
 - **Done when:** the set passes `check` for both majors, and its inputs
   in the default parse mode pass `server-check`.
+- **Done:** decision D95. `crates/pg-oracle/scripts/collect-pg.sh`
+  builds a copy of the oracle's tree whose `raw_parser` writes down
+  each input with its parse mode, the scanner's settings, the
+  database's encoding and the process it came from (`collect.patch`),
+  and runs through it `make check-world` (with CI's flags, the TAP
+  tests and PL/Perl and PL/Python too), the regression tests again on a
+  server of it, a pg_dump of their database and its restore. `check
+  --collected DIR` and `server-check --collected DIR` read the
+  distinct inputs, and CI's `collected` job runs both for each major,
+  with the collection cached. For PostgreSQL 18, 460,351 records give
+  102,835 distinct inputs: 101,214 in the default mode, 273 type names
+  and 1,348 PL/pgSQL expressions and assignments. 63,989 of them are
+  not statements of the regression corpus (71,966 of 19's 113,265).
+  Neither command finds a difference on either major. Inputs from
+  databases in another encoding are left out, since the oracle reads
+  UTF8 only: 612 distinct inputs for 18 that no UTF8 database parsed.
+  The suites of client drivers and ORMs would run against the same
+  installation, and are left for later, with item 4's queries of ORMs.
 
 ### 3. Several statements in one string (S)
 
@@ -239,17 +257,20 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 
 ### 5. Nightly fuzzing in CI (S)
 
-- **What:** a scheduled workflow. It runs the `lex`, `parse` and `diff`
-  targets for an hour each, for PostgreSQL 18 and 19, keeps each corpus
-  between runs, and uploads what it finds.
+- **What:** a scheduled workflow. It runs the `lex`, `parse`, `diff`,
+  `walk` and `cost` targets for an hour each, for PostgreSQL 18 and 19,
+  keeps each corpus between runs, and uploads what it finds. It also
+  runs `sentences --set walks --check` with a new seed each day (item
+  6, decision D93).
 - **Why:** CI fuzzes each target for one minute, in PostgreSQL 18 only
   (decision D75). The long runs were done by hand.
 - **Where:** `.github/workflows/fuzz.yml`, on `schedule`. Keep the
   corpora in a branch or an artifact store, not only in `actions/cache`,
   which can evict them. Item 25 seeds them and replays them in
   `cargo test`.
-- **Done when:** a scheduled run of all six jobs finishes, and AGENT.md
-  says where the findings appear.
+- **Done when:** a scheduled run of all its jobs finishes, ten that
+  fuzz and two that check the walks of the day's seed, and AGENT.md says
+  where the findings appear.
 
 ### 6. A fuzz target that writes valid SQL (M)
 
@@ -282,6 +303,22 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   target does not.
 - **Done when:** the target runs in item 5's workflow, and an hour of it
   finds no difference.
+- **Done, but for item 5's workflow:** decision D93.
+  `pg_difftest::walk::Walker` computes, for each stack, the tokens that
+  the tables shift next, all at once, so the tables never reject a walk,
+  and every statement it writes is one that they accept, in its parse
+  mode. The fuzz target `walk` reads its input as choices: the mode, a
+  swarm that leaves out a share of the tokens, then a token and a
+  spelling at each step, and D41's cheapest completion at the end. It
+  compares each statement with PostgreSQL as `diff` does, and counts
+  `raw_parser`'s rejections, which only the actions make, by message.
+  `sentences --set walks` is the same walks from a seed, 2,047
+  statements for PostgreSQL 18 and 2,045 for 19 by default, which
+  `check`, `server-check` and `stack` take in, and `pg-difftest reduce
+  --walk` reads a finding of the target. The set finds no difference in
+  either major, and neither did an hour of the target, 675,934 runs.
+  Item 5's workflow is to run the target and the set with a new seed
+  each day.
 
 ### 7. A reused parser after a different statement (S)
 
@@ -314,7 +351,8 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **What:**
   - seed each fuzz target with a minimized cut of the input sets:
     `cargo fuzz cmin` over the golden inputs, the corpus and the
-    sentences;
+    sentences. The `walk` target reads choices, not text, so its seeds
+    are a minimized corpus of one of its own runs;
   - commit that seed corpus and every finding, minimized;
   - replay both in `cargo test` on stable, for both majors (the `diff`
     target's inputs with the `oracle` feature);
@@ -389,6 +427,22 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Done when:** an hour of the mutator finds no difference, or each
   difference that it finds is fixed, and the set passes `check` for both
   majors.
+- **Done:** decision D92. `pg_difftest::splice::Fragments` holds the
+  text that each node of a statement's derivation covers, by
+  nonterminal: 570,373 fragments of up to 256 bytes from the 51,558
+  corpus statements that the tables accept in 18. `sentences --set
+  splices` puts a fragment in place of a node of another statement, from
+  a seed, and keeps a splice only if it lexes to the tokens of both: an
+  optional clause filled, a clause taken out or a phrase replaced, 4,645
+  statements for PostgreSQL 18 and 4,711 for 19. The oracle's automaton
+  accepts all of them, and its actions reject 46 and 52. `check
+  --sentences splices` finds no difference in either major, and the
+  default runs of `check`, `server-check` and `stack` take the set in;
+  CI runs `sentences --set splices --check`. The `diff` target's
+  mutator splices half of the time: in ten minutes from the same corpus
+  it reached 34,439 edges, and libFuzzer's own mutations 6,506.
+  An hour more, from the corpus that run left, took it to 37,687 edges
+  in 4.1 million inputs, with no difference from PostgreSQL.
 
 ### 33. A reducer for findings (S/M)
 
@@ -562,6 +616,20 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   as sqlparser-rs's CI does for 80% of them.
 - **Done when:** both reports exist for both majors, and each branch
   that no input reaches has an input or a reason.
+- **Status:** done for PostgreSQL's C (decision D99), with gcov: one
+  llvm-cov report of both needs a clang that writes the raw profiles of
+  Rust 1.100.1's LLVM, 23.1.5, and Ubuntu 24.04 packages none
+  (`docs/research/c_coverage.md`). `cargo xtask c-coverage` builds a
+  copy of the oracle's tree with gcov's counters, runs `check` against
+  it, and fails unless each line of the C that `raw_parser` reaches and
+  `check` does not run, and each branch not taken on a line that runs,
+  is listed, with a reason, in the major's record
+  (`baselines/<major>-c-coverage.tsv`); CI runs it for both majors. 99
+  new statements in `inputs/recognizer.txt` reach every gap that some
+  input can, and found no difference from PostgreSQL; the 70 entries
+  left in each major's record say why no input reaches them. Our crates'
+  report is prompt 12a (TODO-PROMPTS.md), and an input or a reason for
+  each of its gaps is still to do.
 
 ### 13. Mutation testing (M)
 
@@ -630,11 +698,26 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   process dies is not comparable, and "a crash is not a failure"
   (`crates/pg-difftest/src/check/known.rs`): a worker that died on every
   input would let `check` pass.
-- **Where:** the three fuzz targets, `crates/pg-difftest/src/pool.rs`
+- **Where:** the five fuzz targets, `crates/pg-difftest/src/pool.rs`
   and the reports of the commands that use it.
 - **Done when:** tests show that each command fails when every call to
   the oracle dies, and that each fuzz target stops when its fixed
   statement does not go through.
+- **Done, third bullet:** decision D98. The `walk` target fails once
+  `raw_parser` has accepted fewer than one walk in eight, from 1,024
+  walks on (`pg_difftest::walk::too_few_accepted`). About a third of
+  the walks go through where they reach the walker's limit of 4,096
+  tokens, in PostgreSQL 18 and 19, and 89% of the target's corpus; a
+  build that sent every walk in the type-name mode got 30 of its first
+  1,024 through, and stopped. Before the comparison, `Walker::check`
+  checks that each walk is the statement it claims: the tables accept
+  its tokens, its mode token is its parse mode's, and `pg_lexer` reads
+  the other tokens back from its text. The target had counted some
+  walks twice: libFuzzer runs an input again, at once, when its first
+  run allocated more than it freed, to look for a leak, and a walk that
+  PostgreSQL rejected after one that it accepted did. It now counts
+  each once (`pg_difftest::fuzz::Reruns`). The first two bullets are
+  prompt 28's (TODO-PROMPTS.md).
 
 ### 29. Coverage of rules in context (M)
 
@@ -748,6 +831,26 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   each one that it finds is recorded as PostgreSQL's behaviour; the
   `lex` and `parse` targets have their limit; and CI's commands pass the
   two limits.
+- **Done, first bullet:** decision D97, and commits `ebd198e` to
+  `3d29830`: `pg_oracle::time_parse`, the worker's timing request, and
+  `pg_difftest::fuzz::{Cost, Timing, repeat}` for the target
+  `fuzz/fuzz_targets/cost.rs`. It fails on an input on which ours takes
+  4 times `raw_parser`'s time or more, from 1 ms, when a second timing
+  of nine runs a side agrees. A coverage counter for each cell of a
+  grid of the ratio by our time leads libFuzzer toward slow inputs, and
+  a quarter of its mutations repeat a run of tokens. On its way it
+  found three slow paths, at 6.8 to 10 times `raw_parser`'s time, each
+  fixed: a search for the input's NUL a byte at a time (`105b01d`), the
+  whole source checked as UTF-8 for each error and notice (`1a8ee13`),
+  and dotted names and negations that copied and checked their text at
+  each step (D96). With a quadratic cost planted in `lappend`, runs
+  found it in 26 to 166 s. An hour without the plant ran 2.7 million
+  inputs and found nothing, and timed again, the inputs of its corpus
+  took at most 1.52 times `raw_parser`'s time from 10 µs on. Runs of
+  `+` signs are slow in both parsers, ours in half of PostgreSQL's time
+  or less; TODO-TASKS.md item 12 asks for a lexer that makes them
+  linear. CI runs the target for a minute. The second and third bullets
+  are prompt 24a's (TODO-PROMPTS.md).
 
 ## Platforms
 
@@ -894,6 +997,25 @@ The port is the branch `pg-parser-experiment` of
   items (`--report=itemset`) for both pins.
 - **Done when:** `add-major --pg 19 REL_19_0`, run in a clone as for
   decision D71, lists the changes from 18.7's automaton to 19.0's.
+- **Done:** decision D94. `cargo xtask automaton-diff` reads Bison's
+  report of each gram.y's states (`--report=state,solved`: the kernel
+  items, from which the rest of each state follows), matches the states
+  as Lrama's `diff` does, and compares each pair by what it does on
+  each lookahead, by the counterpart of the state that a shift goes to
+  and by the text of the rule that a reduction reduces. `bump-pin` and
+  `add-major` print its counts and new symbols, and write every changed
+  state to `target/xtask/<major>-automaton.txt` and the (state,
+  lookahead) actions that changed to `target/xtask/<major>-states.tsv`,
+  for `pg-difftest sentences --set actions --states` to make a
+  statement of each. In a clone, `add-major --pg 19 REL_19_0` rebuilt
+  the committed tree byte for byte, in 26 s, and listed from 18.7 to
+  19.0: 57 states changed, 103 new and 31 gone, 64 rules added and 22
+  removed, and five new keywords, each beside the old keyword whose
+  states are most like its own: `IGNORE` and `RESPECT` act where
+  `ABSOLUTE` does but after an expression, where a bare label can
+  follow, as kwlist.h's `AS_LABEL` says. For the 130 states whose
+  actions changed, `sentences` makes 6,559 statements, and the oracle
+  and our driver agree on every one.
 
 ## Ideas that rank lower
 

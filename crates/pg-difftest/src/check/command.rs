@@ -74,6 +74,9 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     let pool = Pool::new(jobs)?;
     let started = Instant::now();
     let read = inputs::read(&selection, Some(&mut pool.oracle()))?;
+    if let Some(collection) = &read.collection {
+        println!("{}", collection.summary());
+    }
     let inputs = &read.list;
     let (outcomes, times, oracle_lines) = check_sets(&pool, &read);
     let (explained, uses) = known::explain(&entries, inputs, &outcomes);
