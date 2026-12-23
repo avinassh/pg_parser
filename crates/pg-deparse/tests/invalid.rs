@@ -5,23 +5,26 @@
 
 use pg_ast::walk::preorder;
 use pg_ast::{
-    AConst, AStar, AlterDomainStmt, AlterEnumStmt, AlterExtensionContentsStmt, AlterFunctionStmt,
-    AlterOpFamilyStmt, AlterSeqStmt, AlterTableCmd, AlterTableStmt, AlterTableType,
-    AlterTsConfigType, AlterTsConfigurationStmt, AlterTsDictionaryStmt, AlterTypeStmt, Ast,
-    AtAlterConstraint, BitString, Boolean, CmdType, CoercionContext, CollateClause, ConstrType,
-    Constraint, CreateCastStmt, CreateConversionStmt, CreateEnumStmt, CreateFunctionStmt,
-    CreateOpClassItem, CreateOpClassStmt, CreateSeqStmt, CreateStmt, CreateTransformStmt,
-    CurrentOfExpr, DefElem, DefineStmt, DropBehavior, DropStmt, FKCONSTR_ACTION_CASCADE,
-    FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter, FunctionParameterMode, IndexStmt, InsertStmt,
-    Integer, IntoClause, List, ListId, ListRef, MergeMatchKind, MergeStmt, MergeWhenClause,
-    MultiAssignRef, NodeId, NodeKind, OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs,
-    OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind, PartitionBoundSpec,
-    PartitionCmd, PartitionSpec, PgString, RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt,
-    ResTarget, ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, TableLikeClause, TypeName,
-    Value, VariableSetStmt, ViewStmt,
+    AConst, AStar, AlterDomainStmt, AlterEnumStmt, AlterEventTrigStmt, AlterExtensionContentsStmt,
+    AlterFunctionStmt, AlterOpFamilyStmt, AlterSeqStmt, AlterTableCmd, AlterTableStmt,
+    AlterTableType, AlterTsConfigType, AlterTsConfigurationStmt, AlterTsDictionaryStmt,
+    AlterTypeStmt, Ast, AtAlterConstraint, BitString, Boolean, CmdType, CoercionContext,
+    CollateClause, ConstrType, Constraint, CreateCastStmt, CreateConversionStmt, CreateEnumStmt,
+    CreateFunctionStmt, CreateOpClassItem, CreateOpClassStmt, CreateSchemaStmt, CreateSeqStmt,
+    CreateStmt, CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DefElem, DefineStmt,
+    DropBehavior, DropStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, Float,
+    FunctionParameter, FunctionParameterMode, GrantStmt, IndexStmt, InsertStmt, Integer,
+    IntoClause, List, ListId, ListRef, MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef,
+    NodeId, NodeKind, OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction,
+    OnConflictAction, OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd,
+    PartitionSpec, PgString, RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt, ResTarget,
+    ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, TableLikeClause, TypeName, Value,
+    VariableSetStmt, ViewStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
-use pg_parser::actions::support::{ATTRIBUTE_IDENTITY_BY_DEFAULT, REPLICA_IDENTITY_FULL};
+use pg_parser::actions::support::{
+    ATTRIBUTE_IDENTITY_BY_DEFAULT, REPLICA_IDENTITY_FULL, TRIGGER_TYPE_BEFORE, TRIGGER_TYPE_INSERT,
+};
 use pg_parser::{ParseOptions, ParseOutput, RawParseMode, parse};
 
 fn parsed(sql: &str) -> ParseOutput {
@@ -965,4 +968,103 @@ fn sequences_views_and_rules_must_be_what_gram_y_builds() {
         .expect("the rule");
     out.ast.get_mut(rule).actions = targets;
     refused(&out, "a rule whose action is a target of a SELECT");
+}
+
+#[test]
+fn schemas_and_triggers_must_be_what_gram_y_builds() {
+    // A schema has a name, a role or both, and IF NOT EXISTS takes no
+    // elements (CreateSchemaStmt, L1517-L1572).
+    let sql = "CREATE SCHEMA s CREATE SEQUENCE q";
+    let exists = with_nth::<CreateSchemaStmt>(sql, 0, |s| s.if_not_exists = true);
+    refused(&exists, "CREATE SCHEMA IF NOT EXISTS with an element");
+    let nameless = with_nth::<CreateSchemaStmt>(sql, 0, |s| s.schemaname = None);
+    refused(&nameless, "CREATE SCHEMA without a name or a role");
+    // Its elements are CREATE TABLE, INDEX, SEQUENCE, TRIGGER or VIEW,
+    // or GRANT (schema_stmt, L1587-L1594), never REVOKE.
+    let mut out = parsed("CREATE SCHEMA s CREATE VIEW v AS SELECT 1");
+    let select = out
+        .ast
+        .cast::<SelectStmt>(nth::<SelectStmt>(&out, 0))
+        .expect("the view's query");
+    let targets = out.ast.get(select).target_list;
+    let schema = out
+        .ast
+        .cast::<CreateSchemaStmt>(nth::<CreateSchemaStmt>(&out, 0))
+        .expect("the schema");
+    out.ast.get_mut(schema).schema_elts = targets;
+    refused(&out, "a schema whose element is a target of a SELECT");
+    let sql = "CREATE SCHEMA s GRANT SELECT ON t TO bob";
+    let revoke = with_nth::<GrantStmt>(sql, 0, |g| g.is_grant = false);
+    refused(&revoke, "a schema whose element is a REVOKE");
+    // A trigger is BEFORE, AFTER or INSTEAD OF (TriggerActionTime,
+    // L6070-L6074), on some of four events (TriggerOneEvent,
+    // L6100-L6111), with columns for UPDATE alone.
+    let sql = "CREATE TRIGGER tr AFTER UPDATE OF a ON t EXECUTE FUNCTION f('x')";
+    let timing = with_nth::<CreateTrigStmt>(sql, 0, |s| s.timing = 3);
+    refused(&timing, "a trigger neither BEFORE, AFTER nor INSTEAD OF");
+    let none = with_nth::<CreateTrigStmt>(sql, 0, |s| s.events = 0);
+    refused(&none, "a trigger on no event");
+    let other = with_nth::<CreateTrigStmt>(sql, 0, |s| s.events |= 1 << 7);
+    refused(&other, "a trigger on an event that has no keyword");
+    let columns = with_nth::<CreateTrigStmt>(sql, 0, |s| s.events = TRIGGER_TYPE_INSERT as i16);
+    refused(&columns, "INSERT OF a");
+    // Only a constraint trigger is DEFERRABLE or has a FROM table, and
+    // one is AFTER, FOR EACH ROW and never OR REPLACE (L6038-L6067).
+    let deferrable = with_nth::<CreateTrigStmt>(sql, 0, |s| s.deferrable = true);
+    refused(
+        &deferrable,
+        "a DEFERRABLE trigger that is no constraint trigger",
+    );
+    let mut out = parsed(sql);
+    let rel = out
+        .ast
+        .cast::<RangeVar>(nth::<RangeVar>(&out, 0))
+        .expect("the table");
+    let trigger = out
+        .ast
+        .cast::<CreateTrigStmt>(nth::<CreateTrigStmt>(&out, 0))
+        .expect("the trigger");
+    out.ast.get_mut(trigger).constrrel = Some(rel);
+    refused(&out, "a trigger FROM a table that is no constraint trigger");
+    let sql = "CREATE CONSTRAINT TRIGGER tr AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION f()";
+    let replace = with_nth::<CreateTrigStmt>(sql, 0, |s| s.replace = true);
+    refused(&replace, "CREATE OR REPLACE CONSTRAINT TRIGGER");
+    let before = with_nth::<CreateTrigStmt>(sql, 0, |s| s.timing = TRIGGER_TYPE_BEFORE as i16);
+    refused(&before, "a constraint trigger BEFORE INSERT");
+    let statement = with_nth::<CreateTrigStmt>(sql, 0, |s| s.row = false);
+    refused(&statement, "a constraint trigger FOR EACH STATEMENT");
+    // Its arguments are strings (TriggerFuncArg, L6198-L6206), and its
+    // transition relations TriggerTransitions (L6123-L6133).
+    let sql = "CREATE TRIGGER tr AFTER INSERT ON t REFERENCING NEW TABLE AS n EXECUTE FUNCTION f()";
+    for (swap_args, what) in [
+        (true, "a trigger whose argument is a transition relation"),
+        (false, "a trigger whose transition relation is a name"),
+    ] {
+        let mut out = parsed(sql);
+        let trigger = out
+            .ast
+            .cast::<CreateTrigStmt>(nth::<CreateTrigStmt>(&out, 0))
+            .expect("the trigger");
+        let (rels, name) = {
+            let t = out.ast.get(trigger);
+            (t.transition_rels, t.funcname)
+        };
+        let t = out.ast.get_mut(trigger);
+        if swap_args {
+            t.args = rels;
+        } else {
+            t.transition_rels = name;
+        }
+        refused(&out, what);
+    }
+    // An item of an event trigger's WHEN is a name and a list of strings
+    // (event_trigger_when_item, L6296-L6299).
+    let sql = "CREATE EVENT TRIGGER et ON ddl_command_start WHEN tag IN ('x') EXECUTE FUNCTION f()";
+    let bare = with_nth::<DefElem>(sql, 0, |d| d.arg = None);
+    refused(&bare, "WHEN tag without IN");
+    // ALTER EVENT TRIGGER enables or disables it (enable_trigger,
+    // L6319-L6324).
+    let state =
+        with_nth::<AlterEventTrigStmt>("ALTER EVENT TRIGGER et DISABLE", 0, |s| s.tgenabled = b'x');
+    refused(&state, "an event trigger in a state that has no keyword");
 }
