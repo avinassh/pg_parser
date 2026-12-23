@@ -36,6 +36,7 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::CreateFunctionStmt(s) => func::create_function_stmt(p, s),
         NodeRef::AlterFunctionStmt(s) => func::alter_function_stmt(p, s),
         NodeRef::CreateCastStmt(s) => func::create_cast_stmt(p, s),
+        NodeRef::CreateConversionStmt(s) => func::create_conversion_stmt(p, s),
         NodeRef::CreateTransformStmt(s) => func::create_transform_stmt(p, s),
         NodeRef::CreatePlangStmt(s) => func::create_plang_stmt(p, s),
         NodeRef::DefineStmt(s) => define::define_stmt(p, s),
