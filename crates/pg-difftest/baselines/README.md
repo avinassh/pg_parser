@@ -67,3 +67,28 @@ file, and the commit has to say why a line joins the list. The `coverage`
 feature turns on the oracle too: it parses every input whose parse raises
 an error or a notice, to compare the message and its site.
 `crates/pg-difftest/src/coverage.rs` describes the command.
+
+## Coverage of PostgreSQL's C
+
+`pg18-c-coverage.tsv` and `pg19-c-coverage.tsv` are not oracle
+baselines either: each records, for its major, the lines and branches of
+PostgreSQL's parser C that `pg-difftest check` does not run, as gcc's
+gcov counts them on a copy of the oracle's tree, and why (TODO.md item
+12, decision D99). After a header of comments, it holds the pin, gcc's
+major version, and the lines run and branches taken against those in
+scope, then a line per function or rule of gram.y or scan.l with gaps:
+its file, its name, its lines that never ran, its branches never taken
+(`line:i,j`, counted from 0 in gcov's order) and a reason written by
+hand, which cites the pin's lines.
+
+```bash
+cargo xtask c-coverage
+```
+
+builds the copy (`crates/pg-oracle/scripts/coverage-pg.sh`, once per
+pin), runs `check` against it and fails if the gaps differ from the
+file, if an entry has no gaps, or if one has no reason; `--write`
+rewrites the file and keeps each function's and rule's reason. A gap
+that some input can reach gets one in `inputs/recognizer.txt` instead
+of a reason. `docs/research/c_coverage.md` describes the measure and the
+kinds of reason.
