@@ -79,6 +79,7 @@
 //! | `scripts/build-pg.sh`, `build.rs`, `csrc/` | M1 | done |
 //! | `scripts/install-pg.sh`: the same build, installed for `pg-difftest server-check` | M4 | done |
 //! | `scripts/collect-pg.sh` and `scripts/collect.patch`: a copy of the build whose `raw_parser` writes down each input while PostgreSQL's own tests run, for `pg-difftest check --collected` (decision D95) | TODO.md item 2 | done |
+//! | `scripts/coverage-pg.sh`: a copy of the build whose C counts the lines and branches that run, with gcov, for `cargo xtask c-coverage` (decision D99) | TODO.md item 12 | done |
 //! | [`parse`], [`lex`], [`recognize`], [`pin`], [`max_stack_depth_kb`] | M1 | done |
 //! | [`parse_error_bytes`]: an error's texts before [`Message`] decodes them, for the one that is not UTF-8 | M4 | done |
 //! | [`bench`](fn@bench) (`raw_parser`, `core_yylex`, `base_yylex` and the action-free automaton timed inside C), [`on_oracle_thread`] | M5 | done; `pg-difftest bench` uses them (`tests/bench.rs`) |
