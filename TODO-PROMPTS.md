@@ -22,7 +22,7 @@ budget, or waits for other work:
     that survives;
   - item 18: a check of each difference against `PG_PARSER_PORT.md`;
   - item 23: `sentences --set errors` (done: decision D87);
-  - item 24: the `cost` target;
+  - item 24: the `cost` target (done: decision D97);
   - item 26: an input or a reason for each gap;
   - item 28: its check of item 6's target, `walk` (decision D93).
 
@@ -527,15 +527,16 @@ Do prompt 5 of TODO-PROMPTS.md, following its "Rules for every prompt".
 Item: TODO.md item 5. Branch: todo-5-nightly-fuzz.
 
 Goal: .github/workflows/fuzz.yml, a scheduled workflow. It runs the
-lex, parse, diff and walk targets for an hour each, for PostgreSQL 18
-and 19 (eight jobs), keeps each corpus between runs, and uploads what
-it finds. Two more jobs, one per major, check the walks of a new seed
-each day (decision D93).
+lex, parse, diff, walk and cost targets for an hour each, for
+PostgreSQL 18 and 19 (ten jobs), keeps each corpus between runs, and
+uploads what it finds. Two more jobs, one per major, check the walks
+of a new seed each day (decision D93).
 
 Read first:
 - the fuzz job of .github/workflows/ci.yml: how it installs nightly and
-  cargo-fuzz, builds the oracle and the worker of the diff and walk
-  targets, and runs each target;
+  cargo-fuzz, builds the oracle and the worker of the diff, walk and
+  cost targets, in release, and runs each target, cost with
+  -max_len=65536 (decision D97);
 - fuzz/fuzz_targets/*.rs;
 - decision D75 in docs/decisions.md;
 - the fuzzing commands in AGENT.md, with the pg19 flags of the targets
@@ -575,10 +576,11 @@ To test from your branch: a schedule runs only on main. Add a temporary
 `push:` trigger for your branch that runs each target for one minute,
 and watch the run. Remove that trigger in your last commit.
 
-Done when (TODO.md): a scheduled run of all ten jobs finishes, and
+Done when (TODO.md): a scheduled run of all twelve jobs finishes, and
 AGENT.md says where the findings appear. A scheduled run can only
-happen after the merge, so on your branch show one run of all ten jobs
-through the temporary trigger; the user checks the first scheduled run.
+happen after the merge, so on your branch show one run of all twelve
+jobs through the temporary trigger; the user checks the first
+scheduled run.
 ```
 
 ### Prompt 25: fuzzing from a kept corpus
@@ -604,7 +606,9 @@ Steps:
      flags: use the byte for the default settings and parse mode,
      except where an input has settings or a mode of its own. The walk
      target reads choices, not text (decision D93): seed it with the
-     corpus of one of its own runs instead;
+     corpus of one of its own runs instead. The cost target reads the
+     diff target's format (decision D97): it starts from the diff
+     target's seeds, and has none of its own;
    - minimize them per target with `cargo fuzz cmin`;
    - commit the result under fuzz/seeds/<target>/.
    Report the seeds' size. If it is over about 10 MB, ask the user
@@ -620,7 +624,9 @@ Steps:
    find.
 4. A test in pg-difftest that replays every input of fuzz/seeds and
    fuzz/findings through the functions of step 1, for both majors. It
-   replays the diff target's inputs only with the oracle feature.
+   replays the diff target's inputs only with the oracle feature. It
+   times none: a slow input that the cost target finds becomes a
+   shape of `pg-difftest bench` or a test of its own (decision D97).
 5. Pin CI's fuzz job and fuzz.yml to one dated nightly, and say in
    AGENT.md which. Every run starts from the seeds, and fuzz.yml's from
    the kept corpora too.
@@ -747,13 +753,15 @@ Prompt 27 must be merged first.
 
 Goal: a run that stops checking must fail.
 
-1. Each fuzz target (lex, parse, diff and walk) checks, before its
-   first input, that a fixed statement goes all the way through it, and
-   aborts with a clear message if it does not. For diff and walk, the
-   worker must start, answer, and agree with our parser on that
-   statement; for walk, the statement is the one that fixed bytes walk
-   to. A std::sync::Once at the top of the target, or libFuzzer's
-   initialize hook, can do this.
+1. Each fuzz target (lex, parse, diff, walk and cost) checks, before
+   its first input, that a fixed statement goes all the way through
+   it, and aborts with a clear message if it does not. For diff, walk
+   and cost, the worker must start, answer, and agree with our parser
+   on that statement; for walk, the statement is the one that fixed
+   bytes walk to. A std::sync::Once at the top of the target, or
+   libFuzzer's initialize hook, can do this. cost's `Cost::new`
+   already times `SELECT 1` in the worker and refuses a debug build,
+   but does not compare the two verdicts.
 2. Each command that uses the oracle pool (find them from the callers
    of crates/pg-difftest/src/pool.rs) counts its inputs that are not
    comparable, and fails when there are more than the set allows:
@@ -802,7 +810,9 @@ Goal:
    -timeout and -max_len:
    - -timeout: what the slowest seed input takes, times 100, rounded up
      to whole seconds;
-   - -max_len: enough for every committed seed input.
+   - -max_len: enough for every committed seed input. The cost
+     target's -max_len=65536 has its own reason (decision D97): keep
+     it, or raise it.
    Give the reason for each value in a comment.
 3. Run each target with the limits for 10 minutes, for both majors.
 
