@@ -813,7 +813,10 @@ The three cases, and what to do with each:
 2. **`REL_18_STABLE (or REL_19_STABLE, or master) changed the port's files
    since <base>`.** The issue lists each commit that touches a file the port
    parses (section 6 of `docs/research/verification_and_project.md`, and
-   `vendor/postgres/FILES`). Read the commits before anything else. On a
+   `vendor/postgres/FILES`), newest first. A list longer than GitHub lets an
+   issue hold (60,000 bytes of it, under the 65,536 characters) stops
+   there, and says how many older lines it leaves out, with a link to the
+   comparison that holds them all. Read the commits before anything else. On a
    stable branch, a minor release is the next step, once it is tagged (case 1).
    Work out whether a change alters an action under a hand port (the
    `sha256` lines of `actions/hand/`), a scanner rule, a site or a keyword:

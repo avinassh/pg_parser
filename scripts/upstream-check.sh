@@ -24,6 +24,9 @@ set -euo pipefail
 UPSTREAM_REPO=${UPSTREAM_REPO:-postgres/postgres}
 ISSUE_REPO=${GITHUB_REPOSITORY:-avinassh/pg_parser}
 DRY_RUN=${DRY_RUN:-0}
+# The most bytes of commit lines in one issue's body (case 2), well under
+# GitHub's limit of 65,536 characters for the whole body.
+BODY_BUDGET=${BODY_BUDGET:-60000}
 TAG_PREFIX_RE='^REL_1[89]_[0-9]+$'
 
 cd "$(dirname "$0")/.."
@@ -116,11 +119,12 @@ branch_case() {
   local branch=$1 base=$2 base_name=$3
   local since
   since=$(gh api "repos/$UPSTREAM_REPO/commits/$base" --jq '.commit.committer.date')
-  local body=$(mktemp) hits=0
+  local body=$(mktemp) found hits=0
+  found=$(mktemp)
   {
     echo "Commits on \`$branch\` since \`$base_name\` (\`${base:0:12}\`, $since) that touch"
     echo "a file the port parses, from section 6 of the research note and"
-    echo "\`vendor/postgres/FILES\`:"
+    echo "\`vendor/postgres/FILES\`, newest first:"
     echo
   } > "$body"
   while read -r file; do
@@ -131,9 +135,26 @@ branch_case() {
     line=$(jq -r ".[] | select(.sha != \"$base\") | \"\(.sha[0:12]) \(.commit.committer.date[0:10]) \(.commit.message | split(\"\n\")[0]) (\`$file\`)\"" <<<"$listing")
     if [ -n "$line" ]; then
       hits=$((hits + $(wc -l <<<"$line")))
-      sed 's/^/- /' <<<"$line" >> "$body"
+      sed 's/^/- /' <<<"$line" >> "$found"
     fi
   done <<<"$parsed"
+  # GitHub refuses an issue body of more than 65,536 characters, and
+  # master's list can pass that within one release cycle, which would fail
+  # every run from then on. The lines go newest first, up to a budget in
+  # bytes, which bounds the characters too; the issue says how many older
+  # lines it leaves out, and where all of them are.
+  LC_ALL=C sort -s -t' ' -k3,3r "$found" | LC_ALL=C awk \
+    -v budget="$BODY_BUDGET" \
+    -v url="https://github.com/$UPSTREAM_REPO/compare/$base...$branch" '
+      full || used + length($0) + 1 > budget { full = 1; left++; next }
+      { print; used += length($0) + 1 }
+      END {
+        if (left) {
+          printf "\n%d older line(s) are not shown: GitHub limits an issue to\n", left
+          printf "65,536 characters. All of the commits: %s\n", url
+        }
+      }' >> "$body"
+  rm -f "$found"
   printf 'case 2 %s since %s: %s commit(s)\n' "$branch" "$base_name" "$hits" >> "$report"
   if [ "$hits" -gt 0 ]; then
     add_issue "upstream: $branch changed the port's files since $base_name" "$body"
