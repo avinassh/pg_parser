@@ -370,7 +370,7 @@ pub(crate) fn qualified_name<'a>(p: &mut Printer<'a>, rel: View<'a, RangeVar>) -
 }
 
 /// A plain table name, as locking clauses and the like take it.
-fn plain_rel<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+pub(crate) fn plain_rel<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     let NodeRef::RangeVar(rel) = node else {
         return Err(invalid(
             Some(node.tag()),
