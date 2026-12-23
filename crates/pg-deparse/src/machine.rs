@@ -28,7 +28,7 @@ use pg_lexer::NAMEDATALEN;
 
 use crate::out::{Class, Out, Punct};
 use crate::prec::Ex;
-use crate::{DeparseError, ErrorKind, expr, select, stmt};
+use crate::{DeparseError, ErrorKind, dml, expr, select, stmt};
 
 /// A printer's result.
 pub(crate) type R = Result<(), DeparseError>;
@@ -80,6 +80,12 @@ pub(crate) enum Role {
     Rel,
     /// A constant (`AexprConst`): CYCLE's mark values.
     Const,
+    /// A column of INSERT: a `ResTarget` without a value.
+    InsertColumn,
+    /// A target of SET, in a list that `dml::set_clause_list` checked.
+    SetTarget,
+    /// A `ReturningOption`: `OLD AS name` or `NEW AS name`.
+    ReturningOption,
 }
 
 /// How a `SelectStmt` prints.
@@ -307,6 +313,9 @@ impl<'a> Printer<'a> {
             Role::XmlAttr => expr::xml_attr(self, node),
             Role::Rel => select::rel(self, node),
             Role::Const => select::constant(self, node),
+            Role::InsertColumn => dml::insert_column(self, node),
+            Role::SetTarget => dml::set_target(self, node),
+            Role::ReturningOption => dml::returning_option(self, node),
         }
     }
 
