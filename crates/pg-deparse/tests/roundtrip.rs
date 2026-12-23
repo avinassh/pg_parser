@@ -1903,6 +1903,178 @@ fn statistics() {
 }
 
 #[test]
+fn extensions_and_access_methods() {
+    expect(&[
+        ("create extension hstore", "CREATE EXTENSION hstore"),
+        // WITH leaves nothing in the tree, and a version written as a
+        // word gives the tree of the same text in quotes.
+        (
+            "create extension if not exists hstore with schema public version v1 cascade",
+            "CREATE EXTENSION IF NOT EXISTS hstore SCHEMA public VERSION 'v1' CASCADE",
+        ),
+        (
+            "create extension \"my-ext\" schema \"Public\" version 'it''s'",
+            "CREATE EXTENSION \"my-ext\" SCHEMA \"Public\" VERSION 'it''s'",
+        ),
+        // Each option is a DefElem of its own, and may come again.
+        (
+            "create extension hstore schema a schema b cascade cascade",
+            "CREATE EXTENSION hstore SCHEMA a SCHEMA b CASCADE CASCADE",
+        ),
+        (
+            "alter extension hstore update",
+            "ALTER EXTENSION hstore UPDATE",
+        ),
+        (
+            "alter extension \"select\" update to v2 to '3'",
+            "ALTER EXTENSION \"select\" UPDATE TO 'v2' TO '3'",
+        ),
+        (
+            "create access method heap2 type table handler heap_tableam_handler",
+            "CREATE ACCESS METHOD heap2 TYPE TABLE HANDLER heap_tableam_handler",
+        ),
+        (
+            "create access method \"Am\" type index handler pg_catalog.\"H\".select",
+            "CREATE ACCESS METHOD \"Am\" TYPE INDEX HANDLER pg_catalog.\"H\".select",
+        ),
+    ]);
+}
+
+#[test]
+fn foreign_data_wrappers() {
+    expect(&[
+        (
+            "create foreign data wrapper foo",
+            "CREATE FOREIGN DATA WRAPPER foo",
+        ),
+        (
+            "create foreign data wrapper foo handler h validator s.v options (a 'b', \"c d\" 'e')",
+            "CREATE FOREIGN DATA WRAPPER foo HANDLER h VALIDATOR s.v OPTIONS (a 'b', \"c d\" 'e')",
+        ),
+        (
+            "create foreign data wrapper foo no handler no validator handler a",
+            "CREATE FOREIGN DATA WRAPPER foo NO HANDLER NO VALIDATOR HANDLER a",
+        ),
+        (
+            "alter foreign data wrapper foo no validator",
+            "ALTER FOREIGN DATA WRAPPER foo NO VALIDATOR",
+        ),
+        (
+            "alter foreign data wrapper foo options (add a '1', set b '2', drop c)",
+            "ALTER FOREIGN DATA WRAPPER foo OPTIONS (ADD a '1', SET b '2', DROP c)",
+        ),
+        (
+            "alter foreign data wrapper \"Foo\" handler h no handler options (a '1')",
+            "ALTER FOREIGN DATA WRAPPER \"Foo\" HANDLER h NO HANDLER OPTIONS (a '1')",
+        ),
+    ]);
+}
+
+#[test]
+fn foreign_servers() {
+    expect(&[
+        (
+            "create server s foreign data wrapper foo",
+            "CREATE SERVER s FOREIGN DATA WRAPPER foo",
+        ),
+        (
+            "create server if not exists s type 'oracle' version '8.1' foreign data wrapper foo options (host 'a', dbname 'b')",
+            "CREATE SERVER IF NOT EXISTS s TYPE 'oracle' VERSION '8.1' FOREIGN DATA WRAPPER foo OPTIONS (host 'a', dbname 'b')",
+        ),
+        // VERSION NULL gives the tree that no version gives.
+        (
+            "create server \"server\" version null foreign data wrapper \"wrapper\"",
+            "CREATE SERVER server FOREIGN DATA WRAPPER wrapper",
+        ),
+        // ALTER SERVER keeps that it had a version.
+        (
+            "alter server s version '1.1'",
+            "ALTER SERVER s VERSION '1.1'",
+        ),
+        ("alter server s version null", "ALTER SERVER s VERSION NULL"),
+        (
+            "alter server s options (host 'x')",
+            "ALTER SERVER s OPTIONS (host 'x')",
+        ),
+        (
+            "alter server s version null options (set host 'y', drop port)",
+            "ALTER SERVER s VERSION NULL OPTIONS (SET host 'y', DROP port)",
+        ),
+    ]);
+}
+
+#[test]
+fn user_mappings() {
+    expect(&[
+        (
+            "create user mapping for bob server s",
+            "CREATE USER MAPPING FOR bob SERVER s",
+        ),
+        // USER gives CURRENT_USER's tree, and "public" PUBLIC's.
+        (
+            "create user mapping if not exists for user server s options (user 'a', password 'b')",
+            "CREATE USER MAPPING IF NOT EXISTS FOR CURRENT_USER SERVER s OPTIONS (user 'a', password 'b')",
+        ),
+        (
+            "create user mapping for \"public\" server \"Srv\"",
+            "CREATE USER MAPPING FOR PUBLIC SERVER \"Srv\"",
+        ),
+        (
+            "create user mapping for session_user server s",
+            "CREATE USER MAPPING FOR SESSION_USER SERVER s",
+        ),
+        (
+            "alter user mapping for current_role server s options (add user 'x')",
+            "ALTER USER MAPPING FOR CURRENT_ROLE SERVER s OPTIONS (ADD user 'x')",
+        ),
+        (
+            "drop user mapping for \"Bob\" server s",
+            "DROP USER MAPPING FOR \"Bob\" SERVER s",
+        ),
+        (
+            "drop user mapping if exists for user server s",
+            "DROP USER MAPPING IF EXISTS FOR CURRENT_USER SERVER s",
+        ),
+    ]);
+}
+
+#[test]
+fn import_foreign_schema() {
+    expect(&[
+        (
+            "import foreign schema remote from server s into local",
+            "IMPORT FOREIGN SCHEMA remote FROM SERVER s INTO local",
+        ),
+        // t * is t, and ONLY (t) is ONLY t.
+        (
+            "import foreign schema remote limit to (t1, only t2, s.t3, t4 *, only (t5), c.s.t6) from server s into local options (import_default 'true')",
+            "IMPORT FOREIGN SCHEMA remote LIMIT TO (t1, ONLY t2, s.t3, t4, ONLY t5, c.s.t6) FROM SERVER s INTO local OPTIONS (import_default 'true')",
+        ),
+        (
+            "import foreign schema \"Remote\" except (t1) from server \"server\" into \"Local\"",
+            "IMPORT FOREIGN SCHEMA \"Remote\" EXCEPT (t1) FROM SERVER server INTO \"Local\"",
+        ),
+    ]);
+}
+
+/// PostgreSQL 19's `CONNECTION` of a foreign-data wrapper (gram.y
+/// L5541-L5548 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn foreign_data_wrapper_connections() {
+    expect(&[
+        (
+            "create foreign data wrapper foo connection s.c",
+            "CREATE FOREIGN DATA WRAPPER foo CONNECTION s.c",
+        ),
+        (
+            "alter foreign data wrapper foo no connection handler h",
+            "ALTER FOREIGN DATA WRAPPER foo NO CONNECTION HANDLER h",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
