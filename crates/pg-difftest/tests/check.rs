@@ -117,3 +117,45 @@ fn the_corpus_agrees_and_is_the_baselines() {
     );
     assert_eq!(row(&out, "corpus")[..2], CORPUS, "{out}");
 }
+
+/// The statements and accepted of each corpus of `--corpus-set`, as its
+/// baseline counts them (TODO.md item 1).
+#[cfg(feature = "pg18")]
+const CORPUS_SETS: [(&str, [&str; 2]); 3] = [
+    ("contrib", ["10497", "10431"]),
+    ("pl", ["2476", "2476"]),
+    ("modules", ["2579", "2531"]),
+];
+#[cfg(all(feature = "pg19", not(feature = "pg18")))]
+const CORPUS_SETS: [(&str, [&str; 2]); 3] = [
+    ("contrib", ["11756", "11679"]),
+    ("pl", ["2503", "2503"]),
+    ("modules", ["2938", "2881"]),
+];
+
+#[test]
+fn the_other_corpora_agree_and_are_their_baselines() {
+    let mut args = Vec::new();
+    for (set, _) in CORPUS_SETS {
+        args.extend(["--corpus-set", set]);
+    }
+    let (ok, out) = check(&args);
+    assert!(ok, "{out}");
+    let feature = pg_grammar_tables::active::FEATURE;
+    for (set, counts) in CORPUS_SETS {
+        assert!(
+            out.contains(&format!(
+                "baseline: the corpus and the oracle's outcomes on it are those of \
+                 crates/pg-difftest/baselines/{feature}-{set}.tsv"
+            )),
+            "{out}"
+        );
+        assert_eq!(row(&out, &format!("corpus-{set}"))[..2], counts, "{out}");
+    }
+    // The regression corpus is not read unless named.
+    assert!(
+        !out.lines()
+            .any(|l| l.split_whitespace().next() == Some("corpus")),
+        "{out}"
+    );
+}

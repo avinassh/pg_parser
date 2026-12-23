@@ -19,7 +19,8 @@
 //! cargo run --release -p pg-difftest --features oracle -- check \
 //!     [--level L0,L1,L2,L3,notices|all] [--class NAME] [--limit N]
 //!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--keywords]
-//!     [--depth] [--corpus] [--corpus-file FILE] [--collected DIR]
+//!     [--depth] [--corpus] [--corpus-file FILE]
+//!     [--corpus-set contrib|pl|modules] [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all]
 //!     [SCRIPT...]
 //! ```
@@ -30,11 +31,11 @@
 //! scanner settings. The two are compared at L0-L3 and in the notices
 //! ([`compare`]); a panic in our parser is a failure of its own, and the
 //! run goes on ([`ours`]).
-//! Without flags it runs every input set ([`inputs`]): the golden inputs,
-//! `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
-//! position of its category, the depth inputs, the regression corpus, the
-//! four sets of statements derived from the automaton and the corpus
-//! statements with a keyword swapped.
+//! Without flags it runs the default input sets ([`inputs`]): the golden
+//! inputs, `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in
+//! every position of its category, the depth inputs, the regression corpus
+//! and the eight sets of sentences. The other corpora (`--corpus-set`) and
+//! the collected inputs (`--collected`) run only when named.
 //!
 //! `--level` names the levels at which a difference fails the run. The
 //! default is every level: L0, L2, L3 and the notices, M3's gate, and L1,
@@ -48,11 +49,11 @@
 //! class, in the counts, the listing and the exit status, so `check
 //! --class NAME` succeeding is what "class NAME is at 100%" means.
 //!
-//! With the regression corpus, the run also checks it against its
-//! baseline (decision D37): the corpus and the oracle's outcomes on it, as
-//! `baseline` writes them, must have the digests that
-//! `baselines/<corpus>.tsv` records. So a run without differences says
-//! that our parser gives the recorded outcomes.
+//! With the regression corpus, or another corpus of `--corpus-set`, the
+//! run also checks each against its baseline (decision D37): the corpus
+//! and the oracle's outcomes on it, as `baseline` writes them, must have
+//! the digests that `baselines/<corpus>.tsv` records. So a run without
+//! differences says that our parser gives the recorded outcomes.
 //!
 //! The run lists the first `--limit` (20) failing differences, each with
 //! its statement as a golden `INPUT` line, and for L2 the path to the

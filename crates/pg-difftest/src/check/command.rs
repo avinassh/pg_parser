@@ -90,14 +90,15 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         inputs, &outcomes, &entries, &explained, &uses, &times, &options,
     );
     print!("{}", summary.text);
-    let baseline = read
-        .regress
-        .as_ref()
-        .map(|corpus| against_baseline(corpus, &oracle_lines));
-    match &baseline {
-        Some(Ok(line)) => println!("{line}"),
-        Some(Err(problem)) => println!("BASELINE {problem}"),
-        None => {}
+    let mut problems = Vec::new();
+    for (corpus, lines) in read.corpora.iter().zip(&oracle_lines) {
+        match against_baseline(corpus, lines) {
+            Ok(line) => println!("{line}"),
+            Err(problem) => {
+                println!("BASELINE {problem}");
+                problems.push(problem);
+            }
+        }
     }
     if let Some(path) = &failures {
         let mut text = summary.failures.join("\n");
@@ -124,29 +125,31 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         }
     );
     let verdict = summary.verdict(&options);
-    match baseline {
-        Some(Err(problem)) => Err(match verdict {
-            Ok(()) => problem,
-            Err(problems) => format!("{problems}; {problem}"),
-        }),
-        _ => verdict,
+    if problems.is_empty() {
+        return verdict;
     }
+    let problems = problems.join("; ");
+    Err(match verdict {
+        Ok(()) => problems,
+        Err(failures) => format!("{failures}; {problems}"),
+    })
 }
 
 /// Check the inputs set by set, so that each is timed. Also returns the
-/// oracle's outcomes on the regression corpus as `baseline` writes them,
-/// for [`against_baseline`].
-fn check_sets(pool: &Pool, read: &inputs::Inputs) -> (Vec<Outcome>, Vec<SetTime>, String) {
+/// oracle's outcomes on each corpus of `read.corpora` as `baseline`
+/// writes them, for [`against_baseline`].
+fn check_sets(pool: &Pool, read: &inputs::Inputs) -> (Vec<Outcome>, Vec<SetTime>, Vec<String>) {
     let mut outcomes = Vec::with_capacity(read.list.len());
     let mut times = Vec::new();
-    let mut oracle_lines = String::new();
+    let mut oracle_lines = vec![String::new(); read.corpora.len()];
     for run in read.list.chunk_by(|a, b| a.set == b.set) {
         let set = run[0].set;
         let started = Instant::now();
-        let statements = match &read.regress {
-            Some(corpus) if set == "corpus" => corpus.statements.as_slice(),
-            _ => &[],
-        };
+        let corpus = read
+            .corpora
+            .iter()
+            .position(|c| inputs::corpus_set(c.source) == set);
+        let statements = corpus.map_or(&[][..], |i| read.corpora[i].statements.as_slice());
         let work: Vec<(&Input, Option<&Statement>)> = run
             .iter()
             .zip(statements.iter().map(Some).chain(std::iter::repeat(None)))
@@ -156,9 +159,9 @@ fn check_sets(pool: &Pool, read: &inputs::Inputs) -> (Vec<Outcome>, Vec<SetTime>
         });
         for (outcome, line) in results {
             outcomes.push(outcome);
-            if let Some(line) = line {
-                oracle_lines.push_str(&line);
-                oracle_lines.push('\n');
+            if let (Some(line), Some(i)) = (line, corpus) {
+                oracle_lines[i].push_str(&line);
+                oracle_lines[i].push('\n');
             }
         }
         let read = read.read.iter().find(|(s, _)| *s == set);
@@ -172,8 +175,8 @@ fn check_sets(pool: &Pool, read: &inputs::Inputs) -> (Vec<Outcome>, Vec<SetTime>
 }
 
 /// One statement: the oracle in its worker process, then our parser here.
-/// For a statement of the regression corpus, also the oracle's outcome as
-/// a line of `baseline`'s JSON lines.
+/// For a statement of a corpus, also the oracle's outcome as a line of
+/// `baseline`'s JSON lines.
 fn check_one(
     oracle: &mut Oracle,
     input: &Input,
@@ -195,8 +198,8 @@ fn check_one(
     (outcome, line)
 }
 
-/// Decision D37: the corpus is the one the checked-in baseline summary
-/// was recorded on, and the oracle's outcomes on it, as `baseline` writes
+/// Decision D37, for each corpus: the corpus is the one the checked-in
+/// baseline summary was recorded on, and the oracle's outcomes on it, as `baseline` writes
 /// them, are the recorded ones, digest for digest. So a run without
 /// failures says that our parser gives the baseline's outcomes. `Ok` holds
 /// the line to print; `Err` what fails the run.
@@ -212,15 +215,16 @@ fn against_baseline(corpus: &Corpus, oracle_lines: &str) -> Result<String, Strin
     };
     let corpus_sha256 = hash::sha256_hex(corpus.jsonl().as_bytes());
     let jsonl_sha256 = hash::sha256_hex(oracle_lines.as_bytes());
+    let set = corpus.source.flag();
     if corpus_sha256 != recorded("corpus_sha256") {
         Err(format!(
             "the corpus (corpus_sha256 {corpus_sha256}) is not the one {shown} was recorded \
-             on; `corpus` and `baseline` say what changed"
+             on; `corpus{set}` and `baseline{set}` say what changed"
         ))
     } else if jsonl_sha256 != recorded("jsonl_sha256") {
         Err(format!(
             "the oracle's outcomes on the corpus (jsonl_sha256 {jsonl_sha256}) are not those \
-             of {shown}; `baseline` says what changed"
+             of {shown}; `baseline{set}` says what changed"
         ))
     } else {
         Ok(format!(
