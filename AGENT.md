@@ -687,18 +687,19 @@ every level. It takes `check`'s set flags and scripts, `--limit N` and
 a node that the deparser cannot print yet is counted as unsupported,
 by the node's type, and fails only in the classes that `--class`
 names, one or several, comma-separated: `deparse --class
-select,dml,merge_with` passing means that expressions, SELECT, INSERT,
-UPDATE, DELETE and MERGE print in full. A text that Bison's stack
-limit stops is counted
-as too deep when its statement needs a third of that stack itself. In
-about 30 s for either major (release build, 4 CPUs):
+select,dml,merge_with,table_ddl` passing means that expressions,
+SELECT, INSERT, UPDATE, DELETE, MERGE and table DDL (CREATE TABLE,
+CREATE INDEX, ALTER TABLE and the like) print in full. A text that
+Bison's stack limit stops is counted as too deep when its statement
+needs a third of that stack itself. In about 30 s for either major
+(release build, 4 CPUs):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse
 ```
 
 ```bash
-cargo run --release -p pg-difftest --features oracle -- deparse --class select,dml,merge_with
+cargo run --release -p pg-difftest --features oracle -- deparse --class select,dml,merge_with,table_ddl
 ```
 
 Count what `Parser::parse` covers on the golden inputs,
@@ -1210,8 +1211,8 @@ numbered items, such as published crates and a reused parser for turso.
 Items 1-10 are ranked by value for cost, highest first. Items 8 and 9
 wait until turso needs them. Item 10, the deparser, started on
 2026-12-23 (`pg-deparse`, decision D101): it prints expressions,
-SELECT, INSERT, UPDATE, DELETE and MERGE, and the other classes are
-left. The others need nothing that is unbuilt.
+SELECT, INSERT, UPDATE, DELETE, MERGE and table DDL, and the other
+classes are left. The others need nothing that is unbuilt.
 
 ### All work, by milestone
 
@@ -1421,9 +1422,9 @@ crates/
                             (D101): machine.rs (a stack of work, no recursion), prec.rs
                             (parentheses from gram.y's precedence), out.rs (tokens, spaces,
                             quotes), then a module per statement class: expr.rs, select.rs,
-                            dml.rs, merge.rs, json.rs, sent there by stmt.rs, and parts.rs,
-                            what DML shares with DDL (index elements, options); expressions,
-                            SELECT, DML and MERGE so far
+                            dml.rs, merge.rs, table.rs, json.rs, sent there by stmt.rs, and
+                            parts.rs, what more than one class takes (index elements, options,
+                            role names); expressions, SELECT, DML, MERGE and table DDL so far
     tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
                             trees on a 256 KiB thread, and nestings at Bison's stack limit),
                             invalid.rs (trees that no parse makes, which the printer refuses)

@@ -990,10 +990,11 @@ The port is the branch `pg-parser-experiment` of
   (decision D101). The oracle decides which statements to leave out,
   and also parses each printed text, which `check`'s comparison then
   compares with ours; printing must be stable. It passes for
-  expressions and SELECT, PL/pgSQL's expressions and type names, and
-  INSERT, UPDATE, DELETE and MERGE (`deparse --class
-  select,dml,merge_with`, in CI), and fails on none of the other
-  classes' statements, most of which the deparser cannot print yet.
+  expressions and SELECT, PL/pgSQL's expressions and type names,
+  INSERT, UPDATE, DELETE and MERGE, and table DDL (`deparse --class
+  select,dml,merge_with,table_ddl`, in CI), and fails on none of the
+  other classes' statements, most of which the deparser cannot print
+  yet.
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the

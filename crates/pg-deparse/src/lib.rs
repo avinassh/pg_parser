@@ -56,7 +56,8 @@
 //! | Expressions and SELECT, PL/pgSQL's expressions and assignments, type names | printed |
 //! | DML: INSERT, UPDATE and DELETE | printed |
 //! | MERGE and WITH | printed |
-//! | Table DDL, other DDL, utility statements | unsupported (TODO-TASKS 10) |
+//! | Table DDL: CREATE TABLE, CREATE FOREIGN TABLE, CREATE TABLE AS and MATERIALIZED VIEW, CREATE INDEX, ALTER TABLE and the ALTERs that share its commands | printed |
+//! | Other DDL, utility statements | unsupported (TODO-TASKS 10) |
 //! | JSON and XML | XML's expressions printed; SQL/JSON, XMLTABLE and JSON_TABLE unsupported (TODO-TASKS 10) |
 
 #![cfg_attr(
