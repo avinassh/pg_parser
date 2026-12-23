@@ -2,3 +2,5 @@
 psycopg	https://github.com/psycopg/psycopg	3.3.10	e81d4474ef809f272d29ddc6b7cfabefc41091f2
 sqlalchemy	https://github.com/sqlalchemy/sqlalchemy	rel_2_1_10	9de1418ad98e401c64806a0c206d08846b8a2a88
 django	https://github.com/django/django	6.1.4	839abf0081a919cce3b73c11830df1a3482f2443
+pgx	https://github.com/jackc/pgx	v5.13.0	1e38d71d74e94fd3b35cbe5b3415109a870d5b91
+gorm	https://github.com/go-gorm/gorm	v1.31.2	1d6ce99528060be18a42be09aca8d39efcb47f28
