@@ -57,13 +57,25 @@ for pass in 3 4; do
   fi
 done
 
-# The summary of a pass is its total instruction count.
+# The summary of a pass is its total instruction count. It must be a
+# positive integer: an empty or missing summary would divide as 0, a count
+# no baseline is ever below, and the check would pass on nothing.
 pass_total() {
-  awk '/^summary:/ { print $2; exit }' "$work/cg.$1"
+  local total
+  total=$(awk '/^summary:/ { print $2; exit }' "$work/cg.$1")
+  case $total in
+    '' | *[!0-9]* | 0)
+      echo "instructions: callgrind pass $1 has no instruction count (summary: '$total')" >&2
+      return 1
+      ;;
+  esac
+  printf '%s\n' "$total"
 }
 
-reused=$(awk -v t="$(pass_total 3)" -v n="$statements" 'BEGIN { printf "%.1f", t / n }')
-fresh=$(awk -v t="$(pass_total 4)" -v n="$statements" 'BEGIN { printf "%.1f", t / n }')
+reused_total=$(pass_total 3)
+fresh_total=$(pass_total 4)
+reused=$(awk -v t="$reused_total" -v n="$statements" 'BEGIN { printf "%.1f", t / n }')
+fresh=$(awk -v t="$fresh_total" -v n="$statements" 'BEGIN { printf "%.1f", t / n }')
 rust=$(rustc --version | awk '{ print $2 }')
 valgrind_version=$(valgrind --version | sed 's/^valgrind-//')
 
