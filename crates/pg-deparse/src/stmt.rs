@@ -11,7 +11,7 @@ use pg_ast::view::NodeRef;
 use crate::machine::{Printer, R, Sel, invalid, unsupported};
 use crate::{
     define, dml, extension, foreign, func, merge, object, opclass, policy, relation, role, schema,
-    select, stats, table, trigger,
+    select, stats, table, tablespace, trigger,
 };
 
 /// Prints the statement `node`.
@@ -84,6 +84,9 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::AlterUserMappingStmt(s) => foreign::alter_user_mapping_stmt(p, s),
         NodeRef::DropUserMappingStmt(s) => foreign::drop_user_mapping_stmt(p, s),
         NodeRef::ImportForeignSchemaStmt(s) => foreign::import_foreign_schema_stmt(p, s),
+        NodeRef::CreateTableSpaceStmt(s) => tablespace::create_table_space_stmt(p, s),
+        NodeRef::DropTableSpaceStmt(s) => tablespace::drop_table_space_stmt(p, s),
+        NodeRef::AlterTableSpaceOptionsStmt(s) => tablespace::alter_table_space_options_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
