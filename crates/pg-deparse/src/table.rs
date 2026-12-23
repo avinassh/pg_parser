@@ -780,7 +780,7 @@ fn table_constraint<'a>(p: &mut Printer<'a>, c: View<'a, Constraint>) -> R {
 }
 
 /// `CONSTRAINT name`, before a constraint that has one.
-fn conname<'a>(p: &mut Printer<'a>, name: Option<&'a str>) -> R {
+pub(crate) fn conname<'a>(p: &mut Printer<'a>, name: Option<&'a str>) -> R {
     if let Some(name) = name {
         p.kw("CONSTRAINT");
         p.name(name, Class::ColId)?;
@@ -789,7 +789,7 @@ fn conname<'a>(p: &mut Printer<'a>, name: Option<&'a str>) -> R {
 }
 
 /// `CHECK (expr)`.
-fn check<'a>(p: &mut Printer<'a>, e: Option<NodeRef<'a>>) -> R {
+pub(crate) fn check<'a>(p: &mut Printer<'a>, e: Option<NodeRef<'a>>) -> R {
     p.kw("CHECK");
     p.p(Punct::Open);
     p.req(e, NodeTag::Constraint, Role::Expr(Ex::TOP))?;
@@ -799,7 +799,7 @@ fn check<'a>(p: &mut Printer<'a>, e: Option<NodeRef<'a>>) -> R {
 
 /// `opt_no_inherit` (gram.y L4407-L4409), or NO INHERIT of
 /// `ConstraintAttributeSpec`.
-fn no_inherit(p: &mut Printer<'_>, no_inherit: bool) {
+pub(crate) fn no_inherit(p: &mut Printer<'_>, no_inherit: bool) {
     if no_inherit {
         p.kw("NO INHERIT");
     }

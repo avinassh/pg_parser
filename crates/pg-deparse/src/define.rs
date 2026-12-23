@@ -2,7 +2,7 @@
 //! TEMPLATE and CONFIGURATION, and COLLATION, which gram.y builds as one
 //! node (`DefineStmt`); the other CREATE TYPEs (composite, enum and
 //! range); ALTER TYPE's enum values and options, and ALTER OPERATOR's
-//! options.
+//! options; CREATE and ALTER DOMAIN.
 //!
 //! An aggregate's arguments leave a `List` of two: the parameters, NIL
 //! for `*`, and how many come before ORDER BY, -1 for an aggregate that
@@ -21,17 +21,19 @@
 
 use pg_ast::view::{ListRef, NodeRef, View};
 use pg_ast::{
-    AlterEnumStmt, AlterOperatorStmt, AlterTypeStmt, CompositeTypeStmt, CreateEnumStmt,
-    CreateRangeStmt, DefElemAction, DefineStmt, FunctionParameterMode as Mode, NodeTag, ObjectType,
-    RangeVar,
+    AlterDomainStmt, AlterEnumStmt, AlterOperatorStmt, AlterTypeStmt, CompositeTypeStmt,
+    ConstrType, Constraint, CreateDomainStmt, CreateEnumStmt, CreateRangeStmt, DefElemAction,
+    DefineStmt, FunctionParameterMode as Mode, NodeTag, ObjectType, RangeVar,
 };
 
 use crate::expr;
-use crate::machine::{Printer, R, Role, invalid};
+use crate::machine::{Printer, R, Role, Sep, invalid};
 use crate::object::{self, Param};
 use crate::out::{Class, Punct};
-use crate::parts::{self, built, plain_def_elem, raw};
+use crate::parts::{self, built, drop_behavior, plain_def_elem, raw, typename};
+use crate::prec::Ex;
 use crate::select::{self, PERMANENT};
+use crate::table;
 
 /// `DefineStmt` (gram.y L6353-L6520): CREATE AGGREGATE, OPERATOR, TYPE,
 /// TEXT SEARCH PARSER, DICTIONARY, TEMPLATE and CONFIGURATION, and
@@ -429,5 +431,185 @@ fn operator_def_list<'a>(p: &mut Printer<'a>, list: ListRef<'a>, tag: NodeTag) -
         }
     }
     p.p(Punct::Close);
+    Ok(())
+}
+
+/// `CREATE DOMAIN any_name AS Typename [COLLATE x] [constraints]`
+/// (`CreateDomainStmt`, gram.y L11617-L11628). SplitColQualList
+/// (L19405-L19439) keeps the COLLATE clause apart from the constraints,
+/// wherever it stood among them; the constraints are a column's.
+pub(crate) fn create_domain_stmt<'a>(p: &mut Printer<'a>, s: View<'a, CreateDomainStmt>) -> R {
+    let tag = NodeTag::CreateDomainStmt;
+    let t = s
+        .type_name()
+        .ok_or_else(|| invalid(Some(tag), "a domain without a type"))?;
+    p.kw("CREATE DOMAIN");
+    p.dotted(s.domainname(), Class::ColId, tag)?;
+    p.kw("AS");
+    typename(p, t)?;
+    if let Some(coll) = s.coll_clause() {
+        if coll.arg().is_some() {
+            return Err(invalid(
+                Some(NodeTag::CollateClause),
+                "a domain's COLLATE with an argument",
+            ));
+        }
+        p.kw("COLLATE");
+        p.dotted(coll.collname(), Class::ColId, NodeTag::CollateClause)?;
+    }
+    p.list(s.constraints(), Sep::Nothing, Role::ColConstraint);
+    Ok(())
+}
+
+/// ALTER DOMAIN (`AlterDomainStmt`, gram.y L11630-L11703), whose
+/// command is a letter, which PostgreSQL 19 names (`AlterDomainType`):
+/// `T` sets or drops the default, `N` and `O` drop and set NOT NULL, `C`
+/// adds a constraint, `X` drops one and `V` validates one.
+pub(crate) fn alter_domain_stmt<'a>(p: &mut Printer<'a>, s: View<'a, AlterDomainStmt>) -> R {
+    let tag = NodeTag::AlterDomainStmt;
+    let node: AlterDomainStmt = raw(p.ast, s.id().node(), tag)?;
+    let base = AlterDomainStmt {
+        subtype: node.subtype,
+        type_name: node.type_name,
+        ..Default::default()
+    };
+    let command = subtype(s);
+    let gram = match command {
+        b'T' | b'C' => AlterDomainStmt {
+            def: node.def,
+            ..base
+        },
+        b'N' | b'O' => base,
+        b'X' => AlterDomainStmt {
+            name: node.name,
+            behavior: node.behavior,
+            missing_ok: node.missing_ok,
+            ..base
+        },
+        b'V' => AlterDomainStmt {
+            name: node.name,
+            ..base
+        },
+        _ => {
+            return Err(invalid(
+                Some(tag),
+                "a command that ALTER DOMAIN does not have",
+            ));
+        }
+    };
+    built(
+        &node,
+        &gram,
+        tag,
+        "an ALTER DOMAIN with what its command does not set",
+    )?;
+    p.kw("ALTER DOMAIN");
+    p.dotted(s.type_name(), Class::ColId, tag)?;
+    match command {
+        // `alter_column_default` (L3010-L3013).
+        b'T' => match s.def() {
+            Some(e) => {
+                p.kw("SET DEFAULT");
+                p.node(e, Role::Expr(Ex::TOP));
+            }
+            None => p.kw("DROP DEFAULT"),
+        },
+        b'N' => p.kw("DROP NOT NULL"),
+        b'O' => p.kw("SET NOT NULL"),
+        b'C' => {
+            p.kw("ADD");
+            domain_constraint(p, s.def())?;
+        }
+        b'X' => {
+            p.kw("DROP CONSTRAINT");
+            parts::if_exists(p, s.missing_ok());
+            p.req_name(s.name(), tag, Class::ColId)?;
+            drop_behavior(p, s.behavior());
+        }
+        _ => {
+            p.kw("VALIDATE CONSTRAINT");
+            p.req_name(s.name(), tag, Class::ColId)?;
+        }
+    }
+    Ok(())
+}
+
+/// The letter of an ALTER DOMAIN's command.
+#[cfg(feature = "pg18")]
+fn subtype(s: View<'_, AlterDomainStmt>) -> u8 {
+    s.subtype()
+}
+
+/// The letter of an ALTER DOMAIN's command, the value of its
+/// `AlterDomainType` (parsenodes.h L2545-L2553 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+fn subtype(s: View<'_, AlterDomainStmt>) -> u8 {
+    u8::try_from(s.subtype() as i32).unwrap_or(0)
+}
+
+/// `DomainConstraint` (gram.y L4363-L4405): `[CONSTRAINT name]`, then
+/// CHECK, which keeps NOT VALID and NO INHERIT of its attributes, or NOT
+/// NULL, which keeps none and whose key is `value`. NOT DEFERRABLE and
+/// INITIALLY IMMEDIATE set nothing, and the other attributes raise an
+/// error (processCASbits, L19446-L19547).
+fn domain_constraint<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>) -> R {
+    let tag = NodeTag::Constraint;
+    let Some(NodeRef::Constraint(c)) = node else {
+        return Err(invalid(Some(tag), "ADD without a Constraint"));
+    };
+    let n: Constraint = raw(p.ast, c.id().node(), tag)?;
+    let base = Constraint {
+        contype: n.contype,
+        conname: n.conname,
+        location: n.location,
+        ..Default::default()
+    };
+    let gram = match n.contype {
+        ConstrType::ConstrCheck => Constraint {
+            raw_expr: n.raw_expr,
+            skip_validation: n.skip_validation,
+            is_no_inherit: n.is_no_inherit,
+            is_enforced: true,
+            initially_valid: !n.skip_validation,
+            ..base
+        },
+        ConstrType::ConstrNotnull => Constraint {
+            keys: n.keys,
+            initially_valid: true,
+            ..base
+        },
+        _ => {
+            return Err(invalid(
+                Some(tag),
+                "a domain's constraint that is neither CHECK nor NOT NULL",
+            ));
+        }
+    };
+    built(
+        &n,
+        &gram,
+        tag,
+        "a domain's constraint with what DomainConstraintElem does not set",
+    )?;
+    table::conname(p, c.conname())?;
+    if n.contype == ConstrType::ConstrCheck {
+        table::check(p, c.raw_expr())?;
+        table::no_inherit(p, c.is_no_inherit());
+        if c.skip_validation() {
+            p.kw("NOT VALID");
+        }
+    } else {
+        let keys = c.keys();
+        if !matches!(
+            (keys.len(), keys.first()),
+            (1, Some(Some(NodeRef::String(k)))) if k.sval() == "value"
+        ) {
+            return Err(invalid(
+                Some(tag),
+                "a domain's NOT NULL whose key is not value",
+            ));
+        }
+        p.kw("NOT NULL");
+    }
     Ok(())
 }

@@ -45,6 +45,8 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::AlterEnumStmt(s) => define::alter_enum_stmt(p, s),
         NodeRef::AlterTypeStmt(s) => define::alter_type_stmt(p, s),
         NodeRef::AlterOperatorStmt(s) => define::alter_operator_stmt(p, s),
+        NodeRef::CreateDomainStmt(s) => define::create_domain_stmt(p, s),
+        NodeRef::AlterDomainStmt(s) => define::alter_domain_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
