@@ -289,10 +289,10 @@ jobs:
       # and must give back its tree without the locations, and the same
       # text when printed again. A failure fails the run. A statement that
       # holds a node with no printer yet is counted, and fails only in the
-      # classes that --class names: expressions, SELECT, DML and MERGE
-      # print in full. About 30 s each, for either major.
+      # classes that --class names: expressions, SELECT, DML, MERGE and
+      # table DDL print in full. About 30 s each, for either major.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
-      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse --class select,dml,merge_with
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse --class select,dml,merge_with,table_ddl
       # The rules of gram.y that Parser::parse reduces, the error sites of
       # the parser's C that it hits with PostgreSQL's message and site, the
       # keywords it sees in each position of their category, and the
