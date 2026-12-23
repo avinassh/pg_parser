@@ -22,6 +22,7 @@ use crate::DeparseError;
 use crate::expr::{self, aexpr_const, any_op, func_name, window_spec};
 use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
 use crate::out::{Class, Punct};
+use crate::parts;
 use crate::prec::Ex;
 
 /// `RELPERSISTENCE_PERMANENT`, `_UNLOGGED` and `_TEMP` (pg_class.h
@@ -671,7 +672,8 @@ fn range_function<'a>(p: &mut Printer<'a>, f: View<'a, pg_ast::RangeFunction>) -
 }
 
 /// A column definition of a function in FROM: `name type [COLLATE x]`
-/// (`TableFuncElement`, gram.y L14111-L14130).
+/// (`TableFuncElement`, gram.y L14111-L14130), whose type is a
+/// `Typename`, without `%TYPE`.
 pub(crate) fn col_def<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     let tag = NodeTag::ColumnDef;
     let NodeRef::ColumnDef(c) = node else {
@@ -705,7 +707,7 @@ pub(crate) fn col_def<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     let ty = c
         .type_name()
         .ok_or_else(|| invalid(Some(tag), "a column without a type"))?;
-    p.node(NodeRef::TypeName(ty), Role::Type);
+    parts::typename(p, ty)?;
     if let Some(coll) = c.coll_clause() {
         if coll.arg().is_some() {
             return Err(invalid(Some(tag), "a column's COLLATE with an argument"));
