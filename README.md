@@ -159,9 +159,10 @@ Some later steps need more tools:
 | `crates/pg-ast` | Flat arena AST: ids, lists, string heap, iterative walkers, `copyObject` and `equal()`; 221 node types generated from PostgreSQL's headers by `cargo xtask gen-ast` |
 | `crates/pg-parser` | The public `parse` API, the LR driver, grammar actions, ports of the C helpers the actions call, errors and notices |
 | `crates/pg-node-text` | Writes the AST in `nodeToStringWithLocations` format and reads it back, for L2 comparison (test-only) |
+| `crates/pg-deparse` | Prints a raw parse tree as SQL that parses back to the same tree, without recursion; expressions and SELECT so far (decision D101) |
 | `crates/pg-oracle` | Vanilla PostgreSQL's parser and lexer behind a C FFI (dev-only; the `oracle` feature) |
 | `crates/pg-psql-split` | Splits psql scripts into statements the way psql does, for the test corpus |
-| `crates/pg-difftest` | The differential test runner: corpus, baselines, L0-L3 checks, coverage, benchmark, a reducer for findings |
+| `crates/pg-difftest` | The differential test runner: corpus, baselines, L0-L3 checks, coverage, benchmark, a reducer for findings, the deparser's round trip |
 | `xtask` | `cargo xtask ...`: code generators, freshness check, vendoring, `bump-pin` and `add-major`, `automaton-diff`, what a move changes in gram.y's automaton, and checks of the compiled parser (`panics`, `stack-sizes`) and of which lines of PostgreSQL's C the tests run (`c-coverage`) |
 | `fuzz` | cargo-fuzz targets (nightly; outside the workspace) |
 | `vendor/postgres` | The subset of PostgreSQL sources the generators and ports read, at the pinned commit |
