@@ -66,13 +66,15 @@
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- baseline \
-//!     [--write] [--corpus FILE] [--out FILE] [--summary FILE] [--jobs N]
+//!     [--set regress|contrib|pl|modules] [--write] [--corpus FILE]
+//!     [--out FILE] [--summary FILE] [--jobs N]
 //! ```
 //!
 //! `baseline` runs the oracle's `raw_parser` over every statement of a
-//! corpus (the regression corpus that [`corpus::regress`] builds, or a
-//! JSON-lines file from `corpus --out`) and writes one JSON line per
-//! statement, keyed like the corpus by blob id and ordinal:
+//! corpus (the one of `--set`'s scripts that [`corpus::of`] builds, by
+//! default the regression corpus, or a JSON-lines file from `corpus
+//! --out`) and writes one JSON line per statement, keyed like the corpus
+//! by blob id and ordinal:
 //!
 //! ```text
 //! {"blob":"…","n":0,"verdict":"accept","stmts":[[0,25]],"node_text_sha256":"…"}
@@ -90,10 +92,11 @@
 //!
 //! The outcomes go to `target/pg-difftest/baselines/<corpus>.jsonl`
 //! (about 9 MB for the regression corpus, so not checked in, like the
-//! corpus). What is checked in is a summary, `baselines/<corpus>.tsv`:
-//! the pin, the counts of each verdict and SQLSTATE, each script's counts,
-//! and the SHA-256 of the outcomes. Without `--write` the command fails if
-//! it differs; with `--write` it replaces it, and the commit has to explain
+//! corpus), where `<corpus>` is `<major>-<set>`, such as `pg18-contrib`.
+//! What is checked in is a summary, `baselines/<corpus>.tsv`: the pin,
+//! the counts of each verdict and SQLSTATE, each script's counts, and the
+//! SHA-256 of the outcomes. Without `--write` the command fails if it
+//! differs; with `--write` it replaces it, and the commit has to explain
 //! the change. With `--corpus FILE`, there is no summary to compare unless
 //! `--summary` names one.
 //!
@@ -179,11 +182,13 @@ pub fn baseline(args: &[String]) -> super::CmdResult {
     let mut corpus_file = None;
     let mut out = None;
     let mut summary = None;
+    let mut source = None;
     let mut jobs = Pool::default_jobs();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--write" => write = true,
+            "--set" => source = Some(corpus::source_arg(args.next())?),
             "--corpus" => corpus_file = Some(path_arg(&mut args, "--corpus")?),
             "--out" => out = Some(path_arg(&mut args, "--out")?),
             "--summary" => summary = Some(path_arg(&mut args, "--summary")?),
@@ -192,6 +197,9 @@ pub fn baseline(args: &[String]) -> super::CmdResult {
         }
     }
     let (name, statements, corpus_sha256) = match &corpus_file {
+        Some(_) if source.is_some() => {
+            return Err("baseline: --set and --corpus each name the corpus; give one".into());
+        }
         Some(path) => {
             let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
             let name = path
@@ -200,7 +208,7 @@ pub fn baseline(args: &[String]) -> super::CmdResult {
             (name, corpus::read_jsonl(path)?, hash::sha256_hex(&bytes))
         }
         None => {
-            let corpus = corpus::regress()?;
+            let corpus = corpus::of(source.unwrap_or(corpus::Source::Regress))?;
             let sha = hash::sha256_hex(corpus.jsonl().as_bytes());
             (corpus.name, corpus.statements, sha)
         }
@@ -229,8 +237,12 @@ pub fn baseline(args: &[String]) -> super::CmdResult {
         jsonl.push('\n');
     }
     paths::write_file(&out, jsonl.as_bytes())?;
+    // The flag that names the corpus, for the summary's header and the
+    // messages.
+    let set = source.map_or(String::new(), corpus::Source::flag);
     let text = summary_text(
         &name,
+        &set,
         &pin,
         &corpus_sha256,
         &statements,
@@ -269,8 +281,8 @@ pub fn baseline(args: &[String]) -> super::CmdResult {
     corpus::print_line_diff(&checked_in, &text);
     Err(format!(
         "the oracle's outcomes differ from {}. If that is intended (a new \
-         pin, a corpus bump), run `baseline --write` and say why in the commit",
-        summary.display()
+         pin, a corpus bump), run `baseline{set} --write` and say why in the commit",
+        summary.display(),
     ))
 }
 
@@ -375,8 +387,11 @@ impl Tally {
     }
 }
 
+/// `set` is the flag that `baseline` needs to write the summary again:
+/// empty for the regression corpus, else ` --set NAME`.
 fn summary_text(
     name: &str,
+    set: &str,
     pin: &str,
     corpus_sha256: &str,
     statements: &[Statement],
@@ -389,7 +404,7 @@ fn summary_text(
         out,
         "# The oracle's outcome for every statement of the {name} corpus, as\n\
          # crates/pg-difftest/src/check.rs computes it. Written by `cargo run\n\
-         # -p pg-difftest {flags} -- baseline --write`; do not edit.\n\
+         # -p pg-difftest {flags} -- baseline{set} --write`; do not edit.\n\
          # The outcomes are in target/pg-difftest/baselines/{name}.jsonl, whose\n\
          # SHA-256 is `jsonl_sha256`. Then the count of each SQLSTATE among the\n\
          # rejected, and per script: its blob id, statements, accepted, rejected\n\
