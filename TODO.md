@@ -1013,10 +1013,11 @@ The port is the branch `pg-parser-experiment` of
   ALTER STATISTICS; extensions and foreign data: CREATE EXTENSION,
   ALTER EXTENSION's UPDATE, CREATE ACCESS METHOD, CREATE and ALTER
   FOREIGN DATA WRAPPER and SERVER, CREATE, ALTER and DROP USER
-  MAPPING, and IMPORT FOREIGN SCHEMA; and databases and tablespaces:
+  MAPPING, and IMPORT FOREIGN SCHEMA; databases and tablespaces:
   CREATE, ALTER and DROP DATABASE, with ALTER DATABASE's SET and RESET
   and REFRESH COLLATION VERSION, and CREATE, ALTER and DROP
-  TABLESPACE.
+  TABLESPACE; and publications and subscriptions: CREATE and ALTER
+  PUBLICATION, and CREATE, ALTER and DROP SUBSCRIPTION.
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the
