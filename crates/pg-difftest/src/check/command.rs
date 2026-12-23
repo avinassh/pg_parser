@@ -253,6 +253,7 @@ fn levels(arg: Option<&str>) -> Result<[bool; 5], String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::corpus::Source;
 
     #[test]
     fn levels_are_a_list_or_all() {
@@ -274,6 +275,7 @@ mod tests {
     #[test]
     fn the_corpus_must_be_the_one_of_the_baseline() {
         let corpus = Corpus {
+            source: Source::Regress,
             name: "pg18-regress".into(),
             tag: "REL_18_7".into(),
             commit: "f5c41f66".into(),
