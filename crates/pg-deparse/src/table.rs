@@ -24,7 +24,7 @@ use pg_ast::{
     CreateTableAsStmt, DropBehavior, ExecuteStmt, FKCONSTR_ACTION_CASCADE,
     FKCONSTR_ACTION_NOACTION, FKCONSTR_ACTION_RESTRICT, FKCONSTR_ACTION_SETDEFAULT,
     FKCONSTR_ACTION_SETNULL, FKCONSTR_MATCH_FULL, FKCONSTR_MATCH_SIMPLE, Id, IndexStmt, IntoClause,
-    NodeId, NodeKind, NodeTag, ObjectType, OnCommitAction, PartitionBoundSpec, PartitionSpec,
+    NodeKind, NodeTag, ObjectType, OnCommitAction, PartitionBoundSpec, PartitionSpec,
     PartitionStrategy, RangeVar, ReplicaIdentityStmt, TableLikeClause, TableLikeOption, TypeName,
 };
 use pg_parser::actions::support::{
@@ -37,26 +37,11 @@ use crate::DeparseError;
 use crate::expr;
 use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
 use crate::out::{Class, Punct};
-use crate::parts;
+use crate::parts::{
+    self, any_name_type, built, drop_behavior, if_exists, raw, relation_expr, typename,
+};
 use crate::prec::Ex;
 use crate::select::{self, PERMANENT, TEMP, UNLOGGED};
-
-/// The node `id`'s own struct, which the printers compare with what
-/// gram.y builds.
-fn raw<T: NodeKind + Copy>(ast: &Ast, id: NodeId, tag: NodeTag) -> Result<T, DeparseError> {
-    ast.try_get::<T>(id)
-        .copied()
-        .ok_or_else(|| invalid(Some(tag), "a node that the tree does not hold"))
-}
-
-/// `node` is what gram.y builds, or the error says what is not.
-fn built<T: PartialEq>(node: &T, gram: &T, tag: NodeTag, what: &'static str) -> R {
-    if node == gram {
-        Ok(())
-    } else {
-        Err(invalid(Some(tag), what))
-    }
-}
 
 /// A view of a child that a struct embedded in a node names by id: a
 /// foreign table's `CreateStmt`.
@@ -71,19 +56,6 @@ fn child<T: NodeKind>(
             .map(Some)
             .ok_or_else(|| invalid(Some(tag), "a child that the tree does not hold")),
     }
-}
-
-/// A `Typename` (gram.y L14459-L14493), which takes no `%TYPE`: only
-/// `func_type` does.
-fn typename<'a>(p: &mut Printer<'a>, t: View<'a, TypeName>) -> R {
-    if t.pct_type() {
-        return Err(invalid(
-            Some(NodeTag::TypeName),
-            "%TYPE where gram.y takes a Typename",
-        ));
-    }
-    p.node(NodeRef::TypeName(t), Role::Type);
-    Ok(())
 }
 
 /// A table that the statement creates: `qualified_name` (gram.y
@@ -107,36 +79,6 @@ fn created<'a>(p: &mut Printer<'a>, rel: View<'a, RangeVar>, persistence: &[u8])
         _ => p.kw("UNLOGGED"),
     }
     Ok(())
-}
-
-/// `relation_expr` (gram.y L13922-L13958) where no alias may follow:
-/// `[ONLY] qualified_name`.
-fn relation_expr<'a>(p: &mut Printer<'a>, rel: View<'a, RangeVar>) -> R {
-    if rel.relpersistence() != PERMANENT || rel.alias().is_some() {
-        return Err(invalid(
-            Some(NodeTag::RangeVar),
-            "a table name with a persistence or an alias",
-        ));
-    }
-    if !rel.inh() {
-        p.kw("ONLY");
-    }
-    select::qualified_name(p, rel)
-}
-
-/// A `TypeName` that `makeTypeNameFromNameList` built from `any_name`
-/// (gram.y L7104-L7112; makefuncs.c L530-L540): `OF type`.
-fn any_name_type<'a>(p: &mut Printer<'a>, t: View<'a, TypeName>) -> R {
-    let tag = NodeTag::TypeName;
-    let node: TypeName = raw(p.ast, t.id().node(), tag)?;
-    let gram = TypeName {
-        names: node.names,
-        typemod: -1,
-        location: node.location,
-        ..Default::default()
-    };
-    built(&node, &gram, tag, "a type of OF with more than a name")?;
-    p.dotted(t.names(), Class::ColId, tag)
 }
 
 // CREATE TABLE and CREATE FOREIGN TABLE.
@@ -1601,20 +1543,6 @@ fn cmd_fields<'a>(p: &Printer<'a>, c: View<'a, AlterTableCmd>, f: Fields) -> R {
         recurse: false,
     };
     built(&n, &gram, tag, "a command with what its rule does not set")
-}
-
-/// `opt_drop_behavior` (gram.y L1138-L1142): RESTRICT is the default.
-fn drop_behavior(p: &mut Printer<'_>, b: DropBehavior) {
-    if b == DropBehavior::DropCascade {
-        p.kw("CASCADE");
-    }
-}
-
-/// `IF EXISTS`, when the command has it.
-fn if_exists(p: &mut Printer<'_>, missing_ok: bool) {
-    if missing_ok {
-        p.kw("IF EXISTS");
-    }
 }
 
 /// `ALTER COLUMN name`, for a command on a column (`opt_column`, gram.y

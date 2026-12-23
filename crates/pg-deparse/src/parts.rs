@@ -5,14 +5,24 @@
 //! indexes take; and the option lists of DDL: `definition` (L6522-L6546),
 //! sequence options (L4993-L5086), foreign-data options (L5506-L5573),
 //! and role names (`RoleSpec`, L17502-L17548).
+//!
+//! Then what the printers of DDL share: [`raw`] and [`built`], which
+//! compare a node with what its rule builds, and the names of a table
+//! or a type, and `IF EXISTS` and `CASCADE`, as more than one statement
+//! takes them.
 
 use pg_ast::view::{ListRef, NodeRef, View};
-use pg_ast::{DefElem, DefElemAction, NodeTag, RoleSpecType, SortByDir, SortByNulls};
+use pg_ast::{
+    Ast, DefElem, DefElemAction, DropBehavior, NodeId, NodeKind, NodeTag, RangeVar, RoleSpecType,
+    SortByDir, SortByNulls, TypeName,
+};
 
+use crate::DeparseError;
 use crate::expr;
 use crate::machine::{Printer, R, Role, invalid};
 use crate::out::{Class, Punct, is_float_text};
 use crate::prec::Ex;
+use crate::select::{self, PERMANENT};
 
 /// An element of an index (`index_elem`, gram.y L8308-L8323, with
 /// `index_elem_options`, L8276-L8301): a column, or an expression in
@@ -354,4 +364,84 @@ pub(crate) fn role_spec<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     }
     p.kw(word);
     Ok(())
+}
+
+// What the printers of DDL share.
+
+/// The node `id`'s own struct, which the printers compare with what
+/// gram.y builds.
+pub(crate) fn raw<T: NodeKind + Copy>(
+    ast: &Ast,
+    id: NodeId,
+    tag: NodeTag,
+) -> Result<T, DeparseError> {
+    ast.try_get::<T>(id)
+        .copied()
+        .ok_or_else(|| invalid(Some(tag), "a node that the tree does not hold"))
+}
+
+/// `node` is what gram.y builds, or the error says what is not.
+pub(crate) fn built<T: PartialEq>(node: &T, gram: &T, tag: NodeTag, what: &'static str) -> R {
+    if node == gram {
+        Ok(())
+    } else {
+        Err(invalid(Some(tag), what))
+    }
+}
+
+/// A `Typename` (gram.y L14459-L14493), which takes no `%TYPE`: only
+/// `func_type` does.
+pub(crate) fn typename<'a>(p: &mut Printer<'a>, t: View<'a, TypeName>) -> R {
+    if t.pct_type() {
+        return Err(invalid(
+            Some(NodeTag::TypeName),
+            "%TYPE where gram.y takes a Typename",
+        ));
+    }
+    p.node(NodeRef::TypeName(t), Role::Type);
+    Ok(())
+}
+
+/// `relation_expr` (gram.y L13922-L13958) where no alias may follow:
+/// `[ONLY] qualified_name`.
+pub(crate) fn relation_expr<'a>(p: &mut Printer<'a>, rel: View<'a, RangeVar>) -> R {
+    if rel.relpersistence() != PERMANENT || rel.alias().is_some() {
+        return Err(invalid(
+            Some(NodeTag::RangeVar),
+            "a table name with a persistence or an alias",
+        ));
+    }
+    if !rel.inh() {
+        p.kw("ONLY");
+    }
+    select::qualified_name(p, rel)
+}
+
+/// A `TypeName` that `makeTypeNameFromNameList` built from `any_name`
+/// (gram.y L7104-L7112; makefuncs.c L530-L540): `OF type`.
+pub(crate) fn any_name_type<'a>(p: &mut Printer<'a>, t: View<'a, TypeName>) -> R {
+    let tag = NodeTag::TypeName;
+    let node: TypeName = raw(p.ast, t.id().node(), tag)?;
+    let gram = TypeName {
+        names: node.names,
+        typemod: -1,
+        location: node.location,
+        ..Default::default()
+    };
+    built(&node, &gram, tag, "a type of OF with more than a name")?;
+    p.dotted(t.names(), Class::ColId, tag)
+}
+
+/// `opt_drop_behavior` (gram.y L1138-L1142): RESTRICT is the default.
+pub(crate) fn drop_behavior(p: &mut Printer<'_>, b: DropBehavior) {
+    if b == DropBehavior::DropCascade {
+        p.kw("CASCADE");
+    }
+}
+
+/// `IF EXISTS`, when the command has it.
+pub(crate) fn if_exists(p: &mut Printer<'_>, missing_ok: bool) {
+    if missing_ok {
+        p.kw("IF EXISTS");
+    }
 }
