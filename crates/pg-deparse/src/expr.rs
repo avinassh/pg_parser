@@ -1041,3 +1041,474 @@ fn sub_link<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, s: View<'a, pg_ast::SubL
         _ => Err(invalid(Some(tag), "a sublink type gram.y does not build")),
     }
 }
+
+fn func_call<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, FuncCall>, ex: Ex) -> R {
+    match f.funcformat() {
+        CoercionForm::CoerceExplicitCall => call(p, node, f, ex),
+        CoercionForm::CoerceSqlSyntax => sql_syntax(p, node, f, ex),
+        _ => Err(invalid(
+            Some(NodeTag::FuncCall),
+            "a call form gram.y does not build",
+        )),
+    }
+}
+
+/// A function name: `type_function_name`, or `ColId indirection`
+/// (`func_name`, gram.y L17341-L17348).
+pub(crate) fn func_name<'a>(p: &mut Printer<'a>, names: ListRef<'a>, tag: NodeTag) -> R {
+    if names.len() == 1 {
+        let Some(Some(NodeRef::String(s))) = names.first() else {
+            return Err(invalid(Some(tag), "a function name that is not a name"));
+        };
+        p.name(s.sval(), Class::FuncName)
+    } else {
+        p.dotted(names, Class::ColId, tag)
+    }
+}
+
+/// `func_application` and `func_expr` (gram.y L15658-L15795).
+fn call<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, FuncCall>, ex: Ex) -> R {
+    let tag = NodeTag::FuncCall;
+    let args = f.args();
+    let order = f.agg_order();
+    let windowed = f.over().is_some()
+        || f.agg_filter().is_some()
+        || f.agg_within_group()
+        || null_treatment(f) != 0;
+    if f.agg_star()
+        && (!args.is_empty()
+            || f.agg_distinct()
+            || f.func_variadic()
+            || (!order.is_empty() && !f.agg_within_group()))
+    {
+        return Err(invalid(
+            Some(tag),
+            "f(*) with arguments, DISTINCT, VARIADIC or ORDER BY",
+        ));
+    }
+    if (f.agg_distinct() || f.func_variadic() || (!order.is_empty() && !f.agg_within_group()))
+        && args.is_empty()
+    {
+        return Err(invalid(
+            Some(tag),
+            "DISTINCT, VARIADIC or ORDER BY without arguments",
+        ));
+    }
+    if f.agg_within_group() && (order.is_empty() || f.agg_distinct() || f.func_variadic()) {
+        return Err(invalid(
+            Some(tag),
+            "WITHIN GROUP without ORDER BY, or with DISTINCT or VARIADIC",
+        ));
+    }
+    if f.agg_distinct() && f.func_variadic() {
+        return Err(invalid(Some(tag), "DISTINCT and VARIADIC together"));
+    }
+    if wrap(p, node, ex, if windowed { Form::ATOM } else { Form::FUNC })? {
+        return Ok(());
+    }
+    match keyword_call(f) {
+        Some(kw) => p.kw(kw),
+        None => func_name(p, f.funcname(), tag)?,
+    }
+    p.p(Punct::Call);
+    if f.agg_star() {
+        p.p(Punct::Star);
+    } else {
+        if f.agg_distinct() {
+            p.kw("DISTINCT");
+        }
+        let n = args.len();
+        if f.func_variadic() {
+            p.list_range(args, 0, n - 1, Sep::Comma, Role::Arg);
+            if n > 1 {
+                p.p(Punct::Comma);
+            }
+            p.kw("VARIADIC");
+            p.list_range(args, n - 1, n, Sep::Comma, Role::Arg);
+        } else {
+            p.list(args, Sep::Comma, Role::Arg);
+        }
+        if !f.agg_within_group() && !order.is_empty() {
+            p.kw("ORDER BY");
+            p.list(order, Sep::Comma, Role::Sort);
+        }
+    }
+    p.p(Punct::Close);
+    if f.agg_within_group() {
+        p.kw("WITHIN GROUP");
+        p.p(Punct::Open);
+        p.kw("ORDER BY");
+        p.list(order, Sep::Comma, Role::Sort);
+        p.p(Punct::Close);
+    }
+    if let Some(filter) = f.agg_filter() {
+        p.kw("FILTER");
+        p.p(Punct::Open);
+        p.kw("WHERE");
+        p.node(filter, Role::Expr(Ex::TOP));
+        p.p(Punct::Close);
+    }
+    match null_treatment(f) {
+        0 => {}
+        1 => p.kw("IGNORE NULLS"),
+        2 => p.kw("RESPECT NULLS"),
+        _ => return Err(invalid(Some(tag), "a null treatment gram.y does not set")),
+    }
+    if let Some(w) = f.over() {
+        over(p, w)?;
+    }
+    Ok(())
+}
+
+/// `over_clause` (gram.y L16397-L16415).
+pub(crate) fn over<'a>(p: &mut Printer<'a>, w: View<'a, WindowDef>) -> R {
+    p.kw("OVER");
+    match w.name() {
+        Some(name) => {
+            // `OVER ColId`: nothing else is set.
+            if w.refname().is_some()
+                || !w.partition_clause().is_empty()
+                || !w.order_clause().is_empty()
+                || w.frame_options() != frame::DEFAULTS
+            {
+                return Err(invalid(
+                    Some(NodeTag::WindowDef),
+                    "OVER name with a specification",
+                ));
+            }
+            p.name(name, Class::ColId)
+        }
+        None => window_spec(p, w),
+    }
+}
+
+/// `window_specification` (gram.y L16417-L16433), with the frame clause
+/// read back from its options (gram.y L16457-L16610).
+pub(crate) fn window_spec<'a>(p: &mut Printer<'a>, w: View<'a, WindowDef>) -> R {
+    let tag = NodeTag::WindowDef;
+    p.p(Punct::Open);
+    if let Some(r) = w.refname() {
+        p.name(r, Class::WindowRef)?;
+    }
+    if !w.partition_clause().is_empty() {
+        p.kw("PARTITION BY");
+        p.list(w.partition_clause(), Sep::Comma, Role::Expr(Ex::TOP));
+    }
+    if !w.order_clause().is_empty() {
+        p.kw("ORDER BY");
+        p.list(w.order_clause(), Sep::Comma, Role::Sort);
+    }
+    let o = w.frame_options();
+    if o & !frame::ALL != 0 {
+        return Err(invalid(Some(tag), "frame options gram.y does not set"));
+    }
+    if o & frame::NONDEFAULT == 0 {
+        if o != frame::DEFAULTS || w.start_offset().is_some() || w.end_offset().is_some() {
+            return Err(invalid(Some(tag), "a default frame with options"));
+        }
+    } else {
+        p.kw(match o & (frame::RANGE | frame::ROWS | frame::GROUPS) {
+            frame::RANGE => "RANGE",
+            frame::ROWS => "ROWS",
+            frame::GROUPS => "GROUPS",
+            _ => {
+                return Err(invalid(
+                    Some(tag),
+                    "a frame that is not one of RANGE, ROWS and GROUPS",
+                ));
+            }
+        });
+        if o & frame::BETWEEN != 0 {
+            p.kw("BETWEEN");
+            frame_bound(p, o & frame::START, w.start_offset())?;
+            p.kw("AND");
+            frame_bound(p, (o & frame::END) >> 1, w.end_offset())?;
+        } else {
+            // A lone bound starts the frame, which ends at the current row.
+            if o & frame::END != frame::END_CURRENT_ROW || w.end_offset().is_some() {
+                return Err(invalid(
+                    Some(tag),
+                    "a frame without BETWEEN that does not end at the current row",
+                ));
+            }
+            frame_bound(p, o & frame::START, w.start_offset())?;
+        }
+        match o & (frame::EXCLUDE_CURRENT_ROW | frame::EXCLUDE_GROUP | frame::EXCLUDE_TIES) {
+            0 => {}
+            frame::EXCLUDE_CURRENT_ROW => p.kw("EXCLUDE CURRENT ROW"),
+            frame::EXCLUDE_GROUP => p.kw("EXCLUDE GROUP"),
+            frame::EXCLUDE_TIES => p.kw("EXCLUDE TIES"),
+            _ => return Err(invalid(Some(tag), "more than one frame exclusion")),
+        }
+    }
+    p.p(Punct::Close);
+    Ok(())
+}
+
+/// One bound of a frame, from its start bits (an end's shifted down).
+fn frame_bound<'a>(p: &mut Printer<'a>, bits: i32, offset: Option<NodeRef<'a>>) -> R {
+    let tag = NodeTag::WindowDef;
+    let needs_offset = matches!(
+        bits,
+        frame::START_OFFSET_PRECEDING | frame::START_OFFSET_FOLLOWING
+    );
+    if needs_offset != offset.is_some() {
+        return Err(invalid(
+            Some(tag),
+            "a frame offset where its bound has none, or none where it has",
+        ));
+    }
+    match bits {
+        frame::START_UNBOUNDED_PRECEDING => p.kw("UNBOUNDED PRECEDING"),
+        frame::START_UNBOUNDED_FOLLOWING => p.kw("UNBOUNDED FOLLOWING"),
+        frame::START_CURRENT_ROW => p.kw("CURRENT ROW"),
+        frame::START_OFFSET_PRECEDING | frame::START_OFFSET_FOLLOWING => {
+            if let Some(offset) = offset {
+                // `a_expr PRECEDING`: the bare name `unbounded` would be
+                // `UNBOUNDED PRECEDING`, which gram.y prefers (gram.y
+                // L856-L863), so that column goes in parentheses.
+                let unbounded = match offset {
+                    NodeRef::ColumnRef(c) => {
+                        c.fields().len() == 1
+                            && matches!(c.fields().first(), Some(Some(NodeRef::String(s))) if s.sval() == "unbounded")
+                    }
+                    _ => false,
+                };
+                if unbounded {
+                    p.p(Punct::Open);
+                    p.node(offset, Role::Expr(Ex::TOP));
+                    p.p(Punct::Close);
+                } else {
+                    p.node(offset, Role::Expr(Ex::TOP));
+                }
+            }
+            p.kw(if bits == frame::START_OFFSET_PRECEDING {
+                "PRECEDING"
+            } else {
+                "FOLLOWING"
+            });
+        }
+        _ => return Err(invalid(Some(tag), "a frame bound that is not one bound")),
+    }
+    Ok(())
+}
+
+/// Calls gram.y builds for SQL's own syntax (`COERCE_SQL_SYNTAX`), each
+/// printed in that syntax.
+fn sql_syntax<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, FuncCall>, ex: Ex) -> R {
+    let tag = NodeTag::FuncCall;
+    let bad = || invalid(Some(tag), "a call in SQL syntax that gram.y does not build");
+    if !plain_call(f) {
+        return Err(bad());
+    }
+    let name = system_name(f.funcname()).ok_or_else(bad)?;
+    let args = f.args();
+    let arg = |i: usize| args.get(i).flatten().ok_or_else(bad);
+    let n = args.len();
+    let top = Role::Expr(Ex::TOP);
+    match (name, n) {
+        // COLLATION FOR (x) (gram.y L15813-L15819).
+        ("pg_collation_for", 1) => {
+            if wrap(p, node, ex, Form::FUNC)? {
+                return Ok(());
+            }
+            p.kw("COLLATION FOR");
+            p.p(Punct::Open);
+            p.node(arg(0)?, top);
+            p.p(Punct::Close);
+        }
+        ("system_user", 0) => {
+            if wrap(p, node, ex, Form::FUNC)? {
+                return Ok(());
+            }
+            p.kw("SYSTEM_USER");
+        }
+        // EXTRACT(field FROM x), the field as a string (`extract_list`
+        // and `extract_arg`, gram.y L16768-L16787).
+        ("extract", 2) => {
+            let NodeRef::AConst(field) = arg(0)? else {
+                return Err(bad());
+            };
+            let Some(Val::Sval(field)) = field.val() else {
+                return Err(bad());
+            };
+            if wrap(p, node, ex, Form::FUNC)? {
+                return Ok(());
+            }
+            p.kw("EXTRACT");
+            p.p(Punct::Call);
+            p.string(field);
+            p.kw("FROM");
+            p.node(arg(1)?, top);
+            p.p(Punct::Close);
+        }
+        ("normalize", 1 | 2) => {
+            let form = if n == 2 {
+                Some(normal_form(arg(1)?).ok_or_else(bad)?)
+            } else {
+                None
+            };
+            if wrap(p, node, ex, Form::FUNC)? {
+                return Ok(());
+            }
+            p.kw("NORMALIZE");
+            p.p(Punct::Call);
+            p.node(arg(0)?, top);
+            if let Some(form) = form {
+                p.p(Punct::Comma);
+                p.kw(form);
+            }
+            p.p(Punct::Close);
+        }
+        ("is_normalized", 1 | 2) => {
+            let form = if n == 2 {
+                Some(normal_form(arg(1)?).ok_or_else(bad)?)
+            } else {
+                None
+            };
+            if wrap(p, node, ex, Form::postfix(IS, Cat::A))? {
+                return Ok(());
+            }
+            p.node(arg(0)?, Role::Expr(ex.at(ex.left, IS)));
+            p.kw("IS");
+            if let Some(form) = form {
+                p.kw(form);
+            }
+            p.kw("NORMALIZED");
+        }
+        // OVERLAY(a PLACING b FROM c [FOR d]) (`overlay_list`).
+        ("overlay", 3 | 4) => {
+            if wrap(p, node, ex, Form::FUNC)? {
+                return Ok(());
+            }
+            p.kw("OVERLAY");
+            p.p(Punct::Call);
+            p.node(arg(0)?, top);
+            p.kw("PLACING");
+            p.node(arg(1)?, top);
+            p.kw("FROM");
+            p.node(arg(2)?, top);
+            if n == 4 {
+                p.kw("FOR");
+                p.node(arg(3)?, top);
+            }
+            p.p(Punct::Close);
+        }
+        // POSITION(b IN a) is position(a, b) (`position_list`, gram.y
+        // L16811-L16813), both `b_expr`s.
+        ("position", 2) => {
+            if wrap(p, node, ex, Form::FUNC)? {
+                return Ok(());
+            }
+            p.kw("POSITION");
+            p.p(Punct::Call);
+            p.node(arg(1)?, Role::Expr(Ex::B));
+            p.kw("IN");
+            p.node(arg(0)?, Role::Expr(Ex::B));
+            p.p(Punct::Close);
+        }
+        // SUBSTRING(a FROM b [FOR c]) (`substr_list`).
+        ("substring", 2 | 3) => {
+            if wrap(p, node, ex, Form::FUNC)? {
+                return Ok(());
+            }
+            p.kw("SUBSTRING");
+            p.p(Punct::Call);
+            p.node(arg(0)?, top);
+            p.kw("FROM");
+            p.node(arg(1)?, top);
+            if n == 3 {
+                p.kw("FOR");
+                p.node(arg(2)?, top);
+            }
+            p.p(Punct::Close);
+        }
+        // TRIM(c FROM a, b) is btrim(a, b, c), and TRIM(a) is btrim(a)
+        // (gram.y L15979-L16009, `trim_list` L16876-L16879). BOTH builds
+        // the same call with more of Bison's stack, so btrim's goes
+        // without it.
+        ("btrim" | "ltrim" | "rtrim", 1..) => {
+            if wrap(p, node, ex, Form::FUNC)? {
+                return Ok(());
+            }
+            p.kw("TRIM");
+            p.p(Punct::Call);
+            match name {
+                "ltrim" => p.kw("LEADING"),
+                "rtrim" => p.kw("TRAILING"),
+                _ => {}
+            }
+            if n == 1 {
+                p.node(arg(0)?, top);
+            } else {
+                p.node(arg(n - 1)?, top);
+                p.kw("FROM");
+                p.list_range(args, 0, n - 1, Sep::Comma, top);
+            }
+            p.p(Punct::Close);
+        }
+        // XMLEXISTS(a PASSING b), both `c_expr`s.
+        ("xmlexists", 2) => {
+            if wrap(p, node, ex, Form::FUNC)? {
+                return Ok(());
+            }
+            p.kw("XMLEXISTS");
+            p.p(Punct::Call);
+            p.node(arg(0)?, Role::Expr(Ex::C));
+            p.kw("PASSING");
+            p.node(arg(1)?, Role::Expr(Ex::C));
+            p.p(Punct::Close);
+        }
+        // x AT TIME ZONE z is timezone(z, x); x AT LOCAL is timezone(x)
+        // (gram.y L14957-L14970).
+        ("timezone", 2) => {
+            if wrap(p, node, ex, Form::binary(AT, Cat::A))? {
+                return Ok(());
+            }
+            p.node(arg(1)?, Role::Expr(ex.at(ex.left, AT)));
+            p.kw("AT TIME ZONE");
+            p.node(arg(0)?, Role::Expr(ex.at(AT, ex.right)));
+        }
+        ("timezone", 1) => {
+            if wrap(p, node, ex, Form::postfix(AT, Cat::A))? {
+                return Ok(());
+            }
+            p.node(arg(0)?, Role::Expr(ex.at(ex.left, AT)));
+            p.kw("AT LOCAL");
+        }
+        // (a, b) OVERLAPS (c, d) (gram.y L15162-L15178).
+        ("overlaps", 4) => {
+            if wrap(p, node, ex, Form::CLOSED)? {
+                return Ok(());
+            }
+            p.p(Punct::Open);
+            p.node(arg(0)?, top);
+            p.p(Punct::Comma);
+            p.node(arg(1)?, top);
+            p.p(Punct::Close);
+            p.kw("OVERLAPS");
+            p.p(Punct::Open);
+            p.node(arg(2)?, top);
+            p.p(Punct::Comma);
+            p.node(arg(3)?, top);
+            p.p(Punct::Close);
+        }
+        _ => return Err(bad()),
+    }
+    Ok(())
+}
+
+/// `unicode_normal_form` (gram.y L16789-L16794), as the string constant
+/// gram.y makes of it.
+fn normal_form(node: NodeRef<'_>) -> Option<&'static str> {
+    let NodeRef::AConst(c) = node else {
+        return None;
+    };
+    match c.val() {
+        Some(Val::Sval("NFC")) => Some("NFC"),
+        Some(Val::Sval("NFD")) => Some("NFD"),
+        Some(Val::Sval("NFKC")) => Some("NFKC"),
+        Some(Val::Sval("NFKD")) => Some("NFKD"),
+        _ => None,
+    }
+}
