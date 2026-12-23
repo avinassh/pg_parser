@@ -76,8 +76,22 @@ for feature in pg18 pg19; do
   # tag past the pin" and close the open issue. grep's no-match is not a failure
   # here, so it is allowed to empty the list.
   all_tags=$(gh api --paginate "repos/$UPSTREAM_REPO/tags" --jq '.[].name')
-  tags=$(grep -E "^REL_${major}_[0-9]+\$" <<<"$all_tags" \
-    | awk -F_ -v p="${tag##*_}" '$3 + 0 > p + 0 { print }' || true)
+  # A major's tags come in the order REL_N_BETAk, REL_N_RCk, then REL_N_0,
+  # REL_N_1 and on, and a pin can be any of them: a new major starts from a
+  # beta (AGENT.md, "A new major"). A pin of another shape stops the run.
+  pin_suffix=${tag#REL_"${major}"_}
+  if ! [[ $pin_suffix =~ ^([0-9]+|BETA[0-9]+|RC[0-9]+)$ ]]; then
+    echo "upstream-check: the $feature pin $tag is not a release, beta or RC tag of PostgreSQL $major" >&2
+    exit 1
+  fi
+  tags=$(grep -E "^REL_${major}_([0-9]+|BETA[0-9]+|RC[0-9]+)\$" <<<"$all_tags" \
+    | awk -F_ -v p="$pin_suffix" '
+        function rank(s) {
+          if (s ~ /^BETA/) return 1000000 + substr(s, 5)
+          if (s ~ /^RC/) return 2000000 + substr(s, 3)
+          return 3000000 + s
+        }
+        rank($3) > rank(p) { print }' || true)
   if [ -n "$tags" ]; then
     body=$(mktemp)
     {
@@ -161,11 +175,22 @@ while IFS=$'\t' read -r title body; do
   fi
 done <"$issues"
 
+# Whether a title is one this script gives its issues. Any other open issue,
+# whatever its title, is a person's, and the script never closes it.
+is_ours() {
+  case "$1" in
+    "upstream: PostgreSQL "[0-9]*" has a release tag past its pin (REL_"*")") return 0 ;;
+    "upstream: REL_"[0-9]*"_STABLE changed the port's files since "*) return 0 ;;
+    "upstream: master changed the port's files since "*) return 0 ;;
+  esac
+  return 1
+}
+
 # Closing an issue whose case no longer holds: a case holds when its title is
 # in $issues. The titles of this run's cases are read back from $issues.
 while IFS=$'\t' read -r number title; do
   [ -n "$number" ] || continue
-  case "$title" in upstream:*) ;; *) continue ;; esac
+  is_ours "$title" || continue
   if ! cut -f1 "$issues" | grep -qxF "$title"; then
     if [ "$DRY_RUN" = 1 ]; then
       echo "--- DRY RUN: would close #$number: $title"
