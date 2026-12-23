@@ -228,10 +228,11 @@ cargo xtask stack-sizes
 ```
 
 CI also fuzzes the lexer, the parser and the comparison with PostgreSQL,
-on fuzzed text and on walks of the tables, for a minute each (the `fuzz`
-job), in PostgreSQL 18 only (decision D75). It
-needs nightly Rust and `cargo-fuzz` ([Environment](#environment)); without
-`-max_total_time` it runs until it finds something:
+on fuzzed text and on walks of the tables, and times the parser against
+PostgreSQL's, for a minute each (the `fuzz` job), in PostgreSQL 18 only
+(decision D75). It needs nightly Rust and `cargo-fuzz`
+([Environment](#environment)); without `-max_total_time` it runs until
+it finds something:
 
 ```bash
 cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
@@ -274,6 +275,23 @@ that PostgreSQL's actions raise, by message:
 
 ```bash
 PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run walk -- -max_total_time=60
+```
+
+The `cost` target searches for inputs on which our parser is slow
+against PostgreSQL's (decision D97). The same worker, which must be a
+release build, times `pg_parser::parse` and `raw_parser` on each
+input, the fastest of three runs each, and an input on which ours
+takes four times as long or more, once it takes 1 ms, fails when a
+second timing of nine runs each agrees. The target leads libFuzzer
+toward such inputs: it gives each cell of a grid of the ratio by our
+time a coverage counter of its own, and a quarter of its mutations
+repeat a run of tokens, so that lists, chains and nesting grow.
+`-max_len=65536` lets inputs grow long enough for a cost that grows
+faster than PostgreSQL's to show. `fuzz/fuzz_targets/cost.rs` says
+what to do with a finding:
+
+```bash
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run cost -- -dict=fuzz/dict/sql.dict -max_len=65536 -max_total_time=60
 ```
 
 Make a finding small before it becomes a golden case (decision D91). A
@@ -1029,7 +1047,15 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   0.009 new blocks. valgrind's callgrind counts instructions by hand
   (D84). The bench runs in CI on demand, for either major
   (`.github/workflows/bench.yml`), and
-  `docs/research/speed_and_allocations.md` has the numbers.
+  `docs/research/speed_and_allocations.md` has the numbers. The `cost`
+  fuzz target searches for inputs on which the parser is slow against
+  PostgreSQL's, timing both in a worker (D97). What it found is fixed:
+  a search for the input's NUL a byte at a time, the whole source
+  checked as UTF-8 for each error and notice, and strings that actions
+  compute, which a string heap of their own now keeps unchecked, and
+  which a dotted name or a chain of negations now makes on the bytes
+  of the one before (D96). An hour of it on the fixed parser found
+  nothing more.
 - **M6's port is written, behind a feature of turso's** (decisions D51-D55,
   D61, D76-D78). The view (`pg_ast::view`): `NodeRef`, `View` and
   `ListRef`, with an accessor per field named as pg_query.rs names it.
@@ -1083,11 +1109,12 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 2, 9, 10, 29, 31, 32
-and 34 are done, and so is the first half of item 23. Item 33's reducer is built
+and 34 are done, and so are the first half of item 23 and the first
+bullet of item 24, the `cost` target. Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
-target is built (`walk`, decision D93) and waits to join item 5's nightly
-workflow. Item 22 waits
-for a deparser; the others need nothing that is unbuilt.
+target is built (`walk`, decision D93) and waits to join item 5's
+nightly workflow. Item 22 waits for a deparser; the others need nothing
+that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
@@ -1326,11 +1353,12 @@ crates/
                             (a finding made small along gram.y's derivation, keeping what
                             differs; reduce/: tree.rs, passes.rs, marks.rs; D91), the
                             oracle pool, fuzz.rs, the comparison of the `diff` and `walk` fuzz
-                            targets, splice.rs, fragments of statements by nonterminal, which
-                            the `splices` set and the `diff` target's mutator splice (D92),
-                            walk.rs, walks of the tables that the `walks` set and the
-                            `walk` target take (D93), and collected.rs, the inputs that
-                            collect-pg.sh collected, for `check --collected` (D95) (done);
+                            targets and the `cost` target's timing (D97), splice.rs, fragments
+                            of statements by nonterminal, which the `splices` set and the
+                            `diff` target's mutator splice (D92), walk.rs, walks of the tables
+                            that the `walks` set and the `walk` target take (D93), and
+                            collected.rs, the inputs that collect-pg.sh collected, for
+                            `check --collected` (D95) (done);
                             corpus/ and baselines/ hold
                             each major's checked-in summaries and coverage record
                             (pg18-regress.tsv, pg18-coverage.txt, ...), known-differences/ each
@@ -1356,8 +1384,9 @@ xtask/                      generators (gen_*.rs, all done; gen_actions/ holds t
                             automaton.rs's tests read (D94)
   panics.tsv                the places that can panic and stay, each with its reason (D88)
 fuzz/                       cargo-fuzz targets: lex, parse, diff (with a mutator that
-                            splices, D92) and walk (walks of the tables, D93), for either
-                            major (done; D75); dict/sql.dict
+                            splices, D92), walk (walks of the tables, D93) and cost (our
+                            parse timed against raw_parser's, D97), for either major
+                            (done; D75); dict/sql.dict
 spike/                      frozen prototype; README.md maps each file to where it goes
 docs/                       design.md, decisions.md, research/, reviews/
 ```
@@ -1449,10 +1478,11 @@ sources were copied to `spike/bisonrust2/`.
   Then run `fuzz/target/x86_64-unknown-linux-gnu/release/lex <corpus dir>
   -dict=fuzz/dict/sql.dict`. The `--target` keeps the flags off build
   scripts; libfuzzer-sys comes from crates.io.
-  The `parse`, `diff` and `walk` targets build the same way with
-  `--bin parse`, `--bin diff` and `--bin walk`. The `diff` and `walk`
-  targets also need `pg-difftest` built with the oracle, its path in
-  `PG_DIFFTEST_WORKER` ([Commands](#commands)).
+  The `parse`, `diff`, `walk` and `cost` targets build the same way
+  with `--bin parse`, `--bin diff`, `--bin walk` and `--bin cost`. The
+  `diff`, `walk` and `cost` targets also need `pg-difftest` built with
+  the oracle, its path in `PG_DIFFTEST_WORKER` ([Commands](#commands)),
+  and the `cost` target needs it built in release.
 - **Instruction counts** (by hand, [Commands](#commands)) need valgrind
   (`sudo apt-get install -y valgrind` on Ubuntu). Nothing else does.
 - **The scan for panics** (`cargo xtask panics`) needs x86-64 Linux,

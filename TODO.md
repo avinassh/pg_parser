@@ -10,7 +10,7 @@ table in [README.md](README.md) describe the checks that exist:
 - the lexer compared with PostgreSQL's, token by token;
 - a real server that confirms the errors;
 - coverage of every rule, error site and keyword position;
-- four fuzz targets.
+- five fuzz targets.
 
 Each item says what to build, why, where it goes, and what shows that it
 is done. The sizes are relative:
@@ -64,7 +64,7 @@ part, to agent sessions, with a prompt for each session.
 | 21 | Watch PostgreSQL upstream | S | open |
 | 22 | A round trip through the deparser | later | open |
 | 23 | Statements that must fail | S/M | open; first bullet done |
-| 24 | A search for slow inputs | S/M | open |
+| 24 | A search for slow inputs | S/M | open; first bullet done (D97) |
 | 25 | Fuzzing from a kept corpus | S | open |
 | 26 | Coverage of fields and enum values | S/M | open |
 | 27 | Our tree code on every tree | S | open |
@@ -257,18 +257,18 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 
 ### 5. Nightly fuzzing in CI (S)
 
-- **What:** a scheduled workflow. It runs the `lex`, `parse`, `diff`
-  and `walk` targets for an hour each, for PostgreSQL 18 and 19, keeps
-  each corpus between runs, and uploads what it finds. It also runs
-  `sentences --set walks --check` with a new seed each day (item 6,
-  decision D93).
+- **What:** a scheduled workflow. It runs the `lex`, `parse`, `diff`,
+  `walk` and `cost` targets for an hour each, for PostgreSQL 18 and 19,
+  keeps each corpus between runs, and uploads what it finds. It also
+  runs `sentences --set walks --check` with a new seed each day (item
+  6, decision D93).
 - **Why:** CI fuzzes each target for one minute, in PostgreSQL 18 only
   (decision D75). The long runs were done by hand.
 - **Where:** `.github/workflows/fuzz.yml`, on `schedule`. Keep the
   corpora in a branch or an artifact store, not only in `actions/cache`,
   which can evict them. Item 25 seeds them and replays them in
   `cargo test`.
-- **Done when:** a scheduled run of all its jobs finishes, eight that
+- **Done when:** a scheduled run of all its jobs finishes, ten that
   fuzz and two that check the walks of the day's seed, and AGENT.md says
   where the findings appear.
 
@@ -684,7 +684,7 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   process dies is not comparable, and "a crash is not a failure"
   (`crates/pg-difftest/src/check/known.rs`): a worker that died on every
   input would let `check` pass.
-- **Where:** the four fuzz targets, `crates/pg-difftest/src/pool.rs`
+- **Where:** the five fuzz targets, `crates/pg-difftest/src/pool.rs`
   and the reports of the commands that use it.
 - **Done when:** tests show that each command fails when every call to
   the oracle dies, and that each fuzz target stops when its fixed
@@ -802,6 +802,26 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   each one that it finds is recorded as PostgreSQL's behaviour; the
   `lex` and `parse` targets have their limit; and CI's commands pass the
   two limits.
+- **Done, first bullet:** decision D97, and commits `ebd198e` to
+  `3d29830`: `pg_oracle::time_parse`, the worker's timing request, and
+  `pg_difftest::fuzz::{Cost, Timing, repeat}` for the target
+  `fuzz/fuzz_targets/cost.rs`. It fails on an input on which ours takes
+  4 times `raw_parser`'s time or more, from 1 ms, when a second timing
+  of nine runs a side agrees. A coverage counter for each cell of a
+  grid of the ratio by our time leads libFuzzer toward slow inputs, and
+  a quarter of its mutations repeat a run of tokens. On its way it
+  found three slow paths, at 6.8 to 10 times `raw_parser`'s time, each
+  fixed: a search for the input's NUL a byte at a time (`105b01d`), the
+  whole source checked as UTF-8 for each error and notice (`1a8ee13`),
+  and dotted names and negations that copied and checked their text at
+  each step (D96). With a quadratic cost planted in `lappend`, runs
+  found it in 26 to 166 s. An hour without the plant ran 2.7 million
+  inputs and found nothing, and timed again, the inputs of its corpus
+  took at most 1.52 times `raw_parser`'s time from 10 µs on. Runs of
+  `+` signs are slow in both parsers, ours in half of PostgreSQL's time
+  or less; TODO-TASKS.md item 12 asks for a lexer that makes them
+  linear. CI runs the target for a minute. The second and third bullets
+  are prompt 24a's (TODO-PROMPTS.md).
 
 ## Platforms
 
