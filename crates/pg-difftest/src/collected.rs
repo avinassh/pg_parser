@@ -1,6 +1,6 @@
 //! The inputs that PostgreSQL's own tests give `raw_parser` (TODO.md item
-//! 2, decision D95): `check --collected DIR` and `server-check --collected
-//! DIR` read them.
+//! 2, decision D95), or the test suites of its clients (decision D100):
+//! `check --collected DIR` and `server-check --collected DIR` read them.
 //!
 //! `crates/pg-oracle/scripts/collect-pg.sh` builds a copy of the oracle's
 //! tree whose `raw_parser` first writes its input down
@@ -27,6 +27,11 @@
 //! database's, and the backend type and `application_name` say where the
 //! input came from: pg_regress names each test (`pg_regress/plpgsql`),
 //! and initdb's standalone backend has none.
+//!
+//! `crates/pg-oracle/scripts/clients-pg.sh` leaves a directory of the
+//! same form, of what the test suites of client drivers and ORMs send a
+//! server of another such copy, each suite's inputs labelled with its
+//! name (`clients/django`; decision D100).
 //!
 //! [`read`] keeps each distinct input once: its text, parse mode and
 //! settings, with where it was first seen (the least such label, so that
