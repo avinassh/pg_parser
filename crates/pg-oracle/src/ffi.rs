@@ -4,9 +4,9 @@
 //! This is the only module in the workspace, besides `alloc-count`, that may
 //! use `unsafe`. Its safe wrappers ([`init`], [`parse`],
 //! [`parse_error_bytes`], [`lex`], [`recognize`], [`bench`](fn@bench),
-//! [`pin`], [`max_stack_depth`]) copy everything the C side returns into
-//! owned Rust values and free the C memory before returning, so no raw
-//! pointer escapes this module.
+//! [`bench_memory`], [`time_parse`], [`pin`], [`max_stack_depth`]) copy
+//! everything the C side returns into owned Rust values and free the C
+//! memory before returning, so no raw pointer escapes this module.
 //!
 //! Every function here must run on the oracle thread (`crate::with_oracle`):
 //! the C side aborts the process when called from any other thread.
@@ -78,6 +78,12 @@ struct PgoBenchResult {
 }
 
 #[repr(C)]
+struct PgoTimeResult {
+    elapsed_ns: i64,
+    accepted: c_int,
+}
+
+#[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct PgoStmtMemory {
     palloc_calls: u64,
@@ -120,6 +126,12 @@ unsafe extern "C" {
         gucs: *const PgoGucs,
         stmt_out: *mut PgoStmtMemory,
         out: *mut PgoBenchResult,
+    );
+    fn pgo_time_parse(
+        sql: *const c_char,
+        mode: c_int,
+        gucs: *const PgoGucs,
+        out: *mut PgoTimeResult,
     );
     fn pgo_pin() -> *const c_char;
     fn pgo_max_stack_depth() -> c_int;
@@ -472,6 +484,20 @@ pub(crate) fn bench_memory(
     // (free(NULL) is a no-op when there was none).
     unsafe { pgo_free_message(&mut res.error) };
     result
+}
+
+/// `pgo_time_parse`: the nanoseconds of one `raw_parser` call, timed in
+/// C, and whether it returned. The text is copied before the clock starts.
+pub(crate) fn time_parse(sql: &str, mode: i32, gucs: Gucs) -> (i64, bool) {
+    let sql = c_sql(sql);
+    let gucs = c_gucs(gucs);
+    let mut res = std::mem::MaybeUninit::<PgoTimeResult>::zeroed();
+    // SAFETY: `sql` and `gucs` outlive the call; pgo_time_parse initializes
+    // both fields of `*res` (it starts with a memset) and keeps no pointer.
+    unsafe { pgo_time_parse(sql.as_ptr(), mode, &gucs, res.as_mut_ptr()) };
+    // SAFETY: initialized by pgo_time_parse.
+    let res = unsafe { res.assume_init() };
+    (res.elapsed_ns, res.accepted != 0)
 }
 
 pub(crate) fn pin() -> &'static str {

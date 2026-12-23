@@ -829,6 +829,45 @@ pgo_bench_memory(const char *texts, size_t len, size_t n,
 	free(stmts);
 }
 
+void
+pgo_time_parse(const char *sql, int mode, const PgoGucs *gucs,
+			   PgoTimeResult *out)
+{
+	MemoryContext cxt;
+	MemoryContext oldcxt;
+	int64_t		start;
+	volatile int accepted = 0;
+
+	memset(out, 0, sizeof(*out));
+	pgo_check_thread("pgo_time_parse");
+	pgo_check_gucs("pgo_time_parse", gucs);
+	if (mode < RAW_PARSE_DEFAULT || mode > RAW_PARSE_PLPGSQL_ASSIGN3)
+		pgo_fatal("pgo_time_parse", "mode is not a RawParseMode");
+	pgo_set_gucs(gucs);
+
+	/* pgo_bench's context: MessageContext's settings (postgres.c L4359-L4361) */
+	cxt = AllocSetContextCreate(TopMemoryContext, "pgo_time_parse", ALLOCSET_DEFAULT_SIZES);
+	oldcxt = MemoryContextSwitchTo(cxt);
+	start = pgo_now_ns();
+	PG_TRY();
+	{
+		(void) raw_parser(sql, (RawParseMode) mode);
+		accepted = 1;
+	}
+	PG_CATCH();
+	{
+		/* elog.c leaves us in ErrorContext, which this empties */
+		MemoryContextSwitchTo(cxt);
+		FlushErrorState();
+	}
+	PG_END_TRY();
+	MemoryContextReset(cxt);
+	out->elapsed_ns = pgo_now_ns() - start;
+	out->accepted = accepted;
+	MemoryContextSwitchTo(oldcxt);
+	MemoryContextDelete(cxt);
+}
+
 const char *
 pgo_pin(void)
 {
