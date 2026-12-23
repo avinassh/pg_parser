@@ -1216,9 +1216,9 @@ the statements on an object of any type (DROP, COMMENT ON, RENAME and
 the like), functions with their kin (CREATE FUNCTION, CREATE CAST and
 the like), types with theirs (CREATE TYPE, CREATE DOMAIN, CREATE
 AGGREGATE and the like), operator classes and families, sequences,
-views and rules, schemas and triggers, and roles, policies and
-statistics, and the rest is left. The others need nothing that is
-unbuilt.
+views and rules, schemas and triggers, roles, policies and statistics,
+and extensions and foreign data, and the rest is left. The others need
+nothing that is unbuilt.
 
 ### All work, by milestone
 
@@ -1441,12 +1441,16 @@ crates/
                             trigger.rs (CREATE TRIGGER, CREATE and ALTER EVENT TRIGGER),
                             role.rs (CREATE, ALTER and DROP ROLE, ALTER ROLE's SET and RESET),
                             policy.rs (CREATE and ALTER POLICY), stats.rs (CREATE and ALTER
-                            STATISTICS), json.rs, sent there by stmt.rs, and parts.rs, what
-                            more than one class takes (index elements, options, role names,
-                            relations, SET and RESET); expressions, SELECT, DML, MERGE, table
-                            DDL, and object.rs's, func.rs's, define.rs's, opclass.rs's,
-                            relation.rs's, schema.rs's, trigger.rs's, role.rs's, policy.rs's
-                            and stats.rs's statements so far
+                            STATISTICS), extension.rs (CREATE EXTENSION, ALTER EXTENSION's
+                            UPDATE, CREATE ACCESS METHOD), foreign.rs (CREATE and ALTER FOREIGN
+                            DATA WRAPPER and SERVER, CREATE, ALTER and DROP USER MAPPING,
+                            IMPORT FOREIGN SCHEMA), json.rs, sent there by stmt.rs, and
+                            parts.rs, what more than one class takes (index elements, options,
+                            role names, relations, SET and RESET); expressions, SELECT, DML,
+                            MERGE, table DDL, and object.rs's, func.rs's, define.rs's,
+                            opclass.rs's, relation.rs's, schema.rs's, trigger.rs's, role.rs's,
+                            policy.rs's, stats.rs's, extension.rs's and foreign.rs's statements
+                            so far
     tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
                             trees on a 256 KiB thread, and nestings at Bison's stack limit),
                             invalid.rs (trees that no parse makes, which the printer refuses)
