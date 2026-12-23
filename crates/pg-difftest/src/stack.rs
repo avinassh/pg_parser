@@ -266,6 +266,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             keywords: true,
             depth: true,
             corpus: true,
+            multi: true,
             sentences: inputs::SENTENCES.to_vec(),
             ..Selection::default()
         };
