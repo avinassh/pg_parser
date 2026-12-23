@@ -276,9 +276,10 @@ jobs:
       # L0-L3 and in the notices, class by class, on the golden inputs,
       # inputs/recognizer.txt and inputs/modes.txt, every keyword in every
       # position of its category, the stack limits, the regression corpus
-      # (held to its baseline, decision D37) and the eight sets of
-      # sentences: 569,932 statements for PostgreSQL 18 and 582,293 for 19,
-      # in about 30 s (decisions D47-D49). A difference at any level
+      # (held to its baseline, decision D37), strings of several corpus
+      # statements (decision D102) and the eight sets of sentences: 582,220
+      # statements for PostgreSQL 18 and 594,581 for 19, in about 30 s
+      # (decisions D47-D49). A difference at any level
       # fails, L1 included (decision D62); the major's
       # known-differences/<major>.tsv explains what it lists (decision
       # D69), and an entry that explains nothing fails.
