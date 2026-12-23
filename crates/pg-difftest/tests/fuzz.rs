@@ -1,14 +1,15 @@
 //! The `diff` fuzz target's comparison (`pg_difftest::fuzz`), with the
 //! oracle in a worker process of this crate's binary, as
-//! `fuzz/fuzz_targets/diff.rs` runs it.
+//! `fuzz/fuzz_targets/diff.rs` runs it; and the `cost` target's timing.
 //!
 //! `cargo test -p pg-difftest --features oracle --test fuzz`
 
 #![cfg(feature = "oracle")]
 
 use std::path::Path;
+use std::time::Duration;
 
-use pg_difftest::fuzz::{Comparison, Diff};
+use pg_difftest::fuzz::{Comparison, Diff, time};
 use pg_parser::{BackslashQuote, LexConfig, RawParseMode};
 
 fn diff() -> Diff {
@@ -96,4 +97,43 @@ fn a_crash_of_the_oracle_is_not_comparable_and_the_next_input_is() {
     let next = diff.compare("SELECT 2", RawParseMode::Default, LexConfig::default());
     assert_eq!(next, Comparison::Agree);
     assert_eq!(diff.crashes(), 1);
+}
+
+/// `fuzz::time` times both parsers on the same text, in its mode and under
+/// its settings, and both stop at a NUL.
+#[test]
+fn both_parsers_are_timed_on_the_same_input() {
+    let pg = LexConfig::default();
+    let off = LexConfig {
+        backslash_quote: BackslashQuote::Off,
+        ..pg
+    };
+    let cases = [
+        (
+            "SELECT a FROM t; UPDATE t SET a = 1",
+            RawParseMode::Default,
+            pg,
+            true,
+        ),
+        ("SELECT FROM WHERE", RawParseMode::Default, pg, false),
+        ("int[3]", RawParseMode::TypeName, pg, true),
+        ("int[3]", RawParseMode::Default, pg, false),
+        ("a.b := 1", RawParseMode::PlpgsqlAssign2, pg, true),
+        ("SELECT E'a\\'b'", RawParseMode::Default, pg, true),
+        ("SELECT E'a\\'b'", RawParseMode::Default, off, false),
+        ("SELECT 1\0 FROM FROM", RawParseMode::Default, pg, true),
+    ];
+    for (sql, mode, config, accepted) in cases {
+        let t = time(sql, mode, config, 3);
+        assert_eq!(
+            (t.ours_accepted, t.theirs_accepted),
+            (accepted, accepted),
+            "{sql:?}"
+        );
+        assert!(
+            t.ours > Duration::ZERO && t.theirs > Duration::ZERO,
+            "{sql:?}"
+        );
+        assert_eq!(t.debug, cfg!(debug_assertions));
+    }
 }
