@@ -76,7 +76,7 @@ part, to agent sessions, with a prompt for each session.
 | 19 | turso's suites that need a PostgreSQL server | S/M | small | open |
 | 20 | The port on this repository's current main | M | small | open |
 | 21 | Watch PostgreSQL upstream | S | small | open |
-| 22 | A round trip through the deparser | M | – | open; runs on every set, and passes for expressions and SELECT (D101) |
+| 22 | A round trip through the deparser | M | – | open; runs on every set, and passes for expressions, SELECT and DML (D101) |
 | 23 | Statements that must fail | S/M | small | open; first bullet done |
 | 24 | A search for slow inputs | S/M | small | open; first bullet done (D97) |
 | 25 | Fuzzing from a kept corpus | S | small | open |
@@ -1004,9 +1004,10 @@ The port is the branch `pg-parser-experiment` of
   (decision D101). The oracle decides which statements to leave out,
   and also parses each printed text, which `check`'s comparison then
   compares with ours; printing must be stable. It passes for
-  expressions and SELECT, PL/pgSQL's expressions and type names
-  (`deparse --class select`, in CI), and fails on none of the other
-  classes' statements, most of which the deparser cannot print yet.
+  expressions and SELECT, PL/pgSQL's expressions and type names, and
+  INSERT, UPDATE and DELETE (`deparse --class select,dml`, in CI), and
+  fails on none of the other classes' statements, most of which the
+  deparser cannot print yet.
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the
