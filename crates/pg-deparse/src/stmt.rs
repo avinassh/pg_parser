@@ -19,6 +19,8 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::MergeStmt(m) => merge::merge_stmt(p, m),
         NodeRef::CreateStmt(s) => table::create_stmt(p, s),
         NodeRef::CreateForeignTableStmt(s) => table::create_foreign_table_stmt(p, s),
+        NodeRef::CreateTableAsStmt(s) => table::create_table_as_stmt(p, s),
+        NodeRef::IndexStmt(s) => table::index_stmt(p, s),
         // TODO(TODO-TASKS 10): table DDL, other DDL, utility statements;
         // each class in a module of its own.
         _ => Err(unsupported(node.tag())),
