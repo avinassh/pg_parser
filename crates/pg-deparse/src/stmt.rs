@@ -5,10 +5,11 @@
 //! this match sends each node type to one, so that work on one class does
 //! not touch another's file.
 
+use pg_ast::NodeTag;
 use pg_ast::view::NodeRef;
 
-use crate::machine::{Printer, R, Sel, unsupported};
-use crate::{dml, merge, object, select, table};
+use crate::machine::{Printer, R, Sel, invalid, unsupported};
+use crate::{dml, func, merge, object, select, table};
 
 /// Prints the statement `node`.
 pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
@@ -32,6 +33,16 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::AlterObjectSchemaStmt(s) => object::alter_object_schema_stmt(p, s),
         NodeRef::AlterOwnerStmt(s) => object::alter_owner_stmt(p, s),
         NodeRef::AlterObjectDependsStmt(s) => object::alter_object_depends_stmt(p, s),
+        NodeRef::CreateFunctionStmt(s) => func::create_function_stmt(p, s),
+        NodeRef::AlterFunctionStmt(s) => func::alter_function_stmt(p, s),
+        NodeRef::CreateCastStmt(s) => func::create_cast_stmt(p, s),
+        NodeRef::CreateTransformStmt(s) => func::create_transform_stmt(p, s),
+        NodeRef::CreatePlangStmt(s) => func::create_plang_stmt(p, s),
+        // A function's body prints its own (func.rs).
+        NodeRef::ReturnStmt(_) => Err(invalid(
+            Some(NodeTag::ReturnStmt),
+            "RETURN outside a function's body",
+        )),
         // TODO(TODO-TASKS 10): the rest of other DDL, and the utility
         // statements.
         _ => Err(unsupported(node.tag())),
