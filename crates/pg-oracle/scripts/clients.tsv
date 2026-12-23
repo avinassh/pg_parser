@@ -1,0 +1,4 @@
+# name	repository	tag	commit	(the suites that clients-pg.sh runs, in this order, each with its recipe in clients/<name>.sh; the tag must name the commit; decision D100)
+psycopg	https://github.com/psycopg/psycopg	3.3.10	e81d4474ef809f272d29ddc6b7cfabefc41091f2
+sqlalchemy	https://github.com/sqlalchemy/sqlalchemy	rel_2_1_10	9de1418ad98e401c64806a0c206d08846b8a2a88
+django	https://github.com/django/django	6.1.4	839abf0081a919cce3b73c11830df1a3482f2443
