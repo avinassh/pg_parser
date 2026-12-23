@@ -998,11 +998,14 @@ The port is the branch `pg-parser-experiment` of
   type: DROP, COMMENT ON, SECURITY LABEL, ALTER EXTENSION's ADD and
   DROP, and ALTER's RENAME, SET SCHEMA, OWNER TO and DEPENDS ON
   EXTENSION; functions and their kin: CREATE and ALTER FUNCTION,
-  PROCEDURE and ROUTINE, with their SET and RESET, CREATE CAST,
-  CREATE TRANSFORM and CREATE LANGUAGE; and types and their kin:
-  CREATE TYPE and DOMAIN, CREATE AGGREGATE, OPERATOR and COLLATION,
-  CREATE TEXT SEARCH PARSER, DICTIONARY, TEMPLATE and CONFIGURATION,
-  and ALTER TYPE, DOMAIN and OPERATOR.
+  PROCEDURE and ROUTINE, with their SET and RESET, CREATE CAST, CREATE
+  CONVERSION, CREATE TRANSFORM and CREATE LANGUAGE; types and their
+  kin: CREATE TYPE and DOMAIN, CREATE AGGREGATE, OPERATOR and
+  COLLATION, CREATE TEXT SEARCH PARSER, DICTIONARY, TEMPLATE and
+  CONFIGURATION, ALTER TYPE, DOMAIN and OPERATOR, ALTER TEXT SEARCH
+  DICTIONARY and CONFIGURATION, and ALTER COLLATION; and operator
+  classes and families: CREATE OPERATOR CLASS and FAMILY, and ALTER
+  OPERATOR FAMILY.
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the
