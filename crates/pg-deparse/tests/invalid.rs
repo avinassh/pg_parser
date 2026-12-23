@@ -5,16 +5,17 @@
 
 use pg_ast::walk::preorder;
 use pg_ast::{
-    AConst, AStar, AlterExtensionContentsStmt, AlterFunctionStmt, AlterTableCmd, AlterTableStmt,
-    AlterTableType, Ast, AtAlterConstraint, BitString, Boolean, CmdType, CoercionContext,
-    Constraint, CreateCastStmt, CreateFunctionStmt, CreateStmt, CreateTransformStmt, CurrentOfExpr,
-    DefElem, DropStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter,
-    FunctionParameterMode, IndexStmt, InsertStmt, Integer, IntoClause, List, ListId, ListRef,
-    MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind, ObjectType,
-    ObjectWithArgs, OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind,
-    PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString, RangeVar, RawStmt, RenameStmt,
-    ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, SecLabelStmt, SelectStmt,
-    TableLikeClause, TypeName, Value, VariableSetStmt,
+    AConst, AStar, AlterDomainStmt, AlterEnumStmt, AlterExtensionContentsStmt, AlterFunctionStmt,
+    AlterTableCmd, AlterTableStmt, AlterTableType, AlterTypeStmt, Ast, AtAlterConstraint,
+    BitString, Boolean, CmdType, CoercionContext, CollateClause, ConstrType, Constraint,
+    CreateCastStmt, CreateEnumStmt, CreateFunctionStmt, CreateStmt, CreateTransformStmt,
+    CurrentOfExpr, DefElem, DefineStmt, DropBehavior, DropStmt, FKCONSTR_ACTION_CASCADE,
+    FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter, FunctionParameterMode, IndexStmt, InsertStmt,
+    Integer, IntoClause, List, ListId, ListRef, MergeMatchKind, MergeStmt, MergeWhenClause,
+    MultiAssignRef, NodeId, NodeKind, ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction,
+    OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString,
+    RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec,
+    SecLabelStmt, SelectStmt, TableLikeClause, TypeName, Value, VariableSetStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{ATTRIBUTE_IDENTITY_BY_DEFAULT, REPLICA_IDENTITY_FULL};
@@ -690,6 +691,128 @@ fn casts_and_transforms_must_be_what_gram_y_builds() {
     let sql = "CREATE TRANSFORM FOR int LANGUAGE l (FROM SQL WITH FUNCTION f(internal))";
     let none = with_nth::<CreateTransformStmt>(sql, 0, |t| t.fromsql = None);
     refused(&none, "a transform without a function");
+}
+
+#[test]
+fn definitions_must_be_what_gram_y_builds() {
+    use FunctionParameterMode::{FuncParamDefault, FuncParamVariadic};
+    // Only an aggregate takes OR REPLACE, arguments and the form before
+    // 8.2, only a collation IF NOT EXISTS, and a definition has an
+    // element at least (gram.y L6353-L6527).
+    let sql = "CREATE OPERATOR === (leftarg = int, function = f)";
+    let replace = with_nth::<DefineStmt>(sql, 0, |s| s.replace = true);
+    refused(&replace, "CREATE OR REPLACE OPERATOR");
+    let old = with_nth::<DefineStmt>(sql, 0, |s| s.oldstyle = true);
+    refused(&old, "an operator's definition before 8.2");
+    let exists = with_nth::<DefineStmt>(sql, 0, |s| s.if_not_exists = true);
+    refused(&exists, "CREATE OPERATOR IF NOT EXISTS");
+    let args = with_nth::<DefineStmt>(sql, 0, |s| s.args = s.definition);
+    refused(&args, "an operator with arguments");
+    let table = with_nth::<DefineStmt>(sql, 0, |s| s.kind = ObjectType::ObjectTable);
+    refused(&table, "a table from DefineStmt");
+    let empty = with_nth::<DefineStmt>(sql, 0, |s| s.definition = ListId::NIL);
+    refused(&empty, "an operator without a definition");
+    // The form before 8.2 gives each name a value (L6548-L6564).
+    let sql = "CREATE AGGREGATE a (basetype = int, sfunc = f, stype = int)";
+    let bare = with_nth::<DefElem>(sql, 1, |d| d.arg = None);
+    refused(&bare, "an old-style aggregate's option without a value");
+    // aggr_args's Integer is -1, 0 or how many arguments come before
+    // ORDER BY, and makeOrderedSetArgs keeps none after a VARIADIC one
+    // (L8671-L8693, L18985-L19018).
+    let sql = "CREATE AGGREGATE a(int ORDER BY text) (sfunc = f, stype = int)";
+    for n in [-2, 3] {
+        let out = with_nth::<Integer>(sql, 0, |i| i.ival = n);
+        refused(&out, &format!("{n} arguments before ORDER BY"));
+    }
+    let variadic = with_nth::<FunctionParameter>(sql, 0, |f| f.mode = FuncParamVariadic);
+    refused(&variadic, "an argument after ORDER BY and a VARIADIC one");
+    let sql =
+        "CREATE AGGREGATE a(VARIADIC \"any\" ORDER BY VARIADIC \"any\") (sfunc = f, stype = int)";
+    let none = with_nth::<FunctionParameter>(sql, 0, |f| f.mode = FuncParamDefault);
+    refused(&none, "no argument after ORDER BY");
+    let star = with_nth::<Integer>("CREATE AGGREGATE a(*) (sfunc = f, stype = int)", 0, |i| {
+        i.ival = 0;
+    });
+    refused(&star, "(ORDER BY *)");
+}
+
+#[test]
+fn types_and_domains_must_be_what_gram_y_builds() {
+    // makeRangeVarFromAnyName sets a composite type's names and no more
+    // (gram.y L19330-L19365), and its columns, as a function's in FROM,
+    // are TableFuncElements, whose types take no %TYPE (L14111-L14130).
+    let sql = "CREATE TYPE t AS (a int)";
+    let inh = with_nth::<RangeVar>(sql, 0, |r| r.inh = true);
+    refused(&inh, "a composite type's name with inh");
+    let pct = with_nth::<TypeName>(sql, 0, |t| t.pct_type = true);
+    refused(&pct, "a composite type's column of %TYPE");
+    // An enum's labels are strings (L6566-L6575).
+    let mut label = parsed("CREATE TYPE t AS ENUM ('a')");
+    let s = label
+        .ast
+        .cast::<CreateEnumStmt>(nth::<CreateEnumStmt>(&label, 0))
+        .expect("a CreateEnumStmt");
+    let vals = label.ast.get(s).vals;
+    label.ast.lists_mut().items_mut(vals)[0] = None;
+    refused(&label, "a NULL label");
+    // ADD VALUE without BEFORE comes after, and RENAME VALUE sets the
+    // two labels alone (L6583-L6659).
+    let add = with_nth::<AlterEnumStmt>("ALTER TYPE t ADD VALUE 'x'", 0, |s| {
+        s.new_val_is_after = false;
+    });
+    refused(&add, "ADD VALUE before nothing");
+    let rename = with_nth::<AlterEnumStmt>("ALTER TYPE t RENAME VALUE 'a' TO 'b'", 0, |s| {
+        s.skip_if_new_val_exists = true;
+    });
+    refused(&rename, "RENAME VALUE IF NOT EXISTS");
+    // SET takes an option at least (L10352-L10354).
+    let set = with_nth::<AlterTypeStmt>("ALTER TYPE t SET (send = f)", 0, |s| {
+        s.options = ListId::NIL;
+    });
+    refused(&set, "ALTER TYPE SET ()");
+    // A domain's type is a Typename, and its COLLATE has no argument
+    // (L11617-L11628, L3015-L3026).
+    let sql = "CREATE DOMAIN d AS text COLLATE \"C\"";
+    let pct = with_nth::<TypeName>(sql, 0, |t| t.pct_type = true);
+    refused(&pct, "a domain's type with %TYPE");
+    let mut arg = parsed(sql);
+    let ty = nth::<TypeName>(&arg, 0);
+    let c = arg
+        .ast
+        .cast::<CollateClause>(nth::<CollateClause>(&arg, 0))
+        .expect("a CollateClause");
+    arg.ast.get_mut(c).arg = Some(ty);
+    refused(&arg, "a domain's COLLATE with an argument");
+    // Each command of ALTER DOMAIN sets its own fields (L11630-L11703).
+    let sql = "ALTER DOMAIN d SET NOT NULL";
+    let missing = with_nth::<AlterDomainStmt>(sql, 0, |s| s.missing_ok = true);
+    refused(&missing, "SET NOT NULL IF EXISTS");
+    #[cfg(feature = "pg18")]
+    let unknown = with_nth::<AlterDomainStmt>(sql, 0, |s| s.subtype = b'Z');
+    #[cfg(not(feature = "pg18"))]
+    let unknown = with_nth::<AlterDomainStmt>(sql, 0, |s| {
+        s.subtype = pg_ast::AlterDomainType::Undefined;
+    });
+    refused(&unknown, "a command that ALTER DOMAIN does not have");
+    let sql = "ALTER DOMAIN d VALIDATE CONSTRAINT c";
+    let cascade = with_nth::<AlterDomainStmt>(sql, 0, |s| s.behavior = DropBehavior::DropCascade);
+    refused(&cascade, "VALIDATE CONSTRAINT ... CASCADE");
+    // A domain's CHECK is enforced, valid unless NOT VALID and never
+    // deferrable; its NOT NULL takes no attribute, and its key is
+    // `value` (L4375-L4405).
+    let sql = "ALTER DOMAIN d ADD CHECK (VALUE > 0)";
+    let deferrable = with_nth::<Constraint>(sql, 0, |c| c.deferrable = true);
+    refused(&deferrable, "a domain's CHECK DEFERRABLE");
+    let enforced = with_nth::<Constraint>(sql, 0, |c| c.is_enforced = false);
+    refused(&enforced, "a domain's CHECK NOT ENFORCED");
+    let valid = with_nth::<Constraint>(sql, 0, |c| c.initially_valid = false);
+    refused(&valid, "a domain's CHECK not valid without NOT VALID");
+    let unique = with_nth::<Constraint>(sql, 0, |c| c.contype = ConstrType::ConstrUnique);
+    refused(&unique, "a domain's UNIQUE");
+    let sql = "ALTER DOMAIN d ADD NOT NULL";
+    let inherit = with_nth::<Constraint>(sql, 0, |c| c.is_no_inherit = true);
+    refused(&inherit, "a domain's NOT NULL NO INHERIT");
+    refused(&with_string(sql, "value", "x"), "a domain's NOT NULL of x");
 }
 
 /// PostgreSQL 19's lock strength belongs to `DO SELECT` alone (gram.y
