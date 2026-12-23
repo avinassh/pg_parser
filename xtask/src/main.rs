@@ -15,6 +15,7 @@
 //! | `automaton-diff <old> <new> [--states FILE]` | TODO.md item 34 (done) | nothing but `FILE`: runs Bison on two gram.y files, each a major's vendored one (`18`) or a path, matches their automata's states, and prints the states, rules and symbols that changed, with `FILE` the (state, lookahead) actions of the new one that differ, for `pg-difftest sentences --set actions --states` (`automaton.rs`, decision D94); `bump-pin` and `add-major` print the same and write both under `target/xtask/` |
 //! | `panics --pg 18 [--list]` | TODO.md item 10 (done) | nothing: builds pg-parser's `panic_probe` example with line tables in `target/panics/`, finds every call in the four parser crates' compiled code that can panic, and fails unless each matches a reason in `xtask/panics.tsv` and each entry matches a call (CI; `panics.rs`, decision D88) |
 //! | `stack-sizes --pg 18 [--dev] [--top N] [--toolchain NAME]` | TODO.md item 9 (done) | nothing: builds the same example with `-Z emit-stack-sizes` on a pinned nightly, through rustup, in `target/stack-sizes/`, and prints the largest frames of the four parser crates' functions, as `llvm-readobj --stack-sizes` reads them (CI; `stack_sizes.rs`, decision D89) |
+//! | `c-coverage --pg 18 [--write] [--no-run]` | TODO.md item 12 (done for PostgreSQL's C) | `target/c-coverage/` (and with `--write`, `crates/pg-difftest/baselines/pg18-c-coverage.tsv`): builds a copy of the oracle's tree with gcc's gcov counters and call graphs (`crates/pg-oracle/scripts/coverage-pg.sh`), runs `pg-difftest check` against it, gathers the counts with lcov, and fails unless each line and branch of the C that `raw_parser` reaches and check does not run matches an entry of the record, which gives each a reason (CI; `c_coverage.rs`, decision D99) |
 //!
 //! Generators must be deterministic (sorted output, no timestamps, no
 //! absolute paths) so `check-fresh` can diff byte for byte.
@@ -22,6 +23,7 @@
 mod automaton;
 mod bison;
 mod bump;
+mod c_coverage;
 mod c_header;
 mod cfg;
 mod fresh;
@@ -64,6 +66,7 @@ fn main() -> ExitCode {
         "automaton-diff" => automaton::run(&root, rest),
         "panics" => panics::run(&root, rest),
         "stack-sizes" => stack_sizes::run(&root, rest),
+        "c-coverage" => c_coverage::run(&root, rest),
         "help" | "--help" | "-h" => {
             println!("{USAGE}");
             Ok(())
@@ -83,7 +86,8 @@ const USAGE: &str = "usage: cargo xtask <gen-grammar|gen-keywords|gen-ast|gen-no
        cargo xtask <bump-pin|add-major> --pg <major> <tag>
        cargo xtask automaton-diff <old> <new> [--states FILE]
        cargo xtask panics [--pg 18] [--list]
-       cargo xtask stack-sizes [--pg 18] [--dev] [--top N] [--toolchain NAME]";
+       cargo xtask stack-sizes [--pg 18] [--dev] [--top N] [--toolchain NAME]
+       cargo xtask c-coverage [--pg 18] [--write] [--no-run]";
 
 /// The major that `--pg` defaults to: the crates' default feature.
 const DEFAULT_MAJOR: u32 = 18;
