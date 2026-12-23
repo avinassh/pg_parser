@@ -5512,3 +5512,102 @@ faults and 226 MB with copies.
   `parse` targets and libFuzzer's `-timeout` and `-max_len` in CI's
   commands, are prompt 24a's (TODO-PROMPTS.md). The `cost` target's
   `-max_len` is this decision's.
+
+## D98. Guards in the `walk` fuzz target: each walk checked, a share that PostgreSQL must accept, and each input counted once
+
+**Decision.**
+
+- `Walker::check` checks what the walker promises of a walk: the tables
+  accept its tokens; the first is the token that `raw_parser` injects
+  for the walk's parse mode, when that mode has one; and `pg_lexer`'s
+  lexer and filter, under the default settings, read the other tokens
+  back from its text. The `walk` target (`fuzz/fuzz_targets/walk.rs`)
+  runs it on each walk before the comparison, and panics on an error,
+  which is a bug of the walker.
+- Where the target prints its counts, after 1,024 walks and then at
+  each power of two, it fails if `raw_parser` has accepted fewer than
+  one walk in eight (`pg_difftest::walk::too_few_accepted`, with
+  `ACCEPTED_ONE_IN` and `ACCEPTED_AFTER`; TODO.md item 28, third
+  bullet).
+- `pg_difftest::fuzz::Reruns` tells a target that libFuzzer is running
+  the input of the call before. The `walk` target compares such a run
+  again and does not count it.
+
+**Why.**
+
+- The comparison passes whenever both parsers read a text alike. A walk
+  whose text is not the statement that its tokens say (a spelling that
+  lexes to another token, a token that the filter rewrites, a mode
+  token that is not its mode's) is compared and passes, and the
+  statement that the tables chose goes untested. `sentences --set walks
+  --check` checks that the oracle lexes each of its 2,047 walks, all in
+  the default mode, to its tokens (D93), and a unit test checks 300
+  random walks, a third of them in the five other parse modes, with
+  `pg_lexer`; the target checked none of its own.
+- A run in which PostgreSQL rejects most walks tests little but its
+  errors, and passes, since both parsers reject alike. TODO.md's
+  example is OSS-Fuzz's harness, which parses every input as a type
+  name. Built to send every walk in the type-name mode, the target
+  agreed with PostgreSQL on each of the first 1,024 walks of 2,048
+  files of 64 random bytes; PostgreSQL accepted 30 of them, and the
+  check stopped the run there.
+- The floor. PostgreSQL accepts fewer walks the longer they are, and
+  the share stops falling where walks reach the walker's limit of
+  4,096 tokens (`MAX_TOKENS`). Counted in-process, each walk once, on
+  2,048 inputs of random bytes per length:
+
+  | Bytes | PostgreSQL 18 | PostgreSQL 19 |
+  |---|---|---|
+  | 64 | 72.8% | 71.0% |
+  | 256 | 62.0% | 62.5% |
+  | 1,024 | 50.9% | 50.0% |
+  | 4,096 | 33.2% | 35.4% |
+  | 16,384 | 32.9% | 33.8% |
+
+  Of the walks of 16,384 bytes, 2,015 and 2,002 reach the limit, and
+  32.0% and 32.7% of those go through. The least share of one parse
+  mode at one length is 25% (10 of 40 walks, in PostgreSQL 19); the
+  five modes other than the default have 35 to 61 walks a length.
+  libFuzzer grows its inputs slowly, and keeps most walks short: the
+  target's corpus here, 8,571 inputs whose walks choose 35 tokens on
+  average, goes through 89% (7,650), and a minute from an empty corpus,
+  as in CI, 98.7% (32,354 of the first 32,768). One in eight lies
+  between the 3% of the run in the wrong mode and the least share of a
+  sound run, 32%, a factor of 2.5 or more from each.
+- Each input counted once. libFuzzer runs an input a second time, at
+  once, when the first run allocated more than it freed, to look for a
+  leak (its `-detect_leaks`, on whenever LeakSanitizer is linked, as in
+  `cargo fuzz`'s AddressSanitizer builds). The target keeps state from
+  one input to the next, and `Diff` keeps the last error, so a walk
+  that PostgreSQL rejects after one that it accepted allocates. On the
+  2,048 files of 64 random bytes, two runs of the target made 2,459 and
+  2,470 calls for its 2,049 inputs (libFuzzer adds an empty one), and,
+  counting every call, found 1,245 and 1,239 of its first 2,048 walks
+  accepted (61%). The same files, compared outside libFuzzer, give
+  1,492 (73%). With `Reruns`, the target makes 2,460 calls and counts
+  1,492, as it does in 2,049 calls with `-detect_leaks=0`.
+
+**Consequences.**
+
+- D93's counts of its hour of the target include such second runs: its
+  675,934 walks are libFuzzer's runs, and its first 524,288 counted a
+  walk twice whenever libFuzzer ran it again. So its 82.5% accepted is
+  low, and its counts by message high. On the corpus that the target
+  holds here, most of it from that hour, the target counted 82.2% of
+  the first 8,192 walks accepted before `Reruns`, and counts 89.4% with
+  it.
+- A walk that `Walker::check` refuses stops the run, as a walker error
+  does, with the walk's text and mode in the message. The check replays
+  the tables and lexes the text, about 2.5% of the time that making and
+  comparing the walk take: 6 µs of 290 µs a walk of the target's
+  corpus, and 0.4 ms of 16.8 ms a walk of 4,096 random bytes (release
+  builds, outside libFuzzer).
+- The floor holds at any `-max_len`: walks stop at 4,096 tokens, where
+  a third go through. If a pin bump, or a change to the walker or its
+  spellings, moves the share, the measurement to repeat is the table
+  above.
+- No other target checks a count; one that will should count with
+  `Reruns`. The first two bullets of item 28, a fixed statement that
+  each fuzz target runs first and a count of the inputs that are not
+  comparable in each command of the pool, are prompt 28's
+  (TODO-PROMPTS.md).
