@@ -5,8 +5,9 @@
 
 use pg_ast::walk::preorder;
 use pg_ast::{
-    AConst, AStar, Ast, BitString, CurrentOfExpr, Float, InsertStmt, ListRef, MultiAssignRef,
-    NodeId, NodeKind, OnConflictAction, OnConflictClause, PgString, RangeVar, ResTarget, Value,
+    AConst, AStar, Ast, BitString, CmdType, CurrentOfExpr, Float, InsertStmt, ListId, ListRef,
+    MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind, OnConflictAction,
+    OnConflictClause, OverridingKind, PgString, RangeVar, ResTarget, Value,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::{ParseOptions, ParseOutput, RawParseMode, parse};
@@ -253,6 +254,41 @@ fn on_conflict_actions_must_be_what_gram_y_builds() {
         c.action = OnConflictAction::OnconflictNone;
     });
     refused(&none, "ON CONFLICT without an action");
+}
+
+#[test]
+fn merge_actions_must_suit_their_when_clause() {
+    let sql = "MERGE INTO t USING s ON true \
+        WHEN MATCHED THEN DELETE \
+        WHEN NOT MATCHED THEN INSERT VALUES (1) \
+        WHEN NOT MATCHED THEN INSERT DEFAULT VALUES";
+    // WHEN MATCHED takes UPDATE, DELETE and DO NOTHING; WHEN NOT MATCHED
+    // takes INSERT and DO NOTHING.
+    let matched_insert = with_nth::<MergeWhenClause>(sql, 1, |w| {
+        w.match_kind = MergeMatchKind::MergeWhenMatched;
+    });
+    refused(&matched_insert, "WHEN MATCHED THEN INSERT");
+    let unmatched_delete = with_nth::<MergeWhenClause>(sql, 0, |w| {
+        w.match_kind = MergeMatchKind::MergeWhenNotMatchedByTarget;
+    });
+    refused(&unmatched_delete, "WHEN NOT MATCHED THEN DELETE");
+    // VALUES belong to INSERT.
+    let delete_values = with_nth::<MergeWhenClause>(sql, 1, |w| {
+        w.match_kind = MergeMatchKind::MergeWhenMatched;
+        w.command_type = CmdType::CmdDelete;
+    });
+    refused(&delete_values, "DELETE with VALUES");
+    // SELECT is no action.
+    let select = with_nth::<MergeWhenClause>(sql, 0, |w| w.command_type = CmdType::CmdSelect);
+    refused(&select, "THEN SELECT");
+    // DEFAULT VALUES takes no OVERRIDING.
+    let overriding = with_nth::<MergeWhenClause>(sql, 2, |w| {
+        w.r#override = OverridingKind::OverridingUserValue;
+    });
+    refused(&overriding, "DEFAULT VALUES with OVERRIDING");
+    // `merge_when_list` has one clause at least.
+    let no_when = with_nth::<MergeStmt>(sql, 0, |m| m.merge_when_clauses = ListId::NIL);
+    refused(&no_when, "MERGE without a WHEN clause");
 }
 
 /// PostgreSQL 19's lock strength belongs to `DO SELECT` alone (gram.y
