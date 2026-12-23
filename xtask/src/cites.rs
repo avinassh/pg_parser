@@ -332,13 +332,13 @@ pub fn scan_text(text: &str) -> Vec<(usize, Cite)> {
 
 /// Whether `text` ends where a citation goes on, on the next line with its
 /// `L`: after a name with an extension (`(list.c`, `` `gram.y` ``), or
-/// after a line range and a list's `,`, `and` or `or` (`scan.l L764,`).
+/// after a line range and a list's `,`, `and` or `or` (`scan.l L764,`),
+/// with a note between them or not (`L328-L330 (definitions),`).
 fn dangles(text: &str) -> bool {
     let t = text.trim_end();
     for sep in [",", " and", " or"] {
         if let Some(before) = t.strip_suffix(sep) {
-            let digitless = before.trim_end_matches(|c: char| c.is_ascii_digit());
-            return digitless.len() < before.len() && digitless.ends_with('L');
+            return ends_with_range(without_note(before));
         }
     }
     let (t, backticked) = match t.strip_suffix('`') {
@@ -354,6 +354,44 @@ fn dangles(text: &str) -> bool {
         return false;
     }
     t.get(s..).and_then(extension).is_some()
+}
+
+/// Whether `text` ends with a line range: `L12`, `L12-L15` or `L12-15`.
+fn ends_with_range(text: &str) -> bool {
+    let is_digit = |c: char| c.is_ascii_digit();
+    let rest = text.trim_end_matches(is_digit);
+    if rest.len() == text.len() {
+        return false;
+    }
+    match rest.strip_suffix('-') {
+        // `L12-15`: the first line's `L` is before its digits.
+        Some(first) => {
+            let before = first.trim_end_matches(is_digit);
+            before.len() < first.len() && before.ends_with('L')
+        }
+        None => rest.ends_with('L'),
+    }
+}
+
+/// `text` without the note in parentheses that ends it, if one does.
+fn without_note(text: &str) -> &str {
+    if !text.ends_with(')') {
+        return text;
+    }
+    let mut depth = 0usize;
+    for (i, c) in text.bytes().enumerate().rev() {
+        match c {
+            b')' => depth += 1,
+            b'(' => {
+                depth -= 1;
+                if depth == 0 {
+                    return text[..i].trim_end();
+                }
+            }
+            _ => {}
+        }
+    }
+    text
 }
 
 /// The tag on the next line of a citation that ends its line: either the
@@ -445,8 +483,9 @@ fn at_tag(b: &[u8], k: usize) -> Option<(String, usize)> {
 
 /// ` (`name`)` at `b[k..]`: the name, and the index after the `)`. The
 /// name can be written as a call (`` (`f(x)`) ``), and other text can
-/// follow it in the parentheses (`` (`f`, which … ``), after which the
-/// index is the comma's or semicolon's.
+/// follow it in the parentheses (`` (`f`, which …) ``), after which the
+/// index is the one after their `)`, where a tag goes, or the comma's or
+/// semicolon's when they close on a later line.
 fn paren_ident(b: &[u8], k: usize) -> Option<(String, usize)> {
     let rest = b.get(k..)?.strip_prefix(b" (`")?;
     let n = rest.iter().take_while(|c| is_ident_byte(**c)).count();
@@ -462,12 +501,30 @@ fn paren_ident(b: &[u8], k: usize) -> Option<(String, usize)> {
         return None;
     }
     let after = match rest.get(close + 1) {
-        Some(b')') => close + 2,
-        Some(b',' | b';') => close + 1,
+        Some(b')') => k + 3 + close + 2,
+        Some(b',' | b';') => paren_end(b, k + 1).unwrap_or(k + 3 + close + 1),
         _ => return None,
     };
     let name = std::str::from_utf8(&rest[..n]).ok()?.to_owned();
-    Some((name, k + 3 + after))
+    Some((name, after))
+}
+
+/// The index after the `)` that closes the `(` at `b[open]`, on this line.
+fn paren_end(b: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, c) in b.iter().enumerate().skip(open) {
+        match c {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The index after the `)` that closes the `(` at `b[open]`, within one
@@ -732,9 +789,50 @@ struct Stats {
     other_tag: usize,
 }
 
+/// What one run of the check found.
+struct Report {
+    stats: Stats,
+    /// One line per citation that does not match, and per stale entry.
+    problems: Vec<String>,
+    /// The citations of each `NOT_VENDORED` name.
+    skipped: BTreeMap<String, usize>,
+}
+
 /// `cargo xtask check-cites`: every citation of the checked files must name
 /// a vendored file and lines that exist in it.
 pub fn run(root: &Path) -> super::CmdResult {
+    let Report {
+        stats,
+        problems,
+        skipped,
+    } = check(root)?;
+    for problem in &problems {
+        eprintln!("{problem}");
+    }
+    println!(
+        "check-cites: {} citations: {} checked, {} C functions among them, {} skipped as not vendored, {} with another tag, {} in other file types",
+        stats.citations,
+        stats.checked,
+        stats.functions,
+        skipped.values().sum::<usize>(),
+        stats.other_tag,
+        stats.other_extension,
+    );
+    for (name, count) in &skipped {
+        println!("  skipped {name} ({count}): not vendored");
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} citation(s) do not match the vendored files",
+            problems.len()
+        ))
+    }
+}
+
+/// Every citation of the files under `root` against the vendored files.
+fn check(root: &Path) -> Result<Report, String> {
     let pins = pin::parse(
         &std::fs::read_to_string(root.join("pins.tsv"))
             .map_err(|e| format!("reading pins.tsv: {e}"))?,
@@ -849,30 +947,11 @@ pub fn run(root: &Path) -> super::CmdResult {
             ));
         }
     }
-
-    for problem in &problems {
-        eprintln!("{problem}");
-    }
-    println!(
-        "check-cites: {} citations: {} checked, {} C functions among them, {} skipped as not vendored, {} with another tag, {} in other file types",
-        stats.citations,
-        stats.checked,
-        stats.functions,
-        skipped.values().sum::<usize>(),
-        stats.other_tag,
-        stats.other_extension,
-    );
-    for (name, count) in &skipped {
-        println!("  skipped {name} ({count}): not vendored");
-    }
-    if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(format!(
-            "{} citation(s) do not match the vendored files",
-            problems.len()
-        ))
-    }
+    Ok(Report {
+        stats,
+        problems,
+        skipped,
+    })
 }
 
 #[cfg(test)]
@@ -1110,6 +1189,12 @@ mod tests {
             scan_text(text),
             vec![(1, cite("gram.y", 12, 12)), (1, cite("gram.y", 14, 15))]
         );
+        // A list goes on after a note, and after a range written `L12-15`.
+        let text = concat!("/// scan.l L208-L215 (definitions),\n", "/// L443-L485.\n");
+        let both = vec![(1, cite("scan.l", 208, 215)), (1, cite("scan.l", 443, 485))];
+        assert_eq!(scan_text(text), both);
+        let text = concat!("/// scan.l L208-215 and\n", "/// L443-L485.\n");
+        assert_eq!(scan_text(text), both);
         // A line that ends with a name, before one that does not start with
         // a range, is read alone; so is a line that ends with prose.
         let text = concat!("/// see gram.y\n", "/// Later, L12 of a list.\n");
@@ -1169,6 +1254,19 @@ mod tests {
             scan_line("list.c L339-L351 (`lappend`, which grows the list)"),
             vec![c.clone()]
         );
+        // A tag after those parentheses is the citation's, on its line or
+        // on the next.
+        let mut tagged = c.clone();
+        tagged.tag = Some("REL_19_0".to_owned());
+        assert_eq!(
+            scan_line("list.c L339-L351 (`lappend`, which grows the list) at REL_19_0"),
+            vec![tagged.clone()]
+        );
+        let text = concat!(
+            "// list.c L339-L351 (`lappend`, which grows it)\n",
+            "// at REL_19_0.\n"
+        );
+        assert_eq!(scan_text(text), vec![(1, tagged)]);
         assert_eq!(
             scan_line("list.c L339-L351 (`lappend`; see above)"),
             vec![c]
@@ -1182,5 +1280,333 @@ mod tests {
             scan_line("list.c L339 (`lappend(l`)"),
             vec![cite("list.c", 339, 339)]
         );
+    }
+
+    /// xorshift64*, so that the generated tests need no crate (D10) and
+    /// a failure names the seed that makes it again.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x >> 12;
+            x ^= x << 25;
+            x ^= x >> 27;
+            self.0 = x;
+            x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+
+        fn pick<'a>(&mut self, xs: &[&'a str]) -> &'a str {
+            xs[self.below(xs.len())]
+        }
+
+        /// True one time in `n`.
+        fn one_in(&mut self, n: usize) -> bool {
+            self.below(n) == 0
+        }
+    }
+
+    /// A citation written out in one of the forms that the module's docs
+    /// and `scan_text` accept, with the citations it must read back.
+    struct Rendered {
+        text: String,
+        cites: Vec<Cite>,
+    }
+
+    /// One citation, in pieces: each piece is text that a comment can
+    /// wrap before (`true`) or not (`false`).
+    fn render(rng: &mut Rng) -> Rendered {
+        let name = rng.pick(&[
+            "scan.l",
+            "gram.y",
+            "parser.c",
+            "utils/memutils.h",
+            "kwlist.h",
+        ]);
+        let func = rng.pick(&["make_a_expr", "check_uescapechar", "equal"]);
+        let written_func = |rng: &mut Rng| match rng.below(3) {
+            0 => func.to_owned(),
+            1 => format!("`{func}`"),
+            _ => format!("`{func}(a, b)`"),
+        };
+        // Where the function goes: none, before, after, or both.
+        let (left, right) = match rng.below(4) {
+            0 => (false, false),
+            1 => (true, false),
+            2 => (false, true),
+            _ => (true, true),
+        };
+        let tag = rng.one_in(3).then(|| rng.pick(&["REL_19_0", "REL_18_7"]));
+
+        // (text, whether a line may end before it)
+        let mut pieces: Vec<(String, bool)> = Vec::new();
+        pieces.push((rng.pick(&["See", "As in", "Ported from"]).to_owned(), false));
+        if left {
+            // A plain name is taken only before the citation.
+            let f = written_func(rng);
+            pieces.push((format!(" {f} ("), false));
+        } else {
+            pieces.push((" ".to_owned(), false));
+        }
+        let shown = if rng.one_in(3) {
+            format!("`{name}`")
+        } else {
+            name.to_owned()
+        };
+        pieces.push((shown, false));
+        let mut ranges = Vec::new();
+        for i in 0..1 + rng.below(3) {
+            let start = 1 + rng.below(20_000);
+            let end = if rng.one_in(2) {
+                start
+            } else {
+                start + 1 + rng.below(50)
+            };
+            ranges.push((start, end));
+            let range = if start == end {
+                format!("L{start}")
+            } else if rng.one_in(4) {
+                format!("L{start}-{end}")
+            } else {
+                format!("L{start}-L{end}")
+            };
+            if i == 0 {
+                pieces.push((" ".to_owned(), false));
+            } else {
+                if rng.one_in(4) {
+                    let note = rng.pick(&[" (definitions)", " (the `ELSE` arm)", " (twice)"]);
+                    pieces.push((note.to_owned(), false));
+                }
+                let sep = rng.pick(&[",", " and", " or"]);
+                pieces.push((sep.to_owned(), false));
+                pieces.push((" ".to_owned(), false));
+            }
+            // A line can end before any range: after the name, or after
+            // a list's comma, `and` or `or`.
+            pieces.push((range, true));
+        }
+        let mut funcs_first = Vec::new();
+        let mut funcs_rest = Vec::new();
+        if left {
+            funcs_first.push(func.to_owned());
+        }
+        if right {
+            let f = match rng.below(3) {
+                0 => format!(" (`{func}`)"),
+                1 => format!(" (`{func}(x)`)"),
+                _ => format!(" (`{func}`, which reads it)"),
+            };
+            pieces.push((f, false));
+            funcs_first.push(func.to_owned());
+            funcs_rest.push(func.to_owned());
+        }
+        if let Some(tag) = tag {
+            // A line can end before ` at`, or after it, but not both.
+            let before_at = rng.one_in(2);
+            pieces.push((" at".to_owned(), before_at));
+            pieces.push((format!(" {tag}"), !before_at));
+        }
+        if left {
+            pieces.push((")".to_owned(), false));
+        }
+        let suffix = rng.pick(&[
+            ".",
+            ", which is the rule.",
+            " (level L1).",
+            "; see gram_y::L19041.",
+        ]);
+        pieces.push((suffix.to_owned(), false));
+
+        // Wrap the text the way a comment or a Markdown paragraph does.
+        let marker = rng.pick(&["// ", "/// ", "//! ", "# ", " * ", "-- ", ""]);
+        let mut text = marker.to_owned();
+        for (piece, breakable) in pieces {
+            if breakable && rng.one_in(3) {
+                text.push('\n');
+                text.push_str(marker);
+                text.push_str(piece.trim_start());
+            } else {
+                text.push_str(&piece);
+            }
+        }
+        text.push('\n');
+
+        let cites = ranges
+            .into_iter()
+            .enumerate()
+            .map(|(i, (start, end))| Cite {
+                name: name.to_owned(),
+                start,
+                end,
+                tag: tag.map(str::to_owned),
+                funcs: if i == 0 {
+                    funcs_first.clone()
+                } else {
+                    funcs_rest.clone()
+                },
+            })
+            .collect();
+        Rendered { text, cites }
+    }
+
+    /// Every form that the docs above give a citation, in every
+    /// combination, wrapped at each place that a comment can wrap it, is
+    /// read back as the citations it writes. The bugs that reviews found
+    /// in this scanner were each one such form read wrongly or not at
+    /// all: a name in backticks, a tag or a range on the next comment
+    /// line, a note inside a list, a function written as a call.
+    #[test]
+    fn every_written_form_of_a_citation_is_read_back() {
+        for seed in 1..=20_000u64 {
+            let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            let rendered = render(&mut rng);
+            let read: Vec<Cite> = scan_text(&rendered.text)
+                .into_iter()
+                .map(|(n, cite)| {
+                    assert_eq!(
+                        n, 1,
+                        "seed {seed}: numbered as line {n}:\n{}",
+                        rendered.text
+                    );
+                    cite
+                })
+                .collect();
+            assert_eq!(
+                read, rendered.cites,
+                "seed {seed} read the citations of\n{}",
+                rendered.text
+            );
+        }
+    }
+
+    /// `text` with the file names that `{scan}` and the others stand for.
+    /// A fixture's citations are written so, since this file's own check
+    /// would read them as citations of the real files.
+    fn fill(text: &str) -> String {
+        text.replace("{scan}", "scan.l")
+            .replace("{parser}", "parser.c")
+            .replace("{wchar}", "pg_wchar.h")
+            .replace("{nowhere}", "nowhere.c")
+    }
+
+    /// Writes `files` under `root`, making their folders.
+    fn write_tree(root: &Path, files: &[(&str, &str)]) {
+        for (path, text) in files {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, fill(text)).unwrap();
+        }
+    }
+
+    /// A vendored file of `lines` lines, which defines `scanner_init` on
+    /// lines `at` to `at + 2`, and calls `other_call` inside it.
+    fn c_file(lines: usize, at: usize) -> String {
+        (1..=lines)
+            .map(|n| match n.checked_sub(at) {
+                Some(0) => "static void\n".to_owned(),
+                Some(1) => "scanner_init(void)\n".to_owned(),
+                Some(2) => "{ other_call(); }\n".to_owned(),
+                _ => format!("int x{n};\n"),
+            })
+            .collect()
+    }
+
+    /// The whole check, on a tree of its own: two majors whose copies of
+    /// scan.l differ, citations of each, and the wrong ones it must find.
+    #[test]
+    fn the_check_finds_the_citations_that_do_not_match() {
+        let dir = crate::tmp::TempDir::new("check-cites").unwrap();
+        let root = dir.path();
+        let hash = "0".repeat(64);
+        let sums =
+            |files: &[&str]| -> String { files.iter().map(|f| format!("{hash}  {f}\n")).collect() };
+        let pg18_scan = c_file(9, 3);
+        let pg19_scan = c_file(20, 14);
+        let pins = format!(
+            "pg18\tREL_18_7\t{}\npg19\tREL_19_0\t{}\n",
+            "a".repeat(40),
+            "b".repeat(40)
+        );
+        let pg18_sums = sums(&[
+            "src/backend/parser/scan.l",
+            "src/backend/parser/parser.c",
+            "src/include/c.h",
+        ]);
+        let pg19_sums = sums(&["src/backend/parser/scan.l", "src/include/c.h"]);
+        let parser_c = c_file(9, 3);
+        write_tree(
+            root,
+            &[
+                ("pins.tsv", &pins),
+                ("vendor/postgres/pg18/SHA256SUMS", &pg18_sums),
+                ("vendor/postgres/pg18/src/backend/parser/scan.l", &pg18_scan),
+                (
+                    "vendor/postgres/pg18/src/backend/parser/parser.c",
+                    &parser_c,
+                ),
+                ("vendor/postgres/pg18/src/include/c.h", "int c;\n"),
+                ("vendor/postgres/pg19/SHA256SUMS", &pg19_sums),
+                ("vendor/postgres/pg19/src/backend/parser/scan.l", &pg19_scan),
+                ("vendor/postgres/pg19/src/include/c.h", "int c;\n"),
+                (
+                    "crates/demo/src/lib.rs",
+                    concat!(
+                        "// {scan} L3-L5 (`scanner_init`) is right.\n",
+                        "// {scan} L12 is past PostgreSQL 18's nine lines.\n",
+                        "// {scan} L14-L16 (`scanner_init`) at REL_19_0 is right.\n",
+                        "// `scanner_init` ({scan}\n",
+                        "// L14-L16 at REL_19_0) is right, wrapped.\n",
+                        "// ({scan} L14-L16\n",
+                        "// at REL_19_0) is right, its tag wrapped.\n",
+                        "// {scan} L1-L2 (`scanner_init`) misses the function.\n",
+                        "// {scan} L8 (`not_in_the_file`) is right: only names the file\n",
+                        "// defines or calls are checked.\n",
+                        "// {wchar} L5 is skipped: NOT_VENDORED lists it.\n",
+                        "// {nowhere} L5 is not vendored.\n",
+                        "// {scan} L50 at REL_17_0 is another major's, not checked.\n",
+                        "// {parser} L1 at REL_19_0 is in PostgreSQL 18 only.\n",
+                    ),
+                ),
+                // A record that states its pin cites that major's lines.
+                (
+                    "crates/demo/baselines/pg19-c-coverage.tsv",
+                    "pin\tREL_19_0\tgcc 13\nscanner_init\t{scan} L14-L16\nother\t{scan} L25\n",
+                ),
+                ("crates/demo/generated/pg18/tables.rs", "// {scan} L999\n"),
+                (
+                    "docs/decisions.md",
+                    "## D1. A decision\n\n{scan} L9 and L10.\n",
+                ),
+            ],
+        );
+
+        let Report {
+            stats,
+            mut problems,
+            skipped,
+        } = check(root).unwrap();
+        problems.sort();
+        let expected = [
+            "NOT_VENDORED lists c.h, which every major vendors; remove the entry",
+            "crates/demo/baselines/pg19-c-coverage.tsv:3: {scan} L25-L25 in pg19/src/backend/parser/scan.l: L25-L25 is past its 20 lines",
+            "crates/demo/src/lib.rs:12: {nowhere} L5-L5 is not vendored in vendor/postgres/pg18, and is not in NOT_VENDORED",
+            "crates/demo/src/lib.rs:14: {parser} L1-L1 is not vendored in vendor/postgres/pg19, and is not in NOT_VENDORED",
+            "crates/demo/src/lib.rs:2: {scan} L12-L12 in pg18/src/backend/parser/scan.l: L12-L12 is past its 9 lines",
+            "crates/demo/src/lib.rs:8: {scan} L1-L2 cites scanner_init, which pg18/src/backend/parser/scan.l defines or calls, but L1-L2 do not contain it",
+            "docs/decisions.md:3: {scan} L10-L10 in pg18/src/backend/parser/scan.l: L10-L10 is past its 9 lines",
+        ];
+        assert_eq!(problems, expected.map(fill));
+        assert_eq!(stats.citations, 15);
+        // Those whose file their major vendors.
+        assert_eq!(stats.checked, 11);
+        // The four beside `scanner_init`, which scan.l defines.
+        assert_eq!(stats.functions, 4);
+        assert_eq!(stats.other_tag, 1);
+        assert_eq!(stats.other_extension, 0);
+        assert_eq!(skipped, BTreeMap::from([("pg_wchar.h".to_owned(), 1)]));
     }
 }
