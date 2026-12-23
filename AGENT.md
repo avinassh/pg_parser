@@ -832,6 +832,16 @@ package), the versions the baselines name. To run the same check here:
 scripts/instructions.sh --baseline crates/pg-difftest/baselines/pg18-instructions.tsv
 ```
 
+The job first runs the script's own tests, which put stand-ins for
+valgrind and rustc on the `PATH` and show, in about a second, that each
+way the gate must fail fails: a count above the threshold, a statement
+count that differs, and a callgrind pass with no count, which would
+otherwise read as zero and pass. Run them after changing the script:
+
+```bash
+scripts/test-instructions.sh
+```
+
 To update a baseline, change the job's Rust, Valgrind or the parser, and
 measure again in the same commit: run the script on the new binary, copy
 its values into the baseline, and say in the commit message why they moved.

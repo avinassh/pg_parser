@@ -164,6 +164,9 @@ jobs:
       THRESHOLD: "1"
     steps:
       - uses: actions/checkout@v7
+      # The script's own tests, with stand-ins for valgrind and rustc: each
+      # way the gate must fail fails (scripts/test-instructions.sh).
+      - run: bash scripts/test-instructions.sh
       - uses: dtolnay/rust-toolchain@1.97.0
       - run: sudo apt-get update && sudo apt-get install -y bison flex valgrind=1:3.22.0-0ubuntu3
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
