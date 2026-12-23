@@ -1599,6 +1599,132 @@ fn views_and_rules() {
 }
 
 #[test]
+fn schemas() {
+    expect(&[
+        ("create schema s", "CREATE SCHEMA s"),
+        (
+            "create schema if not exists s",
+            "CREATE SCHEMA IF NOT EXISTS s",
+        ),
+        (
+            "create schema authorization alice",
+            "CREATE SCHEMA AUTHORIZATION alice",
+        ),
+        (
+            "create schema s authorization current_user",
+            "CREATE SCHEMA s AUTHORIZATION CURRENT_USER",
+        ),
+        (
+            "create schema if not exists authorization session_user",
+            "CREATE SCHEMA IF NOT EXISTS AUTHORIZATION SESSION_USER",
+        ),
+        // IF is a name, unless NOT follows it; AUTHORIZATION is no
+        // ColId.
+        ("create schema if", "CREATE SCHEMA if"),
+        (
+            "create schema \"authorization\"",
+            "CREATE SCHEMA \"authorization\"",
+        ),
+        // Each element ends where the next one's CREATE begins.
+        (
+            "create schema s create table t (a int) create view v as select a from t with check option create index on t (a) create sequence q create trigger tr before insert on t for each row execute function f()",
+            "CREATE SCHEMA s CREATE TABLE t (a pg_catalog.int4) CREATE VIEW v AS SELECT a FROM t WITH CHECK OPTION CREATE INDEX ON t (a) CREATE SEQUENCE q CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f()",
+        ),
+    ]);
+}
+
+#[test]
+fn triggers() {
+    expect(&[
+        (
+            "create trigger tr before insert on t execute function f()",
+            "CREATE TRIGGER tr BEFORE INSERT ON t EXECUTE FUNCTION f()",
+        ),
+        // FOR EACH STATEMENT is the default, PROCEDURE is FUNCTION, and
+        // each argument is a string.
+        (
+            "create or replace trigger tr after insert or update or delete or truncate on s.t for each statement execute procedure s.f(1, 2.5, 'x', abc, Foo)",
+            "CREATE OR REPLACE TRIGGER tr AFTER INSERT OR DELETE OR UPDATE OR TRUNCATE ON s.t EXECUTE FUNCTION s.f('1', '2.5', 'x', 'abc', 'foo')",
+        ),
+        // The events print in one order; the columns are UPDATE's.
+        (
+            "create trigger tr after update of a, b or insert on t for each row when (old.a is distinct from new.a) execute function f()",
+            "CREATE TRIGGER tr AFTER INSERT OR UPDATE OF a, b ON t FOR EACH ROW WHEN (old.a IS DISTINCT FROM new.a) EXECUTE FUNCTION f()",
+        ),
+        (
+            "create trigger tr instead of delete on v for row execute function f()",
+            "CREATE TRIGGER tr INSTEAD OF DELETE ON v FOR EACH ROW EXECUTE FUNCTION f()",
+        ),
+        (
+            "create trigger tr after insert on t referencing new table as n old table o for each statement execute function f()",
+            "CREATE TRIGGER tr AFTER INSERT ON t REFERENCING NEW TABLE AS n OLD TABLE AS o EXECUTE FUNCTION f()",
+        ),
+        (
+            "create trigger tr after update on t referencing old row as o new row as n for each row execute function f()",
+            "CREATE TRIGGER tr AFTER UPDATE ON t REFERENCING OLD ROW AS o NEW ROW AS n FOR EACH ROW EXECUTE FUNCTION f()",
+        ),
+        (
+            "create trigger \"select\" before insert on \"order\" execute function \"user\"('a''b')",
+            "CREATE TRIGGER \"select\" BEFORE INSERT ON \"order\" EXECUTE FUNCTION \"user\"('a''b')",
+        ),
+        // An empty argument before a comma is dropped.
+        (
+            "create trigger tr before insert on t execute function f(,'a')",
+            "CREATE TRIGGER tr BEFORE INSERT ON t EXECUTE FUNCTION f('a')",
+        ),
+        (
+            "create constraint trigger tr after insert on t from s.u deferrable initially deferred for each row execute function f()",
+            "CREATE CONSTRAINT TRIGGER tr AFTER INSERT ON t FROM s.u DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION f()",
+        ),
+        // NOT DEFERRABLE and INITIALLY IMMEDIATE set nothing, and
+        // INITIALLY DEFERRED sets DEFERRABLE too.
+        (
+            "create constraint trigger tr after delete on t not deferrable initially immediate for each row when (true) execute function f()",
+            "CREATE CONSTRAINT TRIGGER tr AFTER DELETE ON t FOR EACH ROW WHEN (TRUE) EXECUTE FUNCTION f()",
+        ),
+        (
+            "create constraint trigger tr after update on t initially deferred for each row execute function f()",
+            "CREATE CONSTRAINT TRIGGER tr AFTER UPDATE ON t DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION f()",
+        ),
+    ]);
+}
+
+#[test]
+fn event_triggers() {
+    expect(&[
+        (
+            "create event trigger et on ddl_command_start execute function f()",
+            "CREATE EVENT TRIGGER et ON ddl_command_start EXECUTE FUNCTION f()",
+        ),
+        (
+            "create event trigger et on sql_drop when tag in ('DROP TABLE', 'drop view') and tag in ('x') execute procedure s.f()",
+            "CREATE EVENT TRIGGER et ON sql_drop WHEN tag IN ('DROP TABLE', 'drop view') AND tag IN ('x') EXECUTE FUNCTION s.f()",
+        ),
+        // The event is a ColLabel.
+        (
+            "create event trigger et on select execute function f()",
+            "CREATE EVENT TRIGGER et ON select EXECUTE FUNCTION f()",
+        ),
+        (
+            "alter event trigger et enable",
+            "ALTER EVENT TRIGGER et ENABLE",
+        ),
+        (
+            "alter event trigger et enable replica",
+            "ALTER EVENT TRIGGER et ENABLE REPLICA",
+        ),
+        (
+            "alter event trigger et enable always",
+            "ALTER EVENT TRIGGER et ENABLE ALWAYS",
+        ),
+        (
+            "alter event trigger \"if\" disable",
+            "ALTER EVENT TRIGGER if DISABLE",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
