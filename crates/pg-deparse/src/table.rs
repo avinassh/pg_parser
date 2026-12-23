@@ -38,7 +38,8 @@ use crate::expr;
 use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
 use crate::out::{Class, Punct};
 use crate::parts::{
-    self, any_name_type, built, drop_behavior, if_exists, raw, relation_expr, typename,
+    self, alter_generic_options, any_name_type, built, drop_behavior, generic_options, if_exists,
+    raw, relation_expr, typename,
 };
 use crate::prec::Ex;
 use crate::select::{self, PERMANENT, TEMP, UNLOGGED};
@@ -262,15 +263,6 @@ fn tablespace<'a>(p: &mut Printer<'a>, ts: Option<&'a str>) -> R {
         p.name(ts, Class::ColId)?;
     }
     Ok(())
-}
-
-/// `create_generic_options` (gram.y L5506-L5509): `OPTIONS (name
-/// 'value', ...)`.
-fn generic_options<'a>(p: &mut Printer<'a>, options: ListRef<'a>) {
-    if !options.is_empty() {
-        p.kw("OPTIONS");
-        p.paren_list(options, Role::GenericOption);
-    }
 }
 
 /// An element of CREATE TABLE's list (`TableElement`, gram.y
@@ -1974,12 +1966,6 @@ fn alter_type<'a>(p: &mut Printer<'a>, c: View<'a, AlterTableCmd>, using: bool) 
         p.node(e, Role::Expr(Ex::TOP));
     }
     Ok(())
-}
-
-/// `alter_generic_options` (gram.y L5523-L5525): `OPTIONS (...)`.
-fn alter_generic_options<'a>(p: &mut Printer<'a>, list: ListRef<'a>) {
-    p.kw("OPTIONS");
-    p.paren_list(list, Role::AlterGenericOption);
 }
 
 /// ALTER CONSTRAINT (gram.y L2656-L2699). Its first form keeps which of
