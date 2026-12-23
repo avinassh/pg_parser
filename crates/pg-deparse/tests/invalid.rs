@@ -5,24 +5,25 @@
 
 use pg_ast::walk::preorder;
 use pg_ast::{
-    AConst, AStar, AlterDomainStmt, AlterEnumStmt, AlterEventTrigStmt, AlterExtensionContentsStmt,
-    AlterExtensionStmt, AlterFdwStmt, AlterForeignServerStmt, AlterFunctionStmt, AlterOpFamilyStmt,
-    AlterRoleStmt, AlterSeqStmt, AlterTableCmd, AlterTableStmt, AlterTableType, AlterTsConfigType,
+    AConst, AStar, AlterDatabaseSetStmt, AlterDomainStmt, AlterEnumStmt, AlterEventTrigStmt,
+    AlterExtensionContentsStmt, AlterExtensionStmt, AlterFdwStmt, AlterForeignServerStmt,
+    AlterFunctionStmt, AlterOpFamilyStmt, AlterRoleStmt, AlterSeqStmt, AlterTableCmd,
+    AlterTableSpaceOptionsStmt, AlterTableStmt, AlterTableType, AlterTsConfigType,
     AlterTsConfigurationStmt, AlterTsDictionaryStmt, AlterTypeStmt, AlterUserMappingStmt, Ast,
     AtAlterConstraint, BitString, Boolean, CmdType, CoercionContext, CollateClause, ConstrType,
     Constraint, CreateAmStmt, CreateCastStmt, CreateConversionStmt, CreateEnumStmt,
     CreateExtensionStmt, CreateFunctionStmt, CreateOpClassItem, CreateOpClassStmt,
     CreatePolicyStmt, CreateRoleStmt, CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt, CreateStmt,
-    CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DefElem, DefineStmt, DropBehavior,
-    DropRoleStmt, DropStmt, DropUserMappingStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL,
-    Float, FunctionParameter, FunctionParameterMode, GrantStmt, ImportForeignSchemaStmt,
-    ImportForeignSchemaType, IndexStmt, InsertStmt, Integer, IntoClause, List, ListId, ListRef,
-    MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind,
-    OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction,
-    OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString,
-    RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt,
-    SecLabelStmt, SelectStmt, StatsElem, TableLikeClause, TypeName, Value, VariableSetStmt,
-    ViewStmt,
+    CreateTableSpaceStmt, CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DefElem, DefineStmt,
+    DropBehavior, DropRoleStmt, DropStmt, DropUserMappingStmt, FKCONSTR_ACTION_CASCADE,
+    FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter, FunctionParameterMode, GrantStmt,
+    ImportForeignSchemaStmt, ImportForeignSchemaType, IndexStmt, InsertStmt, Integer, IntoClause,
+    List, ListId, ListRef, MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId,
+    NodeKind, OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction,
+    OnConflictAction, OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd,
+    PartitionSpec, PgString, RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt, ResTarget,
+    ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, StatsElem, TableLikeClause, TypeName,
+    Value, VariableSetStmt, ViewStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{
@@ -1305,4 +1306,64 @@ fn extensions_and_foreign_data_must_be_what_gram_y_builds() {
     refused(&all, "an import of all tables with a list of them");
     let temp = with_nth::<RangeVar>(sql, 0, |r| r.relpersistence = b't');
     refused(&temp, "a temporary table to import");
+}
+
+#[test]
+fn databases_and_tablespaces_must_be_what_gram_y_builds() {
+    // A tablespace has its location (L5173-L5183), and ALTER TABLESPACE
+    // its options (reloptions, L3068-L3070).
+    let sql = "CREATE TABLESPACE t LOCATION 'x'";
+    let nowhere = with_nth::<CreateTableSpaceStmt>(sql, 0, |s| s.location = None);
+    refused(&nowhere, "a tablespace without its location");
+    let sql = "ALTER TABLESPACE t RESET (a)";
+    let none = with_nth::<AlterTableSpaceOptionsStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&none, "ALTER TABLESPACE without options");
+    // A database's option has a name, neither a namespace nor an action,
+    // and a number, a String or nothing as its value (createdb_opt_item,
+    // L11405-L11418).
+    let sql = "CREATE DATABASE d OWNER bob";
+    let nameless = with_nth::<DefElem>(sql, 0, |d| d.defname = None);
+    refused(&nameless, "an option without its name");
+    let spaced = with_nth::<DefElem>(sql, 0, |d| d.defnamespace = d.defname);
+    refused(&spaced, "an option with a namespace");
+    let mut out = parsed("CREATE DATABASE d OWNER bob; CREATE EXTENSION e CASCADE");
+    let cascade = out
+        .ast
+        .cast::<DefElem>(nth::<DefElem>(&out, 1))
+        .expect("CASCADE");
+    let boolean = out.ast.get(cascade).arg;
+    let owner = out
+        .ast
+        .cast::<DefElem>(nth::<DefElem>(&out, 0))
+        .expect("OWNER");
+    out.ast.get_mut(owner).arg = boolean;
+    refused(&out, "an OWNER that is a Boolean");
+    // DROP DATABASE's options are FORCE (drop_option, L11563-L11568),
+    // which has no value.
+    let dropped = |change: fn(&mut DefElem, &DefElem)| {
+        let mut out = parsed("DROP DATABASE d (FORCE); CREATE DATABASE e OWNER bob");
+        let owner = out
+            .ast
+            .cast::<DefElem>(nth::<DefElem>(&out, 1))
+            .expect("OWNER");
+        let owner = *out.ast.get(owner);
+        let force = out
+            .ast
+            .cast::<DefElem>(nth::<DefElem>(&out, 0))
+            .expect("FORCE");
+        change(out.ast.get_mut(force), &owner);
+        out
+    };
+    refused(
+        &dropped(|force, owner| force.arg = owner.arg),
+        "FORCE with a value",
+    );
+    refused(
+        &dropped(|force, owner| force.defname = owner.defname),
+        "an option of DROP DATABASE other than FORCE",
+    );
+    // ALTER DATABASE's SET and RESET has its clause (L11491-L11500).
+    let sql = "ALTER DATABASE d RESET ALL";
+    let nothing = with_nth::<AlterDatabaseSetStmt>(sql, 0, |s| s.setstmt = None);
+    refused(&nothing, "ALTER DATABASE SET without a SET or RESET");
 }

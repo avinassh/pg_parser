@@ -2075,6 +2075,139 @@ fn foreign_data_wrapper_connections() {
 }
 
 #[test]
+fn tablespaces() {
+    expect(&[
+        (
+            "create tablespace t location ''",
+            "CREATE TABLESPACE t LOCATION ''",
+        ),
+        // The owner is a RoleSpec, and the options are reloptions.
+        (
+            "create tablespace \"Select\" owner \"None\" location 'it''s' with (random_page_cost = 3.0, a, ns.b = 'x')",
+            "CREATE TABLESPACE \"Select\" OWNER \"None\" LOCATION 'it''s' WITH (random_page_cost = 3.0, a, ns.b = 'x')",
+        ),
+        (
+            "create tablespace t owner public location 'x'",
+            "CREATE TABLESPACE t OWNER PUBLIC LOCATION 'x'",
+        ),
+        (
+            "create tablespace t owner current_user location '/data'",
+            "CREATE TABLESPACE t OWNER CURRENT_USER LOCATION '/data'",
+        ),
+        ("drop tablespace t", "DROP TABLESPACE t"),
+        (
+            "drop tablespace if exists \"T\"",
+            "DROP TABLESPACE IF EXISTS \"T\"",
+        ),
+        (
+            "alter tablespace t set (random_page_cost = 1.0, seq_page_cost = 1.1)",
+            "ALTER TABLESPACE t SET (random_page_cost = 1.0, seq_page_cost = 1.1)",
+        ),
+        // RESET takes reloptions too, values and all.
+        (
+            "alter tablespace t reset (random_page_cost, effective_io_concurrency = 2)",
+            "ALTER TABLESPACE t RESET (random_page_cost, effective_io_concurrency = 2)",
+        ),
+    ]);
+}
+
+#[test]
+fn databases() {
+    expect(&[
+        ("create database d", "CREATE DATABASE d"),
+        // WITH and = leave nothing in the tree, and a value that
+        // opt_boolean_or_string gives prints as a string.
+        (
+            "create database d with owner = bob template = template0 encoding utf8 lc_collate \"C\" is_template true allow_connections off",
+            "CREATE DATABASE d OWNER 'bob' TEMPLATE 'template0' ENCODING 'utf8' lc_collate 'C' is_template 'true' allow_connections 'off'",
+        ),
+        ("create database d with", "CREATE DATABASE d"),
+        // CONNECTION LIMIT and the IDENT connection_limit give the same
+        // tree.
+        (
+            "create database d connection limit -1 connection_limit 5",
+            "CREATE DATABASE d CONNECTION LIMIT -1 CONNECTION LIMIT 5",
+        ),
+        (
+            "create database d tablespace default location 'x' owner 'bob' encoding 6",
+            "CREATE DATABASE d TABLESPACE DEFAULT LOCATION 'x' OWNER 'bob' ENCODING 6",
+        ),
+        // Numbers keep their type: an Integer, or a Float for the rest.
+        (
+            "create database \"D\" oid 12345 a 1.5 b -2.5 c +3 e +4.5 f -2147483648",
+            "CREATE DATABASE \"D\" oid 12345 a 1.5 b -2.5 c 3 e 4.5 f -2147483648",
+        ),
+        // A name that is a keyword or has upper case takes quotes.
+        (
+            "create database d \"select\" 'x' \"Owner\" on \"connection limit\" 1",
+            "CREATE DATABASE d \"select\" 'x' \"Owner\" 'on' \"connection limit\" 1",
+        ),
+        ("alter database d", "ALTER DATABASE d"),
+        (
+            "alter database d with is_template false allow_connections = true connection limit 5",
+            "ALTER DATABASE d is_template 'false' allow_connections 'true' CONNECTION LIMIT 5",
+        ),
+        // SET TABLESPACE gives the tree of the option TABLESPACE.
+        (
+            "alter database d set tablespace ts",
+            "ALTER DATABASE d TABLESPACE 'ts'",
+        ),
+        (
+            "alter database \"Set\" \"rename\" 'x' owner default",
+            "ALTER DATABASE \"Set\" \"rename\" 'x' OWNER DEFAULT",
+        ),
+        (
+            "alter database d refresh collation version",
+            "ALTER DATABASE d REFRESH COLLATION VERSION",
+        ),
+    ]);
+}
+
+#[test]
+fn database_settings() {
+    expect(&[
+        (
+            "alter database d set search_path to a, b",
+            "ALTER DATABASE d SET search_path TO 'a', 'b'",
+        ),
+        (
+            "alter database d set work_mem = '1MB'",
+            "ALTER DATABASE d SET work_mem TO '1MB'",
+        ),
+        (
+            "alter database d set x from current",
+            "ALTER DATABASE d SET x FROM CURRENT",
+        ),
+        (
+            "alter database d set time zone 'UTC'",
+            "ALTER DATABASE d SET TIME ZONE 'UTC'",
+        ),
+        (
+            "alter database d reset tablespace",
+            "ALTER DATABASE d RESET tablespace",
+        ),
+        ("alter database d reset all", "ALTER DATABASE d RESET ALL"),
+    ]);
+}
+
+#[test]
+fn dropping_databases() {
+    expect(&[
+        ("drop database d", "DROP DATABASE d"),
+        (
+            "drop database if exists \"D\"",
+            "DROP DATABASE IF EXISTS \"D\"",
+        ),
+        // WITH before the options leaves nothing in the tree.
+        ("drop database d (force)", "DROP DATABASE d WITH (FORCE)"),
+        (
+            "drop database if exists d with (force, force)",
+            "DROP DATABASE IF EXISTS d WITH (FORCE, FORCE)",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
