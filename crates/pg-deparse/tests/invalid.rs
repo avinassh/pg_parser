@@ -6,21 +6,23 @@
 use pg_ast::walk::preorder;
 use pg_ast::{
     AConst, AStar, AlterDomainStmt, AlterEnumStmt, AlterEventTrigStmt, AlterExtensionContentsStmt,
-    AlterFunctionStmt, AlterOpFamilyStmt, AlterRoleStmt, AlterSeqStmt, AlterTableCmd,
-    AlterTableStmt, AlterTableType, AlterTsConfigType, AlterTsConfigurationStmt,
-    AlterTsDictionaryStmt, AlterTypeStmt, Ast, AtAlterConstraint, BitString, Boolean, CmdType,
-    CoercionContext, CollateClause, ConstrType, Constraint, CreateCastStmt, CreateConversionStmt,
-    CreateEnumStmt, CreateFunctionStmt, CreateOpClassItem, CreateOpClassStmt, CreatePolicyStmt,
-    CreateRoleStmt, CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt, CreateStmt,
+    AlterExtensionStmt, AlterFdwStmt, AlterForeignServerStmt, AlterFunctionStmt, AlterOpFamilyStmt,
+    AlterRoleStmt, AlterSeqStmt, AlterTableCmd, AlterTableStmt, AlterTableType, AlterTsConfigType,
+    AlterTsConfigurationStmt, AlterTsDictionaryStmt, AlterTypeStmt, AlterUserMappingStmt, Ast,
+    AtAlterConstraint, BitString, Boolean, CmdType, CoercionContext, CollateClause, ConstrType,
+    Constraint, CreateAmStmt, CreateCastStmt, CreateConversionStmt, CreateEnumStmt,
+    CreateExtensionStmt, CreateFunctionStmt, CreateOpClassItem, CreateOpClassStmt,
+    CreatePolicyStmt, CreateRoleStmt, CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt, CreateStmt,
     CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DefElem, DefineStmt, DropBehavior,
-    DropRoleStmt, DropStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, Float,
-    FunctionParameter, FunctionParameterMode, GrantStmt, IndexStmt, InsertStmt, Integer,
-    IntoClause, List, ListId, ListRef, MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef,
-    NodeId, NodeKind, OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction,
-    OnConflictAction, OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd,
-    PartitionSpec, PgString, RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt, ResTarget,
-    ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, StatsElem, TableLikeClause, TypeName,
-    Value, VariableSetStmt, ViewStmt,
+    DropRoleStmt, DropStmt, DropUserMappingStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL,
+    Float, FunctionParameter, FunctionParameterMode, GrantStmt, ImportForeignSchemaStmt,
+    ImportForeignSchemaType, IndexStmt, InsertStmt, Integer, IntoClause, List, ListId, ListRef,
+    MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind,
+    OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction,
+    OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString,
+    RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt,
+    SecLabelStmt, SelectStmt, StatsElem, TableLikeClause, TypeName, Value, VariableSetStmt,
+    ViewStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{
@@ -1223,4 +1225,84 @@ fn roles_policies_and_statistics_must_be_what_gram_y_builds() {
     let sql = "ALTER STATISTICS s SET STATISTICS 5";
     let target = with_nth::<Integer>(sql, 0, |i| i.ival = i32::MIN);
     refused(&target, "a statistics target below -2147483647");
+}
+
+#[test]
+fn extensions_and_foreign_data_must_be_what_gram_y_builds() {
+    // CASCADE is true (create_extension_opt_item, L5252-L5272), and
+    // UPDATE's options are TO alone (alter_extension_opt_item,
+    // L5297-L5302).
+    let cascade = with_nth::<Boolean>("CREATE EXTENSION e CASCADE", 0, |b| b.boolval = false);
+    refused(&cascade, "CASCADE that is false");
+    let mut out = parsed("CREATE EXTENSION e SCHEMA s; ALTER EXTENSION e UPDATE TO '2'");
+    let create = out
+        .ast
+        .cast::<CreateExtensionStmt>(nth::<CreateExtensionStmt>(&out, 0))
+        .expect("CREATE EXTENSION");
+    let options = out.ast.get(create).options;
+    let alter = out
+        .ast
+        .cast::<AlterExtensionStmt>(nth::<AlterExtensionStmt>(&out, 0))
+        .expect("ALTER EXTENSION");
+    out.ast.get_mut(alter).options = options;
+    refused(&out, "ALTER EXTENSION UPDATE SCHEMA");
+    // An access method's type is am_type's (L6002-L6005).
+    let sql = "CREATE ACCESS METHOD a TYPE INDEX HANDLER h";
+    let kind = with_nth::<CreateAmStmt>(sql, 0, |s| s.amtype = b's');
+    refused(&kind, "an access method of type s");
+    // A wrapper's function is a handler_name's list, or nothing with NO
+    // (fdw_option, L5461-L5466), and CONNECTION is PostgreSQL 19's.
+    let sql = "CREATE FOREIGN DATA WRAPPER w HANDLER h";
+    let mut out = parsed(sql);
+    let name = string_node(&out, "h");
+    let handler = out
+        .ast
+        .cast::<DefElem>(nth::<DefElem>(&out, 0))
+        .expect("HANDLER");
+    out.ast.get_mut(handler).arg = Some(name);
+    refused(&out, "a handler that is a String");
+    let named = |defname: &str| {
+        let mut out = parsed(sql);
+        let text = out.ast.strs_mut().push(defname).expect("room for the text");
+        let d = out
+            .ast
+            .cast::<DefElem>(nth::<DefElem>(&out, 0))
+            .expect("HANDLER");
+        out.ast.get_mut(d).defname = Some(text);
+        out
+    };
+    refused(&named("owner"), "a wrapper's OWNER");
+    #[cfg(feature = "pg18")]
+    refused(&named("connection"), "CONNECTION in PostgreSQL 18");
+    // ALTER FOREIGN DATA WRAPPER and ALTER SERVER change something
+    // (L5485-L5503, L5633-L5660), and a server's version comes with
+    // has_version.
+    let sql = "ALTER FOREIGN DATA WRAPPER w NO HANDLER";
+    let nothing = with_nth::<AlterFdwStmt>(sql, 0, |s| s.func_options = ListId::NIL);
+    refused(&nothing, "ALTER FOREIGN DATA WRAPPER that changes nothing");
+    let sql = "ALTER SERVER s VERSION '1'";
+    let version = with_nth::<AlterForeignServerStmt>(sql, 0, |s| s.has_version = false);
+    refused(&version, "a version without has_version");
+    let sql = "ALTER SERVER s VERSION NULL";
+    let nothing = with_nth::<AlterForeignServerStmt>(sql, 0, |s| s.has_version = false);
+    refused(&nothing, "ALTER SERVER that changes nothing");
+    // A user mapping has its user (auth_ident, L5836-L5838), and ALTER
+    // USER MAPPING its options (L5876-L5885).
+    let sql = "DROP USER MAPPING FOR u SERVER s";
+    let nobody = with_nth::<DropUserMappingStmt>(sql, 0, |s| s.user = None);
+    refused(&nobody, "a user mapping for nobody");
+    let sql = "ALTER USER MAPPING FOR u SERVER s OPTIONS (a '1')";
+    let options = with_nth::<AlterUserMappingStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&options, "ALTER USER MAPPING without OPTIONS");
+    // LIMIT TO and EXCEPT have tables, and an import of all has none
+    // (import_qualification, L5788-L5804); each is a relation_expr.
+    let sql = "IMPORT FOREIGN SCHEMA r LIMIT TO (t) FROM SERVER s INTO l";
+    let none = with_nth::<ImportForeignSchemaStmt>(sql, 0, |s| s.table_list = ListId::NIL);
+    refused(&none, "LIMIT TO without tables");
+    let all = with_nth::<ImportForeignSchemaStmt>(sql, 0, |s| {
+        s.list_type = ImportForeignSchemaType::FdwImportSchemaAll;
+    });
+    refused(&all, "an import of all tables with a list of them");
+    let temp = with_nth::<RangeVar>(sql, 0, |r| r.relpersistence = b't');
+    refused(&temp, "a temporary table to import");
 }
