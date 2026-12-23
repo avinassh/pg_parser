@@ -322,6 +322,47 @@ what to do with a finding:
 PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run cost -- -dict=fuzz/dict/sql.dict -max_len=65536 -max_total_time=60
 ```
 
+The same five targets run for an hour each, for PostgreSQL 18 and 19,
+once a day at 03:17 UTC, in `.github/workflows/fuzz.yml` (TODO.md item
+5, decision D104), or when run by hand from the Actions tab or with
+`gh workflow run fuzz.yml -f minutes=N`. Each of its ten fuzz jobs
+starts from the corpus that its last run kept, an archive per target
+and major (`diff-pg18.tar.gz`) among the assets of the pre-release
+`fuzz-corpora`, which holds nothing else, and uploads it again after
+`cargo fuzz cmin`. Two more jobs check the walks of the day, about a
+minute each: `sentences --set walks --seed N --count 65536 --check`,
+where N is the day's date as a number (20261222). Where the findings
+appear:
+
+- a fuzz job that finds a crash, a panic or a difference from
+  PostgreSQL fails, its step summary lists the files, and the run's
+  artifact `findings-<target>-<major>` holds `fuzz/artifacts/<target>/`
+  and the fuzzer's log;
+- a walks job that fails names each walk as `walk N:I` in its log and
+  artifact `walks-<major>`, and its step summary gives the command
+  that writes each one again (`--seed N --count I+1`, whose last record
+  is the walk).
+
+To reproduce a finding, download the artifact into `fuzz/`, which puts
+the files back in `fuzz/artifacts/<target>/`. Then run the target on
+the file, with the major's flags and, for `diff`, `walk` and `cost`,
+the worker, and make it small as below:
+
+```bash
+gh run download <run-id> -n findings-diff-pg18 -D fuzz
+```
+
+```bash
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run diff fuzz/artifacts/diff/<file>
+```
+
+To fuzz locally from a kept corpus, unpack its archive into the
+target's corpus directory:
+
+```bash
+gh release download fuzz-corpora -p diff-pg18.tar.gz && mkdir -p fuzz/corpus/diff && tar -xzf diff-pg18.tar.gz -C fuzz/corpus/diff
+```
+
 Make a finding small before it becomes a golden case (decision D91). A
 finding is a difference from PostgreSQL, from the `diff` or `walk`
 target or `check`, or a panic in our parser. `pg-difftest reduce` reads
@@ -1170,8 +1211,8 @@ c-coverage`, decision D99) and item 4's queries of ORMs, collected
 from the test suites of client drivers and ORMs (`clients-pg.sh`,
 decision D100). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
-target is built (`walk`, decision D93) and waits to join item 5's
-nightly workflow. Item 22 waits for a deparser; the others need nothing
+target is built (`walk`, decision D93) and runs in item 5's nightly
+workflow (`fuzz.yml`, decision D104). Item 22 waits for a deparser; the others need nothing
 that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
