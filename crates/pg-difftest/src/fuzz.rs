@@ -15,18 +15,21 @@
 //! panic in it, or in the comparison, is not caught: it reaches libFuzzer,
 //! which saves the input.
 //!
-//! The same worker times both parsers on one input ([`time`], its op 6):
-//! a fuzzer's own build of our parser carries its coverage counters, and
-//! often a sanitizer, which would swamp the time that matters, while the
-//! worker is a release build, as `bench`'s is. Both run on the oracle's
-//! thread, one after the other, as in `bench` (decision D57).
+//! [`Cost`] sends each input to the same worker, which times both parsers
+//! there ([`time`]): a fuzzer's own build of our parser carries its
+//! coverage counters, and often a sanitizer, which would swamp the time
+//! that matters, while the worker is a release build, as `bench`'s is.
+//! Both run on the oracle's thread, one after the other, as in `bench`
+//! (decision D57). [`Cost::judge`] says whether an input is slow: our
+//! parse takes at least [`Cost::FLOOR`] and [`Cost::RATIO`] times as long
+//! as `raw_parser`'s, in two timings (decision D97).
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use pg_lexer::dump::write_input;
 use pg_lexer::{BackslashQuote, LexConfig};
-use pg_oracle::ParseVerdict;
+use pg_oracle::{Gucs, ParseVerdict};
 use pg_parser::{ParseOptions, RawParseMode};
 
 use crate::check::compare;
@@ -61,26 +64,33 @@ pub struct Diff {
     rejected: Option<String>,
 }
 
+/// Starts `worker`, which must be `pg-difftest` built with `--features
+/// oracle` for the pin in `pins.tsv`, and gives it with its pin.
+fn start(worker: &Path) -> Result<(Oracle, String), String> {
+    let mut oracle = Oracle::new(worker);
+    let pin = oracle.pin().map_err(|crash| {
+        format!(
+            "{} oracle-worker gave no answer ({crash}); it has to be pg-difftest built with \
+             `cargo build --release -p pg-difftest --features oracle`",
+            worker.display()
+        )
+    })?;
+    let (_, tag, commit) = paths::pin()?;
+    if pin != format!("{tag} {commit}") {
+        return Err(format!(
+            "{}: its oracle is {pin}, and pins.tsv says {tag} {commit}",
+            worker.display()
+        ));
+    }
+    Ok((oracle, pin))
+}
+
 impl Diff {
     /// Start `worker`, which must be `pg-difftest` built with `--features
     /// oracle` for the pin in `pins.tsv`, and read `known-differences/<major>.tsv`.
     pub fn new(worker: &Path) -> Result<Diff, String> {
         let entries = known::read()?;
-        let mut oracle = Oracle::new(worker);
-        let pin = oracle.pin().map_err(|crash| {
-            format!(
-                "{} oracle-worker gave no answer ({crash}); it has to be pg-difftest built with \
-                 `cargo build --release -p pg-difftest --features oracle`",
-                worker.display()
-            )
-        })?;
-        let (_, tag, commit) = paths::pin()?;
-        if pin != format!("{tag} {commit}") {
-            return Err(format!(
-                "{}: its oracle is {pin}, and pins.tsv says {tag} {commit}",
-                worker.display()
-            ));
-        }
+        let (oracle, pin) = start(worker)?;
         Ok(Diff {
             oracle,
             entries,
@@ -178,6 +188,12 @@ impl Timing {
     pub fn ratio(&self) -> f64 {
         self.ours.as_secs_f64() / self.theirs.max(Duration::from_nanos(1)).as_secs_f64()
     }
+
+    /// Our parse took at least [`Cost::FLOOR`], and at least
+    /// [`Cost::RATIO`] times as long as `raw_parser`'s.
+    pub fn slow(&self) -> bool {
+        self.ours >= Cost::FLOOR && self.ratio() >= Cost::RATIO
+    }
 }
 
 /// Our time against `raw_parser`'s, and their ratio:
@@ -193,6 +209,21 @@ impl std::fmt::Display for Timing {
             self.ratio()
         )
     }
+}
+
+/// How many characters of an input [`describe`] shows; libFuzzer keeps
+/// the whole input.
+const SHOWN_CHARS: usize = 200;
+
+/// An input as the `cost` target's messages give it: its length up to its
+/// first NUL, its parse mode and settings, and its first 200 characters.
+pub fn describe(sql: &str, mode: RawParseMode, config: LexConfig) -> String {
+    let sql = sql.split('\0').next().unwrap_or("");
+    let start: String = sql.chars().take(SHOWN_CHARS).collect();
+    format!(
+        "{} bytes, in mode {mode:?}, under {config:?}, starting {start:?}",
+        sql.len()
+    )
 }
 
 /// Times `pg_parser::parse` and the oracle's `raw_parser` on `sql`, in
@@ -232,6 +263,168 @@ pub fn time(sql: &str, mode: RawParseMode, config: LexConfig, runs: u8) -> Timin
         }
         timing
     })
+}
+
+/// What [`Cost::judge`] found for one input.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Judgement {
+    /// Not slow: the timing.
+    Fast(Timing),
+    /// Slow in the first timing and not in the second: both.
+    Noise(Timing, Timing),
+    /// Slow in both timings: the second, and a report of both.
+    Slow(Timing, String),
+    /// One parser accepts the input and the other rejects it: the timing,
+    /// and a report with the input as a golden `INPUT` line.
+    Differs(Timing, String),
+    /// The worker's process died on the input (decision D22): how.
+    NotComparable(String),
+}
+
+/// The `cost` fuzz target's side of the worker: both parsers' times on
+/// one input, from a worker process ([`time`]).
+pub struct Cost {
+    oracle: Oracle,
+    pin: String,
+}
+
+impl Cost {
+    /// The ratio of our time to `raw_parser`'s from which an input is slow,
+    /// above [`Cost::FLOOR`] (decision D97). Over 155,725 inputs, the
+    /// regression corpus, the fuzz corpora and what PostgreSQL's own tests
+    /// parse, the ratio was at most 2.31 where our parse took 10 µs or more,
+    /// and 1.04 on the 16 that took 100 µs or more; over 39 shapes of input
+    /// grown from 1 KB to 1 MB, and six of them to 8 MB, at most 1.68 from
+    /// 100 µs.
+    pub const RATIO: f64 = 4.0;
+    /// The time below which no input is slow, whatever its ratio: below a
+    /// few microseconds, fixed costs make ratios of 3 to 5 (decision D97).
+    pub const FLOOR: Duration = Duration::from_millis(1);
+    /// Runs of each parser in an input's first timing.
+    pub const RUNS: u8 = 3;
+    /// Runs of each parser in the second timing, which an input gets when
+    /// the first one is slow.
+    pub const CONFIRM_RUNS: u8 = 9;
+
+    /// Start `worker`, which must be `pg-difftest` built with `--features
+    /// oracle` for the pin in `pins.tsv`, and in release: a debug build's
+    /// times are not the parser's.
+    pub fn new(worker: &Path) -> Result<Cost, String> {
+        let (mut oracle, pin) = start(worker)?;
+        let probe = oracle.time("SELECT 1", Mode::Default, Gucs::default(), 1);
+        match probe {
+            Ok(timing) if timing.debug => Err(format!(
+                "{} is a debug build, whose times say little about the parser's; build it with \
+                 `cargo build --release -p pg-difftest --features oracle`",
+                worker.display()
+            )),
+            Ok(_) => Ok(Cost { oracle, pin }),
+            Err(crash) => Err(format!(
+                "{} oracle-worker cannot time a parse ({crash})",
+                worker.display()
+            )),
+        }
+    }
+
+    /// The tag and commit of the worker's PostgreSQL.
+    pub fn pin(&self) -> &str {
+        &self.pin
+    }
+
+    /// How many worker processes have died.
+    pub fn crashes(&self) -> usize {
+        self.oracle.crashes
+    }
+
+    /// Both parsers' times on `sql`, in `mode` and under the scanner
+    /// settings `config`, the fastest of `runs` each; or, if the worker
+    /// died, how it died: the input is not comparable, and the next call
+    /// starts a new worker.
+    pub fn time(
+        &mut self,
+        sql: &str,
+        mode: RawParseMode,
+        config: LexConfig,
+        runs: u8,
+    ) -> Result<Timing, String> {
+        self.oracle
+            .time(sql, mode_of(mode), golden::gucs(config), runs)
+            .map_err(|crash| crash.to_string())
+    }
+
+    /// Time `sql` on both sides, in `mode` and under the scanner settings
+    /// `config`, the fastest of [`Cost::RUNS`] runs each, and judge it. A
+    /// slow timing ([`Timing::slow`]) is taken again with
+    /// [`Cost::CONFIRM_RUNS`] runs each, and the input is slow only if
+    /// that one is slow too: a moment when the machine was busy elsewhere
+    /// slows a run, never speeds one up.
+    pub fn judge(&mut self, sql: &str, mode: RawParseMode, config: LexConfig) -> Judgement {
+        let first = match self.time(sql, mode, config, Self::RUNS) {
+            Ok(timing) => timing,
+            Err(why) => return Judgement::NotComparable(why),
+        };
+        if first.ours_accepted != first.theirs_accepted {
+            return Judgement::Differs(
+                first,
+                verdicts_report(sql, mode, config, &first, &self.pin),
+            );
+        }
+        if !first.slow() {
+            return Judgement::Fast(first);
+        }
+        let again = match self.time(sql, mode, config, Self::CONFIRM_RUNS) {
+            Ok(timing) => timing,
+            Err(why) => return Judgement::NotComparable(why),
+        };
+        if again.slow() {
+            let report = slow_report(sql, mode, config, [&first, &again], &self.pin);
+            Judgement::Slow(again, report)
+        } else {
+            Judgement::Noise(first, again)
+        }
+    }
+}
+
+/// The report of a slow input: both timings, and the input as
+/// [`describe`] gives it.
+fn slow_report(
+    sql: &str,
+    mode: RawParseMode,
+    config: LexConfig,
+    [first, again]: [&Timing; 2],
+    pin: &str,
+) -> String {
+    format!(
+        "slow (TODO.md item 24, decision D97): our parser against PostgreSQL {pin}'s \
+         raw_parser, the fastest of {} runs each: {first}; timed again, the fastest of {}: \
+         {again}\nthe input: {}\n",
+        Cost::RUNS,
+        Cost::CONFIRM_RUNS,
+        describe(sql, mode, config)
+    )
+}
+
+/// The report of an input that one parser accepts and the other rejects.
+fn verdicts_report(
+    sql: &str,
+    mode: RawParseMode,
+    config: LexConfig,
+    timing: &Timing,
+    pin: &str,
+) -> String {
+    let verdict = |accepted: bool| if accepted { "accepts" } else { "rejects" };
+    let sql = sql.split('\0').next().unwrap_or("");
+    let mut text = format!(
+        "verdicts: our parser {} the input and PostgreSQL {pin}'s raw_parser {} it, in mode \
+         {mode:?}; the diff target compares the two in full, and `pg-difftest reduce \
+         --artifact` makes the input small (fuzz/fuzz_targets/diff.rs)\n",
+        verdict(timing.ours_accepted),
+        verdict(timing.theirs_accepted),
+    );
+    text.push_str("INPUT ");
+    write_input(&mut text, sql, config);
+    text.push('\n');
+    text
 }
 
 /// `text`, and the whole `INPUT` line if the report cut it short (it shows
@@ -334,6 +527,68 @@ mod tests {
             with_whole_input(cut.into(), "SELECT 1", off),
             format!("{cut}the whole input:\nINPUT \"SELECT 1\" standard_conforming_strings=off\n")
         );
+    }
+
+    fn timing(ours_us: u64, theirs_us: u64) -> Timing {
+        Timing {
+            ours: Duration::from_micros(ours_us),
+            theirs: Duration::from_micros(theirs_us),
+            ours_accepted: true,
+            theirs_accepted: true,
+            debug: false,
+        }
+    }
+
+    #[test]
+    fn slow_is_both_bounds() {
+        assert!(timing(1_000, 250).slow());
+        assert!(timing(40_000, 10_000).slow());
+        // Below the ratio, or below the floor at any ratio.
+        assert!(!timing(1_000, 251).slow());
+        assert!(!timing(999, 1).slow());
+        assert!((timing(3, 2).ratio() - 1.5).abs() < 1e-9);
+        // A time of 0 on PostgreSQL's side counts as a nanosecond.
+        assert!(timing(1_000, 0).slow());
+    }
+
+    #[test]
+    fn a_report_gives_both_timings_and_the_input() {
+        let first = timing(2_000, 400);
+        let again = timing(1_900, 380);
+        let sql = format!("SELECT {}\0ignored", "1,".repeat(150));
+        let report = slow_report(
+            &sql,
+            RawParseMode::Default,
+            LexConfig::default(),
+            [&first, &again],
+            "REL_18_7 f5c41f",
+        );
+        assert!(report.starts_with(
+            "slow (TODO.md item 24, decision D97): our parser against PostgreSQL REL_18_7 \
+             f5c41f's raw_parser, the fastest of 3 runs each: 2000.0 µs against 400.0 µs, 5.00 \
+             times; timed again, the fastest of 9: 1900.0 µs against 380.0 µs, 5.00 times\n"
+        ));
+        assert!(report.contains("\nthe input: 307 bytes, in mode Default, under LexConfig {"));
+        // 200 characters: "SELECT " and 193 of "1,1,...".
+        let start = format!(", starting \"SELECT {}1\"\n", "1,".repeat(96));
+        assert!(report.ends_with(&start), "{report}");
+
+        let differs = Timing {
+            theirs_accepted: false,
+            ..first
+        };
+        let report = verdicts_report(
+            "SELECT 1",
+            RawParseMode::TypeName,
+            LexConfig::default(),
+            &differs,
+            "REL_18_7 f5c41f",
+        );
+        assert!(report.starts_with(
+            "verdicts: our parser accepts the input and PostgreSQL REL_18_7 f5c41f's raw_parser \
+             rejects it, in mode TypeName"
+        ));
+        assert!(report.ends_with("\nINPUT \"SELECT 1\"\n"), "{report}");
     }
 
     #[test]
