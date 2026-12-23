@@ -5176,3 +5176,60 @@ parser's remaining allocations come from, per text:
   `TURSO_PG_PARSER_COLLECT` set (item 4 lists the ORMs' queries too).
 - As root, the script runs as another user, with a cache of that
   user's, where build-pg.sh builds the oracle's tree as well.
+
+## D96. Computed strings in a buffer of their own
+
+**Decision.** This revisits D19's single text buffer and D33's strings
+that actions add. The string heap keeps two buffers:
+
+- the text: the copy of the source, what the lexer writes, and the
+  constants that `StrHeap::intern` stores. As before, it is bytes while
+  the parse runs, and `StrHeap::seal` checks it as UTF-8 once, after an
+  accepted parse;
+- the computed strings, which `StrHeap::push` adds: a `String`, since
+  each is made of `&str`s. Nothing checks it, and `StrHeap::get` reads
+  one as a slice before the seal as after it.
+
+A computed string's offset counts from `3n + 64 KiB`, where `n` is the
+source's length. That is the end of the room that D33's bound keeps for
+the source copy, the lexer and the constants, which the text never
+passes, so an offset says which buffer holds a string, and an entry
+stays 8 bytes. `push` checks the same sum as before, so its strings
+still end below the `u32` bound.
+
+**Why.** TODO.md item 24's search for slow inputs found `SET` with a
+name of 326 parts, 7.5 KB, at 6.8 times `raw_parser`'s time: 657 µs
+against 96 µs. `var_name: var_name '.' ColId` formats the whole name
+again at each dot (`psprintf("%s.%s")`, gram.y L1809), and so does
+`parameter_name` (L7789). C copies the name once per dot, a cost
+quadratic in the number of parts that is PostgreSQL's own. Here each
+dot also read the name so far through `get`, which checks a string's
+bytes until the heap is sealed, and `seal` then checked every partial
+name again. For the input found, the checks took 94% of the parse's
+instructions (callgrind). The fastest of three timings of each side,
+in one process (`pg_difftest::fuzz::time`, release build, one CPU):
+
+| Input | Size | Before | After | PostgreSQL |
+|---|---|---|---|---|
+| the input found | 7.5 KB | 657 µs | 78 µs | 96-112 µs |
+| `SET é.é.…`, parts of seven `é` | 4 KB | 752 µs | 52 µs | 60 µs |
+| the same | 16 KB | 9.9 ms | 0.76 ms | 0.67-0.71 ms |
+| the same | 64 KB | 239 ms | 71 ms | 18-20 ms |
+| `SET abcdefgh.abcdefgh.…` | 16 KB | 2.8 ms | 1.6 ms | 1.15 ms |
+
+**Consequences.**
+
+- During the parse, `get` costs nothing for a computed string and still
+  checks a string of the text, so code that reads strings then prefers
+  `StrHeap::bytes`, as before.
+- A heap allocates its second buffer when an action first computes a
+  string. Constants stay in the text, where `seal` checks each once, so
+  that a statement whose actions only intern constants still needs no
+  second allocation. `StrBuffers` carries both buffers to the next
+  parse.
+- The copying stays quadratic, as in C, and so does the memory: the
+  partial names of a 64 KB `SET abcdefgh.…` take 227 MB, in C as well.
+  The time then goes to the kernel's page faults as much as to the
+  copies, and the ratio depends on what each side's allocator kept from
+  earlier parses: 3.6 for that statement in the table's run, 1.6 with
+  each side alone in its own process.

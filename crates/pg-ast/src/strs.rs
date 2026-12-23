@@ -1,19 +1,30 @@
 //! Strings of one parse.
 //!
-//! The heap owns one text buffer: a copy of the source, followed by every
-//! string PostgreSQL rewrites (downcased identifiers, decoded escapes, joined
-//! continuation strings) or an action adds (literals such as `"pg_catalog"`,
-//! and `psprintf` results). A [`StrId`] names a span of that buffer
-//! (decision D19). C copies the input too (`scan.l`, `scanner_init`), so the
-//! tree does not borrow the caller's string.
+//! The heap owns two buffers. The text is a copy of the source, followed by
+//! every string PostgreSQL rewrites (downcased identifiers, decoded escapes,
+//! joined continuation strings) and the literals that actions add (such as
+//! `"pg_catalog"`). The computed strings are the `psprintf` results that
+//! actions add. A [`StrId`] names a span of one of them (decision D19). C
+//! copies the input too (`scan.l`, `scanner_init`), so the tree does not
+//! borrow the caller's string.
 //!
-//! While the parse runs, the buffer is bytes: the lexer appends to it through
+//! While the parse runs, the text is bytes: the lexer appends to it through
 //! its `Sink::buf`, and a lexer `StrSpan` offset (source or buffer) is a
 //! position in it, because the source copy starts at offset 0. After a
-//! successful parse, [`StrHeap::seal`] checks the whole buffer as UTF-8 once
-//! and turns it into a `String`, so [`StrHeap::get`] is a plain slice from
-//! then on. Without `unsafe`, a byte buffer could only be read as `&str` by
+//! successful parse, [`StrHeap::seal`] checks the text as UTF-8 once and
+//! turns it into a `String`, so [`StrHeap::get`] is a plain slice from then
+//! on. Without `unsafe`, a byte buffer could only be read as `&str` by
 //! checking it on every read.
+//!
+//! The computed strings are a `String` from the start, since each is made
+//! from `&str`s, so they are never checked, and reading one costs nothing
+//! during the parse as well. That matters because they can be far longer
+//! than the input: `var_name: var_name '.' ColId` formats the whole name
+//! again at every dot (`psprintf("%s.%s")`, gram.y L1809), so a name of `k`
+//! parts makes about `k` times its length, and checking each partial name as
+//! the next dot read it, and all of them again at [`StrHeap::seal`], cost
+//! up to fourteen times what PostgreSQL's parser spends on such a statement
+//! (TODO.md item 24, decision D96).
 //!
 //! ## Strings that actions add
 //!
@@ -54,6 +65,11 @@
 //! source up to [`StrHeap::MAX_SOURCE_LEN`] (about 1.33 GiB). Input is at
 //! most 1 GiB (`pg_lexer::MAX_INPUT_LEN`, decision D25), so computed strings
 //! always have at least 1 GiB - 64 KiB, and about 4 GiB for small inputs.
+//!
+//! The offsets follow the table. The text holds the first three parts, so
+//! it never reaches `3n + 64 KiB`, and a computed string's offset counts
+//! from there ([`StrHeap::computed_base`]): an offset says which buffer
+//! holds the string, with no flag to store.
 //!
 //! C has no such bound: it pallocs until memory runs out. Reaching it takes
 //! pathological input. `var_name: var_name '.' ColId` formats the whole name
@@ -98,8 +114,8 @@ impl Span {
 /// so that reopening a sealed text hands out the byte buffer directly.
 #[derive(Clone, Debug, Default)]
 struct Text {
-    /// While parsing: bytes the lexer and the actions append to. Empty, and
-    /// without an allocation, while `sealed` holds the text.
+    /// While parsing: bytes the lexer and [`StrHeap::intern`] append to.
+    /// Empty, and without an allocation, while `sealed` holds the text.
     open: Vec<u8>,
     /// After [`StrHeap::seal`]: checked UTF-8.
     sealed: Option<String>,
@@ -167,6 +183,7 @@ type Interned = HashMap<&'static str, StrId, BuildHasherDefault<Fnv>>;
 #[derive(Default, Debug)]
 pub struct StrBuffers {
     text: Vec<u8>,
+    computed: String,
     entries: Vec<Span>,
     interned: Interned,
 }
@@ -205,14 +222,16 @@ impl std::error::Error for StrHeapFull {}
 #[derive(Clone, Debug)]
 pub struct StrHeap {
     text: Text,
+    /// What [`StrHeap::push`] adds, at offsets from
+    /// [`StrHeap::computed_base`] on (module docs, "Bound").
+    computed: String,
     /// Length of the source copy at the start of `text`.
     source_len: u32,
     entries: Vec<Span>,
     interned: Interned,
     /// Bytes added by [`StrHeap::intern`], at most `INTERN_RESERVE`.
     interned_bytes: u32,
-    /// Bytes and strings added by [`StrHeap::push`].
-    pushed_bytes: u32,
+    /// Strings added by [`StrHeap::push`]; `computed` has their bytes.
     pushed_strings: u32,
     /// The bound on the text length and on the number of strings:
     /// `u32::MAX`, or less in unit tests.
@@ -243,6 +262,7 @@ impl StrHeap {
     pub fn with_buffers(source: &str, buffers: StrBuffers) -> Self {
         let StrBuffers {
             mut text,
+            mut computed,
             mut entries,
             mut interned,
         } = buffers;
@@ -253,6 +273,7 @@ impl StrHeap {
         let source_len = source.len() as u32;
         text.clear();
         text.extend_from_slice(source.as_bytes());
+        computed.clear();
         entries.clear();
         interned.clear();
         StrHeap {
@@ -260,11 +281,11 @@ impl StrHeap {
                 open: text,
                 sealed: None,
             },
+            computed,
             source_len,
             entries,
             interned,
             interned_bytes: 0,
-            pushed_bytes: 0,
             pushed_strings: 0,
             limit: u32::MAX,
         }
@@ -285,10 +306,10 @@ impl StrHeap {
         text.clear();
         text.extend_from_slice(source.as_bytes());
         self.source_len = source.len() as u32;
+        self.computed.clear();
         self.entries.clear();
         self.interned.clear();
         self.interned_bytes = 0;
-        self.pushed_bytes = 0;
         self.pushed_strings = 0;
         self.limit = u32::MAX;
     }
@@ -303,6 +324,7 @@ impl StrHeap {
     pub fn into_buffers(self) -> StrBuffers {
         StrBuffers {
             text: self.text.into_bytes(),
+            computed: self.computed,
             entries: self.entries,
             interned: self.interned,
         }
@@ -358,6 +380,10 @@ impl StrHeap {
             (start as usize + len as usize) <= self.text.bytes().len(),
             "span past the end of the text"
         );
+        debug_assert!(
+            u64::from(start) + u64::from(len) <= u64::from(self.computed_base()),
+            "the text passed the shares of the source, the lexer and the constants"
+        );
         self.entries.push(Span { start, len });
         StrId::from_index(self.entries.len() - 1)
     }
@@ -399,7 +425,14 @@ impl StrHeap {
             }
             _ => panic!("interned constants exceed their 64 KiB reserve"),
         }
-        let id = self.append(s);
+        let start = self.text.bytes().len();
+        self.text.push_str(s);
+        debug_assert!(self.text.bytes().len() <= self.computed_base() as usize);
+        self.entries.push(Span {
+            start: start as u32,
+            len: s.len() as u32,
+        });
+        let id = StrId::from_index(self.entries.len() - 1);
         self.interned.insert(s, id);
         id
     }
@@ -407,6 +440,9 @@ impl StrHeap {
     /// Append a string an action computed (`psprintf`, such as
     /// `var_name`'s `"%s.%s"` and `doNegateFloat`'s `"-%s"`) and return its
     /// id.
+    ///
+    /// It goes to the computed strings, which are never checked as UTF-8:
+    /// [`StrHeap::get`] reads it as a slice in either state (module docs).
     ///
     /// Returns [`StrHeapFull`], adding nothing, if the string does not fit
     /// in what the bound leaves for computed strings (module docs, "Bound"):
@@ -422,34 +458,44 @@ impl StrHeap {
         let (n, reserve) = (u64::from(self.source_len), u64::from(INTERN_RESERVE));
         // The shares of the source copy (`n`), the lexer (`2n` bytes, `n`
         // spans) and the constants are kept whole, whatever they have used
-        // so far; only what `push` added before is counted besides.
-        let bytes = 3 * n + reserve + u64::from(self.pushed_bytes) + u64::from(len);
+        // so far; only what `push` added before is counted besides. The
+        // bytes' sum is where the string's span ends.
+        let start = u64::from(self.computed_base()) + self.computed.len() as u64;
         let strings = n + reserve + u64::from(self.pushed_strings) + 1;
-        if bytes > u64::from(self.limit) || strings > u64::from(self.limit) {
+        if start + u64::from(len) > u64::from(self.limit) || strings > u64::from(self.limit) {
             return Err(full);
         }
-        self.pushed_bytes += len;
         self.pushed_strings += 1;
-        Ok(self.append(s))
-    }
-
-    /// Append `s` and make it a string. The callers have checked that it
-    /// fits in its share, so the offsets fit in `u32`.
-    fn append(&mut self, s: &str) -> StrId {
-        let start = self.text.bytes().len();
-        self.text.push_str(s);
-        debug_assert!(self.text.bytes().len() <= self.limit as usize);
+        self.computed.push_str(s);
         self.entries.push(Span {
             start: start as u32,
-            len: s.len() as u32,
+            len,
         });
-        StrId::from_index(self.entries.len() - 1)
+        Ok(StrId::from_index(self.entries.len() - 1))
+    }
+
+    /// Where the computed strings' offsets start: past the room of the
+    /// source copy, the lexer and the constants, `3n + 64 KiB` (module
+    /// docs, "Bound"). Below it, an offset is in the text; at or above it,
+    /// at `offset - computed_base()` in the computed strings.
+    pub fn computed_base(&self) -> u32 {
+        // No overflow: `MAX_SOURCE_LEN` is chosen so that this fits.
+        3 * self.source_len + INTERN_RESERVE
+    }
+
+    /// The bytes of `span`, in whichever buffer holds them.
+    fn span_bytes(&self, span: Span) -> Option<&[u8]> {
+        match span.start.checked_sub(self.computed_base()) {
+            Some(start) => self.computed.as_bytes().get(Span { start, ..span }.range()),
+            None => self.text.bytes().get(span.range()),
+        }
     }
 
     /// The text of `id`.
     ///
-    /// A slice once the heap is sealed. Before that (actions reading strings
-    /// during the parse), it checks the string's bytes on every call; prefer
+    /// A slice once the heap is sealed, and for a computed string at any
+    /// time. Before that (actions reading strings during the parse), it
+    /// checks the bytes of any other string on every call; prefer
     /// [`StrHeap::bytes`] there. Spans always cover valid UTF-8 (the lexer
     /// checks decoded literals), so the empty-string fallback is unreachable
     /// unless the lexer has a bug, or `id` is from another heap; debug
@@ -468,7 +514,11 @@ impl StrHeap {
     /// otherwise. The view reads strings through this, so that it never
     /// panics.
     pub(crate) fn try_get(&self, id: StrId) -> Option<&str> {
-        self.text.get(self.entries.get(id.index())?.range())
+        let span = *self.entries.get(id.index())?;
+        match span.start.checked_sub(self.computed_base()) {
+            Some(start) => self.computed.get(Span { start, ..span }.range()),
+            None => self.text.get(span.range()),
+        }
     }
 
     /// The bytes of `id`, in either state, without a UTF-8 check. Empty
@@ -477,13 +527,15 @@ impl StrHeap {
         let b = self
             .entries
             .get(id.index())
-            .and_then(|span| self.text.bytes().get(span.range()));
+            .and_then(|&span| self.span_bytes(span));
         debug_assert!(b.is_some(), "string {id:?} is not in this heap");
         b.unwrap_or_default()
     }
 
-    /// Check the whole text as UTF-8, once, after a successful parse. Reads
-    /// are O(1) afterwards; [`StrHeap::intern`], [`StrHeap::push`] and
+    /// Check the text as UTF-8, once, after a successful parse: the source
+    /// copy, what the lexer wrote and the constants, at most `3n + 64 KiB`
+    /// bytes. The computed strings need no check. Reads are O(1)
+    /// afterwards; [`StrHeap::intern`], [`StrHeap::push`] and
     /// [`StrHeap::span`] keep working. On error the heap stays open and
     /// unchanged.
     pub fn seal(&mut self) -> Result<(), Utf8Error> {
@@ -596,7 +648,7 @@ mod tests {
         assert_eq!(h.source(), "SELECT 2");
         assert_eq!(h.buf_mut(), b"SELECT 2");
         assert_eq!(
-            (h.interned_bytes, h.pushed_bytes, h.pushed_strings),
+            (h.interned_bytes, h.computed.len(), h.pushed_strings),
             (0, 0, 0)
         );
         assert_eq!(h.limit, u32::MAX);
@@ -645,8 +697,13 @@ mod tests {
             h.intern(Box::leak(format!("{i:0>1024}").into_boxed_str()));
         }
         h.intern(Box::leak("k".repeat(1024 - 10).into_boxed_str()));
-        // Every share is used up, and the text is exactly at the bound.
-        assert_eq!(h.buf_mut().len(), h.limit as usize);
+        // Every share is used up: the text reaches the computed strings'
+        // offsets, and they reach the bound.
+        assert_eq!(h.buf_mut().len(), h.computed_base() as usize);
+        assert_eq!(
+            h.computed_base() as usize + h.computed.len(),
+            h.limit as usize
+        );
         assert_eq!(h.len(), 3 + 10 + 65);
         assert!(h.push("").is_ok());
         assert!(h.push("z").is_err());
@@ -676,6 +733,40 @@ mod tests {
     }
 
     #[test]
+    fn computed_strings_are_read_without_the_text() {
+        let mut h = StrHeap::new("SET a.b");
+        let base = h.computed_base();
+        assert_eq!(base, 3 * 7 + INTERN_RESERVE);
+        let a = h.span(4, 1);
+        let ab = h.push("a.é").unwrap();
+        // Bytes the text cannot hold: a computed string still reads as a
+        // slice, since it was never in the text.
+        h.buf_mut().push(0xff);
+        assert_eq!(h.get(ab), "a.é");
+        assert_eq!(h.bytes(ab), "a.é".as_bytes());
+        assert_eq!(h.get(a), "a");
+        // Its span counts from the base, past every byte the text can hold.
+        let abb = h.push("a.é.b").unwrap();
+        assert_eq!(
+            h.entries.get(abb.index()),
+            Some(&Span {
+                start: base + 4,
+                len: 6
+            })
+        );
+        assert!(h.seal().is_err());
+        h.buf_mut().pop();
+        h.seal().unwrap();
+        assert_eq!((h.get(a), h.get(ab), h.get(abb)), ("a", "a.é", "a.é.b"));
+        // An empty source: the base is the constants' share alone.
+        let mut h = StrHeap::new("");
+        let x = h.push("x").unwrap();
+        let c = h.intern("pg_catalog");
+        assert_eq!(h.computed_base(), INTERN_RESERVE);
+        assert_eq!((h.get(x), h.get(c)), ("x", "pg_catalog"));
+    }
+
+    #[test]
     fn seal_rejects_invalid_bytes_and_keeps_them() {
         let mut h = StrHeap::new("x");
         h.buf_mut().push(0xff);
@@ -694,6 +785,7 @@ mod tests {
         let b = h.into_buffers();
         let caps = (
             b.text.capacity(),
+            b.computed.capacity(),
             b.entries.capacity(),
             b.interned.capacity(),
         );
@@ -708,6 +800,7 @@ mod tests {
         assert_eq!(
             (
                 b.text.capacity(),
+                b.computed.capacity(),
                 b.entries.capacity(),
                 b.interned.capacity()
             ),
