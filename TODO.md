@@ -1019,8 +1019,9 @@ The port is the branch `pg-parser-experiment` of
   CONFIGURATION, ALTER TYPE, DOMAIN and OPERATOR, ALTER TEXT SEARCH
   DICTIONARY and CONFIGURATION, and ALTER COLLATION; operator classes
   and families: CREATE OPERATOR CLASS and FAMILY, and ALTER OPERATOR
-  FAMILY; and sequences, views and rules: CREATE and ALTER SEQUENCE,
-  CREATE VIEW and CREATE RULE.
+  FAMILY; sequences, views and rules: CREATE and ALTER SEQUENCE,
+  CREATE VIEW and CREATE RULE; and schemas and triggers: CREATE
+  SCHEMA, CREATE TRIGGER, and CREATE and ALTER EVENT TRIGGER.
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the
