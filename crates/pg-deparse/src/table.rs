@@ -238,7 +238,7 @@ fn access_method<'a>(p: &mut Printer<'a>, am: Option<&'a str>) -> R {
 
 /// `OptWith` and `opt_reloptions` (gram.y L4668-L4672, L3072-L3074):
 /// `WITH (options)`. `WITHOUT OIDS` gives no options, as nothing does.
-fn with_reloptions<'a>(p: &mut Printer<'a>, options: ListRef<'a>) {
+pub(crate) fn with_reloptions<'a>(p: &mut Printer<'a>, options: ListRef<'a>) {
     if !options.is_empty() {
         p.kw("WITH");
         parts::reloptions(p, options);
