@@ -76,6 +76,7 @@ mod expr;
 mod json;
 mod machine;
 mod out;
+mod parts;
 mod prec;
 mod select;
 mod stmt;
