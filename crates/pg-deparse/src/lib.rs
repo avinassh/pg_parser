@@ -74,6 +74,7 @@
     )
 )]
 
+mod define;
 mod dml;
 mod expr;
 mod func;
