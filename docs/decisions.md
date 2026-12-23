@@ -5750,7 +5750,7 @@ faults and 226 MB with copies.
   input or a reason for each of their gaps, remain (prompt 12a and what
   follows it).
 
-## D100. Citations name their major and their lines; a pg19 record tags its sites
+## D100. Citations name their major and their lines; a record names its major by its pin
 
 **Context.** Rule 9 cites PostgreSQL's source by file and line
 (`scan.l L1140-L1152`), and a pin bump moves the lines. About 780 citations
@@ -5764,28 +5764,42 @@ and the docs it lists, in CI's check-fresh job:
 - A citation with no tag, or with the pin of PostgreSQL 18, names 18's
   copy. `at REL_19_0` names 19's (D68). Any other tag is counted, not
   checked.
+- A record that states its pin on a `pin` line, as the coverage and C
+  coverage records do (`pin<TAB>REL_19_0<TAB>...`), cites that pin's
+  files: its citations with no tag name the major whose pin has the same
+  version. A record not yet rewritten after a bump of its major is then
+  checked against the files that replaced the old pin's.
+- A citation is read whole where a comment wraps it: a name, or a list's
+  comma, `and` or `or`, at the end of a line goes on with the `L` that
+  starts the next line. A note in parentheses between two ranges of a
+  list (`L328-L330 (definitions), L443-L485`) does not end the list.
 - A name matches a vendored file by its basename, or by a path that ends
   with it. Two matches fail, and naming both.
 - A name that is not vendored is skipped only when `NOT_VENDORED` lists
   it with its reason. Any other name fails.
 - A C function named beside a citation (`f (file L1-L2)` or
   `file L1-L2 (`f`)`) must appear in the cited lines when the file
-  defines or calls it, that is, `f(` in code. Comments and `#define`
-  lines do not count as code. Words that are not functions are not
-  checked.
-- A pg19 build's coverage record names each site with `at REL_19_0`
-  (`sites::key`), because its sites are PostgreSQL 19's lines. The pg18
-  record keeps its names.
+  defines or calls it, that is, `f(` in code. The name can be written as
+  a call (`` `equal(a, b)` (equalfuncs.c L223-L234) ``), and other text
+  can follow it in the parentheses after a citation (`` (`f`, which
+  ... ``). Comments and `#define` lines do not count as code. Words that
+  are not functions are not checked.
 
 **Why.** A citation without its tag is read as PostgreSQL 18's, so a
 pg19 line that happens to exist in 18's file passes silently. The tags
-are what make the check mean something for both majors.
+are what make the check mean something for both majors. A record already
+names its pin once, and every key and reason in it cites that pin's
+lines, so the pin line is the record's tag. A tag on each key instead
+would change every key of a pg19 record at each bump of 19's pin, and
+`coverage` would report every listed site as lost.
 
 **Consequences.**
 
 - Citations of a name that is in `NOT_VENDORED` are not checked. Vendoring
   those files would check them; that is a follow-up, since each one
-  changes `vendor/postgres/FILES` and the pins.
+  changes `vendor/postgres/FILES` and the pins. The list also holds what
+  cannot be vendored: the gram.c and scan.c that a build of PostgreSQL
+  generates, and this repository's own `csrc/oracle.c`.
 - A citation whose wording puts a function's name right before its
   parenthesis is checked as a function. Where the cited lines are the
   function's body, the name goes outside the parenthesis instead
