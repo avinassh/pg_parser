@@ -5940,7 +5940,7 @@ faults and 226 MB with copies.
   `pg-difftest reduce` makes it small, and it becomes a golden case
   whose expected result comes from the oracle.
 
-## D105. The fields of node types that no tree sets, and the values of enum fields that none holds: an exact list, with a reason for each
+## D106. The fields of node types that no tree sets, and the values of enum fields that none holds: an exact list, with a reason for each
 
 **Decision.**
 

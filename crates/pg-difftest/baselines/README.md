@@ -70,7 +70,7 @@ an error or a notice, to compare the message and its site.
 
 `pg18-field-coverage.txt` and `pg19-field-coverage.txt` list, from the
 same run, what the trees that `Parser::parse` builds for those inputs
-never set (TODO.md item 26, decision D105). A comparison with PostgreSQL
+never set (TODO.md item 26, decision D106). A comparison with PostgreSQL
 says nothing of a field that no input sets, since both sides print its
 default. After a header of comments, with the pin and the counts, each
 line is a gap, a tab and a reason written by hand (`unexplained` for

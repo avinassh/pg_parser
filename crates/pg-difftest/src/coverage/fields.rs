@@ -1,5 +1,5 @@
 //! The last counter of the coverage gate (TODO.md item 26, decision
-//! D105): which fields of each node type ever hold a value other than
+//! D106): which fields of each node type ever hold a value other than
 //! their default in the trees that `Parser::parse` builds, and which
 //! values each enum field takes. A comparison with PostgreSQL checks only
 //! what its inputs exercise: when no input sets a field, both sides print
@@ -253,7 +253,7 @@ pub fn write(tag: &str, commit: &str, report: &Report, old: &[Line<'_>]) -> Stri
         "# The fields of node types that never hold a value other than their\n\
          # default in the trees that Parser::parse builds for the default inputs\n\
          # of `pg-difftest coverage`, and the values that enum fields never hold\n\
-         # (TODO.md item 26, decision D105). The inputs are the sets\n\
+         # (TODO.md item 26, decision D106). The inputs are the sets\n\
          #     {}\n\
          # A node type's fields are pg_ast::NODES', locations left out. A\n\
          # field's default is its value in the type's Default, which is\n\

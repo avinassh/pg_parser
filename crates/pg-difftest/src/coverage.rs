@@ -76,7 +76,7 @@
 //! other target is not reached, as for rules.
 //!
 //! The last counter is for the fields of the trees ([`fields`], TODO.md
-//! item 26, decision D105): which fields of each node type hold a value
+//! item 26, decision D106): which fields of each node type hold a value
 //! other than their default in some tree that a default input's parse
 //! builds, and which values each enum field holds. Its list,
 //! `baselines/<major>-field-coverage.txt`, gives each gap a reason, and is
@@ -429,7 +429,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         if change.new + change.filled > 0 {
             problems.push(format!(
                 "{} gap(s) of fields and enum values that {} does not list, and {} listed \
-                 that an input filled or that are gone (decision D105: the list is exact); \
+                 that an input filled or that are gone (decision D106: the list is exact); \
                  run `coverage --write`, then give each new gap a reason",
                 change.new,
                 fields::PATH,
