@@ -1,11 +1,13 @@
-//! Relations other than tables: CREATE and ALTER SEQUENCE, and CREATE
-//! VIEW.
+//! Relations other than tables, and the rules that rewrite queries on
+//! relations: CREATE and ALTER SEQUENCE, CREATE VIEW and CREATE RULE.
 
 use pg_ast::view::{NodeRef, View};
-use pg_ast::{AlterSeqStmt, CreateSeqStmt, NodeTag, ViewCheckOption, ViewStmt};
+use pg_ast::{AlterSeqStmt, CmdType, CreateSeqStmt, NodeTag, RuleStmt, ViewCheckOption, ViewStmt};
 
 use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
+use crate::out::{Class, Punct};
 use crate::parts::if_exists;
+use crate::prec::Ex;
 use crate::select::{self, TEMP, UNLOGGED};
 use crate::table::{created, with_reloptions};
 
@@ -100,6 +102,87 @@ pub(crate) fn view_stmt<'a>(p: &mut Printer<'a>, s: View<'a, ViewStmt>) -> R {
         ViewCheckOption::NoCheckOption => {}
         ViewCheckOption::LocalCheckOption => p.kw("WITH LOCAL CHECK OPTION"),
         ViewCheckOption::CascadedCheckOption => p.kw("WITH CHECK OPTION"),
+    }
+    Ok(())
+}
+
+/// `CREATE [OR REPLACE] RULE name AS ON event TO qualified_name [WHERE
+/// a_expr] DO [INSTEAD] actions` (`RuleStmt`, gram.y L10972-L10987;
+/// `event`, L11024-L11028; `opt_instead`, L11030-L11034, where ALSO is
+/// the default).
+///
+/// The actions (`RuleActionList`, L10989-L10993) are NOTHING when there
+/// are none, one action alone, or several in brackets, separated by
+/// semicolons. `RuleActionMulti` (L10996-L11009) drops the empty
+/// statements between semicolons, so the tree has none, and a list of
+/// one in brackets is the list of one alone.
+pub(crate) fn rule_stmt<'a>(p: &mut Printer<'a>, s: View<'a, RuleStmt>) -> R {
+    let tag = NodeTag::RuleStmt;
+    let rel = s
+        .relation()
+        .ok_or_else(|| invalid(Some(tag), "a rule without a relation"))?;
+    let event = match s.event() {
+        CmdType::CmdSelect => "SELECT",
+        CmdType::CmdUpdate => "UPDATE",
+        CmdType::CmdDelete => "DELETE",
+        CmdType::CmdInsert => "INSERT",
+        _ => {
+            return Err(invalid(
+                Some(tag),
+                "a rule on an event that is no SELECT, UPDATE, DELETE or INSERT",
+            ));
+        }
+    };
+    let actions = s.actions();
+    for a in actions.iter() {
+        match a {
+            Some(
+                NodeRef::SelectStmt(_)
+                | NodeRef::InsertStmt(_)
+                | NodeRef::UpdateStmt(_)
+                | NodeRef::DeleteStmt(_)
+                | NodeRef::NotifyStmt(_),
+            ) => {}
+            Some(other) => {
+                return Err(invalid(
+                    Some(other.tag()),
+                    "a rule's action that is no SELECT, INSERT, UPDATE, DELETE or NOTIFY",
+                ));
+            }
+            None => return Err(invalid(Some(tag), "a rule's action that is NULL")),
+        }
+    }
+    p.kw("CREATE");
+    if s.replace() {
+        p.kw("OR REPLACE");
+    }
+    p.kw("RULE");
+    p.req_name(s.rulename(), tag, Class::ColId)?;
+    p.kw("AS ON");
+    p.kw(event);
+    p.kw("TO");
+    select::plain_rel(p, NodeRef::RangeVar(rel))?;
+    if let Some(w) = s.where_clause() {
+        p.kw("WHERE");
+        p.node(w, Role::Expr(Ex::TOP));
+    }
+    p.kw("DO");
+    if s.instead() {
+        p.kw("INSTEAD");
+    }
+    match actions.len() {
+        0 => p.kw("NOTHING"),
+        1 => p.list(actions, Sep::Nothing, Role::Stmt),
+        _ => {
+            p.p(Punct::Open);
+            for (i, a) in actions.iter().flatten().enumerate() {
+                if i > 0 {
+                    p.p(Punct::Semi);
+                }
+                p.node(a, Role::Stmt);
+            }
+            p.p(Punct::Close);
+        }
     }
     Ok(())
 }
