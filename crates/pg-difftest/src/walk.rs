@@ -80,9 +80,10 @@
 //! `walk` fuzz target, whose input bytes are the walk's.
 //!
 //! The target compares each walk with PostgreSQL, and that comparison
-//! passes a statement other than the walk's as long as both parsers read
-//! it alike. So the target also checks each walk with [`Walker::check`]
-//! (decision D98).
+//! passes a statement other than the walk's, or a run of statements that
+//! PostgreSQL rejects, as long as both parsers read them alike. So the
+//! target also checks each walk with [`Walker::check`], and its run with
+//! [`too_few_accepted`] (decision D98).
 
 use pg_grammar_tables::{RuleId, StateId, SymbolKind};
 use pg_parser::RawParseMode;
@@ -107,6 +108,31 @@ pub const MARGIN: usize = 64;
 /// How many chosen tokens a walk gives back, one at a time, before it
 /// gives up on them all.
 pub const BACKUPS: usize = 16;
+
+/// The `walk` target fails when `raw_parser` has accepted fewer than one
+/// walk in this many ([`too_few_accepted`]).
+pub const ACCEPTED_ONE_IN: u64 = 8;
+
+/// How many walks the target compares before it checks the share that
+/// `raw_parser` accepted.
+pub const ACCEPTED_AFTER: u64 = 1024;
+
+/// Whether `raw_parser` accepted too few of a run's `walks`: fewer than
+/// one in [`ACCEPTED_ONE_IN`], once there are [`ACCEPTED_AFTER`]
+/// (decision D98). The tables accept every walk, so only gram.y's
+/// actions reject one, and a run in which PostgreSQL rejects most walks
+/// tests little but its errors: a target that sent every walk in another
+/// parse mode would be one, and it would still pass, since both parsers
+/// reject alike. The share falls as walks grow longer, to about a third
+/// where they reach [`MAX_TOKENS`]: PostgreSQL 18 accepts 73% of the
+/// walks of 64 random bytes, 51% of 1,024 and 33% of 16,384 (19: 71%,
+/// 50% and 34%), and 89% of the target's corpus, whose walks are short.
+/// Sent in the type-name mode, the walks of 64 random bytes went through
+/// 30 times in 1,024. One in eight lies between, a factor of 2.5 or more
+/// from each.
+pub fn too_few_accepted(walks: u64, accepted: u64) -> bool {
+    walks >= ACCEPTED_AFTER && accepted.saturating_mul(ACCEPTED_ONE_IN) < walks
+}
 
 /// A byte of the header below this picks the default parse mode.
 const DEFAULT_MODE_BELOW: u8 = 224;
@@ -942,6 +968,20 @@ mod tests {
             }),
             at(2, "the end", "IDENT")
         );
+    }
+
+    #[test]
+    fn too_few_accepted_is_under_one_in_eight_from_a_thousand_walks() {
+        let floor = ACCEPTED_AFTER / ACCEPTED_ONE_IN;
+        // Too few walks to count.
+        assert!(!too_few_accepted(ACCEPTED_AFTER - 1, 0));
+        assert!(too_few_accepted(ACCEPTED_AFTER, 0));
+        assert!(too_few_accepted(ACCEPTED_AFTER, floor - 1));
+        assert!(!too_few_accepted(ACCEPTED_AFTER, floor));
+        assert!(!too_few_accepted(ACCEPTED_AFTER, ACCEPTED_AFTER));
+        // No overflow at the end of the range.
+        assert!(!too_few_accepted(u64::MAX, u64::MAX));
+        assert!(too_few_accepted(u64::MAX, u64::MAX / ACCEPTED_ONE_IN));
     }
 
     #[test]
