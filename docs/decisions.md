@@ -5197,6 +5197,17 @@ passes, so an offset says which buffer holds a string, and an entry
 stays 8 bytes. `push` checks the same sum as before, so its strings
 still end below the `u32` bound.
 
+A string that `psprintf("%s...", s, ...)` makes is made on `s`'s own
+bytes where it can be (`StrHeap::extend`, through `Cx::push_after`,
+which gen-actions emits for a format that starts with `%s`). When `s`
+is the computed string that ends the computed strings, only the rest
+is appended, and the new string's span starts where `s`'s does.
+Strings never change in place, so `s` still reads as itself, and
+nothing can tell the two from copies. `var_name` and `parameter_name`
+(gram.y L1809 and L7789) then write each part of a name once, where C
+writes a name of `k` parts about `k / 2` times over. Anywhere else,
+`s` is copied, as before.
+
 **Why.** TODO.md item 24's search for slow inputs found `SET` with a
 name of 326 parts, 7.5 KB, at 6.8 times `raw_parser`'s time: 657 µs
 against 96 µs. `var_name: var_name '.' ColId` formats the whole name
@@ -5217,6 +5228,27 @@ in one process (`pg_difftest::fuzz::time`, release build, one CPU):
 | the same | 64 KB | 239 ms | 71 ms | 18-20 ms |
 | `SET abcdefgh.abcdefgh.…` | 16 KB | 2.8 ms | 1.6 ms | 1.15 ms |
 
+That left the copies, quadratic in the number of parts as in C, and
+their memory: the partial names of a 64 KB `SET abcdefgh.…` take 227
+MB, in C as well, and the time then went to the kernel's page faults
+as much as to the copies, so the ratio depended on what each side's
+allocator kept from earlier parses (3.6 in the table's run, 1.6 with
+each side alone in its own process). Writing each part once makes the
+names linear in time and memory. In the same runs:
+
+| Input | Size | Copies | Shared | PostgreSQL |
+|---|---|---|---|---|
+| `SET é.é.…` | 16 KB | 0.76 ms | 0.12 ms | 0.67-0.92 ms |
+| the same | 64 KB | 71 ms | 0.42 ms | 18-20 ms |
+| `SET abcdefgh.…` | 64 KB | 118 ms | 0.51 ms | 31-33 ms |
+| `SET a.a.….a` | 64 KB | 514 ms | 2.1 ms | 159-264 ms |
+
+`parameter_name` shares as `var_name` does: a 64 KB `GRANT SET ON
+PARAMETER é.é.… TO u` takes 0.48 ms against PostgreSQL's 20 ms. Five
+parses of the 64 KB `SET abcdefgh.…` in a process of their own
+take 7 ms, 425 page faults and 13 MB at most, against 597 ms, 278,182
+faults and 226 MB with copies.
+
 **Consequences.**
 
 - During the parse, `get` costs nothing for a computed string and still
@@ -5227,9 +5259,12 @@ in one process (`pg_difftest::fuzz::time`, release build, one CPU):
   that a statement whose actions only intern constants still needs no
   second allocation. `StrBuffers` carries both buffers to the next
   parse.
-- The copying stays quadratic, as in C, and so does the memory: the
-  partial names of a 64 KB `SET abcdefgh.…` take 227 MB, in C as well.
-  The time then goes to the kernel's page faults as much as to the
-  copies, and the ratio depends on what each side's allocator kept from
-  earlier parses: 3.6 for that statement in the table's run, 1.6 with
-  each side alone in its own process.
+- D33's example of a statement that fills the heap, `SET a.a.….a = 1`
+  with 65,536 parts (131 KB), now takes 131 KB of computed strings
+  where C takes 4 GiB. A machine with less memory than that makes
+  PostgreSQL fail where the parser does not (UNVERIFIED, as D33 says:
+  the oracle cannot compare such input).
+- Only the string that ends the computed strings can be extended, so
+  a name is shared only while nothing else is computed between its
+  dots. No rule of gram.y computes a string between two of a name's
+  dots: `ColId` interns or spans its text.

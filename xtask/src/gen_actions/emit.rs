@@ -840,8 +840,10 @@ impl<'a, 'm> Fx<'a, 'm> {
 
     /// `psprintf(fmt, ...)` into the string heap without a `String` of
     /// its own: `Cx::push_fmt` for numbers, `Cx::push_built` (which lends
-    /// the heap) when a `%s` copies a string the tree holds. gram.y has
-    /// only `"%s.%s"`, `"%d"` and `"$%d"`.
+    /// the heap) when a `%s` copies a string the tree holds, and
+    /// `Cx::push_after` when the format starts with that `%s`, so that the
+    /// heap can make the result on the string's own bytes (decision D96).
+    /// gram.y has only `"%s.%s"`, `"%d"` and `"$%d"`.
     fn psprintf(&mut self, args: &[Expr]) -> R<Val> {
         let (fmt, rest) = args
             .split_first()
@@ -887,8 +889,12 @@ impl<'a, 'm> Fx<'a, 'm> {
         }
         let strings = pieces.iter().any(|(_, c)| matches!(c, Some(('s', _))));
         let code = if strings {
+            let (prefix, pieces) = match pieces.split_first() {
+                Some(((lit, Some(('s', s))), rest)) if lit.is_empty() => (Some(s), rest),
+                _ => (None, &pieces[..]),
+            };
             let mut body = Vec::new();
-            for (lit, conv) in &pieces {
+            for (lit, conv) in pieces {
                 let mut lit_chars = lit.chars();
                 match (lit_chars.next(), lit_chars.next()) {
                     (None, _) => {}
@@ -903,7 +909,11 @@ impl<'a, 'm> Fx<'a, 'm> {
                     None => {}
                 }
             }
-            format!("cx.push_built(|strs, out| {{ {} }})?", body.join(" "))
+            let body = body.join(" ");
+            match prefix {
+                Some(s) => format!("cx.push_after({s}, |strs, out| {{ {body} }})?"),
+                None => format!("cx.push_built(|strs, out| {{ {body} }})?"),
+            }
         } else {
             let mut lit = String::new();
             let mut vals = Vec::new();
