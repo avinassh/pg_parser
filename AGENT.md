@@ -631,7 +631,7 @@ and in the notices, statement by statement and class by class
 in every position of its category (decision D66), the stack limits of
 eleven kinds of nesting, the regression corpus (whose outcomes on the
 oracle must be the baseline's, D37) and the eight sets of sentences
-(D41, D46, D87, D90, D92, D93), 569,833 statements (582,194 for
+(D41, D46, D87, D90, D92, D93), 569,932 statements (582,293 for
 PostgreSQL 19) in about 30 s (release build, 4 CPUs). It fails on a difference at
 any level, L1 included (decision D62), or in the notices, that the major's
 `crates/pg-difftest/known-differences/<major>.tsv` does not explain, on
@@ -654,7 +654,7 @@ cargo run --release -p pg-difftest --features oracle -- check
 Count what `Parser::parse` covers on the golden inputs,
 `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
 position of its category, the regression corpus and the sentences of the
-`rules` and `contexts` sets (85,130 statements, 88,497 for PostgreSQL 19,
+`rules` and `contexts` sets (85,229 statements, 88,596 for PostgreSQL 19,
 about five seconds in a release build, most of it making the sentences):
 the rules of gram.y it reduces (decision D50), the error sites of the
 parser's C it hits with PostgreSQL's message and site (decision D65), the
@@ -683,7 +683,7 @@ Where the oracle rejects, the server's error must be the same (SQLSTATE,
 message, detail, hint, cursor) and so must its notices, in order; where
 the oracle accepts, the server's raw parser must accept with the same
 notices. Without flags it sends `check`'s sets in the default parse mode
-and 15 multibyte inputs, 565,252 (577,563 for PostgreSQL 19) in about a
+and 15 multibyte inputs, 565,351 (577,662 for PostgreSQL 19) in about a
 minute (release build, 4 CPUs);
 it takes `check`'s set flags and scripts, `--multibyte`, `--count N` and
 `--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
@@ -936,7 +936,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   tables, pop more than it pushed or reduce forever without a shift
   (TODO.md item 32). `pg-difftest recognizer-check` replays the oracle's
   tokens through it and finds no difference from PostgreSQL's recognizer
-  on 52,454 inputs: the golden inputs, 316 chosen statements, the depth at
+  on 52,553 inputs: the golden inputs, 415 chosen statements, the depth at
   which the stack is exhausted for eleven kinds of nesting, and the
   regression corpus (decision D39), and none when it reads `pg_lexer`'s
   tokens instead. `pg-difftest sentences --check` does the same, on both
@@ -1000,7 +1000,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   rules sentences, the regression corpus and the `parse` run's corpus.
 - **M4 is done** (decisions D62-D67, D79-D81). `pg-difftest check` fails
   on a difference at L1 as at every other level, and finds none: of its
-  569,833 statements, both sides reject 27,283, and every error is
+  569,932 statements, both sides reject 27,358, and every error is
   equal, SQLSTATE, message, cursor, detail and hint. The SQLSTATEs are
   generated from errcodes.txt (`cargo xtask gen-errors`), and the one
   error text that is not UTF-8 at the pin is compared decoded, with
@@ -1015,7 +1015,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   tables says `Parser::parse` can reach (decision D90). A server built
   from the oracle's own tree (`pg-difftest server-check`, decisions D22
   and D56) gives the oracle's error, cursor, detail, hint and notices
-  for each of 565,252 inputs (`check`'s sets in the default parse mode
+  for each of 565,351 inputs (`check`'s sets in the default parse mode
   and 15 multibyte inputs), and its settings are the ones the oracle
   assumes. The one input it
   cannot compare is the 2,500,000-term `exprLocation` statement, on
@@ -1093,7 +1093,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   whose actions changed. PostgreSQL 19
   (`REL_19_0`) builds behind `--no-default-features --features pg19`,
   and every check passes against its oracle with no difference: `check`
-  on 582,194 statements, `server-check` on 577,563, `lexcheck` on
+  on 582,293 statements, `server-check` on 577,662, `lexcheck` on
   4,107,846 inputs, the sentences of every rule and action, and
   `coverage` (3,475 of 3,476 rules, 131 of 146 sites, every keyword
   pair, and every context of a rule that `Parser::parse` can reach).
