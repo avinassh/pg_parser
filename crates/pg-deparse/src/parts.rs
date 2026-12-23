@@ -282,6 +282,21 @@ pub(crate) fn seq_option<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     Ok(())
 }
 
+/// `create_generic_options` (gram.y L5506-L5509): `OPTIONS (name
+/// 'value', ...)`, or nothing for none.
+pub(crate) fn generic_options<'a>(p: &mut Printer<'a>, options: ListRef<'a>) {
+    if !options.is_empty() {
+        p.kw("OPTIONS");
+        p.paren_list(options, Role::GenericOption);
+    }
+}
+
+/// `alter_generic_options` (gram.y L5523-L5525): `OPTIONS (...)`.
+pub(crate) fn alter_generic_options<'a>(p: &mut Printer<'a>, list: ListRef<'a>) {
+    p.kw("OPTIONS");
+    p.paren_list(list, Role::AlterGenericOption);
+}
+
 /// `generic_option_elem`, with its name and argument (gram.y
 /// L5559-L5573): an option of a foreign table, server or wrapper, `name
 /// 'value'`.
