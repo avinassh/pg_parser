@@ -11,7 +11,7 @@ use pg_ast::view::NodeRef;
 use crate::machine::{Printer, R, Sel, invalid, unsupported};
 use crate::{
     database, define, dml, extension, foreign, func, merge, object, opclass, policy, publication,
-    relation, role, schema, select, stats, table, tablespace, trigger,
+    relation, role, schema, select, stats, subscription, table, tablespace, trigger,
 };
 
 /// Prints the statement `node`.
@@ -96,6 +96,9 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::DropdbStmt(s) => database::dropdb_stmt(p, s),
         NodeRef::CreatePublicationStmt(s) => publication::create_publication_stmt(p, s),
         NodeRef::AlterPublicationStmt(s) => publication::alter_publication_stmt(p, s),
+        NodeRef::CreateSubscriptionStmt(s) => subscription::create_subscription_stmt(p, s),
+        NodeRef::AlterSubscriptionStmt(s) => subscription::alter_subscription_stmt(p, s),
+        NodeRef::DropSubscriptionStmt(s) => subscription::drop_subscription_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
