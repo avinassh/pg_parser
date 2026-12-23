@@ -46,7 +46,8 @@ pub(crate) enum Class {
     /// reserved ones, as in a role's name.
     NonReserved,
     /// `IDENT`: no keyword, as an option's name in CREATE AGGREGATE's
-    /// form before 8.2 (`old_aggr_elem`, gram.y L6560-L6564).
+    /// form before 8.2 (`old_aggr_elem`, gram.y L6560-L6564) and in CREATE
+    /// and ALTER DATABASE (`createdb_opt_name`, L11431-L11439).
     Ident,
 }
 
