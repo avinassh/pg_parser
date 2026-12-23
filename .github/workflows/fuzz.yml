@@ -1,4 +1,4 @@
-# The long fuzzing runs (TODO.md item 5, decision D104). CI's fuzz job
+# The long fuzzing runs (TODO.md item 5, decision D105). CI's fuzz job
 # runs each target for a minute, in PostgreSQL 18 only (decision D75);
 # this workflow runs each of the five targets for an hour a day, for
 # PostgreSQL 18 and 19, each from the corpus its last run left, and
@@ -101,7 +101,7 @@ jobs:
         run: |
           if ! gh release view fuzz-corpora > /dev/null 2>&1; then
             gh release create fuzz-corpora --prerelease --title "Fuzz corpora" \
-              --notes "The corpora of the fuzz targets, one archive per target and PostgreSQL major, which .github/workflows/fuzz.yml downloads, fuzzes from and uploads again (decision D104). Nothing else belongs here." \
+              --notes "The corpora of the fuzz targets, one archive per target and PostgreSQL major, which .github/workflows/fuzz.yml downloads, fuzzes from and uploads again (decision D105). Nothing else belongs here." \
               || gh release view fuzz-corpora > /dev/null
           fi
           mkdir -p "fuzz/corpus/$TARGET"
