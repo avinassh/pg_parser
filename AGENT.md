@@ -1219,8 +1219,9 @@ the like), functions with their kin (CREATE FUNCTION, CREATE CAST and
 the like), types with theirs (CREATE TYPE, CREATE DOMAIN, CREATE
 AGGREGATE and the like), operator classes and families, sequences,
 views and rules, schemas and triggers, roles, policies and statistics,
-extensions and foreign data, and databases and tablespaces, and the
-rest is left. The others need nothing that is unbuilt.
+extensions and foreign data, databases and tablespaces, and
+publications and subscriptions, and the rest is left. The others need
+nothing that is unbuilt.
 
 ### All work, by milestone
 
@@ -1449,13 +1450,16 @@ crates/
                             IMPORT FOREIGN SCHEMA), database.rs (CREATE, ALTER and DROP
                             DATABASE, ALTER DATABASE's SET and RESET and REFRESH COLLATION
                             VERSION), tablespace.rs (CREATE and DROP TABLESPACE, ALTER
-                            TABLESPACE's SET and RESET), json.rs, sent there by stmt.rs, and
-                            parts.rs, what more than one class takes (index elements, options,
+                            TABLESPACE's SET and RESET), publication.rs (CREATE and ALTER
+                            PUBLICATION), subscription.rs (CREATE, ALTER and DROP
+                            SUBSCRIPTION), json.rs, sent there by stmt.rs, and parts.rs, what
+                            more than one class takes (index elements, options, definitions,
                             role names, relations, SET and RESET); expressions, SELECT, DML,
                             MERGE, table DDL, and object.rs's, func.rs's, define.rs's,
                             opclass.rs's, relation.rs's, schema.rs's, trigger.rs's, role.rs's,
                             policy.rs's, stats.rs's, extension.rs's, foreign.rs's,
-                            database.rs's and tablespace.rs's statements so far
+                            database.rs's, tablespace.rs's, publication.rs's and
+                            subscription.rs's statements so far
     tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
                             trees on a 256 KiB thread, and nestings at Bison's stack limit),
                             invalid.rs (trees that no parse makes, which the printer refuses)
