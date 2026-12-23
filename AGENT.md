@@ -324,7 +324,7 @@ PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run cost 
 
 The same five targets run for an hour each, for PostgreSQL 18 and 19,
 once a day at 03:17 UTC, in `.github/workflows/fuzz.yml` (TODO.md item
-5, decision D104), or when run by hand from the Actions tab or with
+5, decision D105), or when run by hand from the Actions tab or with
 `gh workflow run fuzz.yml -f minutes=N`. Each of its ten fuzz jobs
 starts from the corpus that its last run kept, an archive per target
 and major (`diff-pg18.tar.gz`) among the assets of the pre-release
@@ -1212,7 +1212,7 @@ from the test suites of client drivers and ORMs (`clients-pg.sh`,
 decision D100). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and runs in item 5's nightly
-workflow (`fuzz.yml`, decision D104). Item 22 waits for a deparser;
+workflow (`fuzz.yml`, decision D105). Item 22 waits for a deparser;
 the others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in

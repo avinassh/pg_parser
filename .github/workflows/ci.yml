@@ -527,7 +527,7 @@ jobs:
     # (cost.rs, decision D97).
     # That finds regressions, not deep bugs; fuzz.yml runs each target for
     # an hour a day, for both majors, from corpora it keeps (decision
-    # D104). This job fuzzes PostgreSQL 18, the default major, only
+    # D105). This job fuzzes PostgreSQL 18, the default major, only
     # (decision D75).
     runs-on: ubuntu-24.04
     steps:
