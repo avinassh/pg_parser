@@ -4,7 +4,10 @@
 //! node's text as it is, as more tokens than the node holds.
 
 use pg_ast::walk::preorder;
-use pg_ast::{AConst, Ast, BitString, Float, ListRef, NodeId, PgString, Value};
+use pg_ast::{
+    AConst, AStar, Ast, BitString, CurrentOfExpr, Float, InsertStmt, ListRef, MultiAssignRef,
+    NodeId, NodeKind, OnConflictAction, OnConflictClause, PgString, RangeVar, ResTarget, Value,
+};
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::{ParseOptions, ParseOutput, RawParseMode, parse};
 
@@ -16,7 +19,7 @@ fn parsed(sql: &str) -> ParseOutput {
 }
 
 /// The first node of the statements, in pre-order, that `pick` takes.
-fn find(out: &ParseOutput, pick: impl Fn(&Ast, NodeId) -> bool) -> NodeId {
+fn find(out: &ParseOutput, mut pick: impl FnMut(&Ast, NodeId) -> bool) -> NodeId {
     let mut found = None;
     for root in ListRef::new(&out.ast, out.stmts).ids().iter().flatten() {
         preorder(&out.ast, *root, &mut |id| {
@@ -26,6 +29,25 @@ fn find(out: &ParseOutput, pick: impl Fn(&Ast, NodeId) -> bool) -> NodeId {
         });
     }
     found.expect("no node to edit")
+}
+
+/// The `n`th node of type `T` of the statements, in pre-order, from 0.
+fn nth<T: NodeKind>(out: &ParseOutput, n: usize) -> NodeId {
+    let mut seen = 0;
+    find(out, |ast, id| {
+        let hit = ast.cast::<T>(id).is_some() && seen == n;
+        seen += usize::from(ast.cast::<T>(id).is_some());
+        hit
+    })
+}
+
+/// `sql` with its `n`th node of type `T` changed by `change`.
+fn with_nth<T: NodeKind>(sql: &str, n: usize, change: impl FnOnce(&mut T)) -> ParseOutput {
+    let mut out = parsed(sql);
+    let id = nth::<T>(&out, n);
+    let node = out.ast.cast::<T>(id).expect("the node");
+    change(out.ast.get_mut(node));
+    out
 }
 
 /// The `String` node whose text is `text`.
@@ -122,4 +144,125 @@ fn names_must_survive_the_scanner() {
     let fits = "n".repeat(63);
     let out = with_string("SELECT abc", "abc", &fits);
     assert_eq!(printed(&out).expect("prints"), format!("SELECT {fits}"));
+}
+
+#[test]
+fn dml_tables_must_be_what_gram_y_builds() {
+    // INSERT's table is a `qualified_name`, which takes no ONLY.
+    let only = with_nth::<RangeVar>("INSERT INTO t VALUES (1)", 0, |r| r.inh = false);
+    refused(&only, "INSERT INTO ONLY");
+    // A persistence comes from CREATE's TEMP and UNLOGGED alone.
+    let temp = with_nth::<RangeVar>("UPDATE t SET a = 1", 0, |r| r.relpersistence = b't');
+    refused(&temp, "a temporary table in UPDATE");
+    // Parse analysis fills in a cursor's parameter, which gram.y leaves 0.
+    let param = with_nth::<CurrentOfExpr>("DELETE FROM t WHERE CURRENT OF c", 0, |c| {
+        c.cursor_param = 1;
+    });
+    refused(&param, "a cursor's parameter");
+}
+
+#[test]
+fn insert_columns_must_be_what_gram_y_builds() {
+    // `DEFAULT VALUES` takes no columns.
+    let no_query = with_nth::<InsertStmt>("INSERT INTO t (a) SELECT 1", 0, |i| {
+        i.select_stmt = None;
+    });
+    refused(&no_query, "DEFAULT VALUES with columns");
+    // A column has a name and indirection, and no value.
+    let mut valued = parsed("INSERT INTO t (a) VALUES (1)");
+    let value = a_const(&valued);
+    let column = nth::<ResTarget>(&valued, 0);
+    let column = valued.ast.cast::<ResTarget>(column).expect("a ResTarget");
+    valued.ast.get_mut(column).val = Some(value);
+    refused(&valued, "an INSERT column with a value");
+    // `check_indirection` takes `.*` only at the end, so `a.*.c` would not
+    // read back.
+    let mut star = parsed("INSERT INTO t (a.b.c) VALUES (1)");
+    let column = nth::<ResTarget>(&star, 0);
+    let column = star.ast.cast::<ResTarget>(column).expect("a ResTarget");
+    let indirection = star.ast.get(column).indirection;
+    let a_star = NodeId::from(star.ast.alloc(AStar {}));
+    star.ast.lists_mut().items_mut(indirection)[0] = Some(a_star);
+    refused(&star, "a * before the end of the indirection");
+}
+
+#[test]
+fn set_groups_must_be_whole() {
+    let sql = "UPDATE t SET (a, b) = (1, 2), c = 3";
+    // The second column of the group numbered 1, as if it began another.
+    refused(
+        &with_nth::<MultiAssignRef>(sql, 1, |m| m.colno = 1),
+        "a group numbered twice from 1",
+    );
+    // A group of three columns that has two.
+    let short = with_nth::<MultiAssignRef>(sql, 0, |m| m.ncolumns = 3);
+    let short = {
+        let mut out = short;
+        let second = nth::<MultiAssignRef>(&out, 1);
+        let second = out
+            .ast
+            .cast::<MultiAssignRef>(second)
+            .expect("a MultiAssignRef");
+        out.ast.get_mut(second).ncolumns = 3;
+        out
+    };
+    refused(&short, "a group that ends early");
+    // The group's columns with two values: the second takes `c`'s.
+    let mut two = parsed(sql);
+    let three = nth::<AConst>(&two, 2);
+    let second = nth::<MultiAssignRef>(&two, 1);
+    let second = two
+        .ast
+        .cast::<MultiAssignRef>(second)
+        .expect("a MultiAssignRef");
+    two.ast.get_mut(second).source = Some(three);
+    refused(&two, "a group with two values");
+    // A copy of the value, as a tree read back from node text has, is the
+    // same value.
+    let mut copy = parsed(sql);
+    let second = nth::<MultiAssignRef>(&copy, 1);
+    let second = copy
+        .ast
+        .cast::<MultiAssignRef>(second)
+        .expect("a MultiAssignRef");
+    let source = copy.ast.get(second).source.expect("a value");
+    let copied = copy.ast.copy_subtree(source).expect("room for the copy");
+    copy.ast.get_mut(second).source = Some(copied);
+    assert_eq!(
+        printed(&copy).expect("prints"),
+        "UPDATE t SET (a, b) = (1, 2), c = 3"
+    );
+}
+
+#[test]
+fn on_conflict_actions_must_be_what_gram_y_builds() {
+    let sql = "INSERT INTO t VALUES (1) ON CONFLICT DO NOTHING";
+    // `DO NOTHING` takes no WHERE.
+    let mut filtered = parsed(sql);
+    let value = a_const(&filtered);
+    let clause = nth::<OnConflictClause>(&filtered, 0);
+    let clause = filtered
+        .ast
+        .cast::<OnConflictClause>(clause)
+        .expect("an OnConflictClause");
+    filtered.ast.get_mut(clause).where_clause = Some(value);
+    refused(&filtered, "DO NOTHING with WHERE");
+    // `ONCONFLICT_NONE` means no clause at all; gram.y never puts it in
+    // one.
+    let none = with_nth::<OnConflictClause>(sql, 0, |c| {
+        c.action = OnConflictAction::OnconflictNone;
+    });
+    refused(&none, "ON CONFLICT without an action");
+}
+
+/// PostgreSQL 19's lock strength belongs to `DO SELECT` alone (gram.y
+/// L12579-L12616 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn a_lock_strength_belongs_to_do_select() {
+    let sql = "INSERT INTO t VALUES (1) ON CONFLICT (a) DO UPDATE SET a = 1";
+    let locked = with_nth::<OnConflictClause>(sql, 0, |c| {
+        c.lock_strength = pg_ast::LockClauseStrength::LcsForupdate;
+    });
+    refused(&locked, "DO UPDATE with a lock strength");
 }

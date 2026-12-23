@@ -419,6 +419,129 @@ fn common_table_expressions_print_their_options() {
 }
 
 #[test]
+fn inserts_print_their_clauses() {
+    expect(&[
+        (
+            "insert into t values (1, default)",
+            "INSERT INTO t VALUES (1, DEFAULT)",
+        ),
+        (
+            "insert into t (a, b[1], c.d, e.*) values (1, 2, 3, 4)",
+            "INSERT INTO t (a, b[1], c.d, e.*) VALUES (1, 2, 3, 4)",
+        ),
+        (
+            "insert into s.t as x (a) overriding system value select 1",
+            "INSERT INTO s.t AS x (a) OVERRIDING SYSTEM VALUE SELECT 1",
+        ),
+        (
+            "insert into t overriding user value values (1)",
+            "INSERT INTO t OVERRIDING USER VALUE VALUES (1)",
+        ),
+        (
+            "insert into t default values returning *",
+            "INSERT INTO t DEFAULT VALUES RETURNING *",
+        ),
+        // gram.y drops the parentheses around a whole query; an arm of a
+        // set operation keeps those that its clauses need.
+        ("insert into t (values (1))", "INSERT INTO t VALUES (1)"),
+        (
+            "insert into t (a) (select 1 order by 1) union select 2",
+            "INSERT INTO t (a) (SELECT 1 ORDER BY 1) UNION SELECT 2",
+        ),
+        (
+            "insert into t values (1) returning with (old as o, new as n) o.a, n.a as x",
+            "INSERT INTO t VALUES (1) RETURNING WITH (OLD AS o, NEW AS n) o.a, n.a AS x",
+        ),
+    ]);
+}
+
+#[test]
+fn on_conflict_prints_its_target_and_action() {
+    expect(&[
+        (
+            "insert into t values (1) on conflict do nothing",
+            "INSERT INTO t VALUES (1) ON CONFLICT DO NOTHING",
+        ),
+        (
+            "insert into t values (1) on conflict (a, (lower(b)) collate \"C\" text_ops desc nulls last) where a > 0 do update set a = excluded.a, (b, c) = (1, 2) where t.a <> 1 returning old.a, new.*",
+            "INSERT INTO t VALUES (1) ON CONFLICT (a, (lower(b)) COLLATE \"C\" text_ops DESC NULLS LAST) WHERE a > 0 DO UPDATE SET a = excluded.a, (b, c) = (1, 2) WHERE t.a <> 1 RETURNING old.a, new.*",
+        ),
+        // An index element that is an expression always prints in
+        // parentheses, as `index_elem`'s third form.
+        (
+            "insert into t values (1) on conflict ((a)) do nothing",
+            "INSERT INTO t VALUES (1) ON CONFLICT ((a)) DO NOTHING",
+        ),
+        (
+            "insert into t values (1) on conflict on constraint t_pkey do update set (a) = (select 1)",
+            "INSERT INTO t VALUES (1) ON CONFLICT ON CONSTRAINT t_pkey DO UPDATE SET (a) = (SELECT 1)",
+        ),
+        // An operator class's options, each `def_arg` form among them; an
+        // operator always prints as OPERATOR(...).
+        (
+            "insert into t values (1) on conflict (a text_ops (siglen = 4, ns.x, y = 'z', w = int4, q = -1.5, r = +)) do nothing",
+            "INSERT INTO t VALUES (1) ON CONFLICT (a text_ops (siglen = 4, ns.x, y = 'z', w = int4, q = -1.5, r = OPERATOR(+))) DO NOTHING",
+        ),
+    ]);
+}
+
+/// PostgreSQL 19's `DO SELECT` (gram.y L12579-L12616 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn on_conflict_do_select() {
+    expect(&[
+        (
+            "insert into t values (1) on conflict (a) do select",
+            "INSERT INTO t VALUES (1) ON CONFLICT (a) DO SELECT",
+        ),
+        (
+            "insert into t as i values (1) on conflict (a) do select for no key update where i.b = 1 returning old, new",
+            "INSERT INTO t AS i VALUES (1) ON CONFLICT (a) DO SELECT FOR NO KEY UPDATE WHERE i.b = 1 RETURNING old, new",
+        ),
+        (
+            "insert into t values (1) on conflict on constraint c do select for key share returning *",
+            "INSERT INTO t VALUES (1) ON CONFLICT ON CONSTRAINT c DO SELECT FOR KEY SHARE RETURNING *",
+        ),
+    ]);
+}
+
+#[test]
+fn updates_and_deletes_print_their_clauses() {
+    expect(&[
+        (
+            "update only t as set set a = 1, (b, c) = row(2, 3), d[1] = default from u, v where current of c1 returning *",
+            "UPDATE ONLY t AS set SET a = 1, (b, c) = ROW(2, 3), d[1] = DEFAULT FROM u, v WHERE CURRENT OF c1 RETURNING *",
+        ),
+        (
+            "update t set (a, b) = (select 1, 2) where a = 1",
+            "UPDATE t SET (a, b) = (SELECT 1, 2) WHERE a = 1",
+        ),
+        // A column named like the keyword the filter pairs with NULLS
+        // needs no quotes before `=`.
+        (
+            "update t set nulls = 1, \"first\" = 2",
+            "UPDATE t SET nulls = 1, first = 2",
+        ),
+        (
+            "delete from t * as x using u where x.a = u.a returning x.*",
+            "DELETE FROM t AS x USING u WHERE x.a = u.a RETURNING x.*",
+        ),
+        (
+            "delete from only (t) where current of \"Cur\"",
+            "DELETE FROM ONLY t WHERE CURRENT OF \"Cur\"",
+        ),
+        (
+            "with x as (insert into t values (1) returning *) delete from t using x",
+            "WITH x AS (INSERT INTO t VALUES (1) RETURNING *) DELETE FROM t USING x",
+        ),
+        (
+            "with recursive x as (select 1) update t set a = 1",
+            "WITH RECURSIVE x AS (SELECT 1) UPDATE t SET a = 1",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
