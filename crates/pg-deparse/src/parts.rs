@@ -22,7 +22,7 @@ use pg_lexer::NAMEDATALEN;
 
 use crate::DeparseError;
 use crate::expr;
-use crate::machine::{Printer, R, Role, invalid};
+use crate::machine::{Printer, R, Role, Sep, invalid};
 use crate::out::{Class, Punct, is_float_text};
 use crate::prec::Ex;
 use crate::select::{self, PERMANENT};
@@ -366,6 +366,15 @@ pub(crate) fn role_spec<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         return Err(invalid(Some(tag), "a name with a role that is not one"));
     }
     p.kw(word);
+    Ok(())
+}
+
+/// `role_list` (gram.y L17544-L17548): one `RoleSpec` or more.
+pub(crate) fn role_list<'a>(p: &mut Printer<'a>, roles: ListRef<'a>, tag: NodeTag) -> R {
+    if roles.is_empty() {
+        return Err(invalid(Some(tag), "a list of roles that is empty"));
+    }
+    p.list(roles, Sep::Comma, Role::RoleSpec);
     Ok(())
 }
 
@@ -729,6 +738,22 @@ fn reset_rest<'a>(p: &mut Printer<'a>, v: View<'a, VariableSetStmt>) -> R {
 /// `FunctionSetResetClause` (gram.y L1960-L1963): `SET set_rest_more`
 /// or `RESET reset_rest`, which no `SET LOCAL` makes.
 pub(crate) fn function_set_reset<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    set_or_reset(p, node, set_rest_more)
+}
+
+/// `SetResetClause` (gram.y L1954-L1957), which ALTER ROLE and ALTER
+/// DATABASE take: `SET set_rest` or `RESET reset_rest`, which no `SET
+/// LOCAL` makes either.
+pub(crate) fn set_reset_clause<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    set_or_reset(p, node, set_rest)
+}
+
+/// `SET` and what `set` prints, or `RESET reset_rest`.
+fn set_or_reset<'a>(
+    p: &mut Printer<'a>,
+    node: NodeRef<'a>,
+    set: fn(&mut Printer<'a>, View<'a, VariableSetStmt>) -> R,
+) -> R {
     let tag = NodeTag::VariableSetStmt;
     let NodeRef::VariableSetStmt(v) = node else {
         return Err(invalid(
@@ -744,6 +769,77 @@ pub(crate) fn function_set_reset<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> 
         reset_rest(p, v)
     } else {
         p.kw("SET");
-        set_rest_more(p, v)
+        set(p, v)
     }
+}
+
+/// `set_rest` (gram.y L1630-L1654): `set_rest_more`, or `TRANSACTION`
+/// or `SESSION CHARACTERISTICS AS TRANSACTION` and a list of
+/// transaction modes, which set `jumble_args`.
+fn set_rest<'a>(p: &mut Printer<'a>, v: View<'a, VariableSetStmt>) -> R {
+    if v.kind() != Kind::VarSetMulti || !v.jumble_args() {
+        return set_rest_more(p, v);
+    }
+    let words = match v.name() {
+        Some("TRANSACTION") => "TRANSACTION",
+        Some("SESSION CHARACTERISTICS") => "SESSION CHARACTERISTICS AS TRANSACTION",
+        _ => {
+            return Err(invalid(
+                Some(NodeTag::VariableSetStmt),
+                "a SET that set_rest does not give",
+            ));
+        }
+    };
+    p.kw(words);
+    transaction_modes(p, v.args())
+}
+
+/// `transaction_mode_list` (gram.y L11256-L11263): one
+/// `transaction_mode_item` (L11237-L11253) or more, with commas between
+/// them, which the list may leave out.
+fn transaction_modes<'a>(p: &mut Printer<'a>, modes: ListRef<'a>) -> R {
+    let tag = NodeTag::VariableSetStmt;
+    if modes.is_empty() {
+        return Err(invalid(
+            Some(tag),
+            "a list of transaction modes that is empty",
+        ));
+    }
+    for (i, mode) in modes.iter().enumerate() {
+        if i > 0 {
+            p.p(Punct::Comma);
+        }
+        let mode = mode.ok_or_else(|| invalid(Some(tag), "a transaction mode that is NULL"))?;
+        let d = plain_def_elem(mode, "a transaction mode that is not a DefElem")?;
+        let value = match d.arg() {
+            Some(NodeRef::AConst(c)) => c.val(),
+            _ => None,
+        };
+        let words = match (d.defname(), value) {
+            (Some("transaction_isolation"), Some(Val::Sval("read uncommitted"))) => {
+                "ISOLATION LEVEL READ UNCOMMITTED"
+            }
+            (Some("transaction_isolation"), Some(Val::Sval("read committed"))) => {
+                "ISOLATION LEVEL READ COMMITTED"
+            }
+            (Some("transaction_isolation"), Some(Val::Sval("repeatable read"))) => {
+                "ISOLATION LEVEL REPEATABLE READ"
+            }
+            (Some("transaction_isolation"), Some(Val::Sval("serializable"))) => {
+                "ISOLATION LEVEL SERIALIZABLE"
+            }
+            (Some("transaction_read_only"), Some(Val::Ival(1))) => "READ ONLY",
+            (Some("transaction_read_only"), Some(Val::Ival(0))) => "READ WRITE",
+            (Some("transaction_deferrable"), Some(Val::Ival(1))) => "DEFERRABLE",
+            (Some("transaction_deferrable"), Some(Val::Ival(0))) => "NOT DEFERRABLE",
+            _ => {
+                return Err(invalid(
+                    Some(NodeTag::DefElem),
+                    "a transaction mode that transaction_mode_item does not give",
+                ));
+            }
+        };
+        p.kw(words);
+    }
+    Ok(())
 }

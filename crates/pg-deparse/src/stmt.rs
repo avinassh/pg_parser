@@ -9,7 +9,9 @@ use pg_ast::NodeTag;
 use pg_ast::view::NodeRef;
 
 use crate::machine::{Printer, R, Sel, invalid, unsupported};
-use crate::{define, dml, func, merge, object, opclass, relation, schema, select, table, trigger};
+use crate::{
+    define, dml, func, merge, object, opclass, relation, role, schema, select, table, trigger,
+};
 
 /// Prints the statement `node`.
 pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
@@ -62,6 +64,10 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::CreateTrigStmt(s) => trigger::create_trig_stmt(p, s),
         NodeRef::CreateEventTrigStmt(s) => trigger::create_event_trig_stmt(p, s),
         NodeRef::AlterEventTrigStmt(s) => trigger::alter_event_trig_stmt(p, s),
+        NodeRef::CreateRoleStmt(s) => role::create_role_stmt(p, s),
+        NodeRef::AlterRoleStmt(s) => role::alter_role_stmt(p, s),
+        NodeRef::AlterRoleSetStmt(s) => role::alter_role_set_stmt(p, s),
+        NodeRef::DropRoleStmt(s) => role::drop_role_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),

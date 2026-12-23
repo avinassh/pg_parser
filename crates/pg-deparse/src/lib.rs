@@ -87,6 +87,7 @@ mod out;
 mod parts;
 mod prec;
 mod relation;
+mod role;
 mod schema;
 mod select;
 mod stmt;
