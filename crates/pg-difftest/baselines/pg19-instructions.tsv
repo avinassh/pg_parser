@@ -3,10 +3,11 @@
 # regression corpus of PostgreSQL 19. CI's instructions job compares with it
 # (.github/workflows/ci.yml). Update it in the commit that changes Rust,
 # Valgrind or the parser, and say why in that commit's message.
-# Re-measured after main's panic checks (decision D88) were merged: they add
-# about 4% to the reused parser. CI measured 13676.1 and 14952.7 for 18.
+# Re-measured after main's speed changes of decision D96 were merged:
+# computed strings in a buffer of their own, the input's NUL found 64
+# bytes at a time, dotted names and negations made on the bytes before.
 rust	1.97.0
 valgrind	3.22.0
 statements	54775
-reused	13914.2
-fresh	15236.3
+reused	13688.9
+fresh	15016.0
