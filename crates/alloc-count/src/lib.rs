@@ -2,8 +2,8 @@
 //!
 //! A global allocator that counts allocations per thread, so a test can
 //! bound how many allocations a piece of code makes (decision D19), and
-//! `pg-difftest bench`, built with its `count-allocations` feature, can
-//! report them (decision D83).
+//! `pg-difftest bench` and `scale`, built with its `count-allocations`
+//! feature, can report them (decisions D83 and D107).
 //!
 //! ```ignore
 //! #[global_allocator]
