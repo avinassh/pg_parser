@@ -283,6 +283,16 @@ jobs:
       # known-differences/<major>.tsv explains what it lists (decision
       # D69), and an entry that explains nothing fails.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
+      # The deparser's round trip (TODO.md item 22, decision D101): each
+      # statement of the same sets that the oracle accepts is printed by
+      # pg_deparse and parsed again, by Parser::parse and by the oracle,
+      # and must give back its tree without the locations, and the same
+      # text when printed again. A failure fails the run. A statement that
+      # holds a node with no printer yet is counted, and fails only in the
+      # class that --class names: expressions and SELECT print in full.
+      # About 30 s each, for either major.
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse --class select
       # The rules of gram.y that Parser::parse reduces, the error sites of
       # the parser's C that it hits with PostgreSQL's message and site, the
       # keywords it sees in each position of their category, and the
