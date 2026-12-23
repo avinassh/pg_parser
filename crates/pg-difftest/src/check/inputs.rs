@@ -20,7 +20,8 @@
 //! `--sentences all` names the eight sets of sentences. Every statement but
 //! the sentences, `inputs/modes.txt`'s and the collected inputs is parsed
 //! in the default mode. `server-check` takes every set but `multi`, whose
-//! inputs a Parse message cannot hold.
+//! inputs are several statements each, where a Parse message may hold
+//! one.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
