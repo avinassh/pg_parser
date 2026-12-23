@@ -31,6 +31,7 @@ use crate::out::{Class, Punct, is_operator};
 use crate::parts::{
     self, any_name_type, built, drop_behavior, if_exists, raw, relation_expr, typename,
 };
+use crate::prec::Ex;
 use crate::select::{self, PERMANENT};
 
 /// How a statement names an object of a type, and the node it builds.
@@ -527,21 +528,32 @@ fn with_args<'a>(p: &mut Printer<'a>, form: Form, o: View<'a, ObjectWithArgs>) -
     }
     expr::func_name(p, names, tag)?;
     p.p(Punct::Call);
-    let aggregate = form == Form::Aggregate;
-    if aggregate && params.is_empty() {
+    let param = if form == Form::Aggregate {
+        Param::Aggregate
+    } else {
+        Param::Signature
+    };
+    if param == Param::Aggregate && params.is_empty() {
         // `'(' '*' ')'` (L8671-L8674) gives no parameters, and every
         // other `aggr_args` an `aggr_args_list`, which has one at least
         // (L8675-L8693).
         p.p(Punct::Star);
     }
-    for (i, param) in params.iter().enumerate() {
+    for (i, node) in params.iter().enumerate() {
         if i > 0 {
             p.p(Punct::Comma);
         }
-        func_arg(p, param, aggregate)?;
+        func_arg(p, node, param)?;
     }
     p.p(Punct::Close);
     Ok(())
+}
+
+/// A function's or a procedure's signature (`function_with_argtypes`,
+/// gram.y L8440-L8480), as ALTER FUNCTION, CREATE CAST and CREATE
+/// TRANSFORM name a function.
+pub(crate) fn function_with_argtypes<'a>(p: &mut Printer<'a>, o: View<'a, ObjectWithArgs>) -> R {
+    with_args(p, Form::Function, o)
 }
 
 /// `extractArgTypes` (gram.y L18948-L18968): `objargs` holds the type of
@@ -567,10 +579,24 @@ fn arg_types(p: &Printer<'_>, o: View<'_, ObjectWithArgs>) -> bool {
     args.next().is_none()
 }
 
-/// A parameter of a signature: `[mode] [name] type` (`func_arg`, gram.y
-/// L8507-L8563, which writes the mode before the name or after it), of
-/// an aggregate's in IN, VARIADIC or no mode (`aggr_arg`, L8629-L8640).
-fn func_arg<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>, aggregate: bool) -> R {
+/// Where a parameter stands, which decides the modes it takes and
+/// whether it takes a default.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Param {
+    /// In a signature: `func_arg` (gram.y L8507-L8563).
+    Signature,
+    /// In an aggregate's signature, in IN, VARIADIC or no mode
+    /// (`aggr_arg`, L8629-L8640).
+    Aggregate,
+    /// In CREATE FUNCTION's list, with a default or without
+    /// (`func_arg_with_default`, L8611-L8626).
+    Definition,
+}
+
+/// A parameter: `[mode] [name] type` (`func_arg`, gram.y L8507-L8563,
+/// which writes the mode before the name or after it), then, where
+/// `param` takes one, `DEFAULT expr`, whose other spelling is `= expr`.
+pub(crate) fn func_arg<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>, param: Param) -> R {
     let tag = NodeTag::FunctionParameter;
     let Some(NodeRef::FunctionParameter(f)) = node else {
         return Err(invalid(
@@ -578,6 +604,7 @@ fn func_arg<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>, aggregate: bool)
             "a parameter that is not a FunctionParameter",
         ));
     };
+    let aggregate = param == Param::Aggregate;
     // `arg_class` (L8566-L8571): `IN OUT` is INOUT's other spelling.
     let mode = match f.mode() {
         Mode::FuncParamDefault => None,
@@ -592,7 +619,7 @@ fn func_arg<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>, aggregate: bool)
             ));
         }
     };
-    if f.defexpr().is_some() {
+    if f.defexpr().is_some() && param != Param::Definition {
         return Err(invalid(Some(tag), "a default where the rule takes none"));
     }
     if let Some(mode) = mode {
@@ -607,6 +634,10 @@ fn func_arg<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>, aggregate: bool)
         .arg_type()
         .ok_or_else(|| invalid(Some(tag), "a parameter without a type"))?;
     p.node(NodeRef::TypeName(t), Role::Type);
+    if let Some(default) = f.defexpr() {
+        p.kw("DEFAULT");
+        p.node(default, Role::Expr(Ex::TOP));
+    }
     Ok(())
 }
 
