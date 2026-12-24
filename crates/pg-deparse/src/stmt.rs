@@ -8,7 +8,7 @@
 use pg_ast::NodeTag;
 use pg_ast::view::NodeRef;
 
-use crate::machine::{Printer, R, Sel, invalid, unsupported};
+use crate::machine::{Printer, R, Sel, invalid};
 use crate::{
     call, copy, cursor, database, define, dml, explain, extension, foreign, func, grant, maint,
     merge, notify, object, opclass, policy, publication, relation, role, schema, select, session,
@@ -142,7 +142,8 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
             Some(NodeTag::ReturnStmt),
             "RETURN outside a function's body",
         )),
-        // TODO(TODO-TASKS 10): the rest of the utility statements.
-        _ => Err(unsupported(node.tag())),
+        // Every statement type has its arm above, so this is a node that
+        // gram.y never puts where a statement goes.
+        _ => Err(invalid(Some(node.tag()), "a statement that is not one")),
     }
 }
