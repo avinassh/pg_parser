@@ -14,10 +14,10 @@ variable {sink0 sink sink' : token.Sink} {start pos : Nat} {q : strings.Quote}
 
 /-! ### Plain text -/
 
-/-- `strings::inside_end` -/
-theorem inside_end_loop_spec (s : Slice U8) (pos : Usize) (ext : Bool)
-    (h : pos.val ≤ s.val.length) :
-    strings.inside_end_loop pos s ext
+/-- The loop of `strings::inside_end`, which stops at a quote and at `stop`. -/
+theorem inside_end_loop_spec (s : Slice U8) (pos : Usize) (ext : Bool) {stop : U8}
+    (hs : stop = if ext then 92#u8 else 39#u8) (h : pos.val ≤ s.val.length) :
+    strings.inside_end_loop pos s stop
       ⦃ e => e.val = pos.val + span (plain ext) (s.val.drop pos.val) ⦄ := by
   unfold strings.inside_end_loop
   rw [get_eq, bind_ok]
@@ -25,33 +25,35 @@ theorem inside_end_loop_spec (s : Slice U8) (pos : Usize) (ext : Bool)
   · rw [getElem?_eq_byteAt hlt]
     simp only
     have hd := span_drop (p := plain ext) hlt
-    have hgo : plain ext (byteAt s.val pos.val) = true →
-        (Std.bind (pos + 1#usize) fun pos1 => strings.inside_end_loop pos1 s ext)
-          ⦃ e => e.val = pos.val + span (plain ext) (s.val.drop pos.val) ⦄ := by
-      intro hp
-      step as ⟨pos1, hp1⟩
-      have hp1 : pos1.val = pos.val + 1 := hp1
-      refine WP.spec_mono (inside_end_loop_spec s pos1 ext (by omega)) fun e he => ?_
-      rw [hd, ite_eq_left hp, he, hp1]; omega
     split
     · next hq =>
       rw [WP.spec_ok, hd, ite_eq_right (by rw [hq]; cases ext <;> decide)]; rfl
     · next hq =>
-      cases ext with
-      | true =>
-        rw [ite_eq_left rfl]
-        split
-        · next hb =>
-          rw [WP.spec_ok, hd, ite_eq_right (by rw [hb]; decide)]; rfl
-        · next hb => exact hgo (by simp [plain, hq, hb])
-      | false =>
-        rw [ite_eq_right (by decide)]
-        exact hgo (by simp [plain, hq])
+      split
+      · next hb =>
+        rw [WP.spec_ok, hd, ite_eq_right (by rw [hb, hs]; cases ext <;> decide)]; rfl
+      · next hb =>
+        have hp : plain ext (byteAt s.val pos.val) = true := by
+          cases ext <;> simp_all [plain]
+        step as ⟨pos1, hp1⟩
+        have hp1 : pos1.val = pos.val + 1 := hp1
+        refine WP.spec_mono (inside_end_loop_spec s pos1 ext hs (by omega)) fun e he => ?_
+        rw [hd, ite_eq_left hp, he, hp1]; omega
   · rw [List.getElem?_eq_none_iff.2 (by omega)]
     simp only
     rw [WP.spec_ok, span_drop_of_le (by omega)]; rfl
 termination_by s.val.length - pos.val
 decreasing_by scalar_decr_tac
+
+/-- `strings::inside_end` -/
+theorem inside_end_spec (s : Slice U8) (pos : Usize) (ext : Bool)
+    (h : pos.val ≤ s.val.length) :
+    strings.inside_end s pos ext
+      ⦃ e => e.val = pos.val + span (plain ext) (s.val.drop pos.val) ⦄ := by
+  unfold strings.inside_end
+  cases ext with
+  | true => rw [ite_eq_left rfl, bind_ok]; exact inside_end_loop_spec s pos true rfl h
+  | false => rw [ite_eq_right (by decide), bind_ok]; exact inside_end_loop_spec s pos false rfl h
 
 /-- The pattern of plain text in each kind of string, and that of a quote. -/
 def insidePat : strings.Quote → Pat
@@ -238,7 +240,7 @@ theorem quoted_body_loop_spec {lit : lexer.Literal} {esc : strings.Escapes} {sin
     simp only
     have htext : plain (extended q) (byteAt s.val pos.val) = true →
         (Std.bind (pos + 1#usize) fun i =>
-          Std.bind (strings.inside_end_loop i s (extended q)) fun e =>
+          Std.bind (strings.inside_end s i (extended q)) fun e =>
           Std.bind (lexer.Literal.add_src lit s pos e sink.buf) (uncurry fun r => uncurry fun lit1 v =>
           Std.bind (core.result.Result.Insts.CoreOpsTry.branch r) fun cf =>
           match cf with
@@ -254,7 +256,7 @@ theorem quoted_body_loop_spec {lit : lexer.Literal} {esc : strings.Escapes} {sin
       intro hb
       step as ⟨i, hi⟩
       have hi : i.val = pos.val + 1 := hi
-      step with inside_end_loop_spec s i (extended q) (by omega) as ⟨e, he⟩
+      step with inside_end_spec s i (extended q) (by omega) as ⟨e, he⟩
       rw [hi] at he
       have hle2 := add_span_le (l := s.val) (i := pos.val + 1) (p := plain (extended q)) (by omega)
       have hrun := run_inside h' hlt hb he

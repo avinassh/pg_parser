@@ -212,8 +212,10 @@ fn unterminated(s: &[u8], quote: Quote, start: usize) -> Box<PgError> {
 /// The first quote at or after `pos`, or backslash when the literal is
 /// `extended`, or the end of `s`.
 fn inside_end(s: &[u8], mut pos: usize, extended: bool) -> usize {
+    // Chosen before the loop, which then has no test of `extended`.
+    let stop = if extended { b'\\' } else { b'\'' };
     while let Some(&b) = s.get(pos) {
-        if b == b'\'' || (extended && b == b'\\') {
+        if b == b'\'' || b == stop {
             break;
         }
         pos += 1;

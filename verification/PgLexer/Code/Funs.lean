@@ -2047,7 +2047,7 @@ def filter.Filter.with_mode_token
     }
 
 /-- [pg_lexer::strings::unescape_single_char]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 563:0-573:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 565:0-575:1 -/
 def strings.unescape_single_char (c : Std.U8) : Result Std.U8 := do
   match c with
   | 98#uscalar => ok 8#u8
@@ -2116,7 +2116,7 @@ def lexer.Literal.add_byte
     ok (r1, self, buf)
 
 /-- [pg_lexer::strings::add_escaped_byte]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 546:0-558:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 548:0-560:1 -/
 def strings.add_escaped_byte
   (s : Slice Std.U8) (b : Std.U8) (lit : lexer.Literal) (esc : strings.Escapes)
   (sink : token.Sink) :
@@ -2159,7 +2159,7 @@ def diag.errcodes.ERRCODE_INVALID_ESCAPE_SEQUENCE : diag.SqlState :=
   Array.make 5#usize [ 50#u8, 50#u8, 48#u8, 50#u8, 53#u8 ]
 
 /-- [pg_lexer::strings::xeunicodefail]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 533:0-542:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 535:0-544:1 -/
 def strings.xeunicodefail (pos : Std.Usize) : Result diag.PgError := do
   let i ← lift (UScalar.cast .U32 pos)
   let s ← site.table.scan_l.L700
@@ -2175,7 +2175,7 @@ def strings.xeunicodefail (pos : Std.Usize) : Result diag.PgError := do
   ok { err with hint := (some s1) }
 
 /-- [pg_lexer::strings::octal_value]: loop 0:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 521:4-527:5 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 523:4-529:5 -/
 @[rust_loop]
 def strings.octal_value_loop
   (s : Slice Std.U8) («from» : Std.Usize) (value : Std.U32)
@@ -2198,7 +2198,7 @@ def strings.octal_value_loop
 partial_fixpoint
 
 /-- [pg_lexer::strings::octal_value]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 518:0-529:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 520:0-531:1 -/
 @[reducible]
 def strings.octal_value
   (s : Slice Std.U8) («from» : Std.Usize) :
@@ -2207,7 +2207,7 @@ def strings.octal_value
   strings.octal_value_loop s «from» 0#u32 «from»
 
 /-- [pg_lexer::strings::hex_value]: loop 0:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 509:4-514:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 511:4-516:1 -/
 @[rust_loop]
 def strings.hex_value_loop
   (s : Slice Std.U8) («from» : Std.Usize) (digits : Std.Usize)
@@ -2233,7 +2233,7 @@ def strings.hex_value_loop
 partial_fixpoint
 
 /-- [pg_lexer::strings::hex_value]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 506:0-514:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 508:0-516:1 -/
 @[reducible]
 def strings.hex_value
   (s : Slice Std.U8) («from» : Std.Usize) (digits : Std.Usize) :
@@ -2250,7 +2250,7 @@ def diag.errcodes.ERRCODE_NONSTANDARD_USE_OF_ESCAPE_CHARACTER
   Array.make 5#usize [ 50#u8, 50#u8, 80#u8, 48#u8, 54#u8 ]
 
 /-- [pg_lexer::strings::escape_warning]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 482:0-502:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 484:0-504:1 -/
 def strings.escape_warning
   (cfg : config.LexConfig) (site : site.Site) (message : Str) (hint : Str)
   (esc : strings.Escapes) (sink : token.Sink) :
@@ -2292,7 +2292,7 @@ def strings.escape_warning
 def site.table.scan_l.L1454 : Result site.Site := site.Site.at 127#u16
 
 /-- [pg_lexer::strings::check_escape_warning]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 458:0-467:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 460:0-469:1 -/
 def strings.check_escape_warning
   (cfg : config.LexConfig) (esc : strings.Escapes) (sink : token.Sink) :
   Result (strings.Escapes × token.Sink × (token.Sink → token.Sink))
@@ -2315,7 +2315,7 @@ def site.table.scan_l.L1439 : Result site.Site := site.Site.at 126#u16
 def site.table.scan_l.L1429 : Result site.Site := site.Site.at 125#u16
 
 /-- [pg_lexer::strings::check_string_escape_warning]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 432:0-454:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 434:0-456:1 -/
 def strings.check_string_escape_warning
   (cfg : config.LexConfig) (c : Std.U8) (esc : strings.Escapes)
   (sink : token.Sink) :
@@ -2424,7 +2424,7 @@ def site.table.scan_l.L679 : Result site.Site := site.Site.at 102#u16
 def site.table.scan_l.L663 : Result site.Site := site.Site.at 101#u16
 
 /-- [pg_lexer::strings::xeunicode]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 362:0-428:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 364:0-430:1 -/
 def strings.xeunicode
   (s : Slice Std.U8) (cfg : config.LexConfig) (pos : Std.Usize)
   («end» : Std.Usize) (c : Std.U32) (lit : lexer.Literal)
@@ -2544,7 +2544,7 @@ def strings.xeunicode
 def site.table.scan_l.L712 : Result site.Site := site.Site.at 105#u16
 
 /-- [pg_lexer::strings::lex_escape]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 293:0-355:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 295:0-357:1 -/
 def strings.lex_escape
   (s : Slice Std.U8) (cfg : config.LexConfig) (pos : Std.Usize)
   (lit : lexer.Literal) (esc : strings.Escapes) (sink : token.Sink) :
@@ -2865,7 +2865,7 @@ def strings.lex_escape
             ok (r1, lit1, esc2, sink2, back)
 
 /-- [pg_lexer::strings::quote_after_special_whitespace]: loop 0:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 263:4-280:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 265:4-282:1 -/
 @[rust_loop]
 def strings.quote_after_special_whitespace_loop
   (s : Slice Std.U8) (pos : Std.Usize) : Result (Option Std.Usize) := do
@@ -2900,14 +2900,14 @@ def strings.quote_after_special_whitespace_loop
 partial_fixpoint
 
 /-- [pg_lexer::strings::quote_after_special_whitespace]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 262:0-280:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 264:0-282:1 -/
 @[reducible]
 def strings.quote_after_special_whitespace
   (s : Slice Std.U8) (pos : Std.Usize) : Result (Option Std.Usize) := do
   strings.quote_after_special_whitespace_loop s pos
 
 /-- [pg_lexer::strings::non_newline_whitespace_end]: loop 0:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 249:4-258:5 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 251:4-260:5 -/
 @[rust_loop]
 def strings.non_newline_whitespace_end_loop
   (s : Slice Std.U8) (pos : Std.Usize) : Result Std.Usize := do
@@ -2932,14 +2932,14 @@ def strings.non_newline_whitespace_end_loop
 partial_fixpoint
 
 /-- [pg_lexer::strings::non_newline_whitespace_end]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 248:0-259:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 250:0-261:1 -/
 @[reducible]
 def strings.non_newline_whitespace_end
   (s : Slice Std.U8) (pos : Std.Usize) : Result Std.Usize := do
   strings.non_newline_whitespace_end_loop s pos
 
 /-- [pg_lexer::strings::quote_continue]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 239:0-245:1 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 241:0-247:1 -/
 def strings.quote_continue
   (s : Slice Std.U8) (pos : Std.Usize) : Result (Option Std.Usize) := do
   let newline ← strings.non_newline_whitespace_end s pos
@@ -2951,12 +2951,10 @@ def strings.quote_continue
   else ok none
 
 /-- [pg_lexer::strings::inside_end]: loop 0:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 215:4-220:5 -/
+    Source: 'crates/pg-lexer/src/strings.rs', lines 217:4-222:5 -/
 @[rust_loop]
 def strings.inside_end_loop
-  (pos : Std.Usize) (s : Slice Std.U8) (extended : Bool) :
-  Result Std.Usize
-  := do
+  (pos : Std.Usize) (s : Slice Std.U8) (stop : Std.U8) : Result Std.Usize := do
   let o ←
     core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U8) s pos
   match o with
@@ -2965,24 +2963,22 @@ def strings.inside_end_loop
     if b = 39#u8
     then ok pos
     else
-      if extended
-      then
-        if b = 92#u8
-        then ok pos
-        else let pos1 ← pos + 1#usize
-             strings.inside_end_loop pos1 s extended
+      if b = stop
+      then ok pos
       else let pos1 ← pos + 1#usize
-           strings.inside_end_loop pos1 s extended
+           strings.inside_end_loop pos1 s stop
 partial_fixpoint
 
 /-- [pg_lexer::strings::inside_end]:
-    Source: 'crates/pg-lexer/src/strings.rs', lines 214:0-222:1 -/
-@[reducible]
+    Source: 'crates/pg-lexer/src/strings.rs', lines 214:0-224:1 -/
 def strings.inside_end
   (s : Slice Std.U8) (pos : Std.Usize) (extended : Bool) :
   Result Std.Usize
   := do
-  strings.inside_end_loop pos s extended
+  let stop ← if extended
+               then ok 92#u8
+               else ok 39#u8
+  strings.inside_end_loop pos s stop
 
 /-- [pg_lexer::strings::unterminated::{impl core::ops::function::Fn<(pg_lexer::site::Site, &'_1 str), alloc::boxed::Box<pg_lexer::diag::PgError>> for pg_lexer::strings::unterminated::{closure}<'_0, '_1, '_2, '_3>}::call]:
     Source: 'crates/pg-lexer/src/strings.rs', lines 204:13-204:70 -/
