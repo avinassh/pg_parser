@@ -74,6 +74,15 @@
 //! `goto_not_reached` or `triple_not_reached` line each, by the kernel of
 //! the state and the signatures of the rules. The run fails when any
 //! other target is not reached, as for rules.
+//!
+//! The last counter is for the fields of the trees ([`fields`], TODO.md
+//! item 26, decision D106): which fields of each node type hold a value
+//! other than their default in some tree that a default input's parse
+//! builds, and which values each enum field holds. Its list,
+//! `baselines/<major>-field-coverage.txt`, gives each gap a reason, and is
+//! exact both ways: the run fails on a gap that the list does not have and
+//! on a listed gap that an input fills. `--write` rewrites it and keeps
+//! the reasons of the lines that stay.
 
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;
@@ -92,6 +101,7 @@ use crate::pool::{Oracle, Pool};
 use crate::sentences::{KINDS, Set};
 
 mod contexts;
+mod fields;
 mod sites;
 
 /// The checked-in record of the build's major, relative to the workspace
@@ -163,6 +173,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     // Making the contexts sentences parsed statements that are not inputs.
     pg_parser::coverage::reset();
     let pool = Pool::new(jobs)?;
+    let recorder = fields::Recorder::new();
     let mut sets = Vec::new();
     let mut panics = Vec::new();
     let mut hit = BTreeSet::new();
@@ -173,7 +184,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         let set = run[0].set;
         let parse_started = Instant::now();
         // The oracle parses only the inputs whose parse raised something.
-        let results = pool.map(run, parse);
+        let results = pool.map(run, |oracle, input| parse(oracle, input, &recorder));
         let after = counts();
         for (input, result) in run.iter().zip(results) {
             match result {
@@ -279,6 +290,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     for line in contexts.unsound.iter().take(SHOWN) {
         let _ = writeln!(out, "UNSOUND {line}");
     }
+    let field_report = recorder.report();
     print!("{out}");
     let sites_hit: Vec<bool> = Site::all().map(|site| hit.contains(&site)).collect();
     println!(
@@ -311,6 +323,15 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         contexts.unsound.len(),
         analysis_started.elapsed()
     );
+    println!(
+        "coverage: {} of {} fields of node types hold a value other than their default, {} of \
+         {} values of enum fields held; {} gaps",
+        field_report.set,
+        field_report.fields,
+        field_report.held,
+        field_report.values,
+        field_report.gaps.len()
+    );
     let mut problems = Vec::new();
     if !panics.is_empty() {
         problems.push(format!("our parser panicked on {}", panics.len()));
@@ -329,6 +350,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         ));
     }
     let path = paths::workspace_root()?.join(PATH);
+    let fields_path = paths::workspace_root()?.join(fields::PATH);
     if write {
         let (_, tag, commit) = paths::pin()?;
         let text = record(
@@ -345,6 +367,16 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         );
         paths::write_file(&path, text.as_bytes())?;
         println!("wrote {PATH}");
+        // The reasons are written by hand: keep each one whose gap stays.
+        let old = match std::fs::read_to_string(&fields_path) {
+            Ok(text) => text,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(format!("{}: {e}", fields_path.display())),
+        };
+        let old = fields::read(&old).map_err(|e| format!("{}:{e}", fields::PATH))?;
+        let text = fields::write(&tag, &commit, &field_report, &old);
+        paths::write_file(&fields_path, text.as_bytes())?;
+        println!("wrote {}", fields::PATH);
     } else if default {
         let text =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -389,6 +421,21 @@ pub fn run(args: &[String]) -> crate::CmdResult {
                 ));
             }
         }
+        let text = std::fs::read_to_string(&fields_path)
+            .map_err(|e| format!("{}: {e}", fields_path.display()))?;
+        let listed = fields::read(&text).map_err(|e| format!("{}:{e}", fields::PATH))?;
+        let change = fields::compare(&listed, &field_report);
+        print!("{}", change.text);
+        if change.new + change.filled > 0 {
+            problems.push(format!(
+                "{} gap(s) of fields and enum values that {} does not list, and {} listed \
+                 that an input filled or that are gone (decision D106: the list is exact); \
+                 run `coverage --write`, then give each new gap a reason",
+                change.new,
+                fields::PATH,
+                change.filled
+            ));
+        }
     } else {
         println!("coverage: some input sets only; not compared with {PATH}");
     }
@@ -402,9 +449,17 @@ pub fn run(args: &[String]) -> crate::CmdResult {
 /// `Parser::parse` on one input, in a fresh parser, catching a panic,
 /// and what its error and notices hit ([`sites::compare`]). The verdict
 /// does not matter to the rules: a statement that fails after a
-/// reduction has still reduced the rule.
-fn parse(oracle: &mut Oracle, input: &Input) -> Result<sites::Seen, String> {
+/// reduction has still reduced the rule. The fields of the tree of a
+/// parse that succeeds go to `recorder`.
+fn parse(
+    oracle: &mut Oracle,
+    input: &Input,
+    recorder: &fields::Recorder,
+) -> Result<sites::Seen, String> {
     let ours = catching(|| Parser::new().parse(&input.sql, &input.parse_options()))?;
+    if let Ok(out) = &ours {
+        recorder.record(&out.ast, out.stmts);
+    }
     Ok(match &ours {
         Ok(out) => sites::compare(oracle, input, None, &out.notices),
         Err(failure) => sites::compare(oracle, input, Some(&failure.error), &failure.notices),

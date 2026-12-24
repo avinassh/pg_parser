@@ -290,6 +290,9 @@ jobs:
       # record, crates/pg-difftest/baselines/<major>-coverage.txt
       # (decisions D50, D65, D66, D69 and D90). An input that reaches a
       # context that the analysis of the tables calls unreachable fails.
+      # The fields of node types that no tree sets, and the values of
+      # enum fields that none holds, must be exactly the gaps of
+      # baselines/<major>-field-coverage.txt (decision D106).
       # The coverage feature rebuilds pg-parser with its counters and
       # links the oracle, which parses each input whose parse raises an
       # error or a notice.

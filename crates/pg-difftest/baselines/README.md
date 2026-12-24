@@ -68,6 +68,24 @@ feature turns on the oracle too: it parses every input whose parse raises
 an error or a notice, to compare the message and its site.
 `crates/pg-difftest/src/coverage.rs` describes the command.
 
+`pg18-field-coverage.txt` and `pg19-field-coverage.txt` list, from the
+same run, what the trees that `Parser::parse` builds for those inputs
+never set (TODO.md item 26, decision D106). A comparison with PostgreSQL
+says nothing of a field that no input sets, since both sides print its
+default. After a header of comments, with the pin and the counts, each
+line is a gap, a tab and a reason written by hand (`unexplained` for
+none yet), in `pg_ast::NODES`' order and then the field's, by C names:
+
+- `Node.field`: a field of the node type that never holds a value other
+  than its default, its value in the type's `Default` (`makeNode`'s
+  zero fill); locations are left out;
+- `Node.field = Enum::VALUE`: a C enumerator of the field's enum that the
+  field never holds.
+
+The list is exact: `coverage` fails on a gap that it does not have, and
+on a listed gap that an input fills. `--write` rewrites it with the
+coverage record and keeps the reason of each gap that stays.
+
 ## Coverage of PostgreSQL's C
 
 `pg18-c-coverage.tsv` and `pg19-c-coverage.tsv` are not oracle

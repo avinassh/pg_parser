@@ -55,7 +55,7 @@
 //! |---|---|---|
 //! | [`out_token`], [`out_char`], `pg_strtok` | M3 | done, unit-tested |
 //! | Hand-written writers (`special.rs`, lists) | M3 | done |
-//! | [`node_to_string`], [`list_to_string`], generated field access | M3 | done; byte-equal to the oracle's text for all 51,286 trees it prints for the golden inputs, other parse modes and the regression scripts (`tests/oracle_roundtrip.rs`) |
+//! | [`node_to_string`], [`list_to_string`], generated field access ([`field`]) | M3 | done; byte-equal to the oracle's text for all 51,286 trees it prints for the golden inputs, other parse modes and the regression scripts (`tests/oracle_roundtrip.rs`) |
 //! | [`read_list`], [`read_node`] | M3 | done |
 //! | [`first_difference`] | M3 | done |
 
@@ -88,12 +88,22 @@ compile_error!(
 );
 
 pub use diff::first_difference;
+pub use fields::Field;
 pub use read::{ReadError, read_list, read_node};
 pub use token::{out_char, out_token};
 
 use pg_ast::{Ast, ListId, NodeId};
 
 use write::Item;
+
+/// Field `i` of `id`, as the writer reads it: position `i` is
+/// `pg_ast::NODES[tag].fields[i]`. `None` past its last field, and for
+/// the types written by hand (`List`, `A_Const` and the value nodes),
+/// whose `fields` are empty. For `pg-difftest coverage`'s count of the
+/// fields that hold a value other than their default (TODO.md item 26).
+pub fn field(ast: &Ast, id: NodeId, i: usize) -> Option<Field> {
+    generated::get(ast, id, i)
+}
 
 /// `nodeToStringWithLocations(node)`.
 pub fn node_to_string(ast: &Ast, node: Option<NodeId>) -> String {
