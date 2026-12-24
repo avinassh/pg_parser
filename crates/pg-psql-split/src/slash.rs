@@ -349,6 +349,11 @@ pub(crate) fn scan_slash_option(
     if out.is_empty() && quote == 0 {
         return None;
     }
+    // The caller gets a C string (psqlscanslash.l L692-L693), which a NUL
+    // written as '\0' or '\x00' ends.
+    if let Some(nul) = out.iter().position(|&c| c == 0) {
+        out.truncate(nul);
+    }
     Some(SlashOption { value: out, quote })
 }
 

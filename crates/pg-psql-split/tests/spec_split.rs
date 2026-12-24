@@ -77,6 +77,26 @@ fn variables_are_interpolated_outside_quotes_only() {
 }
 
 #[test]
+fn a_nul_ends_an_argument() {
+    // `psql_scan_slash_option` returns a C string (psqlscanslash.l
+    // L692-L693), so a NUL written as an escape hides what follows it.
+    assert_eq!(sql("\\set x 'a\\0b'\nSELECT :'x';\n"), ["SELECT 'a';"]);
+    assert_eq!(
+        sql("\\set x 'a\\x00b'c d\nSELECT :'x';\n"),
+        ["SELECT 'ad';"]
+    );
+    // a quoted argument may be empty
+    assert_eq!(
+        sql("\\set x '\\0'\nSELECT :'x', :{?x};\n"),
+        ["SELECT '', TRUE;"]
+    );
+    assert_eq!(
+        sql("\\if 'on\\0off'\nSELECT 1;\n\\endif\nSELECT 2;\n"),
+        ["SELECT 1;", "SELECT 2;"]
+    );
+}
+
+#[test]
 fn backslash_g_sends_the_buffer_or_the_previous_query() {
     // `\g` on an empty buffer sends the previous query again; `\r` empties
     // the buffer (`exec_command_g`, `copy_previous_query` and
