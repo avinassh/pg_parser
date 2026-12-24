@@ -447,7 +447,7 @@ theorem skip_whitespace_and_comments_spec (self : lexer.Lexer)
       | .Ok _ => self'.src = self.src ∧ self'.cfg = self.cfg ∧ self.pos.val ≤ self'.pos.val ∧
           self'.pos.val ≤ (text self).length ∧ NoBlank (text self) self'.pos.val ∧
           ∀ o, Answers (ctx self) self'.pos.val o → Answers (ctx self) self.pos.val o
-      | .Err err => Answers (ctx self) self.pos.val ⟨.Err err, []⟩ ⦄ := by
+      | .Err err => self' = self ∧ Answers (ctx self) self.pos.val ⟨.Err err, []⟩ ⦄ := by
   unfold comments.Lexer.skip_whitespace_and_comments
   have key := fun st hst =>
     whitespace_and_comments_end_spec self.cfg (strBytes self.src) hs self.pos hp st hst
@@ -466,6 +466,6 @@ theorem skip_whitespace_and_comments_spec (self : lexer.Lexer)
     exact ho st' hst'
   | Err err =>
     reads [WP.spec_ok]
-    exact key
+    exact ⟨rfl, key⟩
 
 end ScanL
