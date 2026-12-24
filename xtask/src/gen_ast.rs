@@ -1669,12 +1669,19 @@ fn render_equal(m: &Model) -> String {
         for f in &n.fields {
             let p = &f.rust_path;
             let rule = f.equal_rule();
+            // A child that `equal()` ignores counts only when `exact`.
+            let mut push = |pair: String| {
+                pushes.push(match rule {
+                    EqualRule::Ignore => format!("if exact {{ pairs.push({pair}); }}"),
+                    _ => format!("pairs.push({pair});"),
+                });
+            };
             match f.kind {
-                FieldKind::Node => pushes.push(format!("pairs.push(Pair::Nodes(p.{p}, q.{p}));")),
-                FieldKind::NodeOf(_) => pushes.push(format!(
-                    "pairs.push(Pair::Nodes(p.{p}.map(|c| c.node()), q.{p}.map(|c| c.node())));"
+                FieldKind::Node => push(format!("Pair::Nodes(p.{p}, q.{p})")),
+                FieldKind::NodeOf(_) => push(format!(
+                    "Pair::Nodes(p.{p}.map(|c| c.node()), q.{p}.map(|c| c.node()))"
                 )),
-                FieldKind::List => pushes.push(format!("pairs.push(Pair::Lists(p.{p}, q.{p}));")),
+                FieldKind::List => push(format!("Pair::Lists(p.{p}, q.{p})")),
                 FieldKind::Str => checks.push(match rule {
                     EqualRule::Ignore => format!("(!exact || str_eq(a, p.{p}, b, q.{p}))"),
                     _ => format!("str_eq(a, p.{p}, b, q.{p})"),
@@ -2062,6 +2069,53 @@ mod tests {
     fn macro_call(line: &str) -> Option<(&str, &str)> {
         let (name, args) = line.strip_suffix(");")?.split_once('(')?;
         Some((name, args.split(',').next()?.trim()))
+    }
+
+    /// The code `render_equal` writes for each field follows the field's
+    /// rule: one that `equal()` ignores is compared only when `exact`, a
+    /// child as a scalar.
+    #[test]
+    fn rendered_equality_follows_the_rules() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let mut ignored_children = Vec::new();
+        for major in ["pg18", "pg19"] {
+            let model = Model::load(root, major).unwrap();
+            let out = render_equal(&model);
+            for n in model.nodes.iter().filter(|n| !n.hand_written) {
+                let start = out
+                    .find(&format!("\n        (Node::{}(", n.variant))
+                    .unwrap();
+                let arm = &out[start + 1..];
+                let arm = &arm[..arm.find("\n        }\n").unwrap()];
+                for f in &n.fields {
+                    let name = format!("{major} {}.{}", n.c_name, f.c_name);
+                    let mut lines = arm.lines().filter(|l| {
+                        l.split(|c: char| !(c.is_alphanumeric() || "_.#".contains(c)))
+                            .filter_map(|w| w.strip_prefix("p."))
+                            .any(|w| w.strip_suffix(".map").unwrap_or(w) == f.rust_path)
+                    });
+                    let line = lines.next().unwrap_or_else(|| panic!("{name}: no code"));
+                    assert_eq!(lines.next(), None, "{name}: compared twice");
+                    let ignored = f.equal_rule() == EqualRule::Ignore;
+                    let guard = ["(!exact || ", "if exact { "]
+                        .iter()
+                        .any(|g| line.contains(g));
+                    assert_eq!(guard, ignored, "{name}: {line}");
+                    if ignored && line.contains("Pair::") {
+                        ignored_children.push(name);
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            ignored_children,
+            [
+                "pg18 GroupingFunc.refs",
+                "pg18 GroupingFunc.cols",
+                "pg19 GroupingFunc.refs",
+                "pg19 GroupingFunc.cols"
+            ]
+        );
     }
 
     /// The model against the C that gen_node_support.pl generated for the

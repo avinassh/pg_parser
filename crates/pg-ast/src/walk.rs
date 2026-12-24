@@ -316,7 +316,7 @@ mod tests {
     use super::*;
     use crate::ids::{Id, Loc};
     use crate::values::{Integer, List, PgString};
-    use crate::{AExpr, AExprKind, ColumnRef, NodeTag, ResTarget, SelectStmt};
+    use crate::{AExpr, AExprKind, ColumnRef, GroupingFunc, NodeTag, ResTarget, SelectStmt};
 
     /// `SELECT a, 1 + x` by hand: a big node, lists, strings, a NIL list.
     fn select(ast: &mut Ast, offset: i32) -> NodeId {
@@ -425,6 +425,34 @@ mod tests {
         ast.lists()
             .nth(ast.get(ast.cast::<SelectStmt>(s).unwrap()).target_list, 0)
             .unwrap()
+    }
+
+    /// `GroupingFunc.refs` and `cols` are `pg_node_attr(equal_ignore)`
+    /// (primnodes.h L568, L571), so `_equalGroupingFunc` does not mention
+    /// them: PostgreSQL's `equal()` gives true for the first two pairs and
+    /// false for the last. gram.y leaves both fields NIL.
+    #[test]
+    fn equal_ignores_the_lists_that_c_ignores() {
+        let mut ast = Ast::new("");
+        let one = ast.alloc(Integer { ival: 1 }).node();
+        let list = ast.lists_mut().list_make(&[Some(one)]);
+        let plain = ast.alloc(GroupingFunc::default()).node();
+        for (refs, cols) in [(list, ListId::NIL), (ListId::NIL, list)] {
+            let planned = GroupingFunc {
+                refs,
+                cols,
+                ..GroupingFunc::default()
+            };
+            let planned = ast.alloc(planned).node();
+            assert!(equal(&ast, plain, &ast, planned));
+            assert!(!equal_exact(&ast, plain, &ast, planned));
+        }
+        let args = GroupingFunc {
+            args: list,
+            ..GroupingFunc::default()
+        };
+        let args = ast.alloc(args).node();
+        assert!(!equal(&ast, plain, &ast, args));
     }
 
     #[test]

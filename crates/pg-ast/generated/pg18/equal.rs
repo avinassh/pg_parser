@@ -71,8 +71,8 @@ pub(crate) fn equal_node(a: &Ast, x: &Node, b: &Ast, y: &Node, exact: bool, pair
                 return false;
             }
             pairs.push(Pair::Lists(p.args, q.args));
-            pairs.push(Pair::Lists(p.refs, q.refs));
-            pairs.push(Pair::Lists(p.cols, q.cols));
+            if exact { pairs.push(Pair::Lists(p.refs, q.refs)); }
+            if exact { pairs.push(Pair::Lists(p.cols, q.cols)); }
             true
         }
         (Node::MergeSupportFunc(p), Node::MergeSupportFunc(q)) => {
