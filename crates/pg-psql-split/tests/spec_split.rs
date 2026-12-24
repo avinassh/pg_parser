@@ -161,6 +161,38 @@ fn a_command_without_the_argument_it_needs_fails() {
 }
 
 #[test]
+fn a_command_that_cannot_query_the_server_fails() {
+    // `PSQLexec` (common.c L644-L699) uses `PQexec`, which libpq refuses in a
+    // pipeline, and does not send under `ECHO_HIDDEN` `noexec`.
+    for command in [
+        "\\d t",
+        "\\dt",
+        "\\l+",
+        "\\z",
+        "\\lo_list",
+        "\\lo_unlink 1",
+        "\\lo_import f",
+    ] {
+        let script = |before: &str| format!("{before}{command} \\\\ SELECT 1;\nSELECT 2;\n");
+        let all = ["SELECT 1;", "SELECT 2;"];
+        assert_eq!(sql(&script("")), all, "{command}");
+        assert_eq!(sql(&script("\\set ECHO_HIDDEN on\n")), all, "{command}");
+        for before in ["\\startpipeline\n", "\\set ECHO_HIDDEN noexec\n"] {
+            assert_eq!(sql(&script(before)), ["SELECT 2;"], "{before}{command}");
+        }
+    }
+    // \conninfo asks libpq
+    assert_eq!(
+        sql("\\startpipeline\n\\conninfo \\\\ SELECT 1;\n"),
+        ["SELECT 1;"]
+    );
+    // \sf takes the whole line, so its failure shows with ON_ERROR_STOP
+    let script = "\\set ON_ERROR_STOP on\n\\sf f\nSELECT 1;\n\
+                  \\set ECHO_HIDDEN noexec\n\\sf f\nSELECT 2;\n";
+    assert_eq!(sql(script), ["SELECT 1;"]);
+}
+
+#[test]
 fn a_command_that_refuses_its_value_fails() {
     // So psql drops the rest of its line. `do_pset` (command.c L5084-L5467)
     // checks the values of `\pset`, `\t` and `\x`, and `\timing` its own.

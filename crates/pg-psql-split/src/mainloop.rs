@@ -15,7 +15,8 @@
 //! modelled only where it changes what is sent: the query buffer, the
 //! send mode, the pipeline, variables, `\if`, `\copy`, `\connect` and
 //! `\encoding`. Commands whose success depends on the server or the file
-//! system (`\d`, `\lo_*`, `\o`, `\cd`, ...) are taken to succeed; one that
+//! system (`\d`, `\lo_*`, `\o`, `\cd`, ...) are taken to succeed, but for
+//! those that query the server where they cannot (`own_query`); one that
 //! fails would drop the rest of its line, and stop psql under
 //! `ON_ERROR_STOP`.
 
@@ -1004,7 +1005,7 @@ impl<'a> Psql<'a> {
                 }
                 Status::SkipLine
             }
-            b"C" | b"cd" | b"z" | b"zS" | b"zx" | b"zSx" | b"zxS" => {
+            b"C" | b"cd" => {
                 if active {
                     self.opt(Normal, true);
                 } else {
@@ -1024,13 +1025,14 @@ impl<'a> Psql<'a> {
                 }
             }
             b"l" | b"list" | b"lx" | b"listx" | b"l+" | b"list+" | b"lx+" | b"listx+" | b"l+x"
-            | b"list+x" => {
+            | b"list+x" | b"z" | b"zS" | b"zx" | b"zSx" | b"zxS" => {
                 if active {
                     self.opt(Normal, true);
+                    self.own_query()
                 } else {
                     self.ignore_slash_options();
+                    Status::SkipLine
                 }
-                Status::SkipLine
             }
             b"flush" | b"flushrequest" | b"startpipeline" | b"syncpipeline" | b"endpipeline" => {
                 if active {
@@ -1126,6 +1128,8 @@ impl<'a> Psql<'a> {
                 } else if self.opt(WholeLine, true).is_none() && cmd[0] == b's' {
                     // function (view) name is required (command.c L3005-L3012)
                     Status::Error
+                } else if cmd[0] == b's' {
+                    self.own_query()
                 } else {
                     Status::SkipLine
                 }
@@ -1164,13 +1168,16 @@ impl<'a> Psql<'a> {
                 }
             }
             b"password" => {
-                if active {
-                    self.opt(SqlId, true);
-                    self.unmodeled(cmd, Unmodeled::Prompt);
-                } else {
+                if !active {
                     self.ignore_slash_options();
+                    Status::SkipLine
+                } else if self.opt(SqlId, true).is_none() && self.own_query() == Status::Error {
+                    // SELECT CURRENT_USER, before it prompts
+                    Status::Error
+                } else {
+                    self.unmodeled(cmd, Unmodeled::Prompt);
+                    Status::SkipLine
                 }
-                Status::SkipLine
             }
             b"prompt" => {
                 if active {
@@ -1455,9 +1462,24 @@ impl<'a> Psql<'a> {
             _ => false,
         };
         if ok {
-            Status::SkipLine
+            self.own_query()
         } else {
             Status::Unknown
+        }
+    }
+
+    /// `PSQLexec` (common.c L644-L699) and the like: a command queries the
+    /// server itself, which is taken to work. But libpq refuses to in a
+    /// pipeline (`PQexecStart`, fe-exec.c), and under `ECHO_HIDDEN` `noexec`
+    /// psql prints the query instead.
+    fn own_query(&self) -> Status {
+        let echo_hidden = self.vars.get(b"ECHO_HIDDEN");
+        let noexec =
+            matches!(echo_hidden, Some(Value::Known(v)) if v.eq_ignore_ascii_case(b"noexec"));
+        if self.pipeline || noexec {
+            Status::Error
+        } else {
+            Status::SkipLine
         }
     }
 
@@ -1535,7 +1557,9 @@ impl<'a> Psql<'a> {
         status
     }
 
-    /// `exec_command_lo` (command.c L2372-L2458).
+    /// `exec_command_lo` (command.c L2372-L2458). `BEGIN` is their own query,
+    /// so in a transaction block `ECHO_HIDDEN` `noexec` does not stop those
+    /// that work on an object, which is not modelled.
     fn exec_command_lo(&mut self, cmd: &[u8], active: bool) -> Status {
         if !active {
             self.ignore_slash_options();
@@ -1547,11 +1571,14 @@ impl<'a> Psql<'a> {
             b"export" if opt1.is_none() || opt2.is_none() => Status::Error,
             b"import" | b"unlink" if opt1.is_none() => Status::Error,
             b"import" => {
-                self.vars.set(b"LASTOID", Some(Value::Unknown));
-                Status::SkipLine
+                let status = self.own_query();
+                if status == Status::SkipLine {
+                    self.vars.set(b"LASTOID", Some(Value::Unknown));
+                }
+                status
             }
-            b"export" | b"unlink" => Status::SkipLine,
-            rest if rest.starts_with(b"list") => Status::SkipLine,
+            b"export" | b"unlink" => self.own_query(),
+            rest if rest.starts_with(b"list") => self.own_query(),
             _ => Status::Unknown,
         }
     }
