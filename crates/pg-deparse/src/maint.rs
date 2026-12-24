@@ -1,6 +1,7 @@
 //! Maintenance and the other statements on a database's data: VACUUM and
 //! ANALYZE, CLUSTER (PostgreSQL 19's CLUSTER and REPACK), REINDEX, LOCK,
-//! TRUNCATE and REFRESH MATERIALIZED VIEW.
+//! TRUNCATE, REFRESH MATERIALIZED VIEW, CHECKPOINT, LOAD, DROP OWNED and
+//! REASSIGN OWNED, and PostgreSQL 19's WAIT FOR LSN.
 //!
 //! Where a statement takes its options both as words and in parentheses,
 //! the words give the options that the same words in parentheses give,
@@ -10,10 +11,11 @@
 use pg_ast::ClusterStmt;
 use pg_ast::view::{ListRef, NodeRef, View};
 use pg_ast::{
-    LockStmt, NodeTag, RefreshMatViewStmt, ReindexObjectType, ReindexStmt, TruncateStmt, VacuumStmt,
+    CheckPointStmt, DropOwnedStmt, LoadStmt, LockStmt, NodeTag, ReassignOwnedStmt,
+    RefreshMatViewStmt, ReindexObjectType, ReindexStmt, TruncateStmt, VacuumStmt,
 };
 #[cfg(not(feature = "pg18"))]
-use pg_ast::{RepackCommand, RepackStmt};
+use pg_ast::{RepackCommand, RepackStmt, WaitStmt};
 use pg_parser::actions::support::{
     AccessExclusiveLock, AccessShareLock, ExclusiveLock, RowExclusiveLock, RowShareLock, ShareLock,
     ShareRowExclusiveLock, ShareUpdateExclusiveLock,
@@ -21,7 +23,7 @@ use pg_parser::actions::support::{
 
 use crate::machine::{Printer, R, invalid};
 use crate::out::{Class, Punct};
-use crate::parts::{drop_behavior, relation_expr, utility_option_list};
+use crate::parts::{drop_behavior, relation_expr, role_list, role_spec, utility_option_list};
 use crate::select;
 
 /// `VACUUM` or `ANALYZE` (gram.y L11908-L11961):
@@ -329,4 +331,70 @@ pub(crate) fn refresh_mat_view_stmt<'a>(p: &mut Printer<'a>, s: View<'a, Refresh
         p.kw("WITH NO DATA");
     }
     Ok(())
+}
+
+/// PostgreSQL 18's `CHECKPOINT` (gram.y L2030-L2037), which takes nothing.
+#[cfg(feature = "pg18")]
+pub(crate) fn check_point_stmt(p: &mut Printer<'_>, _: View<'_, CheckPointStmt>) -> R {
+    p.kw("CHECKPOINT");
+    Ok(())
+}
+
+/// PostgreSQL 19's `CHECKPOINT [(option, ...)]` (gram.y L2100-L2108 at
+/// REL_19_0).
+#[cfg(not(feature = "pg18"))]
+pub(crate) fn check_point_stmt<'a>(p: &mut Printer<'a>, s: View<'a, CheckPointStmt>) -> R {
+    p.kw("CHECKPOINT");
+    if !s.options().is_empty() {
+        utility_option_list(p, s.options(), NodeTag::CheckPointStmt)?;
+    }
+    Ok(())
+}
+
+/// `LOAD 'file'` (gram.y L11368-L11375; `file_name` is an `Sconst`,
+/// L17331).
+pub(crate) fn load_stmt<'a>(p: &mut Printer<'a>, s: View<'a, LoadStmt>) -> R {
+    let file = s
+        .filename()
+        .ok_or_else(|| invalid(Some(NodeTag::LoadStmt), "LOAD without a file"))?;
+    p.kw("LOAD");
+    p.string(file);
+    Ok(())
+}
+
+/// PostgreSQL 19's `WAIT FOR LSN 'lsn' [WITH (option, ...)]` (gram.y
+/// L16635-L16649 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+pub(crate) fn wait_stmt<'a>(p: &mut Printer<'a>, s: View<'a, WaitStmt>) -> R {
+    let tag = NodeTag::WaitStmt;
+    let lsn = s
+        .lsn_literal()
+        .ok_or_else(|| invalid(Some(tag), "WAIT FOR LSN without an LSN"))?;
+    p.kw("WAIT FOR LSN");
+    p.string(lsn);
+    if !s.options().is_empty() {
+        p.kw("WITH");
+        utility_option_list(p, s.options(), tag)?;
+    }
+    Ok(())
+}
+
+/// `DROP OWNED BY role, ... [CASCADE]` (gram.y L6885-L6894).
+pub(crate) fn drop_owned_stmt<'a>(p: &mut Printer<'a>, s: View<'a, DropOwnedStmt>) -> R {
+    p.kw("DROP OWNED BY");
+    role_list(p, s.roles(), NodeTag::DropOwnedStmt)?;
+    drop_behavior(p, s.behavior());
+    Ok(())
+}
+
+/// `REASSIGN OWNED BY role, ... TO role` (gram.y L6896-L6905).
+pub(crate) fn reassign_owned_stmt<'a>(p: &mut Printer<'a>, s: View<'a, ReassignOwnedStmt>) -> R {
+    let tag = NodeTag::ReassignOwnedStmt;
+    let to = s
+        .newrole()
+        .ok_or_else(|| invalid(Some(tag), "REASSIGN OWNED without a new owner"))?;
+    p.kw("REASSIGN OWNED BY");
+    role_list(p, s.roles(), tag)?;
+    p.kw("TO");
+    role_spec(p, NodeRef::RoleSpec(to))
 }
