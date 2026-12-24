@@ -13,28 +13,30 @@ use pg_ast::{
     AlterTableStmt, AlterTableType, AlterTsConfigType, AlterTsConfigurationStmt,
     AlterTsDictionaryStmt, AlterTypeStmt, AlterUserMappingStmt, Ast, AtAlterConstraint, BitString,
     Boolean, CURSOR_OPT_FAST_PLAN, CallStmt, CmdType, CoercionContext, CoercionForm, CollateClause,
-    ConstrType, Constraint, CopyStmt, CreateAmStmt, CreateCastStmt, CreateConversionStmt,
-    CreateEnumStmt, CreateExtensionStmt, CreateFunctionStmt, CreateOpClassItem, CreateOpClassStmt,
-    CreatePolicyStmt, CreatePublicationStmt, CreateRoleStmt, CreateSchemaStmt, CreateSeqStmt,
-    CreateStatsStmt, CreateStmt, CreateSubscriptionStmt, CreateTableSpaceStmt, CreateTransformStmt,
-    CreateTrigStmt, CurrentOfExpr, DeallocateStmt, DeclareCursorStmt, DefElem, DefineStmt, DoStmt,
-    DropBehavior, DropRoleStmt, DropStmt, DropUserMappingStmt, ExplainStmt, FETCH_ALL,
-    FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, FetchStmt, Float, FuncCall, FunctionParameter,
-    FunctionParameterMode, GrantRoleStmt, GrantStmt, GrantTargetType, ImportForeignSchemaStmt,
-    ImportForeignSchemaType, IndexStmt, InsertStmt, Integer, IntoClause, JsonAggConstructor,
-    JsonArrayAgg, JsonArrayConstructor, JsonArrayQueryConstructor, JsonEncoding, JsonFormat,
-    JsonFormatType, JsonIsPredicate, JsonKeyValue, JsonObjectAgg, JsonObjectConstructor,
-    JsonOutput, JsonParseExpr, JsonReturning, JsonScalarExpr, JsonSerializeExpr, JsonValueExpr,
-    List, ListId, ListRef, ListenStmt, LoadStmt, LockStmt, MergeMatchKind, MergeStmt,
-    MergeWhenClause, MultiAssignRef, NodeId, NodeKind, NotifyStmt, OPCLASS_ITEM_STORAGETYPE,
-    ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind,
-    PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString, PrepareStmt, PublicationObjSpec,
-    PublicationObjSpecType, PublicationTable, RangeTableFunc, RangeTableFuncCol, RangeVar, RawStmt,
-    ReassignOwnedStmt, RefreshMatViewStmt, ReindexObjectType, ReindexStmt, RenameStmt,
-    ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt,
-    StatsElem, TableLikeClause, TransactionStmt, TransactionStmtKind, TruncateStmt, TypeName,
-    VacuumRelation, VacuumStmt, Value, VariableSetKind, VariableSetStmt, VariableShowStmt,
-    ViewStmt,
+    ColumnRef, ConstrType, Constraint, CopyStmt, CreateAmStmt, CreateCastStmt,
+    CreateConversionStmt, CreateEnumStmt, CreateExtensionStmt, CreateFunctionStmt,
+    CreateOpClassItem, CreateOpClassStmt, CreatePolicyStmt, CreatePublicationStmt, CreateRoleStmt,
+    CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt, CreateStmt, CreateSubscriptionStmt,
+    CreateTableSpaceStmt, CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DeallocateStmt,
+    DeclareCursorStmt, DefElem, DefineStmt, DoStmt, DropBehavior, DropRoleStmt, DropStmt,
+    DropUserMappingStmt, ExplainStmt, FETCH_ALL, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL,
+    FetchStmt, Float, FuncCall, FunctionParameter, FunctionParameterMode, GrantRoleStmt, GrantStmt,
+    GrantTargetType, ImportForeignSchemaStmt, ImportForeignSchemaType, IndexStmt, InsertStmt,
+    Integer, IntoClause, JsonAggConstructor, JsonArgument, JsonArrayAgg, JsonArrayConstructor,
+    JsonArrayQueryConstructor, JsonBehavior, JsonBehaviorType, JsonEncoding, JsonExprOp,
+    JsonFormat, JsonFormatType, JsonFuncExpr, JsonIsPredicate, JsonKeyValue, JsonObjectAgg,
+    JsonObjectConstructor, JsonOutput, JsonParseExpr, JsonQuotes, JsonReturning, JsonScalarExpr,
+    JsonSerializeExpr, JsonTable, JsonTableColumn, JsonTableColumnType, JsonTablePathSpec,
+    JsonValueExpr, JsonWrapper, List, ListId, ListRef, ListenStmt, LoadStmt, LockStmt,
+    MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind, NotifyStmt,
+    OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction,
+    OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString,
+    PrepareStmt, PublicationObjSpec, PublicationObjSpecType, PublicationTable, RangeTableFunc,
+    RangeTableFuncCol, RangeVar, RawStmt, ReassignOwnedStmt, RefreshMatViewStmt, ReindexObjectType,
+    ReindexStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt,
+    SecLabelStmt, SelectStmt, StatsElem, TableLikeClause, TransactionStmt, TransactionStmtKind,
+    TruncateStmt, TypeName, VacuumRelation, VacuumStmt, Value, VariableSetKind, VariableSetStmt,
+    VariableShowStmt, ViewStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{
@@ -2202,4 +2204,210 @@ fn sql_json_expressions_must_be_what_gram_y_builds() {
         &with_nth::<JsonArrayAgg>(aggregates, 0, |a| a.arg = None),
         "JSON_ARRAYAGG without a value",
     );
+}
+
+/// `sql` with its first node of type `T` changed by `change`, which also
+/// gets the `n`th node of type `U`.
+fn with_other<T: NodeKind, U: NodeKind>(
+    sql: &str,
+    n: usize,
+    change: impl FnOnce(&mut T, pg_ast::Id<U>),
+) -> ParseOutput {
+    let mut out = parsed(sql);
+    let other = out
+        .ast
+        .cast::<U>(nth::<U>(&out, n))
+        .expect("the other node");
+    let node = out.ast.cast::<T>(nth::<T>(&out, 0)).expect("the node");
+    change(out.ast.get_mut(node), other);
+    out
+}
+
+#[test]
+fn json_functions_must_be_what_gram_y_builds() {
+    let query = "SELECT JSON_QUERY(js, '$' PASSING 1 AS a NULL ON EMPTY DEFAULT 1 ON ERROR)";
+    let mut out = parsed(query);
+    let name = out.ast.strs_mut().push("c").expect("room for the name");
+    let f = out
+        .ast
+        .cast::<JsonFuncExpr>(nth::<JsonFuncExpr>(&out, 0))
+        .expect("a JsonFuncExpr");
+    out.ast.get_mut(f).column_name = Some(name);
+    refused(&out, "a function with a column's name");
+    refused(
+        &with_nth::<JsonFuncExpr>(query, 0, |f| f.op = JsonExprOp::JsonTableOp),
+        "JSON_TABLE_OP, which gram.y never sets",
+    );
+    refused(
+        &with_nth::<JsonFuncExpr>(query, 0, |f| f.context_item = None),
+        "a function without its context item",
+    );
+    refused(
+        &with_nth::<JsonFuncExpr>(query, 0, |f| f.pathspec = None),
+        "a function without its path",
+    );
+    let exists = "SELECT JSON_EXISTS(js, '$'), JSON_VALUE(js, '$' RETURNING int NULL ON EMPTY)";
+    refused(
+        &with_output::<JsonFuncExpr>(exists, 0, |f, o| f.output = o),
+        "JSON_EXISTS with RETURNING",
+    );
+    refused(
+        &with_other::<JsonFuncExpr, JsonBehavior>(exists, 0, |f, b| f.on_empty = Some(b)),
+        "JSON_EXISTS with a behavior on empty",
+    );
+    let value = "SELECT JSON_VALUE(js, '$')";
+    refused(
+        &with_nth::<JsonFuncExpr>(value, 0, |f| f.wrapper = JsonWrapper::JswConditional),
+        "JSON_VALUE with a wrapper",
+    );
+    refused(
+        &with_nth::<JsonFuncExpr>(value, 0, |f| f.quotes = JsonQuotes::JsQuotesKeep),
+        "JSON_VALUE with quotes",
+    );
+    refused(
+        &with_nth::<JsonBehavior>(query, 0, |b| b.coerce = true),
+        "a behavior with the coercion that analysis sets",
+    );
+    refused(
+        &with_nth::<JsonBehavior>(query, 0, |b| {
+            b.btype = JsonBehaviorType::JsonBehaviorEmpty;
+        }),
+        "JSON_BEHAVIOR_EMPTY, which gram.y never builds",
+    );
+    refused(
+        &with_nth::<JsonBehavior>(query, 1, |b| b.expr = None),
+        "DEFAULT without an expression",
+    );
+    refused(
+        &with_nth::<JsonBehavior>(query, 1, |b| {
+            b.btype = JsonBehaviorType::JsonBehaviorNull;
+        }),
+        "NULL with an expression",
+    );
+    refused(
+        &with_nth::<JsonArgument>(query, 0, |a| a.val = None),
+        "an argument without a value",
+    );
+    refused(
+        &with_nth::<JsonArgument>(query, 0, |a| a.name = None),
+        "an argument without a name",
+    );
+    let mut out = parsed(query);
+    let one = a_const(&out);
+    let f = out
+        .ast
+        .cast::<JsonFuncExpr>(nth::<JsonFuncExpr>(&out, 0))
+        .expect("a JsonFuncExpr");
+    let args = out.ast.get(f).passing;
+    out.ast.lists_mut().items_mut(args)[0] = Some(one);
+    refused(&out, "an argument of PASSING that is not a JsonArgument");
+}
+
+#[test]
+fn json_table_must_be_what_gram_y_builds() {
+    let sql = "SELECT * FROM JSON_TABLE(js, '$' COLUMNS (a int PATH '$.a' NULL ON EMPTY, \
+               NESTED '$.n' AS n COLUMNS (b int), c FOR ORDINALITY, d int EXISTS))";
+    refused(
+        &with_nth::<JsonTable>(sql, 0, |t| t.columns = ListId::NIL),
+        "JSON_TABLE without columns",
+    );
+    refused(
+        &with_nth::<JsonTable>(sql, 0, |t| t.context_item = None),
+        "JSON_TABLE without its context item",
+    );
+    refused(
+        &with_nth::<JsonTable>(sql, 0, |t| t.pathspec = None),
+        "JSON_TABLE without its path",
+    );
+    refused(
+        &with_const(sql, "1", |_| Value::Integer(Integer { ival: 1 })),
+        "a path that is not a string",
+    );
+    refused(
+        &with_other::<JsonTablePathSpec, ColumnRef>(sql, 0, |s, js| s.string = Some(js.node())),
+        "a path that is not a constant",
+    );
+    let mut out = parsed(sql);
+    let js = nth::<ColumnRef>(&out, 0);
+    let t = out
+        .ast
+        .cast::<JsonTable>(nth::<JsonTable>(&out, 0))
+        .expect("a JsonTable");
+    let columns = out.ast.get(t).columns;
+    out.ast.lists_mut().items_mut(columns)[0] = Some(js);
+    refused(&out, "a column that is not a JsonTableColumn");
+    // The columns in pre-order: a, NESTED, b, c, d.
+    let edit = |n: usize, change: &dyn Fn(&mut JsonTableColumn, &[JsonTableColumn])| {
+        let mut out = parsed(sql);
+        let ids: Vec<_> = (0..5)
+            .map(|i| {
+                out.ast
+                    .cast::<JsonTableColumn>(nth::<JsonTableColumn>(&out, i))
+                    .expect("a JsonTableColumn")
+            })
+            .collect();
+        let all: Vec<_> = ids.iter().map(|&id| *out.ast.get(id)).collect();
+        change(out.ast.get_mut(ids[n]), &all);
+        out
+    };
+    refused(
+        &edit(1, &|c, all| c.name = all[0].name),
+        "NESTED with a name",
+    );
+    refused(
+        &edit(1, &|c, _| c.columns = ListId::NIL),
+        "NESTED without columns",
+    );
+    refused(
+        &edit(1, &|c, _| c.pathspec = None),
+        "NESTED without its path",
+    );
+    refused(
+        &edit(1, &|c, all| c.on_empty = all[0].on_empty),
+        "NESTED with a behavior",
+    );
+    refused(
+        &edit(0, &|c, all| c.columns = all[1].columns),
+        "columns in a column that is not NESTED",
+    );
+    refused(&edit(0, &|c, _| c.name = None), "a column without a name");
+    refused(
+        &edit(0, &|c, _| c.type_name = None),
+        "a column without a type",
+    );
+    refused(
+        &edit(0, &|c, _| c.format = None),
+        "a column without its format",
+    );
+    refused(
+        &edit(0, &|c, all| c.pathspec = all[1].pathspec),
+        "a column's path with a name",
+    );
+    refused(
+        &edit(0, &|c, _| c.coltype = JsonTableColumnType::JtcFormatted),
+        "FORMAT JSON's column without the format",
+    );
+    refused(
+        &edit(3, &|c, all| c.type_name = all[0].type_name),
+        "FOR ORDINALITY with a type",
+    );
+    refused(
+        &edit(4, &|c, _| c.wrapper = JsonWrapper::JswUnspec),
+        "EXISTS without the WITHOUT WRAPPER that its action sets",
+    );
+    refused(
+        &edit(4, &|c, _| c.quotes = JsonQuotes::JsQuotesOmit),
+        "EXISTS with quotes",
+    );
+    refused(
+        &edit(4, &|c, all| c.on_empty = all[0].on_empty),
+        "EXISTS with a behavior on empty",
+    );
+    let mut out = parsed(sql);
+    let f = out
+        .ast
+        .cast::<JsonFormat>(nth::<JsonFormat>(&out, 1))
+        .expect("column a's JsonFormat");
+    out.ast.get_mut(f).format_type = JsonFormatType::JsFormatJson;
+    refused(&out, "FORMAT JSON in a column without it");
 }
