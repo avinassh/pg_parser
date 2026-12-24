@@ -682,23 +682,16 @@ decision D101). `Parser::parse` must give back the same tree, every
 field but the locations (`walk::equal_except_locations`), under the
 statement's settings and under the defaults; the new tree must print
 as the same text; and the oracle's parse of the text must equal ours at
-every level. It takes `check`'s set flags and scripts, `--limit N` and
-`--failures FILE`, and fails on a failure. A statement whose tree holds
-a node that the deparser cannot print yet is counted as unsupported,
-by the node's type, and fails only in the classes that `--class`
-names, one or several, comma-separated: `deparse --class
-select,dml,merge_with,table_ddl,other_ddl,utility` passing means that
-every class but JSON and XML prints in full. A text that Bison's stack
-limit stops is counted as too deep when its statement needs a third of
-that stack itself. In about 30 s for either major (release build, 4
-CPUs):
+every level. It takes `check`'s set flags and scripts, `--class NAME`
+(one or several, comma-separated), `--limit N` and `--failures FILE`,
+and fails on a failure, a tree that the deparser refuses included: it
+prints every node type that a parse builds (decision D102). A text
+that Bison's stack limit stops is counted as too deep when its
+statement needs a third of that stack itself. In about 30 s for either
+major (release build, 4 CPUs):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse
-```
-
-```bash
-cargo run --release -p pg-difftest --features oracle -- deparse --class select,dml,merge_with,table_ddl,other_ddl,utility
 ```
 
 Count what `Parser::parse` covers on the golden inputs,
@@ -1196,10 +1189,10 @@ from the test suites of client drivers and ORMs (`clients-pg.sh`,
 decision D100). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
-nightly workflow. Item 22's round trip runs (`pg-difftest deparse`,
-decision D101) and waits for the deparser to print JSON_QUERY,
-JSON_VALUE, JSON_EXISTS and JSON_TABLE; the others need nothing that
-is unbuilt.
+nightly workflow. Item 22's round trip passes on every set
+(`pg-difftest deparse`, decisions D101 and D102); what is left of it,
+the round trip in the `parse` and `diff` targets, and the others need
+nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
@@ -1209,10 +1202,9 @@ prompts that change the same files run, and the status of each.
 [TODO-TASKS.md](TODO-TASKS.md) lists the other work in the same way: 12
 numbered items, such as published crates and a reused parser for turso.
 Items 1-10 are ranked by value for cost, highest first. Items 8 and 9
-wait until turso needs them. Item 10, the deparser, started on
-2026-12-23 (`pg-deparse`, decision D101): it prints every node type but
-those of JSON_QUERY, JSON_VALUE, JSON_EXISTS and JSON_TABLE, which are
-left. The others need nothing that is unbuilt.
+wait until turso needs them. Item 10, the deparser, is done
+(`pg-deparse`, decisions D101 and D102): it prints every node type of a
+raw parse tree. The others need nothing that is unbuilt.
 
 ### All work, by milestone
 
@@ -1454,11 +1446,10 @@ crates/
                             OWNED, WAIT FOR LSN), call.rs (CALL and DO), notify.rs
                             (LISTEN, NOTIFY and UNLISTEN), explain.rs (EXPLAIN), copy.rs
                             (COPY), json.rs (SQL/JSON's expressions, which expr.rs sends
-                            there), xmltable.rs (XMLTABLE), and parts.rs, what more than one
-                            class takes (index elements, options, utility statements'
-                            options, definitions, role names, relations, lists of types, SET
-                            and RESET); every node type but those of JSON_QUERY, JSON_VALUE,
-                            JSON_EXISTS and JSON_TABLE so far
+                            there, and JSON_TABLE), xmltable.rs (XMLTABLE), and parts.rs, what
+                            more than one class takes (index elements, options, utility
+                            statements' options, definitions, role names, relations, lists of
+                            types, SET and RESET); every node type that a parse builds (D102)
     tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
                             trees on a 256 KiB thread, and nestings at Bison's stack limit),
                             invalid.rs (trees that no parse makes, which the printer refuses)
@@ -1750,8 +1741,9 @@ Settle these with evidence, then update the test or doc that cites them.
    condition is the text between its clause's brackets.
    `crates/pg-parser/tests/turso_slices.rs` does each and checks that the
    slice parses back to the tree turso deparses today. A deparser of our
-   own is being written all the same, for the round trip of TODO.md item
-   22 and for a turso that no longer links libpg_query (decision D101).
+   own exists all the same (`pg-deparse`, decisions D101 and D102), for
+   the round trip of TODO.md item 22 and for a turso that no longer
+   links libpg_query.
 13. **Node end positions.** Answered: not needed (decision D54). The
    statement's span, pg-lexer's tokens and node locations find every text
    turso needs, so the parser gets no output beyond PostgreSQL's.
