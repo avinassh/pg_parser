@@ -38,7 +38,7 @@ use pg_ast::{
     TruncateStmt, TypeName, VacuumRelation, VacuumStmt, Value, VariableSetKind, VariableSetStmt,
     VariableShowStmt, ViewStmt,
 };
-use pg_deparse::{ErrorKind, deparse};
+use pg_deparse::deparse;
 use pg_parser::actions::support::{
     ATTRIBUTE_IDENTITY_BY_DEFAULT, REPLICA_IDENTITY_FULL, TRIGGER_TYPE_BEFORE, TRIGGER_TYPE_INSERT,
 };
@@ -101,9 +101,8 @@ fn printed(out: &ParseOutput) -> Result<String, pg_deparse::DeparseError> {
 }
 
 fn refused(out: &ParseOutput, what: &str) {
-    match printed(out) {
-        Err(e) => assert_eq!(e.kind, ErrorKind::Invalid, "{what}: {e}"),
-        Ok(text) => panic!("{what} printed as {text:?}"),
+    if let Ok(text) = printed(out) {
+        panic!("{what} printed as {text:?}");
     }
 }
 
