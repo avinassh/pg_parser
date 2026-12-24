@@ -993,12 +993,14 @@ The port is the branch `pg-parser-experiment` of
   class but JSON and XML (`deparse --class
   select,dml,merge_with,table_ddl,other_ddl,utility`, in CI), and fails
   on none of that class's statements, of which the deparser cannot
-  print yet those that hold SQL/JSON or JSON_TABLE.
+  print yet those that hold JSON_QUERY, JSON_VALUE, JSON_EXISTS or
+  JSON_TABLE.
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the
-  printers of SQL/JSON and JSON_TABLE (TODO-TASKS.md item 10), and the
-  round trip in the `parse` and `diff` targets.
+  printers of JSON_QUERY, JSON_VALUE, JSON_EXISTS and JSON_TABLE
+  (TODO-TASKS.md item 10), and the round trip in the `parse` and `diff`
+  targets.
 
 ### 34. The automaton's changes at a pin bump (S/M)
 
