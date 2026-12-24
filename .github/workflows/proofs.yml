@@ -1,0 +1,62 @@
+# The proofs of verification/ (decision D101; verification/README.md):
+#
+# * proofs: Lean checks every theorem and what it rests on (`lake build`),
+#   and the specification agrees with PostgreSQL's golden files;
+# * translation: the Lean code that the theorems are about is still what
+#   Charon and Aeneas make of crates/pg-lexer.
+#
+# It runs when something that they depend on changes, and on demand, not on
+# every push. Only PostgreSQL 18's build is proved, so there is no matrix.
+name: proofs
+
+on:
+  workflow_dispatch:
+  push:
+    paths: &paths
+      - .github/workflows/proofs.yml
+      - verification/**
+      - crates/pg-lexer/**
+      - crates/pg-grammar-tables/**
+      - vendor/postgres/pg18/src/backend/parser/scan.l
+      - vendor/postgres/pg18/src/backend/parser/gram.y
+      - vendor/postgres/pg18/src/include/parser/kwlist.h
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  proofs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: verification
+    steps:
+      - uses: actions/checkout@v7
+      # elan installs the Lean that lean-toolchain names, on the first `lake`.
+      - env:
+          VERSION: v4.5.0
+          SHA256: 797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/elan.tar.gz" "https://github.com/leanprover/elan/releases/download/$VERSION/elan-x86_64-unknown-linux-gnu.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/elan.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/elan-init" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      # mathlib, compiled. Without it the next step compiles what it needs.
+      - run: lake exe cache get
+      - run: lake build
+      - run: lake env lean --run Golden.lean ../crates/pg-lexer/tests/golden/pg18/*.txt
+
+  translation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: verification/scripts/setup.sh
+      - run: verification/scripts/translate.sh --check PgLexer PgKeywords
