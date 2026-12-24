@@ -7,11 +7,13 @@ is new there is a function that needs a model here.
 
 There are no axioms. A function that formats text is an `opaque` function of
 its arguments: nothing is assumed about its result but that it depends on
-those arguments alone, and that the call returns.
+those arguments alone, and that the call returns. (`implemented_by` says what
+runs in its place when `Golden.lean` runs the specification. The proofs do not
+see it.)
 -/
 module
 public import Aeneas
-public import PgLexer.Code.Types
+public import PgLexer.Code.Texts
 public import PgLexer.Spec.Kwlist
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
@@ -142,6 +144,7 @@ instance {α : Type} : Inhabited (core.result.Result α diag.PgError) := ⟨.Err
 
 /-- `scanner_yyerror(site, source, message, location, match_end)`: scan.l's
 `yyerror(message)` with `yylloc` at `location` and yytext's end at `match_end`. -/
+@[implemented_by Diag.Run.yyerror]
 opaque Diag.yyerror (site : site.Site) (source : List Std.U8) (message : Str)
   (location match_end : Nat) : diag.PgError
 
@@ -151,6 +154,7 @@ def diag.scanner_yyerror (site : site.Site) (source : Slice Std.U8) (message : S
 
 /-- `errposition(source, location)`: the position for an error at `location`, or
 the encoding error that computing it raises. -/
+@[implemented_by Diag.Run.errposition]
 opaque Diag.errposition (source : List Std.U8) (location : Int) :
   core.result.Result (Option Std.U32) diag.PgError
 
@@ -159,18 +163,21 @@ def diag.errposition (source : Slice Std.U8) (location : Std.I32) :
   ok (Diag.errposition source.val location.val)
 
 /-- `input_too_long(len)`: "invalid memory alloc request size", `len` + 2. -/
+@[implemented_by Diag.Run.inputTooLong]
 opaque Diag.inputTooLong (len : Nat) : diag.PgError
 
 def diag.input_too_long (len : Std.Usize) : Result diag.PgError :=
   ok (Diag.inputTooLong len.val)
 
 /-- `literal_too_long()`: "invalid memory alloc request size 1073741824". -/
+@[implemented_by Diag.Run.literalTooLong]
 opaque Diag.literalTooLong : diag.PgError
 
 def diag.literal_too_long : Result diag.PgError := ok Diag.literalTooLong
 
 /-- `truncation_notice(text, len)`: the NOTICE of scansup.c's
 `truncate_identifier`, or the error that building it raises. -/
+@[implemented_by Diag.Run.truncationNotice]
 opaque Diag.truncationNotice (text : List Std.U8) (len : Nat) :
   core.result.Result diag.Notice diag.PgError
 
@@ -185,6 +192,7 @@ def diag.error_at {T0 : Type _} (inst : core.convert.Into T0 String) (site : sit
   ok { sqlstate := code, message, detail := none, hint := none, position := location, site }
 
 /-- `invalid_byte_sequence(rest)`: 22021, which lists the first bytes of `rest`. -/
+@[implemented_by Diag.Run.invalidByteSequence]
 opaque Diag.invalidByteSequence (rest : List Std.U8) : diag.PgError
 
 def encoding.invalid_byte_sequence (rest : Slice Std.U8) : Result diag.PgError :=
