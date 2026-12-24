@@ -24,7 +24,7 @@ use pg_ast::{
 use crate::machine::{Printer, R, invalid};
 use crate::object;
 use crate::out::{Class, Punct};
-use crate::parts::{built, raw, typename};
+use crate::parts::{built, raw, type_list, typename};
 
 /// `CREATE OPERATOR CLASS any_name [DEFAULT] FOR TYPE Typename USING
 /// name [FAMILY any_name] AS item, ...` (`CreateOpClassStmt`, gram.y
@@ -215,25 +215,5 @@ fn number(p: &mut Printer<'_>, n: i32, tag: NodeTag) -> R {
         return Err(invalid(Some(tag), "a negative strategy or support number"));
     }
     p.int(i64::from(n));
-    Ok(())
-}
-
-/// `'(' type_list ')'` (`type_list`, gram.y L16745-L16747): `Typename`s,
-/// one at least.
-fn type_list<'a>(p: &mut Printer<'a>, list: ListRef<'a>, tag: NodeTag) -> R {
-    if list.is_empty() {
-        return Err(invalid(Some(tag), "an empty list of types"));
-    }
-    p.p(Punct::Open);
-    for (i, t) in list.iter().enumerate() {
-        if i > 0 {
-            p.p(Punct::Comma);
-        }
-        let Some(NodeRef::TypeName(t)) = t else {
-            return Err(invalid(Some(tag), "a list of types that holds no type"));
-        };
-        typename(p, t)?;
-    }
-    p.p(Punct::Close);
     Ok(())
 }

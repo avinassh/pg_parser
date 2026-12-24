@@ -112,6 +112,9 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::DeclareCursorStmt(s) => cursor::declare_cursor_stmt(p, s),
         NodeRef::FetchStmt(s) => cursor::fetch_stmt(p, s),
         NodeRef::ClosePortalStmt(s) => cursor::close_portal_stmt(p, s),
+        NodeRef::PrepareStmt(s) => cursor::prepare_stmt(p, s),
+        NodeRef::ExecuteStmt(e) => table::execute(p, e),
+        NodeRef::DeallocateStmt(s) => cursor::deallocate_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),

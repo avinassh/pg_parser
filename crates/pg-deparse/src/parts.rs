@@ -448,6 +448,26 @@ pub(crate) fn typename<'a>(p: &mut Printer<'a>, t: View<'a, TypeName>) -> R {
     Ok(())
 }
 
+/// `'(' type_list ')'` (`type_list`, gram.y L16745-L16747): `Typename`s,
+/// one at least.
+pub(crate) fn type_list<'a>(p: &mut Printer<'a>, list: ListRef<'a>, tag: NodeTag) -> R {
+    if list.is_empty() {
+        return Err(invalid(Some(tag), "an empty list of types"));
+    }
+    p.p(Punct::Open);
+    for (i, t) in list.iter().enumerate() {
+        if i > 0 {
+            p.p(Punct::Comma);
+        }
+        let Some(NodeRef::TypeName(t)) = t else {
+            return Err(invalid(Some(tag), "a list of types that holds no type"));
+        };
+        typename(p, t)?;
+    }
+    p.p(Punct::Close);
+    Ok(())
+}
+
 /// `relation_expr` (gram.y L13922-L13958) where no alias may follow:
 /// `[ONLY] qualified_name`.
 pub(crate) fn relation_expr<'a>(p: &mut Printer<'a>, rel: View<'a, RangeVar>) -> R {

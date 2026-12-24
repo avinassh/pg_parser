@@ -1,4 +1,6 @@
-//! Cursors: DECLARE, FETCH and MOVE, and CLOSE.
+//! Cursors and prepared statements: DECLARE, FETCH and MOVE, CLOSE,
+//! PREPARE and DEALLOCATE. EXECUTE prints with table.rs's `execute`,
+//! which CREATE TABLE AS EXECUTE takes too.
 
 #[cfg(not(feature = "pg18"))]
 use pg_ast::FetchDirectionKeywords;
@@ -6,11 +8,12 @@ use pg_ast::view::{NodeRef, View};
 use pg_ast::{
     CURSOR_OPT_ASENSITIVE, CURSOR_OPT_BINARY, CURSOR_OPT_FAST_PLAN, CURSOR_OPT_HOLD,
     CURSOR_OPT_INSENSITIVE, CURSOR_OPT_NO_SCROLL, CURSOR_OPT_SCROLL, ClosePortalStmt,
-    DeclareCursorStmt, FETCH_ALL, FetchDirection, FetchStmt, NodeTag,
+    DeallocateStmt, DeclareCursorStmt, FETCH_ALL, FetchDirection, FetchStmt, NodeTag, PrepareStmt,
 };
 
 use crate::machine::{Printer, R, Role, Sel, invalid};
 use crate::out::Class;
+use crate::parts::type_list;
 
 /// The options of `cursor_options` (gram.y L12765-L12771), in the order
 /// in which they print. Any of them, in any order and as often as they
@@ -164,5 +167,54 @@ pub(crate) fn close_portal_stmt<'a>(p: &mut Printer<'a>, s: View<'a, ClosePortal
             p.kw("ALL");
             Ok(())
         }
+    }
+}
+
+/// `PREPARE name [(types)] AS PreparableStmt` (`PrepareStmt`, gram.y
+/// L12107-L12116, with `prep_type_clause`, L12118-L12120, and
+/// `PreparableStmt`, L12122-L12128). `type_list` holds a type at least,
+/// so no types print as no clause.
+pub(crate) fn prepare_stmt<'a>(p: &mut Printer<'a>, s: View<'a, PrepareStmt>) -> R {
+    let tag = NodeTag::PrepareStmt;
+    let query = match s.query() {
+        Some(
+            q @ (NodeRef::SelectStmt(_)
+            | NodeRef::InsertStmt(_)
+            | NodeRef::UpdateStmt(_)
+            | NodeRef::DeleteStmt(_)
+            | NodeRef::MergeStmt(_)),
+        ) => q,
+        _ => {
+            return Err(invalid(
+                Some(tag),
+                "a prepared statement that is no SELECT, INSERT, UPDATE, DELETE or MERGE",
+            ));
+        }
+    };
+    p.kw("PREPARE");
+    p.req_name(s.name(), tag, Class::ColId)?;
+    if !s.argtypes().is_empty() {
+        type_list(p, s.argtypes(), tag)?;
+    }
+    p.kw("AS");
+    p.node(query, Role::Stmt);
+    Ok(())
+}
+
+/// `DEALLOCATE [PREPARE] name` and `DEALLOCATE [PREPARE] ALL`
+/// (`DeallocateStmt`, gram.y L12194-L12230): ALL sets `isall` and no
+/// name, and PREPARE changes nothing.
+pub(crate) fn deallocate_stmt<'a>(p: &mut Printer<'a>, s: View<'a, DeallocateStmt>) -> R {
+    p.kw("DEALLOCATE");
+    match (s.name(), s.isall()) {
+        (Some(name), false) => p.name(name, Class::ColId),
+        (None, true) => {
+            p.kw("ALL");
+            Ok(())
+        }
+        _ => Err(invalid(
+            Some(NodeTag::DeallocateStmt),
+            "a DEALLOCATE whose name and ALL disagree",
+        )),
     }
 }
