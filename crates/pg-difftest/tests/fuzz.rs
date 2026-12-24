@@ -1,6 +1,7 @@
 //! The `diff` fuzz target's comparison (`pg_difftest::fuzz`), with the
 //! oracle in a worker process of this crate's binary, as
-//! `fuzz/fuzz_targets/diff.rs` runs it; and the `cost` target's timing.
+//! `fuzz/fuzz_targets/diff.rs` runs it; the `deparse` target's round trip;
+//! and the `cost` target's timing.
 //!
 //! `cargo test -p pg-difftest --features oracle --test fuzz`
 
@@ -10,7 +11,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use pg_difftest::fuzz::{Comparison, Cost, Diff, Judgement, time};
-use pg_parser::{BackslashQuote, LexConfig, RawParseMode};
+use pg_parser::{BackslashQuote, LexConfig, ParseOptions, Parser, RawParseMode};
 
 fn diff() -> Diff {
     Diff::new(Path::new(env!("CARGO_BIN_EXE_pg-difftest"))).expect("start the worker")
@@ -69,6 +70,52 @@ fn both_sides_agree_in_every_mode_and_under_other_settings() {
             Comparison::Agree,
             "{sql:?} in {mode:?}"
         );
+    }
+    assert_eq!(diff.crashes(), 0);
+}
+
+/// The deparser's round trip on our parser's tree, in each parse mode and
+/// under other settings (TODO.md item 22, decision D103): the tree prints
+/// as a text that parses back to it, and PostgreSQL's parse of the text
+/// equals ours. The text is then the input that `rejected` speaks of, so
+/// an error that the oracle gave for an input before is gone.
+#[test]
+fn the_round_trip_runs_on_the_parsers_tree() {
+    let mut diff = diff();
+    let pg = LexConfig::default();
+    let off = LexConfig {
+        backslash_quote: BackslashQuote::Off,
+        ..pg
+    };
+    let cases = [
+        (
+            "SELECT a FROM t WHERE b = 1; UPDATE t SET a = 2",
+            RawParseMode::Default,
+            pg,
+        ),
+        ("int[3]", RawParseMode::TypeName, pg),
+        ("a + 1", RawParseMode::PlpgsqlExpr, pg),
+        ("a := 1", RawParseMode::PlpgsqlAssign1, pg),
+        ("a.b := 1", RawParseMode::PlpgsqlAssign2, pg),
+        ("r.f.g := 3", RawParseMode::PlpgsqlAssign3, pg),
+        ("SELECT E'it''s', 1\0 FROM FROM", RawParseMode::Default, off),
+        ("", RawParseMode::Default, pg),
+    ];
+    for (sql, mode, lex) in cases {
+        let opts = ParseOptions { mode, lex };
+        let first = match Parser::new().parse(sql, &opts) {
+            Ok(first) => first,
+            Err(e) => panic!("{sql:?} in {mode:?} does not parse: {:?}", e.error),
+        };
+        let rejected = diff.compare("SELECT FROM WHERE", RawParseMode::Default, pg);
+        assert_eq!(rejected, Comparison::Agree);
+        assert!(diff.rejected().is_some());
+        assert_eq!(
+            diff.round_trip(&first, sql, &opts),
+            Comparison::Agree,
+            "{sql:?} in {mode:?}"
+        );
+        assert!(diff.rejected().is_none(), "{sql:?}");
     }
     assert_eq!(diff.crashes(), 0);
 }
