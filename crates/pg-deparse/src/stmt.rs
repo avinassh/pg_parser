@@ -110,6 +110,7 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::DiscardStmt(s) => session::discard_stmt(p, s),
         NodeRef::TransactionStmt(s) => session::transaction_stmt(p, s),
         NodeRef::DeclareCursorStmt(s) => cursor::declare_cursor_stmt(p, s),
+        NodeRef::FetchStmt(s) => cursor::fetch_stmt(p, s),
         NodeRef::ClosePortalStmt(s) => cursor::close_portal_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
