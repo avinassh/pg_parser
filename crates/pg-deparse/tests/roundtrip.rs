@@ -3087,6 +3087,221 @@ fn closing_preparing_and_deallocating() {
 }
 
 #[test]
+fn vacuuming_and_analyzing() {
+    expect(&[
+        // VACUUM's words before the tables, and ANALYZE's VERBOSE, give
+        // the options that the same words in parentheses give, so the
+        // options print in parentheses. An option's name is a
+        // NonReservedWord, or ANALYZE or ANALYSE, which are reserved;
+        // its value is a number, nothing, or a String, which TRUE, ON,
+        // a word and a string all give.
+        ("vacuum", "VACUUM"),
+        ("vacuum full", "VACUUM (full)"),
+        (
+            "vacuum full freeze verbose analyze",
+            "VACUUM (full, freeze, verbose, ANALYZE)",
+        ),
+        ("vacuum analyze t", "VACUUM (ANALYZE) t"),
+        (
+            "vacuum verbose t, s.u (a, b), only v, w *",
+            "VACUUM (verbose) t, s.u (a, b), ONLY v, w",
+        ),
+        (
+            "vacuum (full, freeze false, verbose on, analyze, index_cleanup 'auto', parallel 4, buffer_usage_limit '256kB', truncate off) t",
+            "VACUUM (full, freeze 'false', verbose 'on', ANALYZE, index_cleanup 'auto', parallel 4, buffer_usage_limit '256kB', truncate 'off') t",
+        ),
+        ("vacuum (analyse) t", "VACUUM (ANALYZE) t"),
+        (
+            "vacuum (\"select\" 1, \"Foo\" 'x', format json) t",
+            "VACUUM (\"select\" 1, \"Foo\" 'x', format 'json') t",
+        ),
+        (
+            "vacuum (x -1, y 1.5, z -2.5e3, w +3, v 2147483648, u -2147483648) t",
+            "VACUUM (x -1, y 1.5, z -2.5e3, w 3, v 2147483648, u -2147483648) t",
+        ),
+        ("analyze", "ANALYZE"),
+        ("analyse verbose t (a)", "ANALYZE (verbose) t (a)"),
+        (
+            "analyze (verbose, skip_locked) t, u",
+            "ANALYZE (verbose, skip_locked) t, u",
+        ),
+        // A table named like a word before it takes quotes.
+        ("vacuum \"full\"", "VACUUM \"full\""),
+        (
+            "vacuum \"verbose\" (\"analyze\")",
+            "VACUUM \"verbose\" (\"analyze\")",
+        ),
+        ("analyze \"verbose\"", "ANALYZE \"verbose\""),
+    ]);
+}
+
+#[test]
+fn clustering_and_reindexing() {
+    expect(&[
+        // CLUSTER's VERBOSE before the table gives the option that
+        // (VERBOSE) gives, and CLUSTER index ON table, the form before
+        // 8.3, the tree of CLUSTER table USING index. REINDEX's
+        // CONCURRENTLY adds the option concurrently after those in
+        // parentheses.
+        ("cluster", "CLUSTER"),
+        ("cluster verbose", "CLUSTER (verbose)"),
+        ("cluster t", "CLUSTER t"),
+        (
+            "cluster verbose s.t using i",
+            "CLUSTER (verbose) s.t USING i",
+        ),
+        ("cluster i on t", "CLUSTER t USING i"),
+        (
+            "cluster (verbose) t using \"using\"",
+            "CLUSTER (verbose) t USING \"using\"",
+        ),
+        ("cluster \"verbose\"", "CLUSTER \"verbose\""),
+        ("reindex index i", "REINDEX INDEX i"),
+        (
+            "reindex table concurrently s.t",
+            "REINDEX (concurrently) TABLE s.t",
+        ),
+        (
+            "reindex (verbose) table concurrently t",
+            "REINDEX (verbose, concurrently) TABLE t",
+        ),
+        (
+            "reindex (concurrently, tablespace ts) index i",
+            "REINDEX (concurrently, tablespace 'ts') INDEX i",
+        ),
+        ("reindex schema s", "REINDEX SCHEMA s"),
+        (
+            "reindex schema concurrently \"concurrently\"",
+            "REINDEX (concurrently) SCHEMA \"concurrently\"",
+        ),
+        ("reindex system", "REINDEX SYSTEM"),
+        ("reindex system d", "REINDEX SYSTEM d"),
+        ("reindex database", "REINDEX DATABASE"),
+        (
+            "reindex (verbose false) database concurrently d",
+            "REINDEX (verbose 'false', concurrently) DATABASE d",
+        ),
+    ]);
+}
+
+#[test]
+fn locking_truncating_and_refreshing() {
+    expect(&[
+        // TABLE leaves nothing in the tree, and neither do the
+        // defaults: LOCK's ACCESS EXCLUSIVE, the mode it takes without
+        // IN ... MODE, TRUNCATE's CONTINUE IDENTITY and RESTRICT, and
+        // REFRESH's WITH DATA.
+        ("lock t", "LOCK TABLE t"),
+        (
+            "lock table only t, s.u * in share mode",
+            "LOCK TABLE ONLY t, s.u IN SHARE MODE",
+        ),
+        (
+            "lock t in access share mode nowait",
+            "LOCK TABLE t IN ACCESS SHARE MODE NOWAIT",
+        ),
+        ("lock t in row share mode", "LOCK TABLE t IN ROW SHARE MODE"),
+        (
+            "lock t in row exclusive mode",
+            "LOCK TABLE t IN ROW EXCLUSIVE MODE",
+        ),
+        (
+            "lock t in share update exclusive mode",
+            "LOCK TABLE t IN SHARE UPDATE EXCLUSIVE MODE",
+        ),
+        (
+            "lock t in share row exclusive mode",
+            "LOCK TABLE t IN SHARE ROW EXCLUSIVE MODE",
+        ),
+        ("lock t in exclusive mode", "LOCK TABLE t IN EXCLUSIVE MODE"),
+        ("lock t in access exclusive mode", "LOCK TABLE t"),
+        ("lock \"table\" nowait", "LOCK TABLE \"table\" NOWAIT"),
+        ("truncate t", "TRUNCATE t"),
+        (
+            "truncate table only t, u *, s.v continue identity restrict",
+            "TRUNCATE ONLY t, u, s.v",
+        ),
+        (
+            "truncate restart restart identity cascade",
+            "TRUNCATE restart RESTART IDENTITY CASCADE",
+        ),
+        (
+            "refresh materialized view mv",
+            "REFRESH MATERIALIZED VIEW mv",
+        ),
+        (
+            "refresh materialized view concurrently s.mv with data",
+            "REFRESH MATERIALIZED VIEW CONCURRENTLY s.mv",
+        ),
+        (
+            "refresh materialized view \"concurrently\" with no data",
+            "REFRESH MATERIALIZED VIEW \"concurrently\" WITH NO DATA",
+        ),
+    ]);
+}
+
+#[test]
+fn checkpoints_loads_and_owned_objects() {
+    expect(&[
+        // LOAD's file is a string. DROP OWNED and REASSIGN OWNED take
+        // RoleSpecs, which read public as PUBLIC however it is written.
+        ("checkpoint", "CHECKPOINT"),
+        ("load 'plpgsql'", "LOAD 'plpgsql'"),
+        ("load 'it''s'", "LOAD 'it''s'"),
+        ("drop owned by r", "DROP OWNED BY r"),
+        (
+            "drop owned by r, current_user, session_user, current_role cascade",
+            "DROP OWNED BY r, CURRENT_USER, SESSION_USER, CURRENT_ROLE CASCADE",
+        ),
+        ("drop owned by \"public\" restrict", "DROP OWNED BY PUBLIC"),
+        (
+            "reassign owned by r, current_user to s",
+            "REASSIGN OWNED BY r, CURRENT_USER TO s",
+        ),
+        (
+            "reassign owned by \"Bob\" to current_role",
+            "REASSIGN OWNED BY \"Bob\" TO CURRENT_ROLE",
+        ),
+    ]);
+}
+
+/// PostgreSQL 19's REPACK, which CLUSTER gives as well (gram.y
+/// L12080-L12182 at REL_19_0), CHECKPOINT's options (L2100-L2108 at
+/// REL_19_0) and WAIT FOR LSN (L16635-L16649 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn repacking_and_waiting() {
+    expect(&[
+        // REPACK names an index only after a table, and only with USING
+        // INDEX. CHECKPOINT takes options in parentheses, and WAIT FOR
+        // LSN takes them after WITH.
+        ("repack", "REPACK"),
+        ("repack (verbose)", "REPACK (verbose)"),
+        ("repack t", "REPACK t"),
+        (
+            "repack (verbose, analyze) s.t (a, b)",
+            "REPACK (verbose, ANALYZE) s.t (a, b)",
+        ),
+        ("repack t using index", "REPACK t USING INDEX"),
+        ("repack t (a) using index i", "REPACK t (a) USING INDEX i"),
+        ("repack using index", "REPACK USING INDEX"),
+        (
+            "repack \"using\" using index \"index\"",
+            "REPACK \"using\" USING INDEX index",
+        ),
+        (
+            "checkpoint (mode fast, flush_unlogged true)",
+            "CHECKPOINT (mode 'fast', flush_unlogged 'true')",
+        ),
+        ("wait for lsn '0/12345678'", "WAIT FOR LSN '0/12345678'"),
+        (
+            "wait for lsn '0/1' with (timeout '10s', no_throw)",
+            "WAIT FOR LSN '0/1' WITH (timeout '10s', no_throw)",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
