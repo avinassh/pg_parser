@@ -9,11 +9,11 @@ use pg_ast::{
     AlterEventTrigStmt, AlterExtensionContentsStmt, AlterExtensionStmt, AlterFdwStmt,
     AlterForeignServerStmt, AlterFunctionStmt, AlterOpFamilyStmt, AlterPublicationAction,
     AlterPublicationStmt, AlterRoleStmt, AlterSeqStmt, AlterSubscriptionStmt,
-    AlterSubscriptionType, AlterTableCmd, AlterTableSpaceOptionsStmt, AlterTableStmt,
-    AlterTableType, AlterTsConfigType, AlterTsConfigurationStmt, AlterTsDictionaryStmt,
-    AlterTypeStmt, AlterUserMappingStmt, Ast, AtAlterConstraint, BitString, Boolean, CmdType,
-    CoercionContext, CollateClause, ConstrType, Constraint, CreateAmStmt, CreateCastStmt,
-    CreateConversionStmt, CreateEnumStmt, CreateExtensionStmt, CreateFunctionStmt,
+    AlterSubscriptionType, AlterSystemStmt, AlterTableCmd, AlterTableSpaceOptionsStmt,
+    AlterTableStmt, AlterTableType, AlterTsConfigType, AlterTsConfigurationStmt,
+    AlterTsDictionaryStmt, AlterTypeStmt, AlterUserMappingStmt, Ast, AtAlterConstraint, BitString,
+    Boolean, CmdType, CoercionContext, CollateClause, ConstrType, Constraint, CreateAmStmt,
+    CreateCastStmt, CreateConversionStmt, CreateEnumStmt, CreateExtensionStmt, CreateFunctionStmt,
     CreateOpClassItem, CreateOpClassStmt, CreatePolicyStmt, CreatePublicationStmt, CreateRoleStmt,
     CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt, CreateStmt, CreateSubscriptionStmt,
     CreateTableSpaceStmt, CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DefElem, DefineStmt,
@@ -26,7 +26,8 @@ use pg_ast::{
     PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString, PublicationObjSpec,
     PublicationObjSpecType, PublicationTable, RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt,
     ResTarget, ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, StatsElem,
-    TableLikeClause, TypeName, Value, VariableSetStmt, ViewStmt,
+    TableLikeClause, TransactionStmt, TransactionStmtKind, TypeName, Value, VariableSetKind,
+    VariableSetStmt, VariableShowStmt, ViewStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{
@@ -1578,4 +1579,77 @@ fn privileges_must_be_what_gram_y_builds() {
     let sql = "REVOKE ADMIN OPTION FOR r FROM u";
     let granted = with_nth::<Boolean>(sql, 0, |b| b.boolval = true);
     refused(&granted, "REVOKE of an option that is true");
+}
+
+#[test]
+fn session_statements_must_be_what_gram_y_builds() {
+    // RESET is never local, nor is ALTER SYSTEM's SET (gram.y
+    // L1898-L1900, L11593-L11608).
+    let reset = with_nth::<VariableSetStmt>("RESET a", 0, |v| v.is_local = true);
+    refused(&reset, "a RESET that is local");
+    let sql = "ALTER SYSTEM SET a = 1";
+    let local = with_nth::<VariableSetStmt>(sql, 0, |v| v.is_local = true);
+    refused(&local, "SET LOCAL in ALTER SYSTEM");
+    // ALTER SYSTEM takes `generic_set` alone (L1656-L1695): no FROM
+    // CURRENT, and no TIME ZONE, which sets `jumble_args`.
+    let current = with_nth::<VariableSetStmt>(sql, 0, |v| {
+        v.kind = VariableSetKind::VarSetCurrent;
+        v.args = ListId::NIL;
+    });
+    refused(&current, "ALTER SYSTEM SET FROM CURRENT");
+    let zone = with_nth::<VariableSetStmt>("ALTER SYSTEM SET timezone = 'UTC'", 0, |v| {
+        v.jumble_args = true;
+    });
+    refused(&zone, "ALTER SYSTEM SET TIME ZONE");
+    let none = with_nth::<AlterSystemStmt>(sql, 0, |a| a.setstmt = None);
+    refused(&none, "ALTER SYSTEM without a setting");
+    // The transaction modes of `set_rest` are TRANSACTION's and SESSION
+    // CHARACTERISTICS's alone (L1630-L1654).
+    let mut snapshot = parsed("SET TRANSACTION READ ONLY");
+    let text = snapshot
+        .ast
+        .strs_mut()
+        .push("TRANSACTION SNAPSHOT")
+        .expect("room for the text");
+    let v = snapshot
+        .ast
+        .cast::<VariableSetStmt>(nth::<VariableSetStmt>(&snapshot, 0))
+        .expect("a VariableSetStmt");
+    snapshot.ast.get_mut(v).name = Some(text);
+    refused(&snapshot, "SET TRANSACTION SNAPSHOT with transaction modes");
+    // SHOW names a setting (L1966-L2002), and a constraint's name is a
+    // `qualified_name` (L17309-L17318), without ONLY.
+    let show = with_nth::<VariableShowStmt>("SHOW a", 0, |s| s.name = None);
+    refused(&show, "SHOW without a name");
+    let only = with_nth::<RangeVar>("SET CONSTRAINTS a DEFERRED", 0, |r| r.inh = false);
+    refused(&only, "SET CONSTRAINTS ONLY a");
+    // Each kind of transaction statement sets its own fields alone
+    // (L11096-L11230).
+    let commit = with_nth::<TransactionStmt>("BEGIN READ ONLY", 0, |t| {
+        t.kind = TransactionStmtKind::TransStmtCommit;
+    });
+    refused(&commit, "COMMIT with transaction modes");
+    let sql = "SAVEPOINT s";
+    let chain = with_nth::<TransactionStmt>(sql, 0, |t| t.chain = true);
+    refused(&chain, "SAVEPOINT AND CHAIN");
+    let rollback = with_nth::<TransactionStmt>(sql, 0, |t| {
+        t.kind = TransactionStmtKind::TransStmtRollback;
+    });
+    refused(&rollback, "ROLLBACK with a savepoint's name");
+    let nameless = with_nth::<TransactionStmt>(sql, 0, |t| t.savepoint_name = None);
+    refused(&nameless, "SAVEPOINT without a name");
+    let sql = "PREPARE TRANSACTION 'x'";
+    let begin = with_nth::<TransactionStmt>(sql, 0, |t| {
+        t.kind = TransactionStmtKind::TransStmtBegin;
+    });
+    refused(&begin, "BEGIN with a prepared transaction's name");
+    let gidless = with_nth::<TransactionStmt>(sql, 0, |t| t.gid = None);
+    refused(&gidless, "PREPARE TRANSACTION without a name");
+    // BEGIN is `TransactionStmtLegacy`'s, which `toplevel_stmt` alone
+    // takes (L986-L989), not a function's body.
+    let sql = "CREATE FUNCTION f() RETURNS int BEGIN ATOMIC START TRANSACTION; END";
+    let body = with_nth::<TransactionStmt>(sql, 0, |t| {
+        t.kind = TransactionStmtKind::TransStmtBegin;
+    });
+    refused(&body, "BEGIN in a function's body");
 }
