@@ -1,10 +1,11 @@
 # Research notes behind docs/design.md
 
 These are the working notes from the December 2026 design research, copied
-unchanged, and six later notes: `turso_pg_query_use.md` and
+unchanged, and seven later notes: `turso_pg_query_use.md` and
 `turso_port.md`, written for M6, `pg19_port.md`, written for M7,
 `allocation_limits.md`, written for M4, `speed_and_allocations.md`,
-written for M5, and `c_coverage.md`, written for TODO.md item 12.
+written for M5, and `c_coverage.md` and `code_coverage.md`, written for
+TODO.md item 12.
 `docs/design.md` is the synthesis; read the notes when a TODO points at one,
 or when you need the evidence behind a number.
 
@@ -22,6 +23,7 @@ or when you need the evidence behind a number.
 | `allocation_limits.md` | PostgreSQL's allocation limits that only statements of 134 MB to 1 GiB reach: the oracle's outcome on both sides of each list and text limit at both pins, what porting them cost in `pg-difftest bench`, and the checks they passed (decisions D79-D81) | the lists of `pg-ast`, the texts of errors and notices, and the tests run by hand |
 | `speed_and_allocations.md` | What M5's report measured: the ratios by statement class, by size and on deep expressions, allocation counts on both sides (pallocs and blocks for PostgreSQL), instruction counts, where a new `Parser`'s cost went and each step that cut it, the lazy box that was not kept, and why M4's limits cost time while removing instructions (decisions D82-D85) | performance work: `pg-difftest bench`, the driver's stacks, `Cx::reset`, and D59's remaining items |
 | `c_coverage.md` | The lines and branches of PostgreSQL's parser C that `pg-difftest check` runs, measured with gcov: why gcov and not llvm-cov, the build, the scope, how to read gcov's branches, the 99 inputs added for the gaps, the kinds of reason for the rest, and what PostgreSQL 19 changed (decision D99) | `cargo xtask c-coverage`, its records (`baselines/<major>-c-coverage.tsv`), and a pin bump |
+| `code_coverage.md` | The code of our crates that `pg-difftest check` runs, measured with cargo-llvm-cov's branch coverage, for both majors: how to run `scripts/coverage-rust.sh`, why its build has no LTO, what llvm-cov counts as a branch and what it leaves out as folded, the totals per crate and per file of the lexer, the driver, the actions and the runtime, and the branches of those files that did not go both ways, by file and function (decision D108) | an input or a reason for each of those branches (item 12's next part), and `scripts/coverage-rust.sh` |
 
 Notes on reading them:
 

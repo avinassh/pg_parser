@@ -5939,3 +5939,82 @@ faults and 226 MB with copies.
 - A difference in what a client sent is a finding like any other:
   `pg-difftest reduce` makes it small, and it becomes a golden case
   whose expected result comes from the oracle.
+
+## D108. Coverage of our crates: cargo-llvm-cov with branch coverage on the pinned nightly, around `check`, in a release build without LTO
+
+**Decision.**
+
+- `scripts/coverage-rust.sh [18] [19]` measures which code of our
+  crates `pg-difftest check` runs (TODO.md item 12, for our side), by
+  hand: `cargo llvm-cov run --release --branch` (cargo-llvm-cov 0.9.4,
+  `nightly-2026-12-20` with `llvm-tools-preview`) around `check` with
+  no flags, every default set, in a release build of pg-difftest with
+  the oracle, in `target/coverage-rust/build-<major>/`. It writes
+  llvm-cov's lcov and JSON exports, its annotated source and its
+  summary, and `scripts/coverage-rust.py`'s report, in
+  `target/coverage-rust/`.
+- The build turns off the release profile's fat LTO
+  (`CARGO_PROFILE_RELEASE_LTO=off`), and keeps the rest of the profile.
+- Each run first removes the workspace's artifacts and profiles
+  (`cargo llvm-cov clean --workspace`) and builds our crates again:
+  the reports read every executable of pg-difftest in the target
+  directory, and an earlier tree's build would stay there beside this
+  one's.
+- The report counts branches as llvm-cov does: each way of a condition
+  of an `if`, a `while`, an `if let`, a `while let`, a `let ... else`,
+  or an operand of `&&` or `||`, without the folded ways, whose counter
+  rustc made the constant zero. It merges a condition's records across
+  the instantiations of a generic function: a way that one took counts
+  as taken.
+- It gives the totals per crate, the totals per file of pg-lexer,
+  pg-parser's driver.rs, actions/ (the generated actions as one line)
+  and runtime/, and the branches of those files that did not go both
+  ways, by file and function. `docs/research/code_coverage.md` records
+  both majors' at main's `6278664`.
+
+**Why.**
+
+- `coverage` counts the rules reduced and the error sites hit (D50,
+  D65), and `cargo xtask c-coverage` PostgreSQL's C (D99). Neither sees
+  the branches inside our lexer, driver, actions and helpers, which
+  item 12 asks an input or a reason for.
+- Branch coverage needs nightly: cargo-llvm-cov's `--branch` passes
+  `-Z coverage-options=branch`. The pinned nightly is the one that
+  `cargo xtask stack-sizes` already pins (D89). The counts belong to
+  that compiler: another can lay out the regions and conditions
+  differently.
+- Without LTO, because fat LTO loses counts. With the workspace's
+  profile, llvm-cov warns that 288 functions "have mismatched data" and
+  counts them as never run: on `check --golden`, 1,342 functions run
+  against 1,383 in a debug build. Without LTO it warns of none and
+  counts 1,383 functions, and lines equal to the debug build's but for
+  ten in five files that hold `debug_assert!`s, which a release build
+  leaves out. A release build is the one that `check` runs, and it runs
+  `check` under coverage in about two minutes.
+- Folded ways left out, as llvm-cov's own totals leave them, so that
+  the report's counts and llvm-cov's summary agree; they agree on every
+  file of the report, in both majors. The report still lists the folded
+  conditions, apart: those of a function that the binary never
+  compiled, such as a `const fn` that runs only at compile time, and
+  those of a `debug_assert!`.
+- A `match`, and so `matches!` and `?`, gets no branch counter from
+  rustc, so their arms count only as regions and lines.
+- The JSON export has no folded mark, and llvm-cov's annotated source
+  has, so the report reads both.
+
+**Consequences.**
+
+- PostgreSQL 18: in the four areas, 89 branches did not go both ways
+  (62 of pg-lexer, 7 of the driver, 4 of the actions, 2 of them
+  generated, and 16 of the runtime), and 10 conditions are folded.
+  PostgreSQL 19: 92, the same ones and three conditions more: one on a
+  line that each major builds differently (`LexConfig::standard_strings`)
+  and two in a function that only 19 builds
+  (`preprocess_pub_all_objtype_list`). pg-parser runs 97.7% of its lines and 90.3% of its
+  branches in 18.
+- A run takes about three minutes a major on 4 CPUs, and about
+  115 MB of disk. Nothing runs it in CI.
+- Item 12's next part gives each listed branch an input or a reason, as
+  D99 does for the C. A record of those reasons, checked in CI as
+  `c-coverage` checks the C's, would rest on these counts, so it would
+  name the nightly and cargo-llvm-cov versions.

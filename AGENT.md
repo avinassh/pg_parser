@@ -252,6 +252,31 @@ cargo xtask c-coverage
 cargo xtask c-coverage --pg 19
 ```
 
+Our crates' coverage is measured by hand (TODO.md item 12, decision
+D108). `scripts/coverage-rust.sh` runs `check` with its default sets
+under `cargo llvm-cov run --branch`, on the pinned nightly, in a
+release build of pg-difftest with the oracle but without the profile's
+fat LTO, which loses counts, in `target/coverage-rust/build-<major>/`.
+It reads what `check` reads. For each major it writes, in
+`target/coverage-rust/`, llvm-cov's lcov and JSON exports, its
+annotated source and its summary, and `<major>.md`,
+`scripts/coverage-rust.py`'s report: the totals per crate, the totals
+per file of the lexer, the driver, the actions and the runtime, and
+the branches of those files that did not go both ways, by file and
+function (`docs/research/code_coverage.md` has both majors'). It needs
+cargo-llvm-cov, LLVM's tools on the pinned nightly, python3 and
+binutils' `c++filt` ([Environment](#environment)), and takes about
+three minutes a major on 4 CPUs; without an argument it does both
+majors:
+
+```bash
+scripts/coverage-rust.sh
+```
+
+```bash
+scripts/coverage-rust.sh 19
+```
+
 CI also fuzzes the lexer, the parser and the comparison with PostgreSQL,
 on fuzzed text and on walks of the tables, and times the parser against
 PostgreSQL's, for a minute each (the `fuzz` job), in PostgreSQL 18 only
@@ -1168,7 +1193,9 @@ item 24 (the `cost` target), the third bullet of item 28 (the `walk`
 target's guards), item 12's coverage of PostgreSQL's C (`cargo xtask
 c-coverage`, decision D99) and item 4's queries of ORMs, collected
 from the test suites of client drivers and ORMs (`clients-pg.sh`,
-decision D100). Item 33's reducer is built
+decision D100). Item 12's report of our crates is made
+(`scripts/coverage-rust.sh`, decision D108) and waits for an input or a
+reason for each branch that it lists. Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
 nightly workflow. Item 22 waits for a deparser; the others need nothing
@@ -1326,6 +1353,8 @@ pins.tsv                    the pinned release of each PostgreSQL major, pg18 an
 vendor/postgres/FILES       which PostgreSQL files are vendored; pg18/ and pg19/ hold them, each
                             with SHA256SUMS and PIN
 scripts/vendor-pg.sh        fetches FILES at the pinned commit
+scripts/coverage-rust.sh    the code of our crates that `check` runs, with cargo-llvm-cov, by hand;
+                            coverage-rust.py writes its report (D108)
 crates/
   pg-grammar-tables/        Grammar trait (grammar.rs); pg18.rs and pg19.rs wrap the generated
                             modules through wrapper.rs's grammar_impl!; `active` and `Active`
@@ -1569,6 +1598,13 @@ sources were copied to `spike/bisonrust2/`.
   24.04). gcov's counts belong to the compiler, so the records name
   gcc's major version, 13 on Ubuntu 24.04 and on CI's runner, and the
   command refuses another.
+- **Our crates' coverage** (`scripts/coverage-rust.sh`, decision D108)
+  needs the pinned nightly with LLVM's tools (`rustup toolchain install
+  nightly-2026-12-20 --profile minimal --component
+  llvm-tools-preview`), cargo-llvm-cov 0.9.4 (`cargo install
+  cargo-llvm-cov --version 0.9.4 --locked`), python3 and binutils'
+  `c++filt`, besides what the oracle needs. The script refuses another
+  cargo-llvm-cov.
 - **The scan for panics** (`cargo xtask panics`) needs x86-64 Linux,
   binutils' `objdump` and `readelf`, and LLVM's `llvm-addr2line`
   (`sudo apt-get install -y llvm` on Ubuntu; a versioned
