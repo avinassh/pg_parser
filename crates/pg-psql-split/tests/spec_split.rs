@@ -167,6 +167,29 @@ fn comments_hide_semicolons() {
 }
 
 #[test]
+fn a_query_pending_at_quit_is_sent() {
+    // \q ends the loop over the lines, and the step after it sends what the
+    // buffer still holds, as at the end of the file (mainloop.c L581-L585,
+    // L602-L616). An extension's script ends so: psql sends the comments
+    // before its \echo.
+    assert_eq!(sql("SELECT 1\n\\q\nSELECT 2;\n"), ["SELECT 1"]);
+    assert_eq!(
+        sql(
+            "/* contrib/x/x--1.0.sql */\n\n-- complain if script is sourced in psql\n\
+             \\echo Use \"CREATE EXTENSION x\" to load this file. \\quit\n\nCREATE TYPE x;\n"
+        ),
+        ["/* contrib/x/x--1.0.sql */\n-- complain if script is sourced in psql"]
+    );
+    // its COPY reads the lines after the \q
+    assert_eq!(
+        sql("COPY t FROM STDIN\n\\q\n1\n\\.\nSELECT 2;\n"),
+        ["COPY t FROM STDIN"]
+    );
+    // where an error stops psql, nothing more is sent
+    assert!(sql("\\set ON_ERROR_STOP on\nSELECT 1\n\\nope\n").is_empty());
+}
+
+#[test]
 fn a_meta_command_line_inside_a_statement_drops_its_newline() {
     // mainloop.c L476-L488: the newline added before a line that held only
     // a backslash command is removed again.

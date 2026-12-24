@@ -728,8 +728,9 @@ impl<'a> Psql<'a> {
                 break;
             }
         }
-        // a non-semicolon-terminated query at the end of the file
-        if !terminated && !failed && !self.query_buf.is_empty() && self.active() {
+        // a non-semicolon-terminated query at the end of the file, or where
+        // \q ended the script (mainloop.c L602-L631)
+        if !failed && !self.query_buf.is_empty() && self.active() {
             let count = self.sc.count_copy_from_stdin();
             let line = self.query_line;
             self.send_buffer(line, Some(count), None);
