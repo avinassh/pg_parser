@@ -1,0 +1,2412 @@
+//! Trees that no parse makes, made by hand from one that a parse does:
+//! the printer refuses each as invalid (decision D101). Printed, each
+//! would read back as another tree, or, where the printer writes the
+//! node's text as it is, as more tokens than the node holds.
+
+use pg_ast::walk::preorder;
+use pg_ast::{
+    AConst, AStar, AccessPriv, AlterDatabaseSetStmt, AlterDomainStmt, AlterEnumStmt,
+    AlterEventTrigStmt, AlterExtensionContentsStmt, AlterExtensionStmt, AlterFdwStmt,
+    AlterForeignServerStmt, AlterFunctionStmt, AlterOpFamilyStmt, AlterPublicationAction,
+    AlterPublicationStmt, AlterRoleStmt, AlterSeqStmt, AlterSubscriptionStmt,
+    AlterSubscriptionType, AlterSystemStmt, AlterTableCmd, AlterTableSpaceOptionsStmt,
+    AlterTableStmt, AlterTableType, AlterTsConfigType, AlterTsConfigurationStmt,
+    AlterTsDictionaryStmt, AlterTypeStmt, AlterUserMappingStmt, Ast, AtAlterConstraint, BitString,
+    Boolean, CURSOR_OPT_FAST_PLAN, CallStmt, CmdType, CoercionContext, CoercionForm, CollateClause,
+    ColumnRef, ConstrType, Constraint, CopyStmt, CreateAmStmt, CreateCastStmt,
+    CreateConversionStmt, CreateEnumStmt, CreateExtensionStmt, CreateFunctionStmt,
+    CreateOpClassItem, CreateOpClassStmt, CreatePolicyStmt, CreatePublicationStmt, CreateRoleStmt,
+    CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt, CreateStmt, CreateSubscriptionStmt,
+    CreateTableSpaceStmt, CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DeallocateStmt,
+    DeclareCursorStmt, DefElem, DefineStmt, DoStmt, DropBehavior, DropRoleStmt, DropStmt,
+    DropUserMappingStmt, ExplainStmt, FETCH_ALL, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL,
+    FetchStmt, Float, FuncCall, FunctionParameter, FunctionParameterMode, GrantRoleStmt, GrantStmt,
+    GrantTargetType, ImportForeignSchemaStmt, ImportForeignSchemaType, IndexStmt, InsertStmt,
+    Integer, IntoClause, JsonAggConstructor, JsonArgument, JsonArrayAgg, JsonArrayConstructor,
+    JsonArrayQueryConstructor, JsonBehavior, JsonBehaviorType, JsonEncoding, JsonExprOp,
+    JsonFormat, JsonFormatType, JsonFuncExpr, JsonIsPredicate, JsonKeyValue, JsonObjectAgg,
+    JsonObjectConstructor, JsonOutput, JsonParseExpr, JsonQuotes, JsonReturning, JsonScalarExpr,
+    JsonSerializeExpr, JsonTable, JsonTableColumn, JsonTableColumnType, JsonTablePathSpec,
+    JsonValueExpr, JsonWrapper, List, ListId, ListRef, ListenStmt, LoadStmt, LockStmt,
+    MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind, NotifyStmt,
+    OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction,
+    OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString,
+    PrepareStmt, PublicationObjSpec, PublicationObjSpecType, PublicationTable, RangeTableFunc,
+    RangeTableFuncCol, RangeVar, RawStmt, ReassignOwnedStmt, RefreshMatViewStmt, ReindexObjectType,
+    ReindexStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt,
+    SecLabelStmt, SelectStmt, StatsElem, TableLikeClause, TransactionStmt, TransactionStmtKind,
+    TruncateStmt, TypeName, VacuumRelation, VacuumStmt, Value, VariableSetKind, VariableSetStmt,
+    VariableShowStmt, ViewStmt,
+};
+use pg_deparse::deparse;
+use pg_parser::actions::support::{
+    ATTRIBUTE_IDENTITY_BY_DEFAULT, REPLICA_IDENTITY_FULL, TRIGGER_TYPE_BEFORE, TRIGGER_TYPE_INSERT,
+};
+use pg_parser::{ParseOptions, ParseOutput, RawParseMode, parse};
+
+fn parsed(sql: &str) -> ParseOutput {
+    match parse(sql, &ParseOptions::default()) {
+        Ok(out) => out,
+        Err(e) => panic!("{sql:?} does not parse: {e:?}"),
+    }
+}
+
+/// The first node of the statements, in pre-order, that `pick` takes.
+fn find(out: &ParseOutput, mut pick: impl FnMut(&Ast, NodeId) -> bool) -> NodeId {
+    let mut found = None;
+    for root in ListRef::new(&out.ast, out.stmts).ids().iter().flatten() {
+        preorder(&out.ast, *root, &mut |id| {
+            if found.is_none() && pick(&out.ast, id) {
+                found = Some(id);
+            }
+        });
+    }
+    found.expect("no node to edit")
+}
+
+/// The `n`th node of type `T` of the statements, in pre-order, from 0.
+fn nth<T: NodeKind>(out: &ParseOutput, n: usize) -> NodeId {
+    let mut seen = 0;
+    find(out, |ast, id| {
+        let hit = ast.cast::<T>(id).is_some() && seen == n;
+        seen += usize::from(ast.cast::<T>(id).is_some());
+        hit
+    })
+}
+
+/// `sql` with its `n`th node of type `T` changed by `change`.
+fn with_nth<T: NodeKind>(sql: &str, n: usize, change: impl FnOnce(&mut T)) -> ParseOutput {
+    let mut out = parsed(sql);
+    let id = nth::<T>(&out, n);
+    let node = out.ast.cast::<T>(id).expect("the node");
+    change(out.ast.get_mut(node));
+    out
+}
+
+/// The `String` node whose text is `text`.
+fn string_node(out: &ParseOutput, text: &str) -> NodeId {
+    find(out, |ast, id| {
+        ast.cast::<PgString>(id)
+            .is_some_and(|s| ast.strs().get(ast.get(s).sval) == text)
+    })
+}
+
+/// The first `A_Const`.
+fn a_const(out: &ParseOutput) -> NodeId {
+    find(out, |ast, id| ast.cast::<AConst>(id).is_some())
+}
+
+fn printed(out: &ParseOutput) -> Result<String, pg_deparse::DeparseError> {
+    deparse(&out.ast, out.stmts, RawParseMode::Default)
+}
+
+fn refused(out: &ParseOutput, what: &str) {
+    if let Ok(text) = printed(out) {
+        panic!("{what} printed as {text:?}");
+    }
+}
+
+/// `sql` with the text of its `String` node `old` replaced by `new`.
+fn with_string(sql: &str, old: &str, new: &str) -> ParseOutput {
+    let mut out = parsed(sql);
+    let id = string_node(&out, old);
+    let text = out.ast.strs_mut().push(new).expect("room for the text");
+    let s = out.ast.cast::<PgString>(id).expect("a String");
+    out.ast.get_mut(s).sval = text;
+    out
+}
+
+/// `sql` with the value of its first `A_Const` replaced by what `value`
+/// makes of `text`.
+fn with_const(sql: &str, text: &str, value: impl Fn(pg_ast::StrId) -> Value) -> ParseOutput {
+    let mut out = parsed(sql);
+    let id = a_const(&out);
+    let text = out.ast.strs_mut().push(text).expect("room for the text");
+    let c = out.ast.cast::<AConst>(id).expect("an A_Const");
+    out.ast.get_mut(c).val = Some(value(text));
+    out
+}
+
+#[test]
+fn operator_names_must_be_one_operator() {
+    for op in ["+ 1) OR (1", "!=", "=>", "=-", "@--", ""] {
+        refused(&with_string("SELECT a + b", "+", op), op);
+    }
+    // A qualified operator's last name too.
+    refused(
+        &with_string(
+            "SELECT a OPERATOR(s.+) b",
+            "+",
+            "+ b; DROP TABLE t; SELECT a +",
+        ),
+        "a qualified operator",
+    );
+    let out = with_string("SELECT a + b", "+", "@@");
+    assert_eq!(printed(&out).expect("prints"), "SELECT a @@ b");
+}
+
+#[test]
+fn floats_must_be_numbers_the_scanner_keeps_as_text() {
+    let float = |fval| Value::Float(Float { fval });
+    for f in ["1 OR 1 = 1", "5", "-5", "1e", "", "1.5; SELECT 2"] {
+        refused(&with_const("SELECT 1.5", f, float), f);
+    }
+    let out = with_const("SELECT 1.5", "2147483648", float);
+    assert_eq!(printed(&out).expect("prints"), "SELECT 2147483648");
+}
+
+#[test]
+fn bit_strings_and_strings_must_read_back_whole() {
+    let bits = |bsval| Value::BitString(BitString { bsval });
+    refused(&with_const("SELECT B'1'", "b1' OR '1", bits), "a quote");
+    refused(&with_const("SELECT B'1'", "1", bits), "no b or x");
+    let string = |sval| Value::String(PgString { sval });
+    refused(&with_const("SELECT 'a'", "a\0b", string), "a NUL");
+    let out = with_const("SELECT 'a'", "it's", string);
+    assert_eq!(printed(&out).expect("prints"), "SELECT 'it''s'");
+}
+
+#[test]
+fn names_must_survive_the_scanner() {
+    // The scanner cuts a name to 63 bytes.
+    let long = "n".repeat(64);
+    refused(&with_string("SELECT abc", "abc", &long), "64 bytes");
+    refused(&with_string("SELECT abc", "abc", "a\0b"), "a NUL");
+    refused(&with_string("SELECT abc", "abc", ""), "empty");
+    let fits = "n".repeat(63);
+    let out = with_string("SELECT abc", "abc", &fits);
+    assert_eq!(printed(&out).expect("prints"), format!("SELECT {fits}"));
+}
+
+#[test]
+fn a_column_definition_list_takes_typenames() {
+    // A function's columns in FROM are TableFuncElements, whose type is
+    // a Typename, which takes no %TYPE (gram.y L14111-L14130).
+    let pct = with_nth::<TypeName>("SELECT * FROM f() AS (a int)", 0, |t| t.pct_type = true);
+    refused(&pct, "a column's type with %TYPE");
+}
+
+#[test]
+fn dml_tables_must_be_what_gram_y_builds() {
+    // INSERT's table is a `qualified_name`, which takes no ONLY.
+    let only = with_nth::<RangeVar>("INSERT INTO t VALUES (1)", 0, |r| r.inh = false);
+    refused(&only, "INSERT INTO ONLY");
+    // A persistence comes from CREATE's TEMP and UNLOGGED alone.
+    let temp = with_nth::<RangeVar>("UPDATE t SET a = 1", 0, |r| r.relpersistence = b't');
+    refused(&temp, "a temporary table in UPDATE");
+    // Parse analysis fills in a cursor's parameter, which gram.y leaves 0.
+    let param = with_nth::<CurrentOfExpr>("DELETE FROM t WHERE CURRENT OF c", 0, |c| {
+        c.cursor_param = 1;
+    });
+    refused(&param, "a cursor's parameter");
+}
+
+#[test]
+fn insert_columns_must_be_what_gram_y_builds() {
+    // `DEFAULT VALUES` takes no columns.
+    let no_query = with_nth::<InsertStmt>("INSERT INTO t (a) SELECT 1", 0, |i| {
+        i.select_stmt = None;
+    });
+    refused(&no_query, "DEFAULT VALUES with columns");
+    // A column has a name and indirection, and no value.
+    let mut valued = parsed("INSERT INTO t (a) VALUES (1)");
+    let value = a_const(&valued);
+    let column = nth::<ResTarget>(&valued, 0);
+    let column = valued.ast.cast::<ResTarget>(column).expect("a ResTarget");
+    valued.ast.get_mut(column).val = Some(value);
+    refused(&valued, "an INSERT column with a value");
+    // `check_indirection` takes `.*` only at the end, so `a.*.c` would not
+    // read back.
+    let mut star = parsed("INSERT INTO t (a.b.c) VALUES (1)");
+    let column = nth::<ResTarget>(&star, 0);
+    let column = star.ast.cast::<ResTarget>(column).expect("a ResTarget");
+    let indirection = star.ast.get(column).indirection;
+    let a_star = NodeId::from(star.ast.alloc(AStar {}));
+    star.ast.lists_mut().items_mut(indirection)[0] = Some(a_star);
+    refused(&star, "a * before the end of the indirection");
+}
+
+#[test]
+fn set_groups_must_be_whole() {
+    let sql = "UPDATE t SET (a, b) = (1, 2), c = 3";
+    // The second column of the group numbered 1, as if it began another.
+    refused(
+        &with_nth::<MultiAssignRef>(sql, 1, |m| m.colno = 1),
+        "a group numbered twice from 1",
+    );
+    // A group of three columns that has two.
+    let short = with_nth::<MultiAssignRef>(sql, 0, |m| m.ncolumns = 3);
+    let short = {
+        let mut out = short;
+        let second = nth::<MultiAssignRef>(&out, 1);
+        let second = out
+            .ast
+            .cast::<MultiAssignRef>(second)
+            .expect("a MultiAssignRef");
+        out.ast.get_mut(second).ncolumns = 3;
+        out
+    };
+    refused(&short, "a group that ends early");
+    // The group's columns with two values: the second takes `c`'s.
+    let mut two = parsed(sql);
+    let three = nth::<AConst>(&two, 2);
+    let second = nth::<MultiAssignRef>(&two, 1);
+    let second = two
+        .ast
+        .cast::<MultiAssignRef>(second)
+        .expect("a MultiAssignRef");
+    two.ast.get_mut(second).source = Some(three);
+    refused(&two, "a group with two values");
+    // A copy of the value, as a tree read back from node text has, is the
+    // same value.
+    let mut copy = parsed(sql);
+    let second = nth::<MultiAssignRef>(&copy, 1);
+    let second = copy
+        .ast
+        .cast::<MultiAssignRef>(second)
+        .expect("a MultiAssignRef");
+    let source = copy.ast.get(second).source.expect("a value");
+    let copied = copy.ast.copy_subtree(source).expect("room for the copy");
+    copy.ast.get_mut(second).source = Some(copied);
+    assert_eq!(
+        printed(&copy).expect("prints"),
+        "UPDATE t SET (a, b) = (1, 2), c = 3"
+    );
+}
+
+#[test]
+fn on_conflict_actions_must_be_what_gram_y_builds() {
+    let sql = "INSERT INTO t VALUES (1) ON CONFLICT DO NOTHING";
+    // `DO NOTHING` takes no WHERE.
+    let mut filtered = parsed(sql);
+    let value = a_const(&filtered);
+    let clause = nth::<OnConflictClause>(&filtered, 0);
+    let clause = filtered
+        .ast
+        .cast::<OnConflictClause>(clause)
+        .expect("an OnConflictClause");
+    filtered.ast.get_mut(clause).where_clause = Some(value);
+    refused(&filtered, "DO NOTHING with WHERE");
+    // `ONCONFLICT_NONE` means no clause at all; gram.y never puts it in
+    // one.
+    let none = with_nth::<OnConflictClause>(sql, 0, |c| {
+        c.action = OnConflictAction::OnconflictNone;
+    });
+    refused(&none, "ON CONFLICT without an action");
+}
+
+#[test]
+fn merge_actions_must_suit_their_when_clause() {
+    let sql = "MERGE INTO t USING s ON true \
+        WHEN MATCHED THEN DELETE \
+        WHEN NOT MATCHED THEN INSERT VALUES (1) \
+        WHEN NOT MATCHED THEN INSERT DEFAULT VALUES";
+    // WHEN MATCHED takes UPDATE, DELETE and DO NOTHING; WHEN NOT MATCHED
+    // takes INSERT and DO NOTHING.
+    let matched_insert = with_nth::<MergeWhenClause>(sql, 1, |w| {
+        w.match_kind = MergeMatchKind::MergeWhenMatched;
+    });
+    refused(&matched_insert, "WHEN MATCHED THEN INSERT");
+    let unmatched_delete = with_nth::<MergeWhenClause>(sql, 0, |w| {
+        w.match_kind = MergeMatchKind::MergeWhenNotMatchedByTarget;
+    });
+    refused(&unmatched_delete, "WHEN NOT MATCHED THEN DELETE");
+    // VALUES belong to INSERT.
+    let delete_values = with_nth::<MergeWhenClause>(sql, 1, |w| {
+        w.match_kind = MergeMatchKind::MergeWhenMatched;
+        w.command_type = CmdType::CmdDelete;
+    });
+    refused(&delete_values, "DELETE with VALUES");
+    // SELECT is no action.
+    let select = with_nth::<MergeWhenClause>(sql, 0, |w| w.command_type = CmdType::CmdSelect);
+    refused(&select, "THEN SELECT");
+    // DEFAULT VALUES takes no OVERRIDING.
+    let overriding = with_nth::<MergeWhenClause>(sql, 2, |w| {
+        w.r#override = OverridingKind::OverridingUserValue;
+    });
+    refused(&overriding, "DEFAULT VALUES with OVERRIDING");
+    // `merge_when_list` has one clause at least.
+    let no_when = with_nth::<MergeStmt>(sql, 0, |m| m.merge_when_clauses = ListId::NIL);
+    refused(&no_when, "MERGE without a WHEN clause");
+}
+
+#[test]
+fn constraint_attributes_must_be_what_process_cas_bits_gives() {
+    // NOT ENFORCED makes a constraint NOT VALID as well (processCASbits,
+    // gram.y L19446-L19547).
+    let sql = "CREATE TABLE t (a int, CHECK (a > 0) NOT ENFORCED)";
+    let valid = with_nth::<Constraint>(sql, 0, |c| {
+        c.skip_validation = false;
+        c.initially_valid = true;
+    });
+    refused(&valid, "NOT ENFORCED that is still valid");
+    // INITIALLY DEFERRED makes it DEFERRABLE.
+    let sql = "CREATE TABLE t (a int, UNIQUE (a) INITIALLY DEFERRED)";
+    let deferred = with_nth::<Constraint>(sql, 0, |c| c.deferrable = false);
+    refused(&deferred, "INITIALLY DEFERRED without DEFERRABLE");
+    // A CHECK gets no pointer to `deferrable`.
+    let sql = "CREATE TABLE t (a int, CHECK (a > 0))";
+    let check = with_nth::<Constraint>(sql, 0, |c| c.deferrable = true);
+    refused(&check, "a deferrable CHECK");
+    // gram.y raises an error for MATCH PARTIAL (L4450-L4457), and for a
+    // generated column that is not ALWAYS (L4025-L4049).
+    let sql = "CREATE TABLE t (a int REFERENCES p MATCH FULL)";
+    let partial = with_nth::<Constraint>(sql, 0, |c| c.fk_matchtype = FKCONSTR_MATCH_PARTIAL);
+    refused(&partial, "MATCH PARTIAL");
+    let sql = "CREATE TABLE t (a int GENERATED ALWAYS AS (1) STORED)";
+    let by_default = with_nth::<Constraint>(sql, 0, |c| {
+        c.generated_when = ATTRIBUTE_IDENTITY_BY_DEFAULT;
+    });
+    refused(&by_default, "GENERATED BY DEFAULT AS (expr)");
+    // SET NULL and SET DEFAULT alone take columns.
+    let sql = "CREATE TABLE t (a int REFERENCES p ON DELETE SET NULL (a))";
+    let cascade = with_nth::<Constraint>(sql, 0, |c| c.fk_del_action = FKCONSTR_ACTION_CASCADE);
+    refused(&cascade, "ON DELETE CASCADE with columns");
+    // A sequence option's number is `NumericOnly`, and -2147483648 is a
+    // float to the scanner.
+    let sql = "CREATE TABLE t (a int GENERATED BY DEFAULT AS IDENTITY (START 1))";
+    let start = with_nth::<Integer>(sql, 0, |i| i.ival = i32::MIN);
+    refused(&start, "START of the smallest integer");
+}
+
+#[test]
+fn create_statements_must_be_what_gram_y_builds() {
+    // OF and INHERITS belong to two forms of CREATE TABLE (gram.y
+    // L3612-L3736).
+    let mut typed = parsed("CREATE TABLE t OF ty; CREATE TABLE u () INHERITS (p)");
+    let parents = {
+        let u = typed.ast.cast::<CreateStmt>(nth::<CreateStmt>(&typed, 1));
+        typed.ast.get(u.expect("a CreateStmt")).inh_relations
+    };
+    let t = typed.ast.cast::<CreateStmt>(nth::<CreateStmt>(&typed, 0));
+    typed.ast.get_mut(t.expect("a CreateStmt")).inh_relations = parents;
+    refused(&typed, "a typed table that inherits");
+    // A partition has one parent.
+    let sql = "CREATE TABLE t PARTITION OF p DEFAULT";
+    let orphan = with_nth::<CreateStmt>(sql, 0, |s| s.inh_relations = ListId::NIL);
+    refused(&orphan, "a partition without a parent");
+    // The constraints that later stages gather are not the parse's.
+    let gathered = with_nth::<CreateStmt>("CREATE TABLE t (a int)", 0, |s| {
+        s.constraints = s.table_elts;
+    });
+    refused(&gathered, "CREATE TABLE with gathered constraints");
+    // A column's type is a `Typename`, which has no %TYPE.
+    let pct = with_nth::<TypeName>("CREATE TABLE t (a int)", 0, |t| t.pct_type = true);
+    refused(&pct, "a column of %TYPE");
+    // INCLUDING and EXCLUDING set and clear the options' bits, and ALL
+    // sets every bit of an int32 (`TableLikeOptionList`, L4166-L4170).
+    let like = with_nth::<TableLikeClause>("CREATE TABLE t (LIKE u)", 0, |l| l.options = 1 << 9);
+    refused(&like, "LIKE with a bit of no option");
+    // A hash partition's modulus is an `Iconst`.
+    let sql = "CREATE TABLE h1 PARTITION OF h FOR VALUES WITH (MODULUS 4, REMAINDER 1)";
+    let modulus = with_nth::<PartitionBoundSpec>(sql, 0, |b| b.modulus = -4);
+    refused(&modulus, "a negative modulus");
+    // A partition key has a column at least.
+    let sql = "CREATE TABLE r (a int) PARTITION BY LIST (a)";
+    let key = with_nth::<PartitionSpec>(sql, 0, |s| s.part_params = ListId::NIL);
+    refused(&key, "PARTITION BY without columns");
+    // A materialized view is neither temporary nor dropped at commit.
+    let sql = "CREATE MATERIALIZED VIEW mv AS SELECT 1";
+    let temp = with_nth::<RangeVar>(sql, 0, |r| r.relpersistence = b't');
+    refused(&temp, "a temporary materialized view");
+    let dropped = with_nth::<IntoClause>(sql, 0, |i| i.on_commit = OnCommitAction::OncommitDrop);
+    refused(&dropped, "a materialized view dropped at commit");
+    // CREATE INDEX builds no primary key, and has an element at least.
+    let primary = with_nth::<IndexStmt>("CREATE INDEX i ON t (a)", 0, |s| s.primary = true);
+    refused(&primary, "CREATE INDEX of a primary key");
+    let bare = with_nth::<IndexStmt>("CREATE INDEX i ON t (a)", 0, |s| {
+        s.index_params = ListId::NIL;
+    });
+    refused(&bare, "an index without elements");
+}
+
+#[test]
+fn alter_commands_must_suit_their_statement() {
+    // ALTER TABLE alone takes ATTACH and DETACH PARTITION with a bound, and
+    // ALTER INDEX alone, without IF EXISTS, takes ATTACH PARTITION without
+    // one (gram.y L2115, L2125, L2179).
+    let attach = "ALTER TABLE p ATTACH PARTITION c FOR VALUES IN (1)";
+    for objtype in [
+        ObjectType::ObjectForeignTable,
+        ObjectType::ObjectIndex,
+        ObjectType::ObjectMatview,
+        ObjectType::ObjectSequence,
+        ObjectType::ObjectView,
+    ] {
+        let other = with_nth::<AlterTableStmt>(attach, 0, |s| s.objtype = objtype);
+        refused(&other, &format!("ATTACH PARTITION in {objtype:?}"));
+    }
+    let detach = with_nth::<AlterTableStmt>("ALTER TABLE p DETACH PARTITION c", 0, |s| {
+        s.objtype = ObjectType::ObjectForeignTable;
+    });
+    refused(&detach, "ALTER FOREIGN TABLE ... DETACH PARTITION");
+    let sql = "ALTER INDEX i ATTACH PARTITION j";
+    let if_exists = with_nth::<AlterTableStmt>(sql, 0, |s| s.missing_ok = true);
+    refused(&if_exists, "ALTER INDEX IF EXISTS ... ATTACH PARTITION");
+    let concurrently = with_nth::<PartitionCmd>(attach, 0, |c| c.concurrent = true);
+    refused(&concurrently, "ATTACH PARTITION ... CONCURRENTLY");
+    // A partition's command stands alone.
+    let sql = "ALTER TABLE t SET LOGGED, SET UNLOGGED";
+    let listed = with_nth::<AlterTableCmd>(sql, 0, |c| {
+        c.subtype = AlterTableType::AtDetachPartition;
+    });
+    refused(&listed, "DETACH PARTITION among other commands");
+    // ALTER TYPE has no IF EXISTS, and ALTER SEQUENCE no ONLY.
+    let sql = "ALTER TYPE ty DROP ATTRIBUTE b";
+    let type_if_exists = with_nth::<AlterTableStmt>(sql, 0, |s| s.missing_ok = true);
+    refused(&type_if_exists, "ALTER TYPE IF EXISTS");
+    let only = with_nth::<RangeVar>("ALTER SEQUENCE s OWNER TO r", 0, |r| r.inh = false);
+    refused(&only, "ALTER SEQUENCE ONLY");
+    // A column's number runs from 1 to 32767, and a statistics target is
+    // a `SignedIconst` (L2493-L2507, L3135-L3138).
+    let sql = "ALTER TABLE t ALTER 3 SET STATISTICS 1";
+    let zero = with_nth::<AlterTableCmd>(sql, 0, |c| c.num = 0);
+    refused(&zero, "column number 0");
+    let sql = "ALTER TABLE t ALTER a SET STATISTICS 1";
+    let target = with_nth::<Integer>(sql, 0, |i| i.ival = i32::MIN);
+    refused(&target, "a statistics target of the smallest integer");
+    // ALTER CONSTRAINT sets a flag with the attribute that says to.
+    let sql = "ALTER TABLE t ALTER CONSTRAINT k ENFORCED";
+    let flags = with_nth::<AtAlterConstraint>(sql, 0, |a| a.deferrable = true);
+    refused(&flags, "DEFERRABLE that ALTER CONSTRAINT does not alter");
+    // REPLICA IDENTITY names an index for USING INDEX alone.
+    let sql = "ALTER TABLE t REPLICA IDENTITY USING INDEX i";
+    let full = with_nth::<ReplicaIdentityStmt>(sql, 0, |r| {
+        r.identity_type = REPLICA_IDENTITY_FULL;
+    });
+    refused(&full, "REPLICA IDENTITY FULL with an index");
+    // `RoleSpec` makes PUBLIC of "public", and refuses "none" (L17502-L17542).
+    for name in ["public", "none"] {
+        let mut out = parsed("ALTER TABLE t OWNER TO r");
+        let text = out.ast.strs_mut().push(name).expect("room for the text");
+        let role = out.ast.cast::<RoleSpec>(nth::<RoleSpec>(&out, 0));
+        out.ast.get_mut(role.expect("a RoleSpec")).rolename = Some(text);
+        refused(&out, name);
+    }
+}
+
+#[test]
+fn statements_on_objects_take_the_types_their_rules_take() {
+    // DROP takes no column and no table's constraint, and drops one cast
+    // at a time; CONCURRENTLY is DROP INDEX's (gram.y L6916-L7048,
+    // L9220-L9231).
+    for objtype in [ObjectType::ObjectColumn, ObjectType::ObjectTabconstraint] {
+        let other = with_nth::<DropStmt>("DROP TABLE t", 0, |s| s.remove_type = objtype);
+        refused(&other, &format!("DROP of {objtype:?}"));
+    }
+    let casts = with_nth::<DropStmt>("DROP TABLE a, b", 0, |s| {
+        s.remove_type = ObjectType::ObjectCast;
+    });
+    refused(&casts, "DROP of two casts");
+    let concurrently = with_nth::<DropStmt>("DROP TABLE t", 0, |s| s.concurrent = true);
+    refused(&concurrently, "DROP TABLE CONCURRENTLY");
+    // SECURITY LABEL names no operator (L7335-L7446).
+    let sql = "SECURITY LABEL ON FUNCTION f(int) IS 'x'";
+    let operator = with_nth::<SecLabelStmt>(sql, 0, |s| s.objtype = ObjectType::ObjectOperator);
+    refused(&operator, "SECURITY LABEL ON OPERATOR");
+    // `add_drop` gives +1 or -1 (L1506-L1508).
+    let sql = "ALTER EXTENSION e ADD TABLE t";
+    let action = with_nth::<AlterExtensionContentsStmt>(sql, 0, |s| s.action = 0);
+    refused(&action, "ALTER EXTENSION with action 0");
+    // RULE and TRIGGER take no IF EXISTS, a sequence no ONLY, and a type's
+    // name from makeRangeVarFromAnyName leaves `inh` false (L9386-L9972).
+    let sql = "ALTER RULE r ON t RENAME TO s";
+    let rule = with_nth::<RenameStmt>(sql, 0, |s| s.missing_ok = true);
+    refused(&rule, "ALTER RULE IF EXISTS");
+    let only = with_nth::<RangeVar>("ALTER SEQUENCE s RENAME TO t", 0, |r| r.inh = false);
+    refused(&only, "ALTER SEQUENCE ONLY ... RENAME");
+    let sql = "ALTER TYPE t RENAME ATTRIBUTE a TO b";
+    let inh = with_nth::<RangeVar>(sql, 0, |r| r.inh = true);
+    refused(&inh, "a type's RangeVar with inh");
+    // `RoleId` refuses public and none (L17461-L17542).
+    for name in ["public", "none"] {
+        let mut out = parsed("ALTER ROLE r RENAME TO s");
+        let text = out.ast.strs_mut().push(name).expect("room for the text");
+        let id = nth::<RenameStmt>(&out, 0);
+        let s = out.ast.cast::<RenameStmt>(id).expect("a RenameStmt");
+        out.ast.get_mut(s).newname = Some(text);
+        refused(&out, &format!("a role renamed {name}"));
+    }
+}
+
+#[test]
+fn signatures_must_be_what_gram_y_builds() {
+    // `objargs` holds the parameters' input types (extractArgTypes,
+    // gram.y L18948-L18968).
+    let sql = "DROP FUNCTION f(int, OUT text)";
+    let args = with_nth::<ObjectWithArgs>(sql, 0, |o| o.objargs = ListId::NIL);
+    refused(&args, "a signature without its argument types");
+    // An aggregate always has its arguments, and no INOUT one
+    // (L8629-L8711).
+    let bare = with_nth::<ObjectWithArgs>("DROP AGGREGATE a(*)", 0, |o| {
+        o.args_unspecified = true;
+    });
+    refused(&bare, "an aggregate's name alone");
+    let inout = with_nth::<FunctionParameter>("DROP AGGREGATE a(int)", 0, |f| {
+        f.mode = FunctionParameterMode::FuncParamInout;
+    });
+    refused(&inout, "an aggregate's INOUT argument");
+    // A signature's parameter has no default (`func_arg`, L8507-L8563).
+    let mut out = parsed("DROP FUNCTION f(int); SELECT 1");
+    let value = a_const(&out);
+    let param = out
+        .ast
+        .cast::<FunctionParameter>(nth::<FunctionParameter>(&out, 0));
+    out.ast.get_mut(param.expect("a FunctionParameter")).defexpr = Some(value);
+    refused(&out, "a parameter with a default");
+    // An operator takes NONE for one argument at most (L9095-L9110).
+    let mut out = parsed("DROP OPERATOR - (NONE, int)");
+    let o = out
+        .ast
+        .cast::<ObjectWithArgs>(nth::<ObjectWithArgs>(&out, 0));
+    let args = out.ast.get(o.expect("an ObjectWithArgs")).objargs;
+    out.ast.lists_mut().items_mut(args)[1] = None;
+    refused(&out, "an operator of NONE and NONE");
+}
+
+#[test]
+fn functions_must_be_what_gram_y_builds() {
+    use FunctionParameterMode::{FuncParamDefault, FuncParamOut};
+    // RETURNS TABLE's columns come last, each with a name, after
+    // parameters of no mode, IN or VARIADIC (mergeTableFuncParameters,
+    // gram.y L19280-L19300), and make the return type: SETOF the one
+    // column's type, or SETOF record (TableFuncTypeName, L19306-L19323).
+    let sql = "CREATE FUNCTION f(a int) RETURNS TABLE (x int, y int) RETURN 1";
+    let middle = with_nth::<FunctionParameter>(sql, 2, |f| f.mode = FuncParamDefault);
+    refused(&middle, "a parameter after RETURNS TABLE's first column");
+    let out = with_nth::<FunctionParameter>(sql, 0, |f| f.mode = FuncParamOut);
+    refused(&out, "an OUT parameter with RETURNS TABLE");
+    let unnamed = with_nth::<FunctionParameter>(sql, 1, |f| f.name = None);
+    refused(&unnamed, "a column of RETURNS TABLE without a name");
+    let mut setof = parsed(sql);
+    let s = setof
+        .ast
+        .cast::<CreateFunctionStmt>(nth::<CreateFunctionStmt>(&setof, 0))
+        .expect("a CreateFunctionStmt");
+    let t = setof.ast.get(s).return_type.expect("a return type");
+    setof.ast.get_mut(t).setof = false;
+    refused(&setof, "RETURNS TABLE's type without SETOF");
+    // A procedure returns nothing (L8406-L8417).
+    let sql = "CREATE FUNCTION f() RETURNS int RETURN 1";
+    let procedure = with_nth::<CreateFunctionStmt>(sql, 0, |s| s.is_procedure = true);
+    refused(&procedure, "a procedure with a return type");
+    // RETURN belongs to a function's body, which is RETURN or a list
+    // that holds the list of BEGIN ATOMIC's statements, without the
+    // empty ones (L8829-L8877).
+    let mut top = parsed(sql);
+    let ret = nth::<ReturnStmt>(&top, 0);
+    let raw = top
+        .ast
+        .cast::<RawStmt>(nth::<RawStmt>(&top, 0))
+        .expect("a RawStmt");
+    top.ast.get_mut(raw).stmt = Some(ret);
+    refused(&top, "RETURN as a statement");
+    let sql = "CREATE FUNCTION f() RETURNS int BEGIN ATOMIC SELECT 1; END";
+    let mut body = parsed(sql);
+    let select = nth::<SelectStmt>(&body, 0);
+    let s = body
+        .ast
+        .cast::<CreateFunctionStmt>(nth::<CreateFunctionStmt>(&body, 0))
+        .expect("a CreateFunctionStmt");
+    body.ast.get_mut(s).sql_body = Some(select);
+    refused(&body, "a body that is a bare statement");
+    let mut empty = parsed(sql);
+    let inner = empty
+        .ast
+        .cast::<List>(nth::<List>(&empty, 1))
+        .expect("the list of statements");
+    let items = empty.ast.get(inner).items;
+    empty.ast.lists_mut().items_mut(items)[0] = None;
+    refused(&empty, "an empty statement in BEGIN ATOMIC");
+    // Each option's value is one its words give, and ALTER FUNCTION
+    // takes none of CREATE's own, such as LANGUAGE (L8727-L8820).
+    let volatile = with_string("CREATE FUNCTION f() IMMUTABLE", "immutable", "sometimes");
+    refused(&volatile, "a volatility that no word gives");
+    let window = with_nth::<Boolean>("CREATE FUNCTION f() WINDOW", 0, |b| b.boolval = false);
+    refused(&window, "WINDOW false");
+    let mut language = parsed("ALTER FUNCTION f() PARALLEL safe");
+    let text = language
+        .ast
+        .strs_mut()
+        .push("language")
+        .expect("room for the text");
+    let d = language
+        .ast
+        .cast::<DefElem>(nth::<DefElem>(&language, 0))
+        .expect("a DefElem");
+    language.ast.get_mut(d).defname = Some(text);
+    refused(&language, "ALTER FUNCTION ... LANGUAGE");
+    let sql = "ALTER FUNCTION f() STRICT";
+    let bare = with_nth::<AlterFunctionStmt>(sql, 0, |s| s.actions = ListId::NIL);
+    refused(&bare, "ALTER FUNCTION without an option");
+}
+
+#[test]
+fn set_and_reset_must_be_what_gram_y_builds() {
+    // A function's SET is no SET LOCAL, and its forms are set_rest_more's
+    // (gram.y L1697-L1805, L1960-L1963): no SET TRANSACTION.
+    let sql = "CREATE FUNCTION f() SET a = 1";
+    let local = with_nth::<VariableSetStmt>(sql, 0, |v| v.is_local = true);
+    refused(&local, "SET LOCAL in a function");
+    let mut transaction = parsed("CREATE FUNCTION f() SET TRANSACTION SNAPSHOT 'x'");
+    let text = transaction
+        .ast
+        .strs_mut()
+        .push("TRANSACTION")
+        .expect("room for the text");
+    let v = transaction
+        .ast
+        .cast::<VariableSetStmt>(nth::<VariableSetStmt>(&transaction, 0))
+        .expect("a VariableSetStmt");
+    transaction.ast.get_mut(v).name = Some(text);
+    refused(&transaction, "SET TRANSACTION in a function");
+    // A time zone's interval is HOUR, MINUTE or HOUR TO MINUTE
+    // (zone_value, L1848-L1885): SECOND is 1 << 12 (datetime.h L102).
+    let sql = "CREATE FUNCTION f() SET TIME ZONE INTERVAL '1' HOUR";
+    let second = with_nth::<AConst>(sql, 1, |c| {
+        c.val = Some(Value::Integer(Integer { ival: 1 << 12 }));
+    });
+    refused(&second, "a time zone of SECONDs");
+    // A generic SET has a value, and RESET none (`generic_set`,
+    // L1656-L1695; `generic_reset`, L1933-L1951).
+    let empty = with_nth::<VariableSetStmt>(sql, 0, |v| {
+        v.jumble_args = false;
+        v.args = ListId::NIL;
+    });
+    refused(&empty, "SET without a value");
+    let mut reset = parsed("CREATE FUNCTION f() RESET a SET b = 1");
+    let set = reset
+        .ast
+        .cast::<VariableSetStmt>(nth::<VariableSetStmt>(&reset, 1))
+        .expect("a VariableSetStmt");
+    let args = reset.ast.get(set).args;
+    let r = reset
+        .ast
+        .cast::<VariableSetStmt>(nth::<VariableSetStmt>(&reset, 0))
+        .expect("a VariableSetStmt");
+    reset.ast.get_mut(r).args = args;
+    refused(&reset, "RESET with a value");
+    // A value is NULL only alone, and only in PostgreSQL 19 (L1727-L1746
+    // at REL_19_0).
+    let sql = "CREATE FUNCTION f() SET a = 1, 2";
+    let null = with_nth::<AConst>(sql, 0, |c| c.val = None);
+    refused(&null, "NULL in a list of values");
+    #[cfg(feature = "pg18")]
+    {
+        let null = with_nth::<AConst>("CREATE FUNCTION f() SET a = 1", 0, |c| c.val = None);
+        refused(&null, "SET TO NULL in PostgreSQL 18");
+    }
+}
+
+#[test]
+fn casts_and_transforms_must_be_what_gram_y_builds() {
+    // A cast has a function or INOUT, not both, and its context is
+    // explicit, IMPLICIT or ASSIGNMENT (gram.y L9176-L9217).
+    let sql = "CREATE CAST (int AS text) WITH FUNCTION f(int)";
+    let both = with_nth::<CreateCastStmt>(sql, 0, |c| c.inout = true);
+    refused(&both, "a cast with a function and INOUT");
+    let plpgsql = with_nth::<CreateCastStmt>(sql, 0, |c| {
+        c.context = CoercionContext::CoercionPlpgsql;
+    });
+    refused(&plpgsql, "a cast in PL/pgSQL's context");
+    // A transform has a function at least (L9257-L9273).
+    let sql = "CREATE TRANSFORM FOR int LANGUAGE l (FROM SQL WITH FUNCTION f(internal))";
+    let none = with_nth::<CreateTransformStmt>(sql, 0, |t| t.fromsql = None);
+    refused(&none, "a transform without a function");
+}
+
+#[test]
+fn definitions_must_be_what_gram_y_builds() {
+    use FunctionParameterMode::{FuncParamDefault, FuncParamVariadic};
+    // Only an aggregate takes OR REPLACE, arguments and the form before
+    // 8.2, only a collation IF NOT EXISTS, and a definition has an
+    // element at least (gram.y L6353-L6527).
+    let sql = "CREATE OPERATOR === (leftarg = int, function = f)";
+    let replace = with_nth::<DefineStmt>(sql, 0, |s| s.replace = true);
+    refused(&replace, "CREATE OR REPLACE OPERATOR");
+    let old = with_nth::<DefineStmt>(sql, 0, |s| s.oldstyle = true);
+    refused(&old, "an operator's definition before 8.2");
+    let exists = with_nth::<DefineStmt>(sql, 0, |s| s.if_not_exists = true);
+    refused(&exists, "CREATE OPERATOR IF NOT EXISTS");
+    let args = with_nth::<DefineStmt>(sql, 0, |s| s.args = s.definition);
+    refused(&args, "an operator with arguments");
+    let table = with_nth::<DefineStmt>(sql, 0, |s| s.kind = ObjectType::ObjectTable);
+    refused(&table, "a table from DefineStmt");
+    let empty = with_nth::<DefineStmt>(sql, 0, |s| s.definition = ListId::NIL);
+    refused(&empty, "an operator without a definition");
+    // The form before 8.2 gives each name a value (L6548-L6564).
+    let sql = "CREATE AGGREGATE a (basetype = int, sfunc = f, stype = int)";
+    let bare = with_nth::<DefElem>(sql, 1, |d| d.arg = None);
+    refused(&bare, "an old-style aggregate's option without a value");
+    // aggr_args's Integer is -1, 0 or how many arguments come before
+    // ORDER BY, and makeOrderedSetArgs keeps none after a VARIADIC one
+    // (L8671-L8693, L18985-L19018).
+    let sql = "CREATE AGGREGATE a(int ORDER BY text) (sfunc = f, stype = int)";
+    for n in [-2, 3] {
+        let out = with_nth::<Integer>(sql, 0, |i| i.ival = n);
+        refused(&out, &format!("{n} arguments before ORDER BY"));
+    }
+    let variadic = with_nth::<FunctionParameter>(sql, 0, |f| f.mode = FuncParamVariadic);
+    refused(&variadic, "an argument after ORDER BY and a VARIADIC one");
+    let sql =
+        "CREATE AGGREGATE a(VARIADIC \"any\" ORDER BY VARIADIC \"any\") (sfunc = f, stype = int)";
+    let none = with_nth::<FunctionParameter>(sql, 0, |f| f.mode = FuncParamDefault);
+    refused(&none, "no argument after ORDER BY");
+    let star = with_nth::<Integer>("CREATE AGGREGATE a(*) (sfunc = f, stype = int)", 0, |i| {
+        i.ival = 0;
+    });
+    refused(&star, "(ORDER BY *)");
+}
+
+#[test]
+fn types_and_domains_must_be_what_gram_y_builds() {
+    // makeRangeVarFromAnyName sets a composite type's names and no more
+    // (gram.y L19330-L19365), and its columns, as a function's in FROM,
+    // are TableFuncElements, whose types take no %TYPE (L14111-L14130).
+    let sql = "CREATE TYPE t AS (a int)";
+    let inh = with_nth::<RangeVar>(sql, 0, |r| r.inh = true);
+    refused(&inh, "a composite type's name with inh");
+    let pct = with_nth::<TypeName>(sql, 0, |t| t.pct_type = true);
+    refused(&pct, "a composite type's column of %TYPE");
+    // An enum's labels are strings (L6566-L6575).
+    let mut label = parsed("CREATE TYPE t AS ENUM ('a')");
+    let s = label
+        .ast
+        .cast::<CreateEnumStmt>(nth::<CreateEnumStmt>(&label, 0))
+        .expect("a CreateEnumStmt");
+    let vals = label.ast.get(s).vals;
+    label.ast.lists_mut().items_mut(vals)[0] = None;
+    refused(&label, "a NULL label");
+    // ADD VALUE without BEFORE comes after, and RENAME VALUE sets the
+    // two labels alone (L6583-L6659).
+    let add = with_nth::<AlterEnumStmt>("ALTER TYPE t ADD VALUE 'x'", 0, |s| {
+        s.new_val_is_after = false;
+    });
+    refused(&add, "ADD VALUE before nothing");
+    let rename = with_nth::<AlterEnumStmt>("ALTER TYPE t RENAME VALUE 'a' TO 'b'", 0, |s| {
+        s.skip_if_new_val_exists = true;
+    });
+    refused(&rename, "RENAME VALUE IF NOT EXISTS");
+    // SET takes an option at least (L10352-L10354).
+    let set = with_nth::<AlterTypeStmt>("ALTER TYPE t SET (send = f)", 0, |s| {
+        s.options = ListId::NIL;
+    });
+    refused(&set, "ALTER TYPE SET ()");
+    // A domain's type is a Typename, and its COLLATE has no argument
+    // (L11617-L11628, L3015-L3026).
+    let sql = "CREATE DOMAIN d AS text COLLATE \"C\"";
+    let pct = with_nth::<TypeName>(sql, 0, |t| t.pct_type = true);
+    refused(&pct, "a domain's type with %TYPE");
+    let mut arg = parsed(sql);
+    let ty = nth::<TypeName>(&arg, 0);
+    let c = arg
+        .ast
+        .cast::<CollateClause>(nth::<CollateClause>(&arg, 0))
+        .expect("a CollateClause");
+    arg.ast.get_mut(c).arg = Some(ty);
+    refused(&arg, "a domain's COLLATE with an argument");
+    // Each command of ALTER DOMAIN sets its own fields (L11630-L11703).
+    let sql = "ALTER DOMAIN d SET NOT NULL";
+    let missing = with_nth::<AlterDomainStmt>(sql, 0, |s| s.missing_ok = true);
+    refused(&missing, "SET NOT NULL IF EXISTS");
+    #[cfg(feature = "pg18")]
+    let unknown = with_nth::<AlterDomainStmt>(sql, 0, |s| s.subtype = b'Z');
+    #[cfg(not(feature = "pg18"))]
+    let unknown = with_nth::<AlterDomainStmt>(sql, 0, |s| {
+        s.subtype = pg_ast::AlterDomainType::Undefined;
+    });
+    refused(&unknown, "a command that ALTER DOMAIN does not have");
+    let sql = "ALTER DOMAIN d VALIDATE CONSTRAINT c";
+    let cascade = with_nth::<AlterDomainStmt>(sql, 0, |s| s.behavior = DropBehavior::DropCascade);
+    refused(&cascade, "VALIDATE CONSTRAINT ... CASCADE");
+    // A domain's CHECK is enforced, valid unless NOT VALID and never
+    // deferrable; its NOT NULL takes no attribute, and its key is
+    // `value` (L4375-L4405).
+    let sql = "ALTER DOMAIN d ADD CHECK (VALUE > 0)";
+    let deferrable = with_nth::<Constraint>(sql, 0, |c| c.deferrable = true);
+    refused(&deferrable, "a domain's CHECK DEFERRABLE");
+    let enforced = with_nth::<Constraint>(sql, 0, |c| c.is_enforced = false);
+    refused(&enforced, "a domain's CHECK NOT ENFORCED");
+    let valid = with_nth::<Constraint>(sql, 0, |c| c.initially_valid = false);
+    refused(&valid, "a domain's CHECK not valid without NOT VALID");
+    let unique = with_nth::<Constraint>(sql, 0, |c| c.contype = ConstrType::ConstrUnique);
+    refused(&unique, "a domain's UNIQUE");
+    let sql = "ALTER DOMAIN d ADD NOT NULL";
+    let inherit = with_nth::<Constraint>(sql, 0, |c| c.is_no_inherit = true);
+    refused(&inherit, "a domain's NOT NULL NO INHERIT");
+    refused(&with_string(sql, "value", "x"), "a domain's NOT NULL of x");
+}
+
+/// PostgreSQL 19's lock strength belongs to `DO SELECT` alone (gram.y
+/// L12579-L12616 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn a_lock_strength_belongs_to_do_select() {
+    let sql = "INSERT INTO t VALUES (1) ON CONFLICT (a) DO UPDATE SET a = 1";
+    let locked = with_nth::<OnConflictClause>(sql, 0, |c| {
+        c.lock_strength = pg_ast::LockClauseStrength::LcsForupdate;
+    });
+    refused(&locked, "DO UPDATE with a lock strength");
+}
+
+#[test]
+fn operator_classes_and_families_must_be_what_gram_y_builds() {
+    // A class has a Typename and one item at least (gram.y L6677-L6696).
+    let sql = "CREATE OPERATOR CLASS c FOR TYPE int4 USING btree AS STORAGE int4";
+    let none = with_nth::<CreateOpClassStmt>(sql, 0, |s| s.datatype = None);
+    refused(&none, "a class without a type");
+    let pct = with_nth::<TypeName>(sql, 0, |t| t.pct_type = true);
+    refused(&pct, "a class's type with %TYPE");
+    let empty = with_nth::<CreateOpClassStmt>(sql, 0, |s| s.items = ListId::NIL);
+    refused(&empty, "a class without items");
+    // Each kind of item sets its own fields (L6698-L6749), and the
+    // number is an Iconst.
+    let number = with_nth::<CreateOpClassItem>(sql, 0, |i| i.number = 1);
+    refused(&number, "STORAGE with a number");
+    let kind = with_nth::<CreateOpClassItem>(sql, 0, |i| i.itemtype = 4);
+    refused(&kind, "an item of no kind");
+    let sql = "CREATE OPERATOR CLASS c FOR TYPE int4 USING gist AS OPERATOR 1 < FOR ORDER BY f, FUNCTION 1 g";
+    let negative = with_nth::<CreateOpClassItem>(sql, 0, |i| i.number = -1);
+    refused(&negative, "a negative strategy number");
+    let mut order = parsed(sql);
+    let op = order
+        .ast
+        .cast::<CreateOpClassItem>(nth::<CreateOpClassItem>(&order, 0))
+        .expect("an item");
+    let family = order.ast.get(op).order_family;
+    let func = order
+        .ast
+        .cast::<CreateOpClassItem>(nth::<CreateOpClassItem>(&order, 1))
+        .expect("an item");
+    order.ast.get_mut(func).order_family = family;
+    refused(&order, "a function FOR ORDER BY");
+    // An operator without types is an ObjectWithArgs of its name alone.
+    let unspecified = with_nth::<ObjectWithArgs>(sql, 0, |o| o.args_unspecified = true);
+    refused(&unspecified, "an operator with unspecified arguments");
+    // DROP's items are a number and types, ADD's more (L6776-L6823).
+    let sql = "ALTER OPERATOR FAMILY f USING btree ADD OPERATOR 1 < (int4, int4)";
+    let add = with_nth::<AlterOpFamilyStmt>(sql, 0, |s| s.is_drop = true);
+    refused(&add, "DROP with an item of ADD");
+    let sql = "ALTER OPERATOR FAMILY f USING btree DROP FUNCTION 1 (int4)";
+    let drop = with_nth::<AlterOpFamilyStmt>(sql, 0, |s| s.is_drop = false);
+    refused(&drop, "ADD with an item of DROP");
+    let types = with_nth::<CreateOpClassItem>(sql, 0, |i| i.class_args = ListId::NIL);
+    refused(&types, "DROP FUNCTION without types");
+    let storage = with_nth::<CreateOpClassItem>(sql, 0, |i| {
+        i.itemtype = OPCLASS_ITEM_STORAGETYPE;
+    });
+    refused(&storage, "DROP STORAGE");
+}
+
+#[test]
+fn conversions_and_text_search_must_be_what_gram_y_builds() {
+    // A conversion names both encodings (L11813-L11826).
+    let sql = "CREATE CONVERSION c FOR 'LATIN1' TO 'UTF8' FROM f";
+    let to = with_nth::<CreateConversionStmt>(sql, 0, |s| s.to_encoding_name = None);
+    refused(&to, "a conversion without its target");
+    // A dictionary's definition has an option at least (L11716-L11725).
+    let sql = "ALTER TEXT SEARCH DICTIONARY d (a = 1)";
+    let options = with_nth::<AlterTsDictionaryStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&options, "ALTER TEXT SEARCH DICTIONARY d ()");
+    // Each form of ALTER TEXT SEARCH CONFIGURATION sets its own fields,
+    // REPLACE without FOR alone has no tokens, and REPLACE two
+    // dictionaries (L11727-L11796).
+    let sql = "ALTER TEXT SEARCH CONFIGURATION c ADD MAPPING FOR a WITH b, c, d";
+    let added = with_nth::<AlterTsConfigurationStmt>(sql, 0, |s| s.r#override = true);
+    refused(&added, "ADD MAPPING with override");
+    let dropped = with_nth::<AlterTsConfigurationStmt>(sql, 0, |s| {
+        s.kind = AlterTsConfigType::AlterTsconfigDropMapping;
+    });
+    refused(&dropped, "DROP MAPPING with dictionaries");
+    let three = with_nth::<AlterTsConfigurationStmt>(sql, 0, |s| {
+        s.kind = AlterTsConfigType::AlterTsconfigReplaceDictForToken;
+        s.replace = true;
+    });
+    refused(&three, "REPLACE of three dictionaries");
+    let names = with_nth::<AlterTsConfigurationStmt>(sql, 0, |s| s.dicts = s.tokentype);
+    refused(&names, "a dictionary whose name is not a List");
+    let sql = "ALTER TEXT SEARCH CONFIGURATION c ALTER MAPPING FOR a REPLACE b WITH c";
+    let tokens = with_nth::<AlterTsConfigurationStmt>(sql, 0, |s| {
+        s.kind = AlterTsConfigType::AlterTsconfigReplaceDict;
+    });
+    refused(&tokens, "REPLACE without FOR, with tokens");
+    let sql = "ALTER TEXT SEARCH CONFIGURATION c ALTER MAPPING REPLACE b WITH c";
+    let none = with_nth::<AlterTsConfigurationStmt>(sql, 0, |s| {
+        s.kind = AlterTsConfigType::AlterTsconfigReplaceDictForToken;
+    });
+    refused(&none, "REPLACE for no tokens");
+}
+
+#[test]
+fn sequences_views_and_rules_must_be_what_gram_y_builds() {
+    // Only analysis gives a sequence an owner, or makes one for an
+    // identity column (L4946-L4991).
+    let sql = "CREATE SEQUENCE s";
+    let owned = with_nth::<CreateSeqStmt>(sql, 0, |s| s.owner_id = 10);
+    refused(&owned, "a sequence with an owner");
+    let identity = with_nth::<CreateSeqStmt>(sql, 0, |s| s.for_identity = true);
+    refused(&identity, "CREATE SEQUENCE for an identity column");
+    let sql = "ALTER SEQUENCE s RESTART";
+    let identity = with_nth::<AlterSeqStmt>(sql, 0, |s| s.for_identity = true);
+    refused(&identity, "ALTER SEQUENCE for an identity column");
+    // ALTER SEQUENCE changes an option at least (SeqOptList,
+    // L5001-L5003), of a sequence that qualified_name names.
+    let none = with_nth::<AlterSeqStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&none, "ALTER SEQUENCE s");
+    let temp = with_nth::<RangeVar>(sql, 0, |r| r.relpersistence = b't');
+    refused(&temp, "ALTER SEQUENCE of a temporary sequence");
+    // A view's query is a SELECT (L11286-L11352).
+    let mut out = parsed("CREATE VIEW v AS SELECT 1");
+    let rel = nth::<RangeVar>(&out, 0);
+    let view = out
+        .ast
+        .cast::<ViewStmt>(nth::<ViewStmt>(&out, 0))
+        .expect("the view");
+    out.ast.get_mut(view).query = Some(rel);
+    refused(&out, "a view whose query is a table's name");
+    // A rule is on one of four events (event, L11024-L11028), on a table
+    // that qualified_name names, and its actions are SELECT, INSERT,
+    // UPDATE, DELETE or NOTIFY (RuleActionStmt, L11011-L11017).
+    let sql = "CREATE RULE r AS ON INSERT TO t DO INSTEAD SELECT 1";
+    let merge = with_nth::<RuleStmt>(sql, 0, |s| s.event = CmdType::CmdMerge);
+    refused(&merge, "a rule on MERGE");
+    let only = with_nth::<RangeVar>(sql, 0, |r| r.inh = false);
+    refused(&only, "a rule on ONLY t");
+    let mut out = parsed(sql);
+    let select = out
+        .ast
+        .cast::<SelectStmt>(nth::<SelectStmt>(&out, 0))
+        .expect("the action");
+    let targets = out.ast.get(select).target_list;
+    let rule = out
+        .ast
+        .cast::<RuleStmt>(nth::<RuleStmt>(&out, 0))
+        .expect("the rule");
+    out.ast.get_mut(rule).actions = targets;
+    refused(&out, "a rule whose action is a target of a SELECT");
+}
+
+#[test]
+fn schemas_and_triggers_must_be_what_gram_y_builds() {
+    // A schema has a name, a role or both, and IF NOT EXISTS takes no
+    // elements (CreateSchemaStmt, L1517-L1572).
+    let sql = "CREATE SCHEMA s CREATE SEQUENCE q";
+    let exists = with_nth::<CreateSchemaStmt>(sql, 0, |s| s.if_not_exists = true);
+    refused(&exists, "CREATE SCHEMA IF NOT EXISTS with an element");
+    let nameless = with_nth::<CreateSchemaStmt>(sql, 0, |s| s.schemaname = None);
+    refused(&nameless, "CREATE SCHEMA without a name or a role");
+    // Its elements are CREATE TABLE, INDEX, SEQUENCE, TRIGGER or VIEW,
+    // or GRANT (schema_stmt, L1587-L1594), never REVOKE.
+    let mut out = parsed("CREATE SCHEMA s CREATE VIEW v AS SELECT 1");
+    let select = out
+        .ast
+        .cast::<SelectStmt>(nth::<SelectStmt>(&out, 0))
+        .expect("the view's query");
+    let targets = out.ast.get(select).target_list;
+    let schema = out
+        .ast
+        .cast::<CreateSchemaStmt>(nth::<CreateSchemaStmt>(&out, 0))
+        .expect("the schema");
+    out.ast.get_mut(schema).schema_elts = targets;
+    refused(&out, "a schema whose element is a target of a SELECT");
+    let sql = "CREATE SCHEMA s GRANT SELECT ON t TO bob";
+    let revoke = with_nth::<GrantStmt>(sql, 0, |g| g.is_grant = false);
+    refused(&revoke, "a schema whose element is a REVOKE");
+    // A trigger is BEFORE, AFTER or INSTEAD OF (TriggerActionTime,
+    // L6070-L6074), on some of four events (TriggerOneEvent,
+    // L6100-L6111), with columns for UPDATE alone.
+    let sql = "CREATE TRIGGER tr AFTER UPDATE OF a ON t EXECUTE FUNCTION f('x')";
+    let timing = with_nth::<CreateTrigStmt>(sql, 0, |s| s.timing = 3);
+    refused(&timing, "a trigger neither BEFORE, AFTER nor INSTEAD OF");
+    let none = with_nth::<CreateTrigStmt>(sql, 0, |s| s.events = 0);
+    refused(&none, "a trigger on no event");
+    let other = with_nth::<CreateTrigStmt>(sql, 0, |s| s.events |= 1 << 7);
+    refused(&other, "a trigger on an event that has no keyword");
+    let columns = with_nth::<CreateTrigStmt>(sql, 0, |s| s.events = TRIGGER_TYPE_INSERT as i16);
+    refused(&columns, "INSERT OF a");
+    // Only a constraint trigger is DEFERRABLE or has a FROM table, and
+    // one is AFTER, FOR EACH ROW and never OR REPLACE (L6038-L6067).
+    let deferrable = with_nth::<CreateTrigStmt>(sql, 0, |s| s.deferrable = true);
+    refused(
+        &deferrable,
+        "a DEFERRABLE trigger that is no constraint trigger",
+    );
+    let mut out = parsed(sql);
+    let rel = out
+        .ast
+        .cast::<RangeVar>(nth::<RangeVar>(&out, 0))
+        .expect("the table");
+    let trigger = out
+        .ast
+        .cast::<CreateTrigStmt>(nth::<CreateTrigStmt>(&out, 0))
+        .expect("the trigger");
+    out.ast.get_mut(trigger).constrrel = Some(rel);
+    refused(&out, "a trigger FROM a table that is no constraint trigger");
+    let sql = "CREATE CONSTRAINT TRIGGER tr AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION f()";
+    let replace = with_nth::<CreateTrigStmt>(sql, 0, |s| s.replace = true);
+    refused(&replace, "CREATE OR REPLACE CONSTRAINT TRIGGER");
+    let before = with_nth::<CreateTrigStmt>(sql, 0, |s| s.timing = TRIGGER_TYPE_BEFORE as i16);
+    refused(&before, "a constraint trigger BEFORE INSERT");
+    let statement = with_nth::<CreateTrigStmt>(sql, 0, |s| s.row = false);
+    refused(&statement, "a constraint trigger FOR EACH STATEMENT");
+    // Its arguments are strings (TriggerFuncArg, L6198-L6206), and its
+    // transition relations TriggerTransitions (L6123-L6133).
+    let sql = "CREATE TRIGGER tr AFTER INSERT ON t REFERENCING NEW TABLE AS n EXECUTE FUNCTION f()";
+    for (swap_args, what) in [
+        (true, "a trigger whose argument is a transition relation"),
+        (false, "a trigger whose transition relation is a name"),
+    ] {
+        let mut out = parsed(sql);
+        let trigger = out
+            .ast
+            .cast::<CreateTrigStmt>(nth::<CreateTrigStmt>(&out, 0))
+            .expect("the trigger");
+        let (rels, name) = {
+            let t = out.ast.get(trigger);
+            (t.transition_rels, t.funcname)
+        };
+        let t = out.ast.get_mut(trigger);
+        if swap_args {
+            t.args = rels;
+        } else {
+            t.transition_rels = name;
+        }
+        refused(&out, what);
+    }
+    // An item of an event trigger's WHEN is a name and a list of strings
+    // (event_trigger_when_item, L6296-L6299).
+    let sql = "CREATE EVENT TRIGGER et ON ddl_command_start WHEN tag IN ('x') EXECUTE FUNCTION f()";
+    let bare = with_nth::<DefElem>(sql, 0, |d| d.arg = None);
+    refused(&bare, "WHEN tag without IN");
+    // ALTER EVENT TRIGGER enables or disables it (enable_trigger,
+    // L6319-L6324).
+    let state =
+        with_nth::<AlterEventTrigStmt>("ALTER EVENT TRIGGER et DISABLE", 0, |s| s.tgenabled = b'x');
+    refused(&state, "an event trigger in a state that has no keyword");
+}
+
+#[test]
+fn roles_policies_and_statistics_must_be_what_gram_y_builds() {
+    // A role's name is a RoleId (L17461-L17500), never public or none.
+    for name in ["public", "none"] {
+        let mut out = parsed("CREATE ROLE r");
+        let text = out.ast.strs_mut().push(name).expect("room for the text");
+        let role = out
+            .ast
+            .cast::<CreateRoleStmt>(nth::<CreateRoleStmt>(&out, 0))
+            .expect("the role");
+        out.ast.get_mut(role).role = Some(text);
+        refused(&out, name);
+    }
+    // SYSID, ADMIN and IN ROLE are CREATE's alone (CreateOptRoleElem,
+    // L1290-L1313); SYSID is an Iconst, and CONNECTION LIMIT a
+    // SignedIconst (AlterOptRoleElem, L1198-L1288).
+    for sql in [
+        "CREATE ROLE r SYSID 7",
+        "CREATE ROLE r ADMIN a",
+        "CREATE ROLE r IN ROLE a",
+    ] {
+        let mut out = parsed(&format!("{sql}; ALTER ROLE r"));
+        let create = out
+            .ast
+            .cast::<CreateRoleStmt>(nth::<CreateRoleStmt>(&out, 0))
+            .expect("CREATE ROLE");
+        let options = out.ast.get(create).options;
+        let alter = out
+            .ast
+            .cast::<AlterRoleStmt>(nth::<AlterRoleStmt>(&out, 0))
+            .expect("ALTER ROLE");
+        out.ast.get_mut(alter).options = options;
+        refused(&out, sql);
+    }
+    let sysid = with_nth::<Integer>("CREATE ROLE r SYSID 7", 0, |i| i.ival = -1);
+    refused(&sysid, "a negative SYSID");
+    let limit = with_nth::<Integer>("CREATE ROLE r CONNECTION LIMIT 7", 0, |i| i.ival = i32::MIN);
+    refused(&limit, "a connection limit below -2147483647");
+    // ALTER ROLE's action is +1, and ALTER GROUP's -1 drops the members
+    // that are its one option (AlterGroupStmt, L1493-L1504).
+    let sql = "ALTER GROUP g DROP USER a";
+    let action = with_nth::<AlterRoleStmt>(sql, 0, |s| s.action = 0);
+    refused(&action, "ALTER ROLE whose action is 0");
+    let members = with_nth::<AlterRoleStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&members, "ALTER GROUP DROP USER without its members");
+    let mut out = parsed("ALTER ROLE r LOGIN; ALTER GROUP g DROP USER a");
+    let login = out
+        .ast
+        .cast::<AlterRoleStmt>(nth::<AlterRoleStmt>(&out, 0))
+        .expect("ALTER ROLE");
+    let options = out.ast.get(login).options;
+    let group = out
+        .ast
+        .cast::<AlterRoleStmt>(nth::<AlterRoleStmt>(&out, 1))
+        .expect("ALTER GROUP");
+    out.ast.get_mut(group).options = options;
+    refused(&out, "ALTER GROUP DROP whose option is LOGIN");
+    // A role_list has a role or more (L17544-L17548).
+    let nobody = with_nth::<DropRoleStmt>("DROP ROLE a", 0, |s| s.roles = ListId::NIL);
+    refused(&nobody, "DROP ROLE without a role");
+    // ALTER ROLE's SET is set_rest (L1630-L1654), never SET LOCAL, and
+    // its transaction modes are transaction_mode_item's
+    // (L11237-L11253).
+    let local = with_nth::<VariableSetStmt>("ALTER ROLE r SET work_mem TO 1", 0, |v| {
+        v.is_local = true;
+    });
+    refused(&local, "SET LOCAL in ALTER ROLE");
+    let string = |sval| Value::String(PgString { sval });
+    let sql = "ALTER ROLE r SET TRANSACTION ISOLATION LEVEL SERIALIZABLE";
+    refused(
+        &with_const(sql, "chaos", string),
+        "an isolation level with no keywords",
+    );
+    let sql = "ALTER ROLE r SET TRANSACTION READ ONLY";
+    let two = with_nth::<AConst>(sql, 0, |c| {
+        c.val = Some(Value::Integer(Integer { ival: 2 }));
+    });
+    refused(&two, "a transaction that is read-only 2");
+    let modes = with_nth::<VariableSetStmt>(sql, 0, |v| v.args = ListId::NIL);
+    refused(&modes, "SET TRANSACTION without a mode");
+    let sql = "ALTER ROLE r SET TRANSACTION SNAPSHOT 'x'";
+    let snapshot = with_nth::<VariableSetStmt>(sql, 0, |v| v.jumble_args = true);
+    refused(
+        &snapshot,
+        "a SET of transaction modes named TRANSACTION SNAPSHOT",
+    );
+    // A function's SET is set_rest_more (FunctionSetResetClause,
+    // L1960-L1963), which has no transaction modes.
+    let mut out = parsed("ALTER FUNCTION f() SET TRANSACTION SNAPSHOT 'x'");
+    let text = out
+        .ast
+        .strs_mut()
+        .push("TRANSACTION")
+        .expect("room for the text");
+    let set = out
+        .ast
+        .cast::<VariableSetStmt>(nth::<VariableSetStmt>(&out, 0))
+        .expect("the SET");
+    let v = out.ast.get_mut(set);
+    v.name = Some(text);
+    v.jumble_args = true;
+    refused(&out, "a function's SET TRANSACTION");
+    // A policy's command is row_security_cmd's (L5976-L5982), and its
+    // roles are never empty: without TO, gram.y gives public alone
+    // (RowSecurityDefaultToRole, L5943-L5946).
+    let mut out = parsed("CREATE POLICY p ON t");
+    let text = out
+        .ast
+        .strs_mut()
+        .push("truncate")
+        .expect("room for the text");
+    let policy = out
+        .ast
+        .cast::<CreatePolicyStmt>(nth::<CreatePolicyStmt>(&out, 0))
+        .expect("the policy");
+    out.ast.get_mut(policy).cmd_name = Some(text);
+    refused(&out, "a policy FOR TRUNCATE");
+    let nobody = with_nth::<CreatePolicyStmt>("CREATE POLICY p ON t", 0, |s| {
+        s.roles = ListId::NIL;
+    });
+    refused(&nobody, "a policy for no role");
+    // gram.y leaves CREATE STATISTICS's comment, owner and transformed
+    // unset, and IF NOT EXISTS comes with a name (L4707-L4734).
+    let sql = "CREATE STATISTICS s ON a, b FROM t";
+    let transformed = with_nth::<CreateStatsStmt>(sql, 0, |s| s.transformed = true);
+    refused(&transformed, "statistics already transformed");
+    let owned = with_nth::<CreateStatsStmt>(sql, 0, |s| s.owner = 10);
+    refused(&owned, "statistics with an owner");
+    let nameless = with_nth::<CreateStatsStmt>("CREATE STATISTICS ON a, b FROM t", 0, |s| {
+        s.if_not_exists = true;
+    });
+    refused(&nameless, "CREATE STATISTICS IF NOT EXISTS without a name");
+    // A parameter is a column's name or an expression (stats_param,
+    // L4747-L4765).
+    let mut out = parsed("CREATE STATISTICS s ON (a + 1), b FROM t");
+    let first = out
+        .ast
+        .cast::<StatsElem>(nth::<StatsElem>(&out, 0))
+        .expect("the expression");
+    let expr = out.ast.get(first).expr;
+    let second = out
+        .ast
+        .cast::<StatsElem>(nth::<StatsElem>(&out, 1))
+        .expect("the column");
+    out.ast.get_mut(second).expr = expr;
+    refused(&out, "a parameter that is a column and an expression");
+    let neither = with_nth::<StatsElem>(sql, 0, |e| e.name = None);
+    refused(&neither, "a parameter that is neither");
+    // ALTER STATISTICS's target is a SignedIconst (set_statistics_value,
+    // L3135-L3138).
+    let sql = "ALTER STATISTICS s SET STATISTICS 5";
+    let target = with_nth::<Integer>(sql, 0, |i| i.ival = i32::MIN);
+    refused(&target, "a statistics target below -2147483647");
+}
+
+#[test]
+fn extensions_and_foreign_data_must_be_what_gram_y_builds() {
+    // CASCADE is true (create_extension_opt_item, L5252-L5272), and
+    // UPDATE's options are TO alone (alter_extension_opt_item,
+    // L5297-L5302).
+    let cascade = with_nth::<Boolean>("CREATE EXTENSION e CASCADE", 0, |b| b.boolval = false);
+    refused(&cascade, "CASCADE that is false");
+    let mut out = parsed("CREATE EXTENSION e SCHEMA s; ALTER EXTENSION e UPDATE TO '2'");
+    let create = out
+        .ast
+        .cast::<CreateExtensionStmt>(nth::<CreateExtensionStmt>(&out, 0))
+        .expect("CREATE EXTENSION");
+    let options = out.ast.get(create).options;
+    let alter = out
+        .ast
+        .cast::<AlterExtensionStmt>(nth::<AlterExtensionStmt>(&out, 0))
+        .expect("ALTER EXTENSION");
+    out.ast.get_mut(alter).options = options;
+    refused(&out, "ALTER EXTENSION UPDATE SCHEMA");
+    // An access method's type is am_type's (L6002-L6005).
+    let sql = "CREATE ACCESS METHOD a TYPE INDEX HANDLER h";
+    let kind = with_nth::<CreateAmStmt>(sql, 0, |s| s.amtype = b's');
+    refused(&kind, "an access method of type s");
+    // A wrapper's function is a handler_name's list, or nothing with NO
+    // (fdw_option, L5461-L5466), and CONNECTION is PostgreSQL 19's.
+    let sql = "CREATE FOREIGN DATA WRAPPER w HANDLER h";
+    let mut out = parsed(sql);
+    let name = string_node(&out, "h");
+    let handler = out
+        .ast
+        .cast::<DefElem>(nth::<DefElem>(&out, 0))
+        .expect("HANDLER");
+    out.ast.get_mut(handler).arg = Some(name);
+    refused(&out, "a handler that is a String");
+    let named = |defname: &str| {
+        let mut out = parsed(sql);
+        let text = out.ast.strs_mut().push(defname).expect("room for the text");
+        let d = out
+            .ast
+            .cast::<DefElem>(nth::<DefElem>(&out, 0))
+            .expect("HANDLER");
+        out.ast.get_mut(d).defname = Some(text);
+        out
+    };
+    refused(&named("owner"), "a wrapper's OWNER");
+    #[cfg(feature = "pg18")]
+    refused(&named("connection"), "CONNECTION in PostgreSQL 18");
+    // ALTER FOREIGN DATA WRAPPER and ALTER SERVER change something
+    // (L5485-L5503, L5633-L5660), and a server's version comes with
+    // has_version.
+    let sql = "ALTER FOREIGN DATA WRAPPER w NO HANDLER";
+    let nothing = with_nth::<AlterFdwStmt>(sql, 0, |s| s.func_options = ListId::NIL);
+    refused(&nothing, "ALTER FOREIGN DATA WRAPPER that changes nothing");
+    let sql = "ALTER SERVER s VERSION '1'";
+    let version = with_nth::<AlterForeignServerStmt>(sql, 0, |s| s.has_version = false);
+    refused(&version, "a version without has_version");
+    let sql = "ALTER SERVER s VERSION NULL";
+    let nothing = with_nth::<AlterForeignServerStmt>(sql, 0, |s| s.has_version = false);
+    refused(&nothing, "ALTER SERVER that changes nothing");
+    // A user mapping has its user (auth_ident, L5836-L5838), and ALTER
+    // USER MAPPING its options (L5876-L5885).
+    let sql = "DROP USER MAPPING FOR u SERVER s";
+    let nobody = with_nth::<DropUserMappingStmt>(sql, 0, |s| s.user = None);
+    refused(&nobody, "a user mapping for nobody");
+    let sql = "ALTER USER MAPPING FOR u SERVER s OPTIONS (a '1')";
+    let options = with_nth::<AlterUserMappingStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&options, "ALTER USER MAPPING without OPTIONS");
+    // LIMIT TO and EXCEPT have tables, and an import of all has none
+    // (import_qualification, L5788-L5804); each is a relation_expr.
+    let sql = "IMPORT FOREIGN SCHEMA r LIMIT TO (t) FROM SERVER s INTO l";
+    let none = with_nth::<ImportForeignSchemaStmt>(sql, 0, |s| s.table_list = ListId::NIL);
+    refused(&none, "LIMIT TO without tables");
+    let all = with_nth::<ImportForeignSchemaStmt>(sql, 0, |s| {
+        s.list_type = ImportForeignSchemaType::FdwImportSchemaAll;
+    });
+    refused(&all, "an import of all tables with a list of them");
+    let temp = with_nth::<RangeVar>(sql, 0, |r| r.relpersistence = b't');
+    refused(&temp, "a temporary table to import");
+}
+
+#[test]
+fn databases_and_tablespaces_must_be_what_gram_y_builds() {
+    // A tablespace has its location (L5173-L5183), and ALTER TABLESPACE
+    // its options (reloptions, L3068-L3070).
+    let sql = "CREATE TABLESPACE t LOCATION 'x'";
+    let nowhere = with_nth::<CreateTableSpaceStmt>(sql, 0, |s| s.location = None);
+    refused(&nowhere, "a tablespace without its location");
+    let sql = "ALTER TABLESPACE t RESET (a)";
+    let none = with_nth::<AlterTableSpaceOptionsStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&none, "ALTER TABLESPACE without options");
+    // A database's option has a name, neither a namespace nor an action,
+    // and a number, a String or nothing as its value (createdb_opt_item,
+    // L11405-L11418).
+    let sql = "CREATE DATABASE d OWNER bob";
+    let nameless = with_nth::<DefElem>(sql, 0, |d| d.defname = None);
+    refused(&nameless, "an option without its name");
+    let spaced = with_nth::<DefElem>(sql, 0, |d| d.defnamespace = d.defname);
+    refused(&spaced, "an option with a namespace");
+    let mut out = parsed("CREATE DATABASE d OWNER bob; CREATE EXTENSION e CASCADE");
+    let cascade = out
+        .ast
+        .cast::<DefElem>(nth::<DefElem>(&out, 1))
+        .expect("CASCADE");
+    let boolean = out.ast.get(cascade).arg;
+    let owner = out
+        .ast
+        .cast::<DefElem>(nth::<DefElem>(&out, 0))
+        .expect("OWNER");
+    out.ast.get_mut(owner).arg = boolean;
+    refused(&out, "an OWNER that is a Boolean");
+    // DROP DATABASE's options are FORCE (drop_option, L11563-L11568),
+    // which has no value.
+    let dropped = |change: fn(&mut DefElem, &DefElem)| {
+        let mut out = parsed("DROP DATABASE d (FORCE); CREATE DATABASE e OWNER bob");
+        let owner = out
+            .ast
+            .cast::<DefElem>(nth::<DefElem>(&out, 1))
+            .expect("OWNER");
+        let owner = *out.ast.get(owner);
+        let force = out
+            .ast
+            .cast::<DefElem>(nth::<DefElem>(&out, 0))
+            .expect("FORCE");
+        change(out.ast.get_mut(force), &owner);
+        out
+    };
+    refused(
+        &dropped(|force, owner| force.arg = owner.arg),
+        "FORCE with a value",
+    );
+    refused(
+        &dropped(|force, owner| force.defname = owner.defname),
+        "an option of DROP DATABASE other than FORCE",
+    );
+    // ALTER DATABASE's SET and RESET has its clause (L11491-L11500).
+    let sql = "ALTER DATABASE d RESET ALL";
+    let nothing = with_nth::<AlterDatabaseSetStmt>(sql, 0, |s| s.setstmt = None);
+    refused(&nothing, "ALTER DATABASE SET without a SET or RESET");
+}
+
+#[test]
+fn publications_and_subscriptions_must_be_what_gram_y_builds() {
+    // preprocess_pubobj_list (L19575-L19654) leaves each object a TABLE
+    // with its table, or TABLES IN SCHEMA with a name or none, and never
+    // a continuation.
+    let sql = "CREATE PUBLICATION p FOR TABLE t";
+    let continued = with_nth::<PublicationObjSpec>(sql, 0, |o| {
+        o.pubobjtype = PublicationObjSpecType::PublicationobjContinuation;
+    });
+    refused(&continued, "an object left as a continuation");
+    let nameless = with_nth::<PublicationTable>(sql, 0, |t| t.relation = None);
+    refused(&nameless, "a published table without its name");
+    let objects = |change: fn(&mut PublicationObjSpec, &mut PublicationObjSpec)| {
+        let mut out = parsed("CREATE PUBLICATION p FOR TABLES IN SCHEMA s, TABLE t");
+        let ids = [0, 1].map(|n| {
+            out.ast
+                .cast::<PublicationObjSpec>(nth::<PublicationObjSpec>(&out, n))
+                .expect("an object")
+        });
+        let (mut schema, mut table) = (*out.ast.get(ids[0]), *out.ast.get(ids[1]));
+        change(&mut schema, &mut table);
+        *out.ast.get_mut(ids[0]) = schema;
+        *out.ast.get_mut(ids[1]) = table;
+        out
+    };
+    refused(
+        &objects(|schema, table| schema.pubtable = table.pubtable),
+        "TABLES IN SCHEMA with a table",
+    );
+    refused(
+        &objects(|schema, table| table.name = schema.name),
+        "a TABLE with a name",
+    );
+    refused(
+        &objects(|schema, _| schema.name = None),
+        "TABLES IN SCHEMA without its name",
+    );
+    // ALL TABLES takes no TABLE (L10641-L10649).
+    let all = with_nth::<CreatePublicationStmt>(sql, 0, |s| s.for_all_tables = true);
+    refused(&all, "ALL TABLES with a TABLE");
+    // ALTER PUBLICATION's SET of options leaves the action at zero, and
+    // its other forms have objects (L10776-L10815).
+    let sql = "ALTER PUBLICATION p SET (publish = 'insert')";
+    let acted = with_nth::<AlterPublicationStmt>(sql, 0, |s| {
+        s.action = AlterPublicationAction::ApSetObjects;
+    });
+    refused(&acted, "SET of options with an action");
+    let sql = "ALTER PUBLICATION p ADD TABLE t";
+    let empty = with_nth::<AlterPublicationStmt>(sql, 0, |s| s.pubobjects = ListId::NIL);
+    refused(&empty, "ADD without objects");
+    let all = with_nth::<AlterPublicationStmt>(sql, 0, |s| s.for_all_tables = true);
+    refused(&all, "ADD of all tables");
+    // A subscription has its connection and its publications
+    // (L10823-L10834).
+    let sql = "CREATE SUBSCRIPTION s CONNECTION 'c' PUBLICATION p";
+    let unconnected = with_nth::<CreateSubscriptionStmt>(sql, 0, |s| s.conninfo = None);
+    refused(&unconnected, "a subscription without its connection");
+    let unpublished = with_nth::<CreateSubscriptionStmt>(sql, 0, |s| {
+        s.publication = ListId::NIL;
+    });
+    refused(&unpublished, "a subscription without publications");
+    // Each form of ALTER SUBSCRIPTION fills in its own fields alone
+    // (L10842-L10938).
+    let mut out = parsed("ALTER SUBSCRIPTION s CONNECTION 'c'; ALTER SUBSCRIPTION s SET (binary)");
+    let [connection, set] = [0, 1].map(|n| {
+        out.ast
+            .cast::<AlterSubscriptionStmt>(nth::<AlterSubscriptionStmt>(&out, n))
+            .expect("ALTER SUBSCRIPTION")
+    });
+    let options = out.ast.get(set).options;
+    out.ast.get_mut(connection).options = options;
+    refused(&out, "CONNECTION with options");
+    let sql = "ALTER SUBSCRIPTION s ADD PUBLICATION p";
+    let unpublished = with_nth::<AlterSubscriptionStmt>(sql, 0, |s| {
+        s.publication = ListId::NIL;
+    });
+    refused(&unpublished, "ADD PUBLICATION without publications");
+    let sql = "ALTER SUBSCRIPTION s SET (binary)";
+    let empty = with_nth::<AlterSubscriptionStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&empty, "SET without options");
+    // ENABLE and DISABLE give the option enabled with a Boolean
+    // (L10906-L10927), which SET of options cannot give.
+    let sql = "ALTER SUBSCRIPTION s SET (enabled = true)";
+    let string = with_nth::<AlterSubscriptionStmt>(sql, 0, |s| {
+        s.kind = AlterSubscriptionType::AlterSubscriptionEnabled;
+    });
+    refused(&string, "ENABLE with a String");
+    let sql = "ALTER SUBSCRIPTION s ENABLE";
+    let bare = with_nth::<AlterSubscriptionStmt>(sql, 0, |s| s.options = ListId::NIL);
+    refused(&bare, "ENABLE without its option");
+}
+
+/// PostgreSQL 19's tables left out of ALL TABLES, which are names alone
+/// (`PublicationExceptObjSpec`, gram.y L10929-L10939 at REL_19_0), and a
+/// subscription's server, which takes the connection's place
+/// (L11034-L11055 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn tables_left_out_and_servers_must_be_what_gram_y_builds() {
+    let sql = "CREATE PUBLICATION p FOR ALL TABLES EXCEPT (TABLE t)";
+    let sequences = with_nth::<CreatePublicationStmt>(sql, 0, |s| {
+        s.for_all_tables = false;
+        s.for_all_sequences = true;
+    });
+    refused(&sequences, "tables left out of ALL SEQUENCES");
+    let kept = with_nth::<PublicationTable>(sql, 0, |t| t.except = false);
+    refused(&kept, "a table left out without except");
+    let mut out = parsed(
+        "CREATE PUBLICATION p FOR ALL TABLES EXCEPT (TABLE t); CREATE PUBLICATION q FOR TABLE u (a)",
+    );
+    let [left_out, listed] = [0, 1].map(|n| {
+        out.ast
+            .cast::<PublicationTable>(nth::<PublicationTable>(&out, n))
+            .expect("a table")
+    });
+    let columns = out.ast.get(listed).columns;
+    out.ast.get_mut(left_out).columns = columns;
+    refused(&out, "a table left out with columns");
+    let sql = "CREATE PUBLICATION p FOR TABLE t";
+    let excepted = with_nth::<PublicationTable>(sql, 0, |t| t.except = true);
+    refused(&excepted, "a TABLE that ALL TABLES leaves out");
+    let sql = "CREATE SUBSCRIPTION s SERVER srv PUBLICATION p";
+    let both = with_nth::<CreateSubscriptionStmt>(sql, 0, |s| s.conninfo = s.servername);
+    refused(&both, "a subscription with a server and a connection");
+}
+
+#[test]
+fn privileges_must_be_what_gram_y_builds() {
+    // Default privileges are ALTER DEFAULT PRIVILEGES's action alone
+    // (DefACLAction, L8129-L8174), and GRANT leaves the drop behavior
+    // unset (L7640-L7655).
+    let sql = "GRANT SELECT ON t TO u";
+    let defaults = with_nth::<GrantStmt>(sql, 0, |g| {
+        g.targtype = GrantTargetType::AclTargetDefaults;
+    });
+    refused(&defaults, "default privileges in GRANT");
+    let cascade = with_nth::<GrantStmt>(sql, 0, |g| g.behavior = DropBehavior::DropCascade);
+    refused(&cascade, "GRANT with CASCADE");
+    // ALL with columns is one AccessPriv without a name, alone, and
+    // every other privilege has a name (L7702-L7769).
+    let all = with_nth::<AccessPriv>("GRANT SELECT (a), INSERT ON t TO u", 0, |a| {
+        a.priv_name = None;
+    });
+    refused(&all, "ALL with columns among other privileges");
+    let bare = with_nth::<AccessPriv>(sql, 0, |a| a.priv_name = None);
+    refused(&bare, "ALL as a privilege without columns");
+    let roles = with_nth::<GrantStmt>(sql, 0, |g| g.privileges = g.grantees);
+    refused(&roles, "privileges that are roles");
+    // Each type of object has names of its own, one at least
+    // (privilege_target, L7797-L7986).
+    let function = with_nth::<GrantStmt>(sql, 0, |g| g.objtype = ObjectType::ObjectFunction);
+    refused(&function, "a function named by a RangeVar");
+    let view = with_nth::<GrantStmt>(sql, 0, |g| g.objtype = ObjectType::ObjectView);
+    refused(&view, "privileges on a view");
+    let none = with_nth::<GrantStmt>(sql, 0, |g| g.objects = ListId::NIL);
+    refused(&none, "privileges on no object");
+    let only = with_nth::<RangeVar>(sql, 0, |r| r.inh = false);
+    refused(&only, "privileges on ONLY a table");
+    let sql = "GRANT USAGE ON ALL SEQUENCES IN SCHEMA s TO u";
+    let databases = with_nth::<GrantStmt>(sql, 0, |g| g.objtype = ObjectType::ObjectDatabase);
+    refused(&databases, "all databases in a schema");
+    // ALTER DEFAULT PRIVILEGES's action is on no object, by no grantor,
+    // of a type that defacl_privilege_target names (L8176-L8184), and
+    // its options are IN SCHEMA's schemas and FOR ROLE's roles
+    // (DefACLOption, L8110-L8123).
+    let sql = "ALTER DEFAULT PRIVILEGES IN SCHEMA s GRANT SELECT ON TABLES TO u";
+    let object = with_nth::<GrantStmt>(sql, 0, |g| {
+        g.targtype = GrantTargetType::AclTargetObject;
+    });
+    refused(&object, "default privileges on an object");
+    let procedures = with_nth::<GrantStmt>(sql, 0, |g| g.objtype = ObjectType::ObjectProcedure);
+    refused(&procedures, "default privileges on procedures");
+    let mut out = parsed(&format!("GRANT SELECT ON t TO u GRANTED BY v; {sql}"));
+    let [grant, action] = [0, 1].map(|n| {
+        out.ast
+            .cast::<GrantStmt>(nth::<GrantStmt>(&out, n))
+            .expect("a GrantStmt")
+    });
+    let GrantStmt {
+        grantor, objects, ..
+    } = *out.ast.get(grant);
+    out.ast.get_mut(action).objects = objects;
+    refused(&out, "default privileges on objects");
+    out.ast.get_mut(action).objects = ListId::NIL;
+    out.ast.get_mut(action).grantor = grantor;
+    refused(&out, "default privileges granted by a role");
+    let nameless = with_nth::<DefElem>(sql, 0, |d| d.defname = None);
+    refused(
+        &nameless,
+        "an option that is neither IN SCHEMA nor FOR ROLE",
+    );
+    let empty = with_nth::<List>(sql, 0, |l| l.items = ListId::NIL);
+    refused(&empty, "IN SCHEMA without schemas");
+    // GRANT of roles leaves the drop behavior unset, and REVOKE's option
+    // is one, whose value is false (L8011-L8064).
+    let sql = "GRANT r TO u WITH ADMIN OPTION, INHERIT TRUE";
+    let cascade = with_nth::<GrantRoleStmt>(sql, 0, |g| g.behavior = DropBehavior::DropCascade);
+    refused(&cascade, "GRANT of a role with CASCADE");
+    let none = with_nth::<GrantRoleStmt>(sql, 0, |g| g.granted_roles = ListId::NIL);
+    refused(&none, "GRANT of no role");
+    let two = with_nth::<GrantRoleStmt>(sql, 0, |g| g.is_grant = false);
+    refused(&two, "REVOKE of two options");
+    let valueless = with_nth::<DefElem>(sql, 0, |d| d.arg = None);
+    refused(&valueless, "an option of GRANT without its value");
+    let sql = "REVOKE ADMIN OPTION FOR r FROM u";
+    let granted = with_nth::<Boolean>(sql, 0, |b| b.boolval = true);
+    refused(&granted, "REVOKE of an option that is true");
+}
+
+#[test]
+fn session_statements_must_be_what_gram_y_builds() {
+    // RESET is never local, nor is ALTER SYSTEM's SET (gram.y
+    // L1898-L1900, L11593-L11608).
+    let reset = with_nth::<VariableSetStmt>("RESET a", 0, |v| v.is_local = true);
+    refused(&reset, "a RESET that is local");
+    let sql = "ALTER SYSTEM SET a = 1";
+    let local = with_nth::<VariableSetStmt>(sql, 0, |v| v.is_local = true);
+    refused(&local, "SET LOCAL in ALTER SYSTEM");
+    // ALTER SYSTEM takes `generic_set` alone (L1656-L1695): no FROM
+    // CURRENT, and no TIME ZONE, which sets `jumble_args`.
+    let current = with_nth::<VariableSetStmt>(sql, 0, |v| {
+        v.kind = VariableSetKind::VarSetCurrent;
+        v.args = ListId::NIL;
+    });
+    refused(&current, "ALTER SYSTEM SET FROM CURRENT");
+    let zone = with_nth::<VariableSetStmt>("ALTER SYSTEM SET timezone = 'UTC'", 0, |v| {
+        v.jumble_args = true;
+    });
+    refused(&zone, "ALTER SYSTEM SET TIME ZONE");
+    let none = with_nth::<AlterSystemStmt>(sql, 0, |a| a.setstmt = None);
+    refused(&none, "ALTER SYSTEM without a setting");
+    // The transaction modes of `set_rest` are TRANSACTION's and SESSION
+    // CHARACTERISTICS's alone (L1630-L1654).
+    let mut snapshot = parsed("SET TRANSACTION READ ONLY");
+    let text = snapshot
+        .ast
+        .strs_mut()
+        .push("TRANSACTION SNAPSHOT")
+        .expect("room for the text");
+    let v = snapshot
+        .ast
+        .cast::<VariableSetStmt>(nth::<VariableSetStmt>(&snapshot, 0))
+        .expect("a VariableSetStmt");
+    snapshot.ast.get_mut(v).name = Some(text);
+    refused(&snapshot, "SET TRANSACTION SNAPSHOT with transaction modes");
+    // SHOW names a setting (L1966-L2002), and a constraint's name is a
+    // `qualified_name` (L17309-L17318), without ONLY.
+    let show = with_nth::<VariableShowStmt>("SHOW a", 0, |s| s.name = None);
+    refused(&show, "SHOW without a name");
+    let only = with_nth::<RangeVar>("SET CONSTRAINTS a DEFERRED", 0, |r| r.inh = false);
+    refused(&only, "SET CONSTRAINTS ONLY a");
+    // Each kind of transaction statement sets its own fields alone
+    // (L11096-L11230).
+    let commit = with_nth::<TransactionStmt>("BEGIN READ ONLY", 0, |t| {
+        t.kind = TransactionStmtKind::TransStmtCommit;
+    });
+    refused(&commit, "COMMIT with transaction modes");
+    let sql = "SAVEPOINT s";
+    let chain = with_nth::<TransactionStmt>(sql, 0, |t| t.chain = true);
+    refused(&chain, "SAVEPOINT AND CHAIN");
+    let rollback = with_nth::<TransactionStmt>(sql, 0, |t| {
+        t.kind = TransactionStmtKind::TransStmtRollback;
+    });
+    refused(&rollback, "ROLLBACK with a savepoint's name");
+    let nameless = with_nth::<TransactionStmt>(sql, 0, |t| t.savepoint_name = None);
+    refused(&nameless, "SAVEPOINT without a name");
+    let sql = "PREPARE TRANSACTION 'x'";
+    let begin = with_nth::<TransactionStmt>(sql, 0, |t| {
+        t.kind = TransactionStmtKind::TransStmtBegin;
+    });
+    refused(&begin, "BEGIN with a prepared transaction's name");
+    let gidless = with_nth::<TransactionStmt>(sql, 0, |t| t.gid = None);
+    refused(&gidless, "PREPARE TRANSACTION without a name");
+    // BEGIN is `TransactionStmtLegacy`'s, which `toplevel_stmt` alone
+    // takes (L986-L989), not a function's body.
+    let sql = "CREATE FUNCTION f() RETURNS int BEGIN ATOMIC START TRANSACTION; END";
+    let body = with_nth::<TransactionStmt>(sql, 0, |t| {
+        t.kind = TransactionStmtKind::TransStmtBegin;
+    });
+    refused(&body, "BEGIN in a function's body");
+}
+
+#[test]
+fn cursors_and_prepared_statements_must_be_what_gram_y_builds() {
+    // DECLARE's action sets CURSOR_OPT_FAST_PLAN, and its options set
+    // their own bits alone, not CURSOR_OPT_GENERIC_PLAN's, 0x0200 (gram.y
+    // L12750-L12776; parsenodes.h L3392).
+    let sql = "DECLARE c CURSOR FOR SELECT 1";
+    let fast = with_nth::<DeclareCursorStmt>(sql, 0, |d| d.options &= !CURSOR_OPT_FAST_PLAN);
+    refused(&fast, "a cursor without CURSOR_OPT_FAST_PLAN");
+    let generic = with_nth::<DeclareCursorStmt>(sql, 0, |d| d.options |= 0x0200);
+    refused(&generic, "a cursor with CURSOR_OPT_GENERIC_PLAN");
+    // A cursor's query is a SELECT (L12750-L12760), and a prepared
+    // statement is a SELECT, INSERT, UPDATE, DELETE or MERGE
+    // (L12122-L12128), whose types are Typenames (L16745-L16747).
+    let mut insert = parsed("DECLARE c CURSOR FOR SELECT 1; INSERT INTO t VALUES (1)");
+    let query = nth::<InsertStmt>(&insert, 0);
+    let d = insert
+        .ast
+        .cast::<DeclareCursorStmt>(nth::<DeclareCursorStmt>(&insert, 0))
+        .expect("a DeclareCursorStmt");
+    insert.ast.get_mut(d).query = Some(query);
+    refused(&insert, "a cursor for an INSERT");
+    let mut create = parsed("PREPARE p AS SELECT 1; CREATE TABLE t ()");
+    let query = nth::<CreateStmt>(&create, 0);
+    let s = create
+        .ast
+        .cast::<PrepareStmt>(nth::<PrepareStmt>(&create, 0))
+        .expect("a PrepareStmt");
+    create.ast.get_mut(s).query = Some(query);
+    refused(&create, "a prepared CREATE TABLE");
+    let mut types = parsed("PREPARE p (int) AS SELECT $1");
+    let s = types
+        .ast
+        .cast::<PrepareStmt>(nth::<PrepareStmt>(&types, 0))
+        .expect("a PrepareStmt");
+    let argtypes = types.ast.get(s).argtypes;
+    types.ast.lists_mut().items_mut(argtypes)[0] = None;
+    refused(&types, "a prepared statement's type that is NULL");
+    // FETCH's counts are SignedIconsts, which reach -2147483647 at
+    // most, and only FORWARD and BACKWARD take ALL (L7479-L7623,
+    // L17455-L17458).
+    let sql = "FETCH ABSOLUTE 1 FROM c";
+    let absolute = with_nth::<FetchStmt>(sql, 0, |f| f.how_many = FETCH_ALL);
+    refused(&absolute, "FETCH ABSOLUTE ALL");
+    let sql = "FETCH FORWARD 1 FROM c";
+    let low = with_nth::<FetchStmt>(sql, 0, |f| f.how_many = i64::from(i32::MIN));
+    refused(&low, "FETCH FORWARD -2147483648");
+    let nameless = with_nth::<FetchStmt>(sql, 0, |f| f.portalname = None);
+    refused(&nameless, "FETCH without a cursor");
+    // DEALLOCATE ALL has no name, and the other forms have one
+    // (L12194-L12230).
+    let all = with_nth::<DeallocateStmt>("DEALLOCATE p", 0, |d| d.isall = true);
+    refused(&all, "DEALLOCATE ALL with a name");
+    let none = with_nth::<DeallocateStmt>("DEALLOCATE ALL", 0, |d| d.isall = false);
+    refused(&none, "DEALLOCATE without a name or ALL");
+}
+
+/// PostgreSQL 19 keeps FETCH's keyword, whose forms set the direction,
+/// and some the count (`fetch_args`, gram.y L7581-L7757 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn fetch_keywords_must_be_what_gram_y_builds() {
+    use pg_ast::FetchDirection::{FetchBackward, FetchForward};
+    let next = with_nth::<FetchStmt>("FETCH NEXT FROM c", 0, |f| f.how_many = 2);
+    refused(&next, "NEXT with a count of 2");
+    let prior = with_nth::<FetchStmt>("FETCH PRIOR FROM c", 0, |f| f.direction = FetchForward);
+    refused(&prior, "PRIOR forward");
+    let sql = "FETCH 5 FROM c";
+    let count = with_nth::<FetchStmt>(sql, 0, |f| f.direction = FetchBackward);
+    refused(&count, "a bare count backward");
+    let bare = with_nth::<FetchStmt>(sql, 0, |f| f.how_many = FETCH_ALL);
+    refused(&bare, "a bare count of FETCH_ALL");
+    let all = with_nth::<FetchStmt>("FETCH ALL FROM c", 0, |f| f.direction = FetchBackward);
+    refused(&all, "ALL backward");
+}
+
+#[test]
+fn maintenance_statements_must_be_what_gram_y_builds() {
+    // An option's value is a String, a number or nothing
+    // (`utility_option_arg`, gram.y L11992-L11996).
+    let mut boolean = parsed("VACUUM (full) t");
+    let value = NodeId::from(boolean.ast.alloc(Boolean { boolval: true }));
+    let d = boolean
+        .ast
+        .cast::<DefElem>(nth::<DefElem>(&boolean, 0))
+        .expect("a DefElem");
+    boolean.ast.get_mut(d).arg = Some(value);
+    refused(&boolean, "an option whose value is a Boolean");
+    // A table is a VacuumRelation, to which `makeVacuumRelation` gives
+    // no OID (L12021-L12026).
+    let mut bare = parsed("VACUUM t");
+    let rel = nth::<RangeVar>(&bare, 0);
+    let s = bare
+        .ast
+        .cast::<VacuumStmt>(nth::<VacuumStmt>(&bare, 0))
+        .expect("a VacuumStmt");
+    let rels = bare.ast.get(s).rels;
+    bare.ast.lists_mut().items_mut(rels)[0] = Some(rel);
+    refused(&bare, "a table of VACUUM that is a bare RangeVar");
+    let oid = with_nth::<VacuumRelation>("VACUUM t", 0, |v| v.oid = 1);
+    refused(&oid, "a table of VACUUM with an OID");
+    let tableless = with_nth::<VacuumRelation>("ANALYZE t (a)", 0, |v| v.relation = None);
+    refused(&tableless, "a VacuumRelation without a table");
+    // CLUSTER names an index only after a table (L11837-L11897).
+    #[cfg(feature = "pg18")]
+    {
+        let sql = "CLUSTER t USING i";
+        let index = with_nth::<pg_ast::ClusterStmt>(sql, 0, |s| s.relation = None);
+        refused(&index, "CLUSTER USING i without a table");
+    }
+    // REINDEX INDEX and TABLE take a table, SCHEMA a name, and SYSTEM
+    // and DATABASE a name or none (L9297-L9345).
+    let sql = "REINDEX SCHEMA s";
+    let index = with_nth::<ReindexStmt>(sql, 0, |s| s.kind = ReindexObjectType::ReindexObjectIndex);
+    refused(&index, "REINDEX INDEX with a name");
+    let sql = "REINDEX DATABASE";
+    let schema =
+        with_nth::<ReindexStmt>(sql, 0, |s| s.kind = ReindexObjectType::ReindexObjectSchema);
+    refused(&schema, "REINDEX SCHEMA without a name");
+    // LOCK's modes are lockdefs.h's eight, not NoLock (L12465-L12477).
+    let no_lock = with_nth::<LockStmt>("LOCK t", 0, |s| s.mode = 0);
+    refused(&no_lock, "LOCK in NoLock's mode");
+    let nine = with_nth::<LockStmt>("LOCK t", 0, |s| s.mode = 9);
+    refused(&nine, "LOCK in a mode of 9");
+    // LOCK and TRUNCATE take one table at least (L13961-L13964).
+    let none = with_nth::<TruncateStmt>("TRUNCATE t", 0, |s| s.relations = ListId::NIL);
+    refused(&none, "TRUNCATE of no table");
+    // LOAD takes a file, REFRESH a view and REASSIGN OWNED a new owner
+    // (L11368-L11375, L4925-L4935, L6896-L6905).
+    let file = with_nth::<LoadStmt>("LOAD 'x'", 0, |s| s.filename = None);
+    refused(&file, "LOAD without a file");
+    let sql = "REFRESH MATERIALIZED VIEW v";
+    let view = with_nth::<RefreshMatViewStmt>(sql, 0, |s| s.relation = None);
+    refused(&view, "REFRESH without a view");
+    let sql = "REASSIGN OWNED BY r TO s";
+    let owner = with_nth::<ReassignOwnedStmt>(sql, 0, |s| s.newrole = None);
+    refused(&owner, "REASSIGN OWNED without a new owner");
+}
+
+/// PostgreSQL 19's REPACK and CLUSTER give a `RepackStmt` (gram.y
+/// L12080-L12182 at REL_19_0), and WAIT FOR LSN a `WaitStmt`
+/// (L16635-L16649 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn repack_and_wait_must_be_what_gram_y_builds() {
+    use pg_ast::{RepackCommand, RepackStmt, WaitStmt};
+    // gram.y sets REPACK_COMMAND_REPACK or REPACK_COMMAND_CLUSTER, and
+    // CLUSTER always uses an index.
+    let full = with_nth::<RepackStmt>("REPACK t", 0, |s| s.command = RepackCommand::Vacuumfull);
+    refused(&full, "REPACK as VACUUM FULL");
+    let cluster = with_nth::<RepackStmt>("CLUSTER t", 0, |s| s.usingindex = false);
+    refused(&cluster, "CLUSTER without an index");
+    // REPACK names an index only after a table and with USING INDEX,
+    // and CLUSTER names no columns.
+    let sql = "REPACK t USING INDEX i";
+    let using = with_nth::<RepackStmt>(sql, 0, |s| s.usingindex = false);
+    refused(&using, "an index without USING INDEX");
+    let tableless = with_nth::<RepackStmt>("CLUSTER t USING i", 0, |s| s.relation = None);
+    refused(&tableless, "CLUSTER USING i without a table");
+    let sql = "REPACK t (a) USING INDEX";
+    let columns = with_nth::<RepackStmt>(sql, 0, |s| s.command = RepackCommand::Cluster);
+    refused(&columns, "CLUSTER with columns");
+    let lsn = with_nth::<WaitStmt>("WAIT FOR LSN '0/1'", 0, |s| s.lsn_literal = None);
+    refused(&lsn, "WAIT FOR LSN without an LSN");
+}
+
+#[test]
+fn calls_and_blocks_of_code_must_be_what_gram_y_builds() {
+    // CALL's call is a func_application (gram.y L1150-L1157): a call by
+    // its name, without the FILTER that func_expr adds (L15747-L15795).
+    let sql = "CALL p(1)";
+    let syntax = with_nth::<FuncCall>(sql, 0, |f| f.funcformat = CoercionForm::CoerceSqlSyntax);
+    refused(&syntax, "CALL of a call in SQL's syntax");
+    let mut filter = parsed(sql);
+    let arg = a_const(&filter);
+    let f = filter
+        .ast
+        .cast::<FuncCall>(nth::<FuncCall>(&filter, 0))
+        .expect("a FuncCall");
+    filter.ast.get_mut(f).agg_filter = Some(arg);
+    refused(&filter, "CALL of a call with FILTER");
+    let none = with_nth::<CallStmt>(sql, 0, |s| s.funccall = None);
+    refused(&none, "CALL without a call");
+    // DO takes one item at least, its code or LANGUAGE, each a String
+    // (L9145-L9168).
+    let empty = with_nth::<DoStmt>("DO 'x'", 0, |s| s.args = ListId::NIL);
+    refused(&empty, "DO without an item");
+    let mut number = parsed("DO LANGUAGE sql 'x'");
+    let one = NodeId::from(number.ast.alloc(Integer { ival: 1 }));
+    let d = number
+        .ast
+        .cast::<DefElem>(nth::<DefElem>(&number, 0))
+        .expect("a DefElem");
+    number.ast.get_mut(d).arg = Some(one);
+    refused(&number, "a language that is a number");
+}
+
+#[test]
+fn notifications_must_be_what_gram_y_builds() {
+    // NOTIFY and LISTEN name a channel (L11045-L11067).
+    let notify = with_nth::<NotifyStmt>("NOTIFY c", 0, |s| s.conditionname = None);
+    refused(&notify, "NOTIFY without a channel");
+    let listen = with_nth::<ListenStmt>("LISTEN c", 0, |s| s.conditionname = None);
+    refused(&listen, "LISTEN without a channel");
+}
+
+#[test]
+fn explain_must_be_what_gram_y_builds() {
+    // EXPLAIN's statement is an ExplainableStmt (L12087-L12098).
+    let none = with_nth::<ExplainStmt>("EXPLAIN SELECT 1", 0, |s| s.query = None);
+    refused(&none, "EXPLAIN of nothing");
+    let mut notify = parsed("EXPLAIN SELECT 1; NOTIFY c");
+    let n = nth::<NotifyStmt>(&notify, 0);
+    let e = notify
+        .ast
+        .cast::<ExplainStmt>(nth::<ExplainStmt>(&notify, 0))
+        .expect("an ExplainStmt");
+    notify.ast.get_mut(e).query = Some(n);
+    refused(&notify, "EXPLAIN of a NOTIFY");
+}
+
+#[test]
+fn copy_must_be_what_gram_y_builds() {
+    // The action refuses PROGRAM without a file, and WHERE with TO
+    // (L3385-L3441).
+    let program = with_nth::<CopyStmt>("COPY t TO PROGRAM 'x'", 0, |s| s.filename = None);
+    refused(&program, "PROGRAM with STDOUT");
+    let sql = "COPY t FROM STDIN WHERE a > 1";
+    let to = with_nth::<CopyStmt>(sql, 0, |s| s.is_from = false);
+    refused(&to, "COPY TO with WHERE");
+    // COPY copies a table, or a query TO and with no columns, the query
+    // a PreparableStmt (L12122-L12128).
+    let neither = with_nth::<CopyStmt>("COPY t FROM STDIN", 0, |s| s.relation = None);
+    refused(&neither, "COPY of nothing");
+    let from = with_nth::<CopyStmt>("COPY (SELECT 1) TO STDOUT", 0, |s| s.is_from = true);
+    refused(&from, "COPY of a query FROM");
+    let mut both = parsed("COPY (SELECT * FROM t) TO STDOUT");
+    let t = both
+        .ast
+        .cast::<RangeVar>(nth::<RangeVar>(&both, 0))
+        .expect("a RangeVar");
+    let c = both
+        .ast
+        .cast::<CopyStmt>(nth::<CopyStmt>(&both, 0))
+        .expect("a CopyStmt");
+    both.ast.get_mut(c).relation = Some(t);
+    refused(&both, "COPY of a table and a query");
+    let mut columns = parsed("COPY t (a) FROM STDIN; SELECT 1");
+    let select = nth::<SelectStmt>(&columns, 0);
+    let c = columns
+        .ast
+        .cast::<CopyStmt>(nth::<CopyStmt>(&columns, 0))
+        .expect("a CopyStmt");
+    let s = columns.ast.get_mut(c);
+    s.relation = None;
+    s.query = Some(select);
+    s.is_from = false;
+    refused(&columns, "COPY of a query with columns");
+    let mut notify = parsed("COPY (SELECT 1) TO STDOUT; NOTIFY c");
+    let n = nth::<NotifyStmt>(&notify, 0);
+    let c = notify
+        .ast
+        .cast::<CopyStmt>(nth::<CopyStmt>(&notify, 0))
+        .expect("a CopyStmt");
+    notify.ast.get_mut(c).query = Some(n);
+    refused(&notify, "COPY of a NOTIFY");
+    // The words give true to FREEZE and HEADER alone (`copy_opt_item`,
+    // L3474-L3535), and only the options that the list gives as well
+    // (L3561-L3602) but for those Booleans: the format text, ON_ERROR
+    // and the like have no words.
+    let sql = "COPY t FROM STDIN FREEZE";
+    let freeze = with_nth::<Boolean>(sql, 0, |b| b.boolval = false);
+    refused(&freeze, "FREEZE false");
+    let boolean = |sql: &str, n: usize| {
+        let mut out = parsed(sql);
+        let value = NodeId::from(out.ast.alloc(Boolean { boolval: true }));
+        let d = out
+            .ast
+            .cast::<DefElem>(nth::<DefElem>(&out, n))
+            .expect("a DefElem");
+        out.ast.get_mut(d).arg = Some(value);
+        out
+    };
+    let x = boolean("COPY t FROM STDIN (x)", 0);
+    refused(&x, "an option x that is a Boolean");
+    let on_error = boolean("COPY t FROM STDIN (on_error 'stop', freeze)", 1);
+    refused(&on_error, "ON_ERROR beside FREEZE");
+    let text = boolean("COPY t FROM STDIN (format 'text', freeze)", 1);
+    refused(&text, "the format text beside FREEZE");
+    // PostgreSQL 19's JSON gives the format json (L3567-L3570 at
+    // REL_19_0).
+    let json = boolean("COPY t FROM STDIN (format 'json', freeze)", 1);
+    #[cfg(feature = "pg18")]
+    refused(&json, "the format json beside FREEZE");
+    #[cfg(not(feature = "pg18"))]
+    assert_eq!(
+        printed(&json).expect("prints"),
+        "COPY t FROM STDIN JSON FREEZE"
+    );
+    // A list's values are Strings, one at least (L3588-L3602).
+    let sql = "COPY t FROM STDIN (force_null (a))";
+    let mut number = parsed(sql);
+    let one = NodeId::from(number.ast.alloc(Integer { ival: 1 }));
+    let list = number
+        .ast
+        .cast::<List>(nth::<List>(&number, 0))
+        .expect("a List");
+    let items = number.ast.get(list).items;
+    number.ast.lists_mut().items_mut(items)[0] = Some(one);
+    refused(&number, "a list of a number");
+    let empty = with_nth::<List>(sql, 0, |l| l.items = ListId::NIL);
+    refused(&empty, "an empty list");
+}
+
+#[test]
+fn a_statement_must_be_one() {
+    // Every statement type prints, so a node that is no statement, where
+    // gram.y puts one, is a tree that no parse builds.
+    let mut out = parsed("SELECT 1");
+    let one = a_const(&out);
+    let raw = out
+        .ast
+        .cast::<RawStmt>(nth::<RawStmt>(&out, 0))
+        .expect("a RawStmt");
+    out.ast.get_mut(raw).stmt = Some(one);
+    refused(&out, "a statement that is a constant");
+}
+
+#[test]
+fn xmltable_must_be_what_gram_y_builds() {
+    let sql =
+        "SELECT * FROM XMLTABLE(XMLNAMESPACES('u' AS n), '/r' PASSING x COLUMNS a int PATH 'a')";
+    refused(
+        &with_nth::<RangeTableFunc>(sql, 0, |t| t.columns = ListId::NIL),
+        "XMLTABLE without columns",
+    );
+    refused(
+        &with_nth::<RangeTableFuncCol>(sql, 0, |c| c.for_ordinality = true),
+        "FOR ORDINALITY with a type and a path",
+    );
+    refused(
+        &with_nth::<RangeTableFuncCol>(sql, 0, |c| c.type_name = None),
+        "a column without a type",
+    );
+    refused(
+        &with_nth::<RangeTableFuncCol>(sql, 0, |c| c.colname = None),
+        "a column without a name",
+    );
+    // The first ResTarget is the target list's `*`.
+    refused(
+        &with_nth::<ResTarget>(sql, 1, |r| r.val = None),
+        "a namespace without a URI",
+    );
+    let mut out = parsed(sql);
+    let t = out
+        .ast
+        .cast::<RangeTableFunc>(nth::<RangeTableFunc>(&out, 0))
+        .expect("a RangeTableFunc");
+    let columns = out.ast.get(t).columns;
+    let ns = out
+        .ast
+        .cast::<ResTarget>(nth::<ResTarget>(&out, 1))
+        .expect("a ResTarget");
+    out.ast.get_mut(ns).indirection = columns;
+    refused(&out, "a namespace with an indirection");
+    for (field, what) in [("namespaces", "a namespace"), ("columns", "a column")] {
+        let mut out = parsed(sql);
+        let one = a_const(&out);
+        let t = out
+            .ast
+            .cast::<RangeTableFunc>(nth::<RangeTableFunc>(&out, 0))
+            .expect("a RangeTableFunc");
+        let list = if field == "namespaces" {
+            out.ast.get(t).namespaces
+        } else {
+            out.ast.get(t).columns
+        };
+        out.ast.lists_mut().items_mut(list)[0] = Some(one);
+        refused(&out, &format!("{what} that is a constant"));
+    }
+}
+
+/// `sql` with its `n`th `JsonOutput` given to its first node of type `T`
+/// by `give`.
+fn with_output<T: NodeKind>(
+    sql: &str,
+    n: usize,
+    give: impl FnOnce(&mut T, Option<pg_ast::Id<JsonOutput>>),
+) -> ParseOutput {
+    let mut out = parsed(sql);
+    let output = out.ast.cast::<JsonOutput>(nth::<JsonOutput>(&out, n));
+    let node = out.ast.cast::<T>(nth::<T>(&out, 0)).expect("the node");
+    give(out.ast.get_mut(node), output);
+    out
+}
+
+#[test]
+fn sql_json_expressions_must_be_what_gram_y_builds() {
+    let pred = "SELECT x IS JSON";
+    refused(
+        &with_nth::<JsonFormat>(pred, 0, |f| {
+            f.format_type = JsonFormatType::JsFormatJson;
+        }),
+        "IS JSON with a format",
+    );
+    refused(
+        &with_nth::<JsonIsPredicate>(pred, 0, |j| j.format = None),
+        "IS JSON without its format",
+    );
+    #[cfg(not(feature = "pg18"))]
+    refused(
+        &with_nth::<JsonIsPredicate>(pred, 0, |j| j.expr_base_type = 25),
+        "IS JSON with the base type that analysis sets",
+    );
+    let empty = "SELECT JSON_OBJECT(), JSON_ARRAY()";
+    refused(
+        &with_nth::<JsonObjectConstructor>(empty, 0, |c| c.absent_on_null = true),
+        "JSON_OBJECT() with ABSENT ON NULL",
+    );
+    refused(
+        &with_nth::<JsonObjectConstructor>(empty, 0, |c| c.unique = true),
+        "JSON_OBJECT() with WITH UNIQUE KEYS",
+    );
+    refused(
+        &with_nth::<JsonArrayConstructor>(empty, 0, |c| c.absent_on_null = false),
+        "JSON_ARRAY() with NULL ON NULL",
+    );
+    let query = "SELECT JSON_ARRAY(SELECT 1)";
+    refused(
+        &with_nth::<JsonArrayQueryConstructor>(query, 0, |c| c.absent_on_null = false),
+        "JSON_ARRAY of a query with NULL ON NULL",
+    );
+    refused(
+        &with_nth::<JsonFormat>(query, 0, |f| {
+            f.format_type = JsonFormatType::JsFormatJsonb;
+        }),
+        "the format JSONB, which analysis sets",
+    );
+    let mut out = parsed(query);
+    let one = a_const(&out);
+    let c = out
+        .ast
+        .cast::<JsonArrayQueryConstructor>(nth::<JsonArrayQueryConstructor>(&out, 0))
+        .expect("a JsonArrayQueryConstructor");
+    out.ast.get_mut(c).query = Some(one);
+    refused(&out, "JSON_ARRAY of a constant in place of its query");
+    let value = "SELECT JSON_ARRAY(1)";
+    refused(
+        &with_nth::<JsonFormat>(value, 0, |f| f.encoding = JsonEncoding::JsEncUtf8),
+        "an encoding without FORMAT JSON",
+    );
+    refused(
+        &with_nth::<JsonValueExpr>(value, 0, |v| v.formatted_expr = v.raw_expr),
+        "a formatted expression, which analysis sets",
+    );
+    refused(
+        &with_nth::<JsonValueExpr>(value, 0, |v| v.format = None),
+        "a value without its format",
+    );
+    let mut out = parsed(value);
+    let one = a_const(&out);
+    let c = out
+        .ast
+        .cast::<JsonArrayConstructor>(nth::<JsonArrayConstructor>(&out, 0))
+        .expect("a JsonArrayConstructor");
+    let values = out.ast.get(c).exprs;
+    out.ast.lists_mut().items_mut(values)[0] = Some(one);
+    refused(&out, "a value that is not a JsonValueExpr");
+    let pair = "SELECT JSON_OBJECT('a' : 1)";
+    refused(
+        &with_nth::<JsonKeyValue>(pair, 0, |kv| kv.value = None),
+        "a pair without a value",
+    );
+    for (what, element) in [("a NULL pair", false), ("a pair that is a constant", true)] {
+        let mut out = parsed(pair);
+        let key = a_const(&out);
+        let c = out
+            .ast
+            .cast::<JsonObjectConstructor>(nth::<JsonObjectConstructor>(&out, 0))
+            .expect("a JsonObjectConstructor");
+        let pairs = out.ast.get(c).exprs;
+        out.ast.lists_mut().items_mut(pairs)[0] = element.then_some(key);
+        refused(&out, what);
+    }
+    let returning = "SELECT JSON_ARRAY(1 RETURNING text)";
+    refused(
+        &with_nth::<JsonReturning>(returning, 0, |r| r.typid = 25),
+        "RETURNING with a type's OID",
+    );
+    refused(
+        &with_nth::<JsonReturning>(returning, 0, |r| r.typmod = 4),
+        "RETURNING with a type's modifier",
+    );
+    refused(
+        &with_nth::<JsonOutput>(returning, 0, |o| o.type_name = None),
+        "RETURNING without a type",
+    );
+    refused(
+        &with_nth::<JsonOutput>(returning, 0, |o| o.returning = None),
+        "RETURNING without its JsonReturning",
+    );
+    let functions = "SELECT JSON('1'), JSON_SCALAR(1), JSON_SERIALIZE(x RETURNING text)";
+    refused(
+        &with_output::<JsonParseExpr>(functions, 0, |j, o| j.output = o),
+        "JSON() with RETURNING",
+    );
+    refused(
+        &with_output::<JsonScalarExpr>(functions, 0, |s, o| s.output = o),
+        "JSON_SCALAR with RETURNING",
+    );
+    refused(
+        &with_nth::<JsonParseExpr>(functions, 0, |j| j.expr = None),
+        "JSON() without a value",
+    );
+    refused(
+        &with_nth::<JsonSerializeExpr>(functions, 0, |s| s.expr = None),
+        "JSON_SERIALIZE without a value",
+    );
+    let aggregates = "SELECT JSON_OBJECTAGG(k : v), JSON_ARRAYAGG(x ORDER BY y)";
+    let mut out = parsed(aggregates);
+    let constructors: Vec<_> = (0..2)
+        .map(|n| {
+            out.ast
+                .cast::<JsonAggConstructor>(nth::<JsonAggConstructor>(&out, n))
+                .expect("a JsonAggConstructor")
+        })
+        .collect();
+    let order = out.ast.get(constructors[1]).agg_order;
+    out.ast.get_mut(constructors[0]).agg_order = order;
+    refused(&out, "JSON_OBJECTAGG with ORDER BY");
+    refused(
+        &with_nth::<JsonObjectAgg>(aggregates, 0, |a| a.constructor = None),
+        "an aggregate without its JsonAggConstructor",
+    );
+    refused(
+        &with_nth::<JsonObjectAgg>(aggregates, 0, |a| a.arg = None),
+        "JSON_OBJECTAGG without a pair",
+    );
+    refused(
+        &with_nth::<JsonArrayAgg>(aggregates, 0, |a| a.arg = None),
+        "JSON_ARRAYAGG without a value",
+    );
+}
+
+/// `sql` with its first node of type `T` changed by `change`, which also
+/// gets the `n`th node of type `U`.
+fn with_other<T: NodeKind, U: NodeKind>(
+    sql: &str,
+    n: usize,
+    change: impl FnOnce(&mut T, pg_ast::Id<U>),
+) -> ParseOutput {
+    let mut out = parsed(sql);
+    let other = out
+        .ast
+        .cast::<U>(nth::<U>(&out, n))
+        .expect("the other node");
+    let node = out.ast.cast::<T>(nth::<T>(&out, 0)).expect("the node");
+    change(out.ast.get_mut(node), other);
+    out
+}
+
+#[test]
+fn json_functions_must_be_what_gram_y_builds() {
+    let query = "SELECT JSON_QUERY(js, '$' PASSING 1 AS a NULL ON EMPTY DEFAULT 1 ON ERROR)";
+    let mut out = parsed(query);
+    let name = out.ast.strs_mut().push("c").expect("room for the name");
+    let f = out
+        .ast
+        .cast::<JsonFuncExpr>(nth::<JsonFuncExpr>(&out, 0))
+        .expect("a JsonFuncExpr");
+    out.ast.get_mut(f).column_name = Some(name);
+    refused(&out, "a function with a column's name");
+    refused(
+        &with_nth::<JsonFuncExpr>(query, 0, |f| f.op = JsonExprOp::JsonTableOp),
+        "JSON_TABLE_OP, which gram.y never sets",
+    );
+    refused(
+        &with_nth::<JsonFuncExpr>(query, 0, |f| f.context_item = None),
+        "a function without its context item",
+    );
+    refused(
+        &with_nth::<JsonFuncExpr>(query, 0, |f| f.pathspec = None),
+        "a function without its path",
+    );
+    let exists = "SELECT JSON_EXISTS(js, '$'), JSON_VALUE(js, '$' RETURNING int NULL ON EMPTY)";
+    refused(
+        &with_output::<JsonFuncExpr>(exists, 0, |f, o| f.output = o),
+        "JSON_EXISTS with RETURNING",
+    );
+    refused(
+        &with_other::<JsonFuncExpr, JsonBehavior>(exists, 0, |f, b| f.on_empty = Some(b)),
+        "JSON_EXISTS with a behavior on empty",
+    );
+    let value = "SELECT JSON_VALUE(js, '$')";
+    refused(
+        &with_nth::<JsonFuncExpr>(value, 0, |f| f.wrapper = JsonWrapper::JswConditional),
+        "JSON_VALUE with a wrapper",
+    );
+    refused(
+        &with_nth::<JsonFuncExpr>(value, 0, |f| f.quotes = JsonQuotes::JsQuotesKeep),
+        "JSON_VALUE with quotes",
+    );
+    refused(
+        &with_nth::<JsonBehavior>(query, 0, |b| b.coerce = true),
+        "a behavior with the coercion that analysis sets",
+    );
+    refused(
+        &with_nth::<JsonBehavior>(query, 0, |b| {
+            b.btype = JsonBehaviorType::JsonBehaviorEmpty;
+        }),
+        "JSON_BEHAVIOR_EMPTY, which gram.y never builds",
+    );
+    refused(
+        &with_nth::<JsonBehavior>(query, 1, |b| b.expr = None),
+        "DEFAULT without an expression",
+    );
+    refused(
+        &with_nth::<JsonBehavior>(query, 1, |b| {
+            b.btype = JsonBehaviorType::JsonBehaviorNull;
+        }),
+        "NULL with an expression",
+    );
+    refused(
+        &with_nth::<JsonArgument>(query, 0, |a| a.val = None),
+        "an argument without a value",
+    );
+    refused(
+        &with_nth::<JsonArgument>(query, 0, |a| a.name = None),
+        "an argument without a name",
+    );
+    let mut out = parsed(query);
+    let one = a_const(&out);
+    let f = out
+        .ast
+        .cast::<JsonFuncExpr>(nth::<JsonFuncExpr>(&out, 0))
+        .expect("a JsonFuncExpr");
+    let args = out.ast.get(f).passing;
+    out.ast.lists_mut().items_mut(args)[0] = Some(one);
+    refused(&out, "an argument of PASSING that is not a JsonArgument");
+}
+
+#[test]
+fn json_table_must_be_what_gram_y_builds() {
+    let sql = "SELECT * FROM JSON_TABLE(js, '$' COLUMNS (a int PATH '$.a' NULL ON EMPTY, \
+               NESTED '$.n' AS n COLUMNS (b int), c FOR ORDINALITY, d int EXISTS))";
+    refused(
+        &with_nth::<JsonTable>(sql, 0, |t| t.columns = ListId::NIL),
+        "JSON_TABLE without columns",
+    );
+    refused(
+        &with_nth::<JsonTable>(sql, 0, |t| t.context_item = None),
+        "JSON_TABLE without its context item",
+    );
+    refused(
+        &with_nth::<JsonTable>(sql, 0, |t| t.pathspec = None),
+        "JSON_TABLE without its path",
+    );
+    refused(
+        &with_const(sql, "1", |_| Value::Integer(Integer { ival: 1 })),
+        "a path that is not a string",
+    );
+    refused(
+        &with_other::<JsonTablePathSpec, ColumnRef>(sql, 0, |s, js| s.string = Some(js.node())),
+        "a path that is not a constant",
+    );
+    let mut out = parsed(sql);
+    let js = nth::<ColumnRef>(&out, 0);
+    let t = out
+        .ast
+        .cast::<JsonTable>(nth::<JsonTable>(&out, 0))
+        .expect("a JsonTable");
+    let columns = out.ast.get(t).columns;
+    out.ast.lists_mut().items_mut(columns)[0] = Some(js);
+    refused(&out, "a column that is not a JsonTableColumn");
+    // The columns in pre-order: a, NESTED, b, c, d.
+    let edit = |n: usize, change: &dyn Fn(&mut JsonTableColumn, &[JsonTableColumn])| {
+        let mut out = parsed(sql);
+        let ids: Vec<_> = (0..5)
+            .map(|i| {
+                out.ast
+                    .cast::<JsonTableColumn>(nth::<JsonTableColumn>(&out, i))
+                    .expect("a JsonTableColumn")
+            })
+            .collect();
+        let all: Vec<_> = ids.iter().map(|&id| *out.ast.get(id)).collect();
+        change(out.ast.get_mut(ids[n]), &all);
+        out
+    };
+    refused(
+        &edit(1, &|c, all| c.name = all[0].name),
+        "NESTED with a name",
+    );
+    refused(
+        &edit(1, &|c, _| c.columns = ListId::NIL),
+        "NESTED without columns",
+    );
+    refused(
+        &edit(1, &|c, _| c.pathspec = None),
+        "NESTED without its path",
+    );
+    refused(
+        &edit(1, &|c, all| c.on_empty = all[0].on_empty),
+        "NESTED with a behavior",
+    );
+    refused(
+        &edit(0, &|c, all| c.columns = all[1].columns),
+        "columns in a column that is not NESTED",
+    );
+    refused(&edit(0, &|c, _| c.name = None), "a column without a name");
+    refused(
+        &edit(0, &|c, _| c.type_name = None),
+        "a column without a type",
+    );
+    refused(
+        &edit(0, &|c, _| c.format = None),
+        "a column without its format",
+    );
+    refused(
+        &edit(0, &|c, all| c.pathspec = all[1].pathspec),
+        "a column's path with a name",
+    );
+    refused(
+        &edit(0, &|c, _| c.coltype = JsonTableColumnType::JtcFormatted),
+        "FORMAT JSON's column without the format",
+    );
+    refused(
+        &edit(3, &|c, all| c.type_name = all[0].type_name),
+        "FOR ORDINALITY with a type",
+    );
+    refused(
+        &edit(4, &|c, _| c.wrapper = JsonWrapper::JswUnspec),
+        "EXISTS without the WITHOUT WRAPPER that its action sets",
+    );
+    refused(
+        &edit(4, &|c, _| c.quotes = JsonQuotes::JsQuotesOmit),
+        "EXISTS with quotes",
+    );
+    refused(
+        &edit(4, &|c, all| c.on_empty = all[0].on_empty),
+        "EXISTS with a behavior on empty",
+    );
+    let mut out = parsed(sql);
+    let f = out
+        .ast
+        .cast::<JsonFormat>(nth::<JsonFormat>(&out, 1))
+        .expect("column a's JsonFormat");
+    out.ast.get_mut(f).format_type = JsonFormatType::JsFormatJson;
+    refused(&out, "FORMAT JSON in a column without it");
+}

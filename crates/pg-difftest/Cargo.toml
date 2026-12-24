@@ -11,8 +11,8 @@ license.workspace = true
 default = ["pg18"]
 # The PostgreSQL major: exactly one (decision D4); pg19 needs
 # `--no-default-features`.
-pg18 = ["pg-grammar-tables/pg18", "pg-lexer/pg18", "pg-ast/pg18", "pg-parser/pg18", "pg-node-text/pg18", "pg-oracle/pg18"]
-pg19 = ["pg-grammar-tables/pg19", "pg-lexer/pg19", "pg-ast/pg19", "pg-parser/pg19", "pg-node-text/pg19", "pg-oracle/pg19"]
+pg18 = ["pg-grammar-tables/pg18", "pg-lexer/pg18", "pg-ast/pg18", "pg-parser/pg18", "pg-node-text/pg18", "pg-oracle/pg18", "pg-deparse/pg18"]
+pg19 = ["pg-grammar-tables/pg19", "pg-lexer/pg19", "pg-ast/pg19", "pg-parser/pg19", "pg-node-text/pg19", "pg-oracle/pg19", "pg-deparse/pg19"]
 # Link the C oracle (see pg-oracle). Commands that need it fail without it.
 oracle = ["pg-oracle/oracle"]
 # pg-parser's counters, for `coverage`, which also asks the oracle for the
@@ -28,6 +28,7 @@ pg-lexer = { workspace = true }
 pg-ast = { workspace = true }
 pg-parser = { workspace = true }
 pg-node-text = { workspace = true }
+pg-deparse = { workspace = true }
 pg-oracle = { workspace = true }
 pg-psql-split = { workspace = true }
 alloc-count = { workspace = true, optional = true }

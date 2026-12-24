@@ -1,7 +1,10 @@
 //! The comparison of the `diff` and `walk` fuzz targets
 //! (`fuzz/fuzz_targets/diff.rs`, `walk.rs`): one input at a time, compared
 //! as `check` compares a statement, at levels L0-L3 and in the notices
-//! (decision D48). And the timing of the `cost` target
+//! (decision D48). The deparser's round trip, as `pg-difftest deparse`
+//! runs it, for the `deparse` target (`fuzz/fuzz_targets/deparse.rs`,
+//! TODO.md item 22, decision D103): [`reprint`] without the oracle, and
+//! [`Diff::round_trip`] with it. And the timing of the `cost` target
 //! (`fuzz/fuzz_targets/cost.rs`, TODO.md item 24): how long our parser
 //! and PostgreSQL's take on one input.
 //!
@@ -34,13 +37,14 @@ use std::time::{Duration, Instant};
 use pg_lexer::dump::write_input;
 use pg_lexer::{BackslashQuote, LexConfig, Lexer, Sink};
 use pg_oracle::{Gucs, ParseVerdict};
-use pg_parser::{ParseOptions, RawParseMode};
+use pg_parser::{ParseOptions, ParseOutput, RawParseMode};
 
-use crate::check::compare;
 use crate::check::inputs::Input;
 use crate::check::known::{self, Entry};
 use crate::check::ours;
 use crate::check::report::{self, Options};
+use crate::check::{classes, compare};
+use crate::deparse::{self, Miss};
 use crate::golden;
 use crate::paths;
 use crate::pool::Oracle;
@@ -124,16 +128,7 @@ impl Diff {
     /// `config`, and compare them. Every level fails: L1 too, which
     /// `check` only counts unless `--level` names it.
     pub fn compare(&mut self, sql: &str, mode: RawParseMode, config: LexConfig) -> Comparison {
-        // Both sides stop at the first NUL (decision D6), so the text up to
-        // it is what is compared, matched against known differences and
-        // printed.
-        let input = Input {
-            set: "fuzz",
-            label: "input".into(),
-            sql: sql.split('\0').next().unwrap_or("").into(),
-            gucs: golden::gucs(config),
-            mode: mode_of(mode),
-        };
+        let input = input(sql, mode, config);
         let verdict = self
             .oracle
             .parse(&input.sql, input.mode.oracle(), input.gucs);
@@ -165,6 +160,96 @@ impl Diff {
             Comparison::Agree
         } else {
             Comparison::Differs(with_whole_input(text, &input.sql, config))
+        }
+    }
+
+    /// The deparser's round trip on `first`, the tree that `Parser::parse`
+    /// gives for `sql` under `opts` (TODO.md item 22, decision D103): steps
+    /// 3-6 of `pg-difftest deparse`, for the `deparse` fuzz target, which
+    /// takes step 2 and so decides what to print. The tree is printed,
+    /// parsed again and printed again ([`reprint`]), and the printed text
+    /// is compared with PostgreSQL as [`Diff::compare`] compares an input,
+    /// under the input's settings and in its mode; so [`Diff::rejected`]
+    /// then speaks of the text. A text that Bison's stack limit stops,
+    /// from an input that needs a third of that stack itself, agrees
+    /// (decision D101).
+    pub fn round_trip(
+        &mut self,
+        first: &ParseOutput,
+        sql: &str,
+        opts: &ParseOptions,
+    ) -> Comparison {
+        let sql = sql.split('\0').next().unwrap_or("");
+        let text = match reprint(first, sql, opts) {
+            Reprint::Passed(text) => text,
+            Reprint::TooDeep => return Comparison::Agree,
+            Reprint::Fails(report) => return Comparison::Differs(report),
+        };
+        // Step 6.
+        match self.compare(&text, opts.mode, opts.lex) {
+            Comparison::Differs(report) => {
+                let mut out = format!(
+                    "the text that the input prints as, and PostgreSQL's parse of it:\n{report}\
+                     the input that prints as that text:\nINPUT "
+                );
+                write_input(&mut out, sql, opts.lex);
+                out.push('\n');
+                Comparison::Differs(out)
+            }
+            other => other,
+        }
+    }
+}
+
+/// `sql` as an input of `check`'s, in `mode` and under `config`. Both
+/// parsers stop at the first NUL (decision D6), so the text up to it is
+/// what is compared, matched against known differences and printed.
+fn input(sql: &str, mode: RawParseMode, config: LexConfig) -> Input {
+    Input {
+        set: "fuzz",
+        label: "input".into(),
+        sql: sql.split('\0').next().unwrap_or("").into(),
+        gucs: golden::gucs(config),
+        mode: mode_of(mode),
+    }
+}
+
+/// What [`reprint`] found for one tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reprint {
+    /// The tree prints as this text, which parses back to the same tree,
+    /// under the input's settings and under the defaults, and whose tree
+    /// prints as the same text.
+    Passed(String),
+    /// The limit of Bison's stack stops the printed text, and the input
+    /// needs a third of that stack or more itself: no failure (decision
+    /// D101).
+    TooDeep,
+    /// A failure, as `pg-difftest deparse` reports one, with the input as
+    /// a golden `INPUT` line.
+    Fails(String),
+}
+
+/// The deparser's round trip on `first`, the tree that `Parser::parse`
+/// gives for `sql` under `opts` (TODO.md item 22, decisions D101 and
+/// D103): steps 3-5 of `pg-difftest deparse`, which need no oracle. The
+/// tree prints with `pg_deparse::deparse`; the text parses, under the
+/// input's settings and, when they are not the defaults, under the
+/// defaults too, to a tree equal to the first but for its locations
+/// (`walk::equal_except_locations`); and that tree prints as the same
+/// text. [`Diff::round_trip`] runs it before it compares the text with
+/// PostgreSQL.
+pub fn reprint(first: &ParseOutput, sql: &str, opts: &ParseOptions) -> Reprint {
+    let sql = sql.split('\0').next().unwrap_or("");
+    match deparse::reprint(first, sql, opts) {
+        Ok(text) => Reprint::Passed(text),
+        Err(Miss::TooDeep { .. }) => Reprint::TooDeep,
+        Err(Miss::Failed(failure)) => {
+            let input = input(sql, opts.mode, opts.lex);
+            let class = classes::of_tree(&first.ast, first.stmts);
+            let mut text = String::new();
+            deparse::failure_block(&mut text, &input, class, &failure);
+            Reprint::Fails(with_whole_input(text, sql, opts.lex))
         }
     }
 }
@@ -587,8 +672,8 @@ fn with_whole_input(mut text: String, sql: &str, config: LexConfig) -> String {
 /// (`standard_conforming_strings` off, `backslash_quote` off or on,
 /// `escape_string_warning` off), and bits 4-6 the mode, the default one
 /// most often. A PostgreSQL 19 build keeps the two settings 19 lacks at
-/// their defaults (decision D70). The `diff` target reads its inputs so,
-/// and `reduce --artifact` reads theirs.
+/// their defaults (decision D70). The `diff` and `deparse` targets read
+/// their inputs so, and `reduce --artifact` reads the `diff` target's.
 pub fn settings(flags: u8) -> (LexConfig, RawParseMode) {
     let lex = LexConfig {
         standard_conforming_strings: flags & 1 == 0 || cfg!(not(feature = "pg18")),
@@ -624,6 +709,8 @@ pub(crate) fn mode_of(mode: RawParseMode) -> Mode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pg_ast::ListRef;
+    use pg_parser::Parser;
 
     #[test]
     fn every_parse_mode_maps_to_the_mode_of_the_same_name() {
@@ -640,6 +727,68 @@ mod tests {
             assert_eq!(format!("{:?}", mode_of(mode)), format!("{mode:?}"));
         }
         assert_eq!(modes.len(), Mode::ALL.len());
+    }
+
+    #[test]
+    fn reprint_passes_refuses_and_lets_a_text_too_deep_by() {
+        let parse = |sql: &str, opts: &ParseOptions| match Parser::new().parse(sql, opts) {
+            Ok(out) => out,
+            Err(e) => panic!("{sql:?} does not parse: {:?}", e.error),
+        };
+        let opts = ParseOptions::default();
+        let sql = "select a+b from t";
+        assert_eq!(
+            reprint(&parse(sql, &opts), sql, &opts),
+            Reprint::Passed("SELECT a + b FROM t".into())
+        );
+        // Under settings that are not the defaults, the text parses back
+        // under them and under the defaults.
+        let other = ParseOptions {
+            lex: LexConfig {
+                backslash_quote: BackslashQuote::Off,
+                ..LexConfig::default()
+            },
+            ..opts
+        };
+        let sql = "select e'it''s\\n', 1\0 junk";
+        assert!(
+            matches!(
+                reprint(&parse(sql, &other), sql, &other),
+                Reprint::Passed(_)
+            ),
+            "{sql:?}"
+        );
+        // A tree that no parse builds, an operator without a name, fails
+        // as `pg-difftest deparse` reports it.
+        let sql = "select a+b";
+        let mut out = parse(sql, &opts);
+        let mut plus = None;
+        for root in ListRef::new(&out.ast, out.stmts).ids().iter().flatten() {
+            pg_ast::walk::preorder(&out.ast, *root, &mut |id| {
+                if let Some(s) = out.ast.cast::<pg_ast::PgString>(id) {
+                    if out.ast.strs().get(out.ast.get(s).sval) == "+" {
+                        plus = Some(s);
+                    }
+                }
+            });
+        }
+        let empty = out.ast.strs_mut().push("").expect("room for the text");
+        out.ast.get_mut(plus.expect("the operator's name")).sval = empty;
+        match reprint(&out, sql, &opts) {
+            Reprint::Fails(report) => assert!(
+                report.starts_with(
+                    "INVALID fuzz input: class select\nINPUT \"select a+b\"\n  invalid tree: "
+                ),
+                "{report}"
+            ),
+            other => panic!("{other:?}"),
+        }
+        // A typed literal's modifiers print as a cast, with more of Bison's
+        // stack than their source (decision D101): past its limit here,
+        // from a statement that needs more than a third of it.
+        let n = 2_000;
+        let sql = format!("SELECT {}1{}", "dec(".repeat(n), ") 's'".repeat(n));
+        assert_eq!(reprint(&parse(&sql, &opts), &sql, &opts), Reprint::TooDeep);
     }
 
     #[test]

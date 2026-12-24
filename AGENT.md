@@ -252,12 +252,12 @@ cargo xtask c-coverage
 cargo xtask c-coverage --pg 19
 ```
 
-CI also fuzzes the lexer, the parser and the comparison with PostgreSQL,
-on fuzzed text and on walks of the tables, and times the parser against
-PostgreSQL's, for a minute each (the `fuzz` job), in PostgreSQL 18 only
-(decision D75). It needs nightly Rust and `cargo-fuzz`
-([Environment](#environment)); without `-max_total_time` it runs until
-it finds something:
+CI also fuzzes, for a minute each (the `fuzz` job), in PostgreSQL 18
+only (decision D75): the lexer; the parser; its comparison with
+PostgreSQL, on fuzzed text and on walks of the tables; the deparser's
+round trip; and the parser's speed against PostgreSQL's. It needs
+nightly Rust and `cargo-fuzz` ([Environment](#environment)); without
+`-max_total_time` it runs until it finds something:
 
 ```bash
 cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
@@ -305,6 +305,20 @@ but PostgreSQL's errors (decision D98):
 PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run walk -- -max_total_time=60
 ```
 
+The `deparse` target runs the deparser's round trip on fuzzed text
+(decision D103), with the same worker, and reads and mutates its input
+as the `diff` target does. Each input that our parser accepts prints
+with `pg_deparse::deparse`; the text must parse back to the same tree,
+under the input's settings and under the defaults, and print again as
+the same text, and the oracle's parse of the text must equal ours. An
+input that our parser rejects stays out of its corpus.
+`fuzz/fuzz_targets/deparse.rs` says how to start its corpus from the
+`parse` and `diff` targets' and what to do with a finding:
+
+```bash
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run deparse -- -dict=fuzz/dict/sql.dict -max_total_time=60
+```
+
 The `cost` target searches for inputs on which our parser is slow
 against PostgreSQL's (decision D97). The same worker, which must be a
 release build, times `pg_parser::parse` and `raw_parser` on each
@@ -340,8 +354,8 @@ difference the finding shows, each with what differs (`--level` keeps
 some), and prints the smallest text it reaches as an `INPUT` line
 (`--out FILE` writes that line). A panic that a fuzz target found with
 its debug assertions shows only in a debug build, so for one, leave out
-`--release`. The `lex` and `parse` targets' own assertions are outside
-what it sees; `cargo fuzz tmin` minimises their findings:
+`--release`. The `lex`, `parse` and `deparse` targets' own assertions
+are outside what it sees; `cargo fuzz tmin` minimises their findings:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- reduce --artifact fuzz/artifacts/diff/<file>
@@ -674,6 +688,25 @@ difference prints the input as an `INPUT` line:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- check
+```
+
+Print each statement of `check`'s sets that the oracle accepts with
+`pg_deparse::deparse`, and parse the text again (TODO.md item 22,
+decision D101). `Parser::parse` must give back the same tree, every
+field but the locations (`walk::equal_except_locations`), under the
+statement's settings and under the defaults; the new tree must print
+as the same text; and the oracle's parse of the text must equal ours at
+every level. It takes `check`'s set flags and scripts, `--class NAME`
+(one or several, comma-separated), `--limit N` and `--failures FILE`,
+and fails on a failure, a tree that the deparser refuses included: it
+prints every node type that a parse builds (decision D102). A text
+that Bison's stack limit stops is counted as too deep when its
+statement needs a third of that stack itself. The `deparse` fuzz target
+runs the same round trip on fuzzed text (decision D103). In about 30 s
+for either major (release build, 4 CPUs):
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- deparse
 ```
 
 Count what `Parser::parse` covers on the golden inputs,
@@ -1162,8 +1195,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 [TODO.md](TODO.md) lists verification work to build: 34 numbered items,
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
-ranked by value for cost, highest first. Items 2, 9, 10, 29, 31, 32
-and 34 are done. So are the first half of item 23, the first bullet of
+ranked by value for cost, highest first. Items 2, 9, 10, 22, 29, 31,
+32 and 34 are done. So are the first half of item 23, the first bullet of
 item 24 (the `cost` target), the third bullet of item 28 (the `walk`
 target's guards), item 12's coverage of PostgreSQL's C (`cargo xtask
 c-coverage`, decision D99) and item 4's queries of ORMs, collected
@@ -1171,8 +1204,7 @@ from the test suites of client drivers and ORMs (`clients-pg.sh`,
 decision D100). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
-nightly workflow. Item 22 waits for a deparser; the others need nothing
-that is unbuilt.
+nightly workflow. The others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
@@ -1184,8 +1216,9 @@ can do, and which need a large model for some or all of what is left.
 [TODO-TASKS.md](TODO-TASKS.md) lists the other work in the same way: 12
 numbered items, such as published crates and a reused parser for turso.
 Items 1-10 are ranked by value for cost, highest first. Items 8 and 9
-wait until turso needs them, and item 10, the deparser, was planned for
-later on 2026-12-21; the others need nothing that is unbuilt.
+wait until turso needs them. Item 10, the deparser, is done
+(`pg-deparse`, decisions D101 and D102): it prints every node type of a
+raw parse tree. The others need nothing that is unbuilt.
 
 ### All work, by milestone
 
@@ -1391,6 +1424,49 @@ crates/
     tests/                  oracle_roundtrip.rs (L2 without actions, feature `oracle`),
                             golden/<major>/node_text.txt (from the oracle), depth.rs (256 KiB
                             thread)
+  pg-deparse/               a raw parse tree printed as SQL that parses back to the same tree
+                            (D101): machine.rs (a stack of work, no recursion), prec.rs
+                            (parentheses from gram.y's precedence), out.rs (tokens, spaces,
+                            quotes), then a module per statement class, or several for a large
+                            one: expr.rs, select.rs, dml.rs, merge.rs, table.rs, object.rs
+                            (other DDL's statements on an object of any type: DROP, COMMENT ON,
+                            RENAME and the like), func.rs (CREATE FUNCTION and its kin: ALTER
+                            FUNCTION, CREATE CAST, CREATE CONVERSION, CREATE TRANSFORM, CREATE
+                            LANGUAGE), define.rs (CREATE TYPE and its kin: CREATE DOMAIN,
+                            AGGREGATE, OPERATOR, COLLATION, TEXT SEARCH PARSER and the like,
+                            and ALTER TYPE, DOMAIN, OPERATOR, TEXT SEARCH DICTIONARY and
+                            CONFIGURATION and COLLATION), opclass.rs (CREATE OPERATOR CLASS and
+                            FAMILY, ALTER OPERATOR FAMILY), relation.rs (CREATE and ALTER
+                            SEQUENCE, CREATE VIEW, CREATE RULE), schema.rs (CREATE SCHEMA),
+                            trigger.rs (CREATE TRIGGER, CREATE and ALTER EVENT TRIGGER),
+                            role.rs (CREATE, ALTER and DROP ROLE, ALTER ROLE's SET and RESET),
+                            policy.rs (CREATE and ALTER POLICY), stats.rs (CREATE and ALTER
+                            STATISTICS), extension.rs (CREATE EXTENSION, ALTER EXTENSION's
+                            UPDATE, CREATE ACCESS METHOD), foreign.rs (CREATE and ALTER FOREIGN
+                            DATA WRAPPER and SERVER, CREATE, ALTER and DROP USER MAPPING,
+                            IMPORT FOREIGN SCHEMA), database.rs (CREATE, ALTER and DROP
+                            DATABASE, ALTER DATABASE's SET and RESET and REFRESH COLLATION
+                            VERSION), tablespace.rs (CREATE and DROP TABLESPACE, ALTER
+                            TABLESPACE's SET and RESET), publication.rs (CREATE and ALTER
+                            PUBLICATION), subscription.rs (CREATE, ALTER and DROP
+                            SUBSCRIPTION), grant.rs (GRANT and REVOKE, of privileges and of
+                            roles, ALTER DEFAULT PRIVILEGES), session.rs (SET, RESET and SHOW,
+                            ALTER SYSTEM, SET CONSTRAINTS, DISCARD, and the statements that
+                            control transactions: BEGIN, COMMIT, SAVEPOINT and the like),
+                            cursor.rs (cursors and prepared statements: DECLARE, FETCH and
+                            MOVE, CLOSE, PREPARE and DEALLOCATE), maint.rs (VACUUM and
+                            ANALYZE, CLUSTER and REPACK, REINDEX, LOCK, TRUNCATE, REFRESH
+                            MATERIALIZED VIEW, CHECKPOINT, LOAD, DROP OWNED and REASSIGN
+                            OWNED, WAIT FOR LSN), call.rs (CALL and DO), notify.rs
+                            (LISTEN, NOTIFY and UNLISTEN), explain.rs (EXPLAIN), copy.rs
+                            (COPY), json.rs (SQL/JSON's expressions, which expr.rs sends
+                            there, and JSON_TABLE), xmltable.rs (XMLTABLE), and parts.rs, what
+                            more than one class takes (index elements, options, utility
+                            statements' options, definitions, role names, relations, lists of
+                            types, SET and RESET); every node type that a parse builds (D102)
+    tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
+                            trees on a 256 KiB thread, and nestings at Bison's stack limit),
+                            invalid.rs (trees that no parse makes, which the printer refuses)
   pg-oracle/                vanilla PostgreSQL at the build's major's pin (done, D27):
                             scripts/build-pg.sh, build.rs, csrc/ (entry points, the timing
                             loops, stubs for unreachable code), lib.rs (safe API);
@@ -1418,14 +1494,17 @@ crates/
                             (a finding made small along gram.y's derivation, keeping what
                             differs; reduce/: tree.rs, passes.rs, marks.rs; D91), the
                             oracle pool, fuzz.rs, the comparison of the `diff` and `walk` fuzz
-                            targets, the `cost` target's timing (D97) and `Reruns`, which
-                            counts each input once though libFuzzer runs some twice (D98),
+                            targets, the deparser's round trip that the `deparse` target
+                            runs (D103), the `cost` target's timing (D97) and `Reruns`,
+                            which counts each input once though libFuzzer runs some twice
+                            (D98),
                             splice.rs, fragments of statements by nonterminal, which the
                             `splices` set and the `diff` target's mutator splice (D92), walk.rs,
                             walks of the tables that the `walks` set and the `walk` target take
                             (D93), with the target's checks of each walk and of its run (D98),
-                            and collected.rs, the inputs that collect-pg.sh collected, for
-                            `check --collected` (D95) (done);
+                            collected.rs, the inputs that collect-pg.sh collected, for
+                            `check --collected` (D95), and deparse (the deparser's round trip
+                            on every set, D101) (done);
                             corpus/ and baselines/ hold
                             each major's checked-in summaries and coverage records
                             (pg18-regress.tsv, pg18-coverage.txt, pg18-c-coverage.tsv, ...;
@@ -1453,9 +1532,9 @@ xtask/                      generators (gen_*.rs, all done; gen_actions/ holds t
                             automaton.rs's tests read (D94)
   panics.tsv                the places that can panic and stay, each with its reason (D88)
 fuzz/                       cargo-fuzz targets: lex, parse, diff (with a mutator that
-                            splices, D92), walk (walks of the tables, D93) and cost (our
-                            parse timed against raw_parser's, D97), for either major
-                            (done; D75); dict/sql.dict
+                            splices, D92), walk (walks of the tables, D93), deparse (the
+                            deparser's round trip, D103) and cost (our parse timed against
+                            raw_parser's, D97), for either major (done; D75); dict/sql.dict
 spike/                      frozen prototype; README.md maps each file to where it goes
 docs/                       design.md, decisions.md, research/, reviews/
 ```
@@ -1558,11 +1637,12 @@ sources were copied to `spike/bisonrust2/`.
   Then run `fuzz/target/x86_64-unknown-linux-gnu/release/lex <corpus dir>
   -dict=fuzz/dict/sql.dict`. The `--target` keeps the flags off build
   scripts; libfuzzer-sys comes from crates.io.
-  The `parse`, `diff`, `walk` and `cost` targets build the same way
-  with `--bin parse`, `--bin diff`, `--bin walk` and `--bin cost`. The
-  `diff`, `walk` and `cost` targets also need `pg-difftest` built with
-  the oracle, its path in `PG_DIFFTEST_WORKER` ([Commands](#commands)),
-  and the `cost` target needs it built in release.
+  The other targets build the same way with `--bin parse`,
+  `--bin diff`, `--bin walk`, `--bin deparse` and `--bin cost`. The
+  `diff`, `walk`, `deparse` and `cost` targets also need `pg-difftest`
+  built with the oracle, its path in `PG_DIFFTEST_WORKER`
+  ([Commands](#commands)), and the `cost` target needs it built in
+  release.
 - **Instruction counts** (by hand, [Commands](#commands)) need valgrind
   (`sudo apt-get install -y valgrind` on Ubuntu). Nothing else does.
 - **The C's coverage** (`cargo xtask c-coverage`, decision D99) needs
@@ -1677,7 +1757,10 @@ Settle these with evidence, then update the test or doc that cites them.
    elements run from one `CREATE` or `GRANT` to the next, and a policy's
    condition is the text between its clause's brackets.
    `crates/pg-parser/tests/turso_slices.rs` does each and checks that the
-   slice parses back to the tree turso deparses today.
+   slice parses back to the tree turso deparses today. A deparser of our
+   own exists all the same (`pg-deparse`, decisions D101 and D102), for
+   the round trip of TODO.md item 22 and for a turso that no longer
+   links libpg_query.
 13. **Node end positions.** Answered: not needed (decision D54). The
    statement's span, pg-lexer's tokens and node locations find every text
    turso needs, so the parser gets no output beyond PostgreSQL's.

@@ -1,0 +1,105 @@
+//! The printer keeps its own stack (AGENT.md rule 5): a tree as deep as
+//! its input is long prints on a small thread. The cases are those of
+//! pg-parser's `deep_trees_do_not_use_the_native_stack`, and nestings that
+//! go near the limit of Bison's stack, written as the printer writes them,
+//! so each text must come back as it went in: a spelling that took more of
+//! the stack would fail to parse back near the limit.
+
+use pg_ast::walk::equal_except_locations;
+use pg_ast::{ListRef, NodeId};
+use pg_deparse::deparse;
+use pg_parser::{ParseOptions, ParseOutput, RawParseMode, parse};
+
+/// The statements, each with its depth.
+fn cases() -> Vec<(String, usize)> {
+    vec![
+        // Left-associative chains: as deep as they are long.
+        (format!("SELECT 1{}", " + 1".repeat(1_000_000)), 1_000_000),
+        (
+            format!("SELECT 1{}", "::pg_catalog.int4".repeat(100_000)),
+            100_000,
+        ),
+        (
+            format!("SELECT 1{}", " UNION ALL SELECT 1".repeat(20_000)),
+            20_000,
+        ),
+        (
+            format!("SELECT FROM a{}", " JOIN a ON TRUE".repeat(20_000)),
+            20_000,
+        ),
+        // Right-nested: as deep as gram.y's stack allows.
+        (format!("SELECT {}-x", "- ".repeat(8_999)), 9_000),
+        (format!("SELECT {}TRUE", "NOT ".repeat(9_995)), 9_995),
+        (
+            format!("SELECT {}1{}", "f(".repeat(1_000), ")".repeat(1_000)),
+            1_000,
+        ),
+        (
+            format!("SELECT {}1{}", "(SELECT ".repeat(500), ")".repeat(500)),
+            500,
+        ),
+        (
+            format!("SELECT ARRAY{}1{}", "[".repeat(9_000), "]".repeat(9_000)),
+            9_000,
+        ),
+        (
+            format!("SELECT {}1{}", "x[".repeat(4_000), "]".repeat(4_000)),
+            4_000,
+        ),
+        (
+            format!("SELECT {}x{}", "TRIM(".repeat(4_000), ")".repeat(4_000)),
+            4_000,
+        ),
+        (
+            format!("SELECT {}x{}", "OVERLAY(".repeat(4_000), ")".repeat(4_000)),
+            4_000,
+        ),
+        (
+            format!(
+                "SELECT {}x{}",
+                "SUBSTRING(".repeat(4_000),
+                ")".repeat(4_000)
+            ),
+            4_000,
+        ),
+        (
+            format!(
+                "SELECT {}x{}",
+                "JSON_OBJECT(".repeat(4_000),
+                ")".repeat(4_000)
+            ),
+            4_000,
+        ),
+    ]
+}
+
+fn statements(out: &ParseOutput) -> Vec<NodeId> {
+    ListRef::new(&out.ast, out.stmts)
+        .ids()
+        .iter()
+        .flatten()
+        .copied()
+        .collect()
+}
+
+#[test]
+fn deep_trees_print_on_a_small_stack() {
+    let handle = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(|| {
+            for (sql, depth) in cases() {
+                let out = parse(&sql, &ParseOptions::default()).expect("accepted");
+                assert!(out.max_depth() >= depth, "{} bytes", sql.len());
+                let text = deparse(&out.ast, out.stmts, RawParseMode::Default).expect("printed");
+                assert!(text == sql, "{} bytes print as another text", sql.len());
+                let again = parse(&text, &ParseOptions::default()).expect("accepted again");
+                let (a, b) = (statements(&out), statements(&again));
+                assert_eq!(a.len(), b.len());
+                for (x, y) in a.into_iter().zip(b) {
+                    assert!(equal_except_locations(&out.ast, x, &again.ast, y));
+                }
+            }
+        })
+        .expect("spawn");
+    handle.join().expect("a deep tree overflowed the stack");
+}

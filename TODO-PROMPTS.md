@@ -10,8 +10,7 @@ The 28 prompts cover 16 items of TODO.md whole and part of 8 more. What
 they leave needs judgement about gram.y's automaton, PostgreSQL's C or a
 budget, or waits for other work:
 
-- items 2, 6, 9, 10, 29, 31, 32, 33 and 34;
-- item 22, which waits for the deparser;
+- items 2, 6, 9, 10, 22, 29, 31, 32, 33 and 34;
 - the rest of the items that the prompts split:
   - item 4: SQLite's sqllogictest, which sqlite.org serves rather than
     GitHub, and the queries that ORMs send, which need the ORMs' test
@@ -531,15 +530,15 @@ Do prompt 5 of TODO-PROMPTS.md, following its "Rules for every prompt".
 Item: TODO.md item 5. Branch: todo-5-nightly-fuzz.
 
 Goal: .github/workflows/fuzz.yml, a scheduled workflow. It runs the
-lex, parse, diff, walk and cost targets for an hour each, for
-PostgreSQL 18 and 19 (ten jobs), keeps each corpus between runs, and
-uploads what it finds. Two more jobs, one per major, check the walks
-of a new seed each day (decision D93).
+lex, parse, diff, walk, deparse and cost targets for an hour each, for
+PostgreSQL 18 and 19 (twelve jobs), keeps each corpus between runs,
+and uploads what it finds. Two more jobs, one per major, check the
+walks of a new seed each day (decision D93).
 
 Read first:
 - the fuzz job of .github/workflows/ci.yml: how it installs nightly and
-  cargo-fuzz, builds the oracle and the worker of the diff, walk and
-  cost targets, in release, and runs each target, cost with
+  cargo-fuzz, builds the oracle and the worker of the diff, walk,
+  deparse and cost targets, in release, and runs each target, cost with
   -max_len=65536 (decision D97);
 - fuzz/fuzz_targets/*.rs;
 - decision D75 in docs/decisions.md;
@@ -610,9 +609,10 @@ Steps:
      flags: use the byte for the default settings and parse mode,
      except where an input has settings or a mode of its own. The walk
      target reads choices, not text (decision D93): seed it with the
-     corpus of one of its own runs instead. The cost target reads the
-     diff target's format (decision D97): it starts from the diff
-     target's seeds, and has none of its own;
+     corpus of one of its own runs instead. The cost and deparse
+     targets read the diff target's format (decisions D97 and D103):
+     they start from the diff target's seeds, and have none of their
+     own;
    - minimize them per target with `cargo fuzz cmin`;
    - commit the result under fuzz/seeds/<target>/.
    Report the seeds' size. If it is over about 10 MB, ask the user
@@ -624,8 +624,8 @@ Steps:
    target's format, a first byte for the line's settings and mode and
    then its text; `reduce --walk` for one that `walk` finds, its line
    written back in the diff target's format, since a reduced text is
-   no longer a walk; `cargo fuzz tmin` for what `lex` and `parse`
-   find.
+   no longer a walk; `cargo fuzz tmin` for what `lex`, `parse` and
+   `deparse` find.
 4. A test in pg-difftest that replays every input of fuzz/seeds and
    fuzz/findings through the functions of step 1, for both majors. It
    replays the diff target's inputs only with the oracle feature. It
@@ -757,12 +757,13 @@ Prompt 27 must be merged first.
 
 Goal: a run that stops checking must fail.
 
-1. Each fuzz target (lex, parse, diff, walk and cost) checks, before
-   its first input, that a fixed statement goes all the way through
-   it, and aborts with a clear message if it does not. For diff, walk
-   and cost, the worker must start, answer, and agree with our parser
-   on that statement; for walk, the statement is the one that fixed
-   bytes walk to. A std::sync::Once at the top of the target, or
+1. Each fuzz target (lex, parse, diff, walk, deparse and cost)
+   checks, before its first input, that a fixed statement goes all the
+   way through it, and aborts with a clear message if it does not. For
+   diff, walk, deparse and cost, the worker must start, answer, and
+   agree with our parser on that statement; for walk, the statement is
+   the one that fixed bytes walk to; for deparse, the statement's
+   round trip must pass. A std::sync::Once at the top of the target, or
    libFuzzer's initialize hook, can do this. cost's `Cost::new`
    already times `SELECT 1` in the worker and refuses a debug build,
    but does not compare the two verdicts. walk already checks each

@@ -17,6 +17,7 @@
 //! | `bench` | M5 | same-run ratio against the C parser (`raw_parser`) and scanners (`core_yylex`, `base_yylex`), timed inside C, in one process with the order rotated each round: median and p25-p75 of the ratio and of the time per statement, for a reused and a fresh `Parser`, over the corpus and, from the same rounds, by statement class, by size and on deep expressions; built with `count-allocations`, allocation counts instead, ours and PostgreSQL's, and no timing |
 //! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, notices, depth limits) with a real server built from the same commit, through Parse messages that never execute; `--user NAME` when run as root; `--collected DIR` as for `check` |
 //! | `reduce` | TODO.md item 33 | make a finding, a text on which `Parser::parse` and the oracle differ (or our parser panics), smaller while its difference stays, by its derivation by gram.y's tables (hierarchical delta debugging, with the shortest text of each nonterminal and nested fragments of the same nonterminal put in place of fragments), then by tokens, spellings, white space and characters; from an `INPUT` line, an input of the `diff` or `walk` fuzz target or a line of `check --failures` |
+//! | `deparse` | TODO.md item 22 | print each statement that the oracle accepts with `pg_deparse::deparse`, parse the text again, and require the same tree without its locations (`walk::equal_except_locations`), the same text when the new tree prints, and no difference between the oracle and `Parser::parse` on the text; a tree that the deparser refuses fails too (decisions D101 and D102) |
 //! | `stack` | TODO.md item 9 | the most native stack that `pg_parser::parse`, a reused `Parser` and `pg_lexer::scan`, with the reads of their output, use below their caller, on each of `check`'s input sets and on fuzz corpora (`--fuzz DIR`): the smallest thread stack on which every input runs, by bisection in worker processes; fails above the build's budget (decision D89) |
 //!
 //! Every command is written. Commands that run the oracle need the
@@ -48,9 +49,12 @@
 //! worker process of this binary ([`fuzz`]), and splice fragments of the
 //! regression corpus into its inputs ([`splice`]), the `walk` target
 //! (`fuzz/fuzz_targets/walk.rs`) can compare the statements that walks of
-//! gram.y's tables write ([`walk`]), and the `cost` target
+//! gram.y's tables write ([`walk`]), the `cost` target
 //! (`fuzz/fuzz_targets/cost.rs`) can time `pg_parser::parse` against
-//! `raw_parser` in the same worker ([`fuzz::Cost`], decision D97).
+//! `raw_parser` in the same worker ([`fuzz::Cost`], decision D97), and
+//! the `deparse` target (`fuzz/fuzz_targets/deparse.rs`) can run
+//! `deparse`'s round trip ([`fuzz::reprint`], [`fuzz::Diff::round_trip`],
+//! decision D103).
 //! Nothing else is public.
 
 mod bench;
@@ -58,6 +62,7 @@ mod check;
 mod collected;
 mod corpus;
 mod coverage;
+mod deparse;
 pub mod fuzz;
 mod golden;
 mod hash;
@@ -97,6 +102,7 @@ pub fn run(args: &[String]) -> ExitCode {
         "server-check" => server_check::run(rest),
         "reduce" => reduce::run(rest),
         "stack" => stack::run(rest),
+        "deparse" => deparse::run(rest),
         pool::WORKER_COMMAND => pool::worker(rest),
         stack::WORKER_COMMAND => stack::worker(rest),
         "help" | "--help" | "-h" => {
@@ -114,5 +120,5 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|server-check|reduce|stack> [args]
+const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|server-check|reduce|stack|deparse> [args]
 see crates/pg-difftest/src/lib.rs for what each command does";

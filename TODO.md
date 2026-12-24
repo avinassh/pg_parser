@@ -10,7 +10,7 @@ table in [README.md](README.md) describe the checks that exist:
 - the lexer compared with PostgreSQL's, token by token;
 - a real server that confirms the errors;
 - coverage of every rule, error site and keyword position;
-- five fuzz targets.
+- six fuzz targets.
 
 Each item says what to build, why, where it goes, and what shows that it
 is done. The sizes are relative:
@@ -76,7 +76,7 @@ part, to agent sessions, with a prompt for each session.
 | 19 | turso's suites that need a PostgreSQL server | S/M | small | open |
 | 20 | The port on this repository's current main | M | small | open |
 | 21 | Watch PostgreSQL upstream | S | small | open |
-| 22 | A round trip through the deparser | later | – | open |
+| 22 | A round trip through the deparser | M | – | done (D101-D103) |
 | 23 | Statements that must fail | S/M | small | open; first bullet done |
 | 24 | A search for slow inputs | S/M | small | open; first bullet done (D97) |
 | 25 | Fuzzing from a kept corpus | S | small | open |
@@ -280,17 +280,17 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 ### 5. Nightly fuzzing in CI (S)
 
 - **What:** a scheduled workflow. It runs the `lex`, `parse`, `diff`,
-  `walk` and `cost` targets for an hour each, for PostgreSQL 18 and 19,
-  keeps each corpus between runs, and uploads what it finds. It also
-  runs `sentences --set walks --check` with a new seed each day (item
-  6, decision D93).
+  `walk`, `deparse` and `cost` targets for an hour each, for PostgreSQL
+  18 and 19, keeps each corpus between runs, and uploads what it finds.
+  It also runs `sentences --set walks --check` with a new seed each day
+  (item 6, decision D93).
 - **Why:** CI fuzzes each target for one minute, in PostgreSQL 18 only
   (decision D75). The long runs were done by hand.
 - **Where:** `.github/workflows/fuzz.yml`, on `schedule`. Keep the
   corpora in a branch or an artifact store, not only in `actions/cache`,
   which can evict them. Item 25 seeds them and replays them in
   `cargo test`.
-- **Done when:** a scheduled run of all its jobs finishes, ten that
+- **Done when:** a scheduled run of all its jobs finishes, twelve that
   fuzz and two that check the walks of the day's seed, and AGENT.md says
   where the findings appear.
 
@@ -377,7 +377,7 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
     are a minimized corpus of one of its own runs;
   - commit that seed corpus and every finding, minimized;
   - replay both in `cargo test` on stable, for both majors (the `diff`
-    target's inputs with the `oracle` feature);
+    and `deparse` targets' inputs with the `oracle` feature);
   - pin the nightly toolchain of the fuzz jobs;
   - in item 5's workflow, minimize the kept corpora each week, and file
     issues from a job of their own, not from the job that fuzzes.
@@ -720,7 +720,7 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   process dies is not comparable, and "a crash is not a failure"
   (`crates/pg-difftest/src/check/known.rs`): a worker that died on every
   input would let `check` pass.
-- **Where:** the five fuzz targets, `crates/pg-difftest/src/pool.rs`
+- **Where:** the six fuzz targets, `crates/pg-difftest/src/pool.rs`
   and the reports of the commands that use it.
 - **Done when:** tests show that each command fails when every call to
   the oracle dies, and that each fuzz target stops when its fixed
@@ -977,7 +977,7 @@ The port is the branch `pg-parser-experiment` of
 - **Where:** `.github/workflows/upstream.yml`.
 - **Done when:** the job runs and reports what is new since the pins.
 
-### 22. A round trip through the deparser (later)
+### 22. A round trip through the deparser (M)
 
 - **What:** parse, deparse, parse again, and compare the two trees
   without their locations. Do this on every set and in the `parse` and
@@ -994,11 +994,26 @@ The port is the branch `pg-parser-experiment` of
   - test the quoting of keywords and names hardest: deparser bugs in
     quoting come back again and again in the changelogs of libpg_query
     and pglast.
-- **Why:** we decided on 2026-12-21 to write a deparser later. turso's
-  three current uses need none (decision D54). To print and parse again
-  is the most common check of other parsers.
+- **Why:** we decided on 2026-12-21 to write a deparser later, and
+  started it on 2026-12-23 (TODO-TASKS.md item 10). turso's three
+  current uses need none (decision D54). To print and parse again is
+  the most common check of other parsers.
 - **Done when:** the deparser exists, and the round trip passes on every
   set.
+- **Done:** decisions D101-D103. `pg-difftest deparse` runs the round
+  trip on every set. The oracle decides which statements to leave out,
+  and also parses each printed text, which `check`'s comparison then
+  compares with ours; printing must be stable. It passes for every
+  class, for both majors, in CI: the deparser prints every node type
+  of a raw parse tree, and a tree that it refuses fails the run. A fuzz
+  target of its own, `deparse`, runs it on fuzzed text, so that the
+  `parse` and `diff` targets keep their speed (D103): each input that
+  our parser accepts prints, parses back to the same tree, prints
+  again as the same text, and the oracle's parse of the text must
+  equal ours.
+  The tests of `pg-deparse` quote keywords and names in each position.
+  There is one printer, and no printer with every parenthesis: D101
+  says why the round trip checks precedence in its place.
 
 ### 34. The automaton's changes at a pin bump (S/M)
 

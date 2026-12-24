@@ -27,6 +27,9 @@ translation cites the file and lines it comes from:
   nodeFuncs.c, value.c, list.c, and parts of namespace.c, define.c and
   snprintf.c.
 * crates/pg-node-text: outfuncs.c, readfuncs.c and read.c.
+* crates/pg-deparse: gram.y's precedence declarations and the keyword
+  categories of its names' positions, the test of ruleutils.c's
+  quote_identifier and the quoting of quote.c's quote_literal.
 * crates/pg-psql-split: psql's psqlscan.l, psqlscanslash.l, mainloop.c,
   common.c, command.c, copy.c, variables.c and stringutils.c.
 * crates/pg-oracle: C that builds, links and calls PostgreSQL itself, and the

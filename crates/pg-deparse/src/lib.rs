@@ -1,0 +1,208 @@
+//! # pg-deparse
+//!
+//! Prints a raw parse tree as SQL text that parses back to the same tree
+//! (TODO-TASKS.md item 10, decision D101).
+//!
+//! ```
+//! use pg_parser::{ParseOptions, parse};
+//!
+//! let out = parse("select a+b*c from t where x not in (1,2)", &ParseOptions::default()).unwrap();
+//! let text = pg_deparse::deparse(&out.ast, out.stmts, Default::default()).unwrap();
+//! assert_eq!(text, "SELECT a + b * c FROM t WHERE x NOT IN (1, 2)");
+//! ```
+//!
+//! ## What "the same tree" means
+//!
+//! [`deparse`]'s text, parsed again in the same parse mode, gives a tree
+//! that [`pg_ast::walk::equal_except_locations`] calls equal to the one
+//! printed: every field but the locations, which say where in the source
+//! a node was and so cannot survive a new text. That holds under every
+//! setting of the scanner (`standard_conforming_strings` and the rest):
+//! a string with a backslash prints as `E'...'`, which reads the same
+//! under each. Printing is stable: the text of the reparsed tree is the
+//! text again. `pg-difftest deparse` checks both on every input set that
+//! `check` reads (TODO.md item 22).
+//!
+//! The text is the printer's own spelling, not the source's: keywords in
+//! upper case, names quoted only where they must be, one space between
+//! tokens where any is needed, parentheses only where gram.y's precedence
+//! needs them, and one spelling for the trees that several spellings build
+//! (`int` and `integer` are both `pg_catalog.int4`; `x::t` and `CAST(x AS
+//! t)` are both a `TypeCast`, printed as the first where it fits).
+//!
+//! ## How
+//!
+//! - **No recursion** (AGENT.md rule 5): a tree is as deep as its input is
+//!   long, so the printer keeps a stack of work (`machine.rs`), and a
+//!   million-level chain prints on a small thread.
+//! - **Parentheses** come from gram.y's precedence declarations, decided
+//!   per node from its parent's context (`prec.rs`).
+//! - **Names** are bare where the grammar's position takes the word back
+//!   as the same name, and quoted otherwise; the lookahead filter's pairs
+//!   (`NULLS FIRST`, `WITH TIME`, ...) are kept apart (`out.rs`).
+//! - **Trees no parse builds** are refused where the printer can see that
+//!   no text would give them back ([`DeparseError`]). Every node type
+//!   that a parse builds has a printer (decision D102), so a refusal
+//!   always means such a tree. Text written as the tree holds it, an
+//!   operator's name, a Float's digits, a bit string, must be what the
+//!   scanner would have made, so a tree that a program builds cannot
+//!   print as more tokens than it holds.
+//!
+//! ## Status
+//!
+//! By the statement classes of `pg-difftest check` (decision D47):
+//!
+//! | Class | Status |
+//! |---|---|
+//! | Expressions and SELECT, PL/pgSQL's expressions and assignments, type names | printed |
+//! | DML: INSERT, UPDATE and DELETE | printed |
+//! | MERGE and WITH | printed |
+//! | Table DDL: CREATE TABLE, CREATE FOREIGN TABLE, CREATE TABLE AS and MATERIALIZED VIEW, CREATE INDEX, ALTER TABLE and the ALTERs that share its commands | printed |
+//! | Other DDL | printed: the statements on an object of any type (DROP, COMMENT ON, SECURITY LABEL, ALTER EXTENSION's ADD and DROP, and ALTER's RENAME, SET SCHEMA, OWNER TO and DEPENDS ON EXTENSION), functions and their kin (CREATE and ALTER FUNCTION, PROCEDURE and ROUTINE, with their SET and RESET, CREATE CAST, CREATE CONVERSION, CREATE TRANSFORM and CREATE LANGUAGE), types and their kin (CREATE TYPE and DOMAIN, CREATE AGGREGATE, OPERATOR and COLLATION, CREATE TEXT SEARCH PARSER, DICTIONARY, TEMPLATE and CONFIGURATION, ALTER TYPE, DOMAIN and OPERATOR, ALTER TEXT SEARCH DICTIONARY and CONFIGURATION, and ALTER COLLATION), operator classes and families (CREATE OPERATOR CLASS and FAMILY, and ALTER OPERATOR FAMILY), sequences, views and rules (CREATE and ALTER SEQUENCE, CREATE VIEW, CREATE RULE), schemas and triggers (CREATE SCHEMA, CREATE TRIGGER, CREATE and ALTER EVENT TRIGGER), roles, policies and statistics (CREATE, ALTER and DROP ROLE, USER and GROUP, ALTER ROLE's SET and RESET, CREATE and ALTER POLICY, CREATE and ALTER STATISTICS), extensions and foreign data (CREATE EXTENSION, ALTER EXTENSION's UPDATE, CREATE ACCESS METHOD, CREATE and ALTER FOREIGN DATA WRAPPER and SERVER, CREATE, ALTER and DROP USER MAPPING, IMPORT FOREIGN SCHEMA), databases and tablespaces (CREATE, ALTER and DROP DATABASE, ALTER DATABASE's SET and RESET and REFRESH COLLATION VERSION, CREATE and DROP TABLESPACE, ALTER TABLESPACE's SET and RESET), and publications and subscriptions (CREATE and ALTER PUBLICATION, CREATE, ALTER and DROP SUBSCRIPTION): every statement of the class |
+//! | Utility statements | printed: GRANT and REVOKE, of privileges and of roles, ALTER DEFAULT PRIVILEGES, SET, RESET and SHOW, ALTER SYSTEM, SET CONSTRAINTS, DISCARD, the statements that control transactions (BEGIN, START TRANSACTION, COMMIT, ROLLBACK, SAVEPOINT, RELEASE SAVEPOINT, ROLLBACK TO SAVEPOINT, PREPARE TRANSACTION, COMMIT PREPARED and ROLLBACK PREPARED), cursors (DECLARE, FETCH, MOVE and CLOSE), prepared statements (PREPARE, EXECUTE and DEALLOCATE), and the statements that maintain a database's data (VACUUM and ANALYZE, CLUSTER, REINDEX, LOCK, TRUNCATE, REFRESH MATERIALIZED VIEW, CHECKPOINT, LOAD, DROP OWNED and REASSIGN OWNED, and PostgreSQL 19's REPACK and WAIT FOR LSN), CALL and DO, LISTEN, NOTIFY and UNLISTEN, EXPLAIN, and COPY: every statement of the class |
+//! | JSON and XML | printed: XML's expressions and XMLTABLE, and SQL/JSON's predicate, constructors, functions and aggregates (IS JSON, JSON_OBJECT, JSON_ARRAY, JSON(), JSON_SCALAR, JSON_SERIALIZE, JSON_QUERY, JSON_VALUE, JSON_EXISTS, JSON_OBJECTAGG and JSON_ARRAYAGG), and JSON_TABLE: every statement of the class |
+
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented,
+        clippy::unreachable,
+        clippy::unwrap_used
+    )
+)]
+
+mod call;
+mod copy;
+mod cursor;
+mod database;
+mod define;
+mod dml;
+mod explain;
+mod expr;
+mod extension;
+mod foreign;
+mod func;
+mod grant;
+mod json;
+mod machine;
+mod maint;
+mod merge;
+mod notify;
+mod object;
+mod opclass;
+mod out;
+mod parts;
+mod policy;
+mod prec;
+mod publication;
+mod relation;
+mod role;
+mod schema;
+mod select;
+mod session;
+mod stats;
+mod stmt;
+mod subscription;
+mod table;
+mod tablespace;
+mod trigger;
+mod xmltable;
+
+use std::fmt;
+
+use pg_ast::view::NodeRef;
+use pg_ast::{Ast, ListId, ListRef, NodeId, NodeTag};
+use pg_parser::RawParseMode;
+
+use crate::machine::{Printer, Role, Sel, invalid};
+use crate::out::Punct;
+use crate::prec::Ex;
+
+/// A tree that [`deparse`] cannot print: no parse builds it, and no text
+/// gives it back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeparseError {
+    /// The node the printer stopped at, if it knows.
+    pub tag: Option<NodeTag>,
+    pub detail: &'static str,
+}
+
+impl fmt::Display for DeparseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.tag {
+            Some(tag) => write!(f, "invalid tree: {tag:?}: {}", self.detail),
+            None => write!(f, "invalid tree: {}", self.detail),
+        }
+    }
+}
+
+impl std::error::Error for DeparseError {}
+
+/// Prints the result list of a parse in `mode`: the statements of the
+/// `Default` mode joined by `; `, the expression of `PlpgsqlExpr`, the
+/// assignment of `PlpgsqlAssign1`-`3`, or the type of `TypeName`.
+pub fn deparse(ast: &Ast, stmts: ListId, mode: RawParseMode) -> Result<String, DeparseError> {
+    let list = ListRef::new(ast, stmts);
+    let mut p = Printer::new(ast);
+    let one = || -> Result<NodeRef<'_>, DeparseError> {
+        match (list.len(), list.first()) {
+            (1, Some(Some(node))) => Ok(node),
+            _ => Err(invalid(
+                None,
+                "a parse mode that gives one node, with another number",
+            )),
+        }
+    };
+    match mode {
+        RawParseMode::Default => {
+            for (i, node) in list.iter().enumerate() {
+                if i > 0 {
+                    p.p(Punct::Semi);
+                }
+                let node = node.ok_or_else(|| invalid(None, "a NULL statement"))?;
+                p.node(raw_stmt(node)?, Role::Stmt);
+            }
+        }
+        RawParseMode::TypeName => match one()? {
+            node @ NodeRef::TypeName(_) => p.node(node, Role::Type),
+            node => {
+                return Err(invalid(
+                    Some(node.tag()),
+                    "a TypeName mode result that is not a TypeName",
+                ));
+            }
+        },
+        RawParseMode::PlpgsqlExpr => p.node(raw_stmt(one()?)?, Role::Select(Sel::Plpgsql)),
+        RawParseMode::PlpgsqlAssign1 => select::pl_assign(&mut p, raw_stmt(one()?)?, 1)?,
+        RawParseMode::PlpgsqlAssign2 => select::pl_assign(&mut p, raw_stmt(one()?)?, 2)?,
+        RawParseMode::PlpgsqlAssign3 => select::pl_assign(&mut p, raw_stmt(one()?)?, 3)?,
+    }
+    p.finish()
+}
+
+/// The statement of a `RawStmt`.
+fn raw_stmt(node: NodeRef<'_>) -> Result<NodeRef<'_>, DeparseError> {
+    match node {
+        NodeRef::RawStmt(r) => r
+            .stmt()
+            .ok_or_else(|| invalid(Some(NodeTag::RawStmt), "a RawStmt without a statement")),
+        _ => Err(invalid(
+            Some(node.tag()),
+            "a statement that is not in a RawStmt",
+        )),
+    }
+}
+
+/// Prints the expression `node` alone, as a WHERE clause would hold it.
+pub fn deparse_expr(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
+    let node = ast
+        .view(node)
+        .ok_or_else(|| invalid(None, "a node id outside the tree"))?;
+    let mut p = Printer::new(ast);
+    p.node(node, Role::Expr(Ex::TOP));
+    p.finish()
+}
