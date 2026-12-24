@@ -12,18 +12,19 @@ use pg_ast::{
     AlterSubscriptionType, AlterSystemStmt, AlterTableCmd, AlterTableSpaceOptionsStmt,
     AlterTableStmt, AlterTableType, AlterTsConfigType, AlterTsConfigurationStmt,
     AlterTsDictionaryStmt, AlterTypeStmt, AlterUserMappingStmt, Ast, AtAlterConstraint, BitString,
-    Boolean, CmdType, CoercionContext, CollateClause, ConstrType, Constraint, CreateAmStmt,
-    CreateCastStmt, CreateConversionStmt, CreateEnumStmt, CreateExtensionStmt, CreateFunctionStmt,
-    CreateOpClassItem, CreateOpClassStmt, CreatePolicyStmt, CreatePublicationStmt, CreateRoleStmt,
-    CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt, CreateStmt, CreateSubscriptionStmt,
-    CreateTableSpaceStmt, CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DefElem, DefineStmt,
-    DropBehavior, DropRoleStmt, DropStmt, DropUserMappingStmt, FKCONSTR_ACTION_CASCADE,
-    FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter, FunctionParameterMode, GrantRoleStmt,
-    GrantStmt, GrantTargetType, ImportForeignSchemaStmt, ImportForeignSchemaType, IndexStmt,
-    InsertStmt, Integer, IntoClause, List, ListId, ListRef, MergeMatchKind, MergeStmt,
+    Boolean, CURSOR_OPT_FAST_PLAN, CmdType, CoercionContext, CollateClause, ConstrType, Constraint,
+    CreateAmStmt, CreateCastStmt, CreateConversionStmt, CreateEnumStmt, CreateExtensionStmt,
+    CreateFunctionStmt, CreateOpClassItem, CreateOpClassStmt, CreatePolicyStmt,
+    CreatePublicationStmt, CreateRoleStmt, CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt,
+    CreateStmt, CreateSubscriptionStmt, CreateTableSpaceStmt, CreateTransformStmt, CreateTrigStmt,
+    CurrentOfExpr, DeallocateStmt, DeclareCursorStmt, DefElem, DefineStmt, DropBehavior,
+    DropRoleStmt, DropStmt, DropUserMappingStmt, FETCH_ALL, FKCONSTR_ACTION_CASCADE,
+    FKCONSTR_MATCH_PARTIAL, FetchStmt, Float, FunctionParameter, FunctionParameterMode,
+    GrantRoleStmt, GrantStmt, GrantTargetType, ImportForeignSchemaStmt, ImportForeignSchemaType,
+    IndexStmt, InsertStmt, Integer, IntoClause, List, ListId, ListRef, MergeMatchKind, MergeStmt,
     MergeWhenClause, MultiAssignRef, NodeId, NodeKind, OPCLASS_ITEM_STORAGETYPE, ObjectType,
     ObjectWithArgs, OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind,
-    PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString, PublicationObjSpec,
+    PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString, PrepareStmt, PublicationObjSpec,
     PublicationObjSpecType, PublicationTable, RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt,
     ResTarget, ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, StatsElem,
     TableLikeClause, TransactionStmt, TransactionStmtKind, TypeName, Value, VariableSetKind,
@@ -1652,4 +1653,79 @@ fn session_statements_must_be_what_gram_y_builds() {
         t.kind = TransactionStmtKind::TransStmtBegin;
     });
     refused(&body, "BEGIN in a function's body");
+}
+
+#[test]
+fn cursors_and_prepared_statements_must_be_what_gram_y_builds() {
+    // DECLARE's action sets CURSOR_OPT_FAST_PLAN, and its options set
+    // their own bits alone, not CURSOR_OPT_GENERIC_PLAN's, 0x0200 (gram.y
+    // L12750-L12776; parsenodes.h L3392).
+    let sql = "DECLARE c CURSOR FOR SELECT 1";
+    let fast = with_nth::<DeclareCursorStmt>(sql, 0, |d| d.options &= !CURSOR_OPT_FAST_PLAN);
+    refused(&fast, "a cursor without CURSOR_OPT_FAST_PLAN");
+    let generic = with_nth::<DeclareCursorStmt>(sql, 0, |d| d.options |= 0x0200);
+    refused(&generic, "a cursor with CURSOR_OPT_GENERIC_PLAN");
+    // A cursor's query is a SELECT (L12750-L12760), and a prepared
+    // statement is a SELECT, INSERT, UPDATE, DELETE or MERGE
+    // (L12122-L12128), whose types are Typenames (L16745-L16747).
+    let mut insert = parsed("DECLARE c CURSOR FOR SELECT 1; INSERT INTO t VALUES (1)");
+    let query = nth::<InsertStmt>(&insert, 0);
+    let d = insert
+        .ast
+        .cast::<DeclareCursorStmt>(nth::<DeclareCursorStmt>(&insert, 0))
+        .expect("a DeclareCursorStmt");
+    insert.ast.get_mut(d).query = Some(query);
+    refused(&insert, "a cursor for an INSERT");
+    let mut create = parsed("PREPARE p AS SELECT 1; CREATE TABLE t ()");
+    let query = nth::<CreateStmt>(&create, 0);
+    let s = create
+        .ast
+        .cast::<PrepareStmt>(nth::<PrepareStmt>(&create, 0))
+        .expect("a PrepareStmt");
+    create.ast.get_mut(s).query = Some(query);
+    refused(&create, "a prepared CREATE TABLE");
+    let mut types = parsed("PREPARE p (int) AS SELECT $1");
+    let s = types
+        .ast
+        .cast::<PrepareStmt>(nth::<PrepareStmt>(&types, 0))
+        .expect("a PrepareStmt");
+    let argtypes = types.ast.get(s).argtypes;
+    types.ast.lists_mut().items_mut(argtypes)[0] = None;
+    refused(&types, "a prepared statement's type that is NULL");
+    // FETCH's counts are SignedIconsts, which reach -2147483647 at
+    // most, and only FORWARD and BACKWARD take ALL (L7479-L7623,
+    // L17455-L17458).
+    let sql = "FETCH ABSOLUTE 1 FROM c";
+    let absolute = with_nth::<FetchStmt>(sql, 0, |f| f.how_many = FETCH_ALL);
+    refused(&absolute, "FETCH ABSOLUTE ALL");
+    let sql = "FETCH FORWARD 1 FROM c";
+    let low = with_nth::<FetchStmt>(sql, 0, |f| f.how_many = i64::from(i32::MIN));
+    refused(&low, "FETCH FORWARD -2147483648");
+    let nameless = with_nth::<FetchStmt>(sql, 0, |f| f.portalname = None);
+    refused(&nameless, "FETCH without a cursor");
+    // DEALLOCATE ALL has no name, and the other forms have one
+    // (L12194-L12230).
+    let all = with_nth::<DeallocateStmt>("DEALLOCATE p", 0, |d| d.isall = true);
+    refused(&all, "DEALLOCATE ALL with a name");
+    let none = with_nth::<DeallocateStmt>("DEALLOCATE ALL", 0, |d| d.isall = false);
+    refused(&none, "DEALLOCATE without a name or ALL");
+}
+
+/// PostgreSQL 19 keeps FETCH's keyword, whose forms set the direction,
+/// and some the count (`fetch_args`, gram.y L7581-L7757 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn fetch_keywords_must_be_what_gram_y_builds() {
+    use pg_ast::FetchDirection::{FetchBackward, FetchForward};
+    let next = with_nth::<FetchStmt>("FETCH NEXT FROM c", 0, |f| f.how_many = 2);
+    refused(&next, "NEXT with a count of 2");
+    let prior = with_nth::<FetchStmt>("FETCH PRIOR FROM c", 0, |f| f.direction = FetchForward);
+    refused(&prior, "PRIOR forward");
+    let sql = "FETCH 5 FROM c";
+    let count = with_nth::<FetchStmt>(sql, 0, |f| f.direction = FetchBackward);
+    refused(&count, "a bare count backward");
+    let bare = with_nth::<FetchStmt>(sql, 0, |f| f.how_many = FETCH_ALL);
+    refused(&bare, "a bare count of FETCH_ALL");
+    let all = with_nth::<FetchStmt>("FETCH ALL FROM c", 0, |f| f.direction = FetchBackward);
+    refused(&all, "ALL backward");
 }

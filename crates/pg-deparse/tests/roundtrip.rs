@@ -2849,6 +2849,244 @@ fn setting_to_null() {
 }
 
 #[test]
+fn declaring_cursors() {
+    expect(&[
+        // Options, in any order and as often as they are written, set
+        // their bits, which print once each, in one order, and WITHOUT
+        // HOLD sets none. The query is any SELECT.
+        (
+            "declare c cursor for select 1",
+            "DECLARE c CURSOR FOR SELECT 1",
+        ),
+        (
+            "declare c binary insensitive scroll cursor with hold for select 1",
+            "DECLARE c BINARY INSENSITIVE SCROLL CURSOR WITH HOLD FOR SELECT 1",
+        ),
+        (
+            "declare c scroll binary binary insensitive cursor without hold for select * from t",
+            "DECLARE c BINARY INSENSITIVE SCROLL CURSOR FOR SELECT * FROM t",
+        ),
+        (
+            "declare c no scroll asensitive cursor for select 1",
+            "DECLARE c ASENSITIVE NO SCROLL CURSOR FOR SELECT 1",
+        ),
+        (
+            "declare c scroll no scroll cursor for select 1",
+            "DECLARE c NO SCROLL SCROLL CURSOR FOR SELECT 1",
+        ),
+        (
+            "declare \"Mixed\" cursor for (select 1)",
+            "DECLARE \"Mixed\" CURSOR FOR SELECT 1",
+        ),
+        (
+            "declare c cursor for with x as (select 1) select * from x",
+            "DECLARE c CURSOR FOR WITH x AS (SELECT 1) SELECT * FROM x",
+        ),
+        (
+            "declare c cursor for select 1 union select 2 order by 1",
+            "DECLARE c CURSOR FOR SELECT 1 UNION SELECT 2 ORDER BY 1",
+        ),
+        (
+            "declare c cursor for select * from t for update",
+            "DECLARE c CURSOR FOR SELECT * FROM t FOR UPDATE",
+        ),
+        (
+            "declare c cursor for values (1), (2)",
+            "DECLARE c CURSOR FOR VALUES (1), (2)",
+        ),
+        (
+            "declare c cursor for table t",
+            "DECLARE c CURSOR FOR SELECT * FROM t",
+        ),
+        // A cursor's name is a ColId, so the options' words are names
+        // before them.
+        (
+            "declare scroll scroll cursor for select 1",
+            "DECLARE scroll SCROLL CURSOR FOR SELECT 1",
+        ),
+        (
+            "declare no no scroll cursor for select 1",
+            "DECLARE no NO SCROLL CURSOR FOR SELECT 1",
+        ),
+        (
+            "declare hold cursor with hold for select 1",
+            "DECLARE hold CURSOR WITH HOLD FOR SELECT 1",
+        ),
+        (
+            "declare \"binary\" cursor for select 1",
+            "DECLARE \"binary\" CURSOR FOR SELECT 1",
+        ),
+    ]);
+}
+
+/// FETCH and MOVE in PostgreSQL 18 (`fetch_args`, gram.y L7479-L7623).
+#[cfg(feature = "pg18")]
+#[test]
+fn fetching() {
+    expect(&[
+        // PostgreSQL 18 keeps the direction and the count alone: a bare
+        // name, NEXT and FORWARD without a count build FORWARD 1's
+        // tree, a bare count FORWARD n's, PRIOR BACKWARD 1's, FIRST
+        // ABSOLUTE 1's, LAST ABSOLUTE -1's and ALL FORWARD ALL's, and
+        // IN builds FROM's.
+        ("fetch c", "FETCH FORWARD 1 FROM c"),
+        ("fetch in c", "FETCH FORWARD 1 FROM c"),
+        ("fetch 3 from c", "FETCH FORWARD 3 FROM c"),
+        ("fetch -3 c", "FETCH FORWARD -3 FROM c"),
+        ("fetch +3 c", "FETCH FORWARD 3 FROM c"),
+        ("fetch 0 c", "FETCH FORWARD 0 FROM c"),
+        ("fetch next c", "FETCH FORWARD 1 FROM c"),
+        ("fetch prior from c", "FETCH BACKWARD 1 FROM c"),
+        ("fetch first in c", "FETCH ABSOLUTE 1 FROM c"),
+        ("fetch last c", "FETCH ABSOLUTE -1 FROM c"),
+        ("fetch absolute -5 c", "FETCH ABSOLUTE -5 FROM c"),
+        ("fetch absolute +5 from c", "FETCH ABSOLUTE 5 FROM c"),
+        ("fetch relative 0 c", "FETCH RELATIVE 0 FROM c"),
+        ("fetch all c", "FETCH FORWARD ALL FROM c"),
+        ("fetch forward c", "FETCH FORWARD 1 FROM c"),
+        ("fetch forward 4 c", "FETCH FORWARD 4 FROM c"),
+        ("fetch forward all c", "FETCH FORWARD ALL FROM c"),
+        ("fetch backward c", "FETCH BACKWARD 1 FROM c"),
+        ("fetch backward -4 in c", "FETCH BACKWARD -4 FROM c"),
+        ("fetch backward all c", "FETCH BACKWARD ALL FROM c"),
+        ("move c", "MOVE FORWARD 1 FROM c"),
+        ("move next from c", "MOVE FORWARD 1 FROM c"),
+        ("move last c", "MOVE ABSOLUTE -1 FROM c"),
+        ("move relative -3 c", "MOVE RELATIVE -3 FROM c"),
+        ("move all c", "MOVE FORWARD ALL FROM c"),
+        ("move backward all c", "MOVE BACKWARD ALL FROM c"),
+        ("fetch 2147483647 from c", "FETCH FORWARD 2147483647 FROM c"),
+        (
+            "fetch absolute -2147483647 from c",
+            "FETCH ABSOLUTE -2147483647 FROM c",
+        ),
+        // A cursor's name is a ColId, so the directions' words are
+        // names after FROM.
+        ("fetch next from next", "FETCH FORWARD 1 FROM next"),
+        ("fetch from prior", "FETCH FORWARD 1 FROM prior"),
+        ("fetch forward from forward", "FETCH FORWARD 1 FROM forward"),
+        ("fetch from \"all\"", "FETCH FORWARD 1 FROM \"all\""),
+        (
+            "create function f() returns int begin atomic fetch next from c; move c; end",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 BEGIN ATOMIC FETCH FORWARD 1 FROM c; MOVE FORWARD 1 FROM c; END",
+        ),
+    ]);
+}
+
+/// FETCH and MOVE in PostgreSQL 19, which keeps the direction's keyword
+/// (`fetch_args`, gram.y L7581-L7757 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn fetching() {
+    expect(&[
+        // PostgreSQL 19 keeps the keyword too, so each form prints with
+        // its own. A bare name and a bare count have none, and a bare
+        // name's count is 1. IN builds FROM's tree.
+        ("fetch c", "FETCH 1 FROM c"),
+        ("fetch in c", "FETCH 1 FROM c"),
+        ("fetch 3 from c", "FETCH 3 FROM c"),
+        ("fetch -3 c", "FETCH -3 FROM c"),
+        ("fetch +3 c", "FETCH 3 FROM c"),
+        ("fetch 0 c", "FETCH 0 FROM c"),
+        ("fetch next c", "FETCH NEXT FROM c"),
+        ("fetch prior from c", "FETCH PRIOR FROM c"),
+        ("fetch first in c", "FETCH FIRST FROM c"),
+        ("fetch last c", "FETCH LAST FROM c"),
+        ("fetch absolute -5 c", "FETCH ABSOLUTE -5 FROM c"),
+        ("fetch absolute +5 from c", "FETCH ABSOLUTE 5 FROM c"),
+        ("fetch relative 0 c", "FETCH RELATIVE 0 FROM c"),
+        ("fetch all c", "FETCH ALL FROM c"),
+        ("fetch forward c", "FETCH FORWARD 1 FROM c"),
+        ("fetch forward 4 c", "FETCH FORWARD 4 FROM c"),
+        ("fetch forward all c", "FETCH FORWARD ALL FROM c"),
+        ("fetch backward c", "FETCH BACKWARD 1 FROM c"),
+        ("fetch backward -4 in c", "FETCH BACKWARD -4 FROM c"),
+        ("fetch backward all c", "FETCH BACKWARD ALL FROM c"),
+        ("move c", "MOVE 1 FROM c"),
+        ("move next from c", "MOVE NEXT FROM c"),
+        ("move last c", "MOVE LAST FROM c"),
+        ("move relative -3 c", "MOVE RELATIVE -3 FROM c"),
+        ("move all c", "MOVE ALL FROM c"),
+        ("move backward all c", "MOVE BACKWARD ALL FROM c"),
+        ("fetch 2147483647 from c", "FETCH 2147483647 FROM c"),
+        (
+            "fetch absolute -2147483647 from c",
+            "FETCH ABSOLUTE -2147483647 FROM c",
+        ),
+        // A cursor's name is a ColId, so the directions' words are
+        // names after FROM.
+        ("fetch next from next", "FETCH NEXT FROM next"),
+        ("fetch from prior", "FETCH 1 FROM prior"),
+        ("fetch forward from forward", "FETCH FORWARD 1 FROM forward"),
+        ("fetch from \"all\"", "FETCH 1 FROM \"all\""),
+        (
+            "create function f() returns int begin atomic fetch next from c; move c; end",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 BEGIN ATOMIC FETCH NEXT FROM c; MOVE 1 FROM c; END",
+        ),
+    ]);
+}
+
+#[test]
+fn closing_preparing_and_deallocating() {
+    expect(&[
+        // CLOSE ALL's name is NULL, so a cursor named all takes quotes.
+        // PREPARE's types are Typenames, and its statement is a SELECT,
+        // INSERT, UPDATE, DELETE or MERGE. DEALLOCATE PREPARE builds
+        // DEALLOCATE's tree.
+        ("close c", "CLOSE c"),
+        ("close all", "CLOSE ALL"),
+        ("close \"all\"", "CLOSE \"all\""),
+        ("close next", "CLOSE next"),
+        ("prepare p as select 1", "PREPARE p AS SELECT 1"),
+        (
+            "prepare p (int, text) as select $1, $2",
+            "PREPARE p (pg_catalog.int4, text) AS SELECT $1, $2",
+        ),
+        (
+            "prepare p(int[], varchar(3), double precision, setof int) as insert into t values ($1, $2, $3)",
+            "PREPARE p (pg_catalog.int4[], pg_catalog.varchar(3), pg_catalog.float8, SETOF pg_catalog.int4) AS INSERT INTO t VALUES ($1, $2, $3)",
+        ),
+        (
+            "prepare p as update t set a = $1",
+            "PREPARE p AS UPDATE t SET a = $1",
+        ),
+        (
+            "prepare p as delete from t where a = $1",
+            "PREPARE p AS DELETE FROM t WHERE a = $1",
+        ),
+        (
+            "prepare p as merge into t using s on t.a = s.a when matched then delete",
+            "PREPARE p AS MERGE INTO t USING s ON t.a = s.a WHEN MATCHED THEN DELETE",
+        ),
+        (
+            "prepare p as with x as (select 1) select * from x",
+            "PREPARE p AS WITH x AS (SELECT 1) SELECT * FROM x",
+        ),
+        ("prepare p as (select 1)", "PREPARE p AS SELECT 1"),
+        (
+            "prepare \"Mixed\" as values (1)",
+            "PREPARE \"Mixed\" AS VALUES (1)",
+        ),
+        (
+            "prepare transaction as select 1",
+            "PREPARE transaction AS SELECT 1",
+        ),
+        ("execute p", "EXECUTE p"),
+        ("execute p(1, 'a', $1 + 2)", "EXECUTE p (1, 'a', $1 + 2)"),
+        ("deallocate p", "DEALLOCATE p"),
+        ("deallocate prepare p", "DEALLOCATE p"),
+        ("deallocate all", "DEALLOCATE ALL"),
+        ("deallocate prepare all", "DEALLOCATE ALL"),
+        ("deallocate prepare", "DEALLOCATE prepare"),
+        ("deallocate \"all\"", "DEALLOCATE \"all\""),
+        (
+            "create function f() returns int begin atomic declare c cursor for select 1; close c; prepare p as select 1; execute p; deallocate p; end",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 BEGIN ATOMIC DECLARE c CURSOR FOR SELECT 1; CLOSE c; PREPARE p AS SELECT 1; EXECUTE p; DEALLOCATE p; END",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
