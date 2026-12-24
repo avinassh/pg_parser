@@ -1116,6 +1116,29 @@ fn call<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, FuncCall>, ex: E
     Ok(())
 }
 
+/// `func_application` alone, as CALL takes it (gram.y L1150-L1157): a
+/// call by its name, without the `WITHIN GROUP`, `FILTER`, `OVER` and,
+/// in PostgreSQL 19, null treatment that `func_expr` adds
+/// (L15747-L15795).
+pub(crate) fn func_application<'a>(p: &mut Printer<'a>, f: View<'a, FuncCall>) -> R {
+    let tag = NodeTag::FuncCall;
+    if f.funcformat() != CoercionForm::CoerceExplicitCall
+        || f.agg_within_group()
+        || f.agg_filter().is_some()
+        || f.over().is_some()
+        || null_treatment(f) != 0
+    {
+        return Err(invalid(
+            Some(tag),
+            "WITHIN GROUP, FILTER, OVER, a null treatment or SQL's syntax, which func_application does not give",
+        ));
+    }
+    check_call(f)?;
+    func_name(p, f.funcname(), tag)?;
+    arguments(p, f);
+    Ok(())
+}
+
 /// Refuses what `func_application` and `func_expr` never build
 /// (gram.y L15658-L15795).
 fn check_call(f: View<'_, FuncCall>) -> R {
