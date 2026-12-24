@@ -88,6 +88,7 @@ mod json;
 mod machine;
 mod maint;
 mod merge;
+mod notify;
 mod object;
 mod opclass;
 mod out;
