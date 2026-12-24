@@ -53,13 +53,14 @@
 //!   rollback of a `SET` by `ROLLBACK`, `SET LOCAL`, and settings from
 //!   `ALTER ROLE`/`ALTER DATABASE`;
 //! * values only a real run knows (`\gset` results, `ROW_COUNT`,
-//!   `LAST_ERROR_MESSAGE`, `LASTOID`, `\prompt`, backticks) are not
-//!   invented: a reference to one stays as written (or keeps the value set
-//!   before a `\gset` that may have replaced it) and the submission gets a
-//!   [`Note`]. A `\gset` sets no variable here, so `\if :var` on its result
-//!   takes the branch psql takes for the text as written, usually the false
-//!   one, and says so with [`Unmodeled::Condition`]: a real run may quit
-//!   there instead (`\if :skip_test \quit \endif`);
+//!   `LAST_ERROR_MESSAGE`, `SHELL_ERROR`, `LASTOID` after `\lo_import`,
+//!   `\prompt`, backticks) are not invented: a reference to one stays as
+//!   written (or keeps the value set before a `\gset` that may have
+//!   replaced it) and the submission gets a [`Note`]. A `\gset` sets no
+//!   variable here, so `\if :var` on its result takes the branch psql takes
+//!   for the text as written, usually the false one, and says so with
+//!   [`Unmodeled::Condition`]: a real run may quit there instead (`\if
+//!   :skip_test \quit \endif`);
 //! * COPY data is read in text mode, up to a `\.` line, for every
 //!   `COPY ... FROM STDIN` psql counts, whether or not the server accepts
 //!   it (psql reads it either way; common.c L2321-L2330). A binary

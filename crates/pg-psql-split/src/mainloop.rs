@@ -86,28 +86,33 @@ enum CopyStream {
     Elsewhere,
 }
 
+/// Where a `\g`, `\o`, `\w` or `\copy` sends output instead of psql's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Output {
+    File,
+    Pipe,
+}
+
 /// What libpq has queued in a pipeline, until psql reads its result.
 #[derive(Clone, Debug)]
 enum Piped {
-    /// A command, and whether its result is a `COPY`'s, which ends psql.
-    Command { copy: bool },
+    /// A command, whether its result is a `COPY`'s, which ends psql, and
+    /// whether it is a status, which sets `LASTOID`.
+    Command { copy: bool, status: bool },
     /// A Sync, and the server's settings when it reaches it. The server
     /// reports those that changed just before the Sync's result
     /// (`ReportChangedGUCOptions` and `ReadyForQuery`, postgres.c).
     Sync(Settings),
 }
 
-/// The variables psql sets from each query's outcome (`SetResultVariables`,
-/// common.c L477-L506; `SetPipelineVariables`, L535-L546).
+/// The variables psql sets from the last result that it reads for a query
+/// (`SetResultVariables`, common.c L477-L506).
 const RESULT_VARIABLES: &[&str] = &[
     "ERROR",
     "SQLSTATE",
     "ROW_COUNT",
     "LAST_ERROR_MESSAGE",
     "LAST_ERROR_SQLSTATE",
-    "PIPELINE_SYNC_COUNT",
-    "PIPELINE_COMMAND_COUNT",
-    "PIPELINE_RESULT_COUNT",
 ];
 
 /// The `get_variable` callback with psql's conditional check
@@ -581,6 +586,10 @@ pub(crate) struct Psql<'a> {
     /// run knows (or a backtick).
     arg_unknown: bool,
     arg_backtick: bool,
+    /// The file or pipe that the meta-command being run names.
+    arg_output: Option<Output>,
+    /// `pset.queryFoutPipe`: the last `\o` opened a pipe.
+    out_pipe: bool,
     /// The meta-command being run filled the empty buffer from the
     /// previous query.
     recalled: bool,
@@ -631,6 +640,8 @@ impl<'a> Psql<'a> {
             cmd_line: 0,
             arg_unknown: false,
             arg_backtick: false,
+            arg_output: None,
+            out_pipe: false,
             recalled: false,
             out: Vec::new(),
         }
@@ -826,8 +837,25 @@ impl<'a> Psql<'a> {
         };
         let r = scan_slash_option(&mut self.sc, otype, semicolon, &mut cx);
         self.arg_unknown |= cx.unknown;
-        self.arg_backtick |= cx.backtick;
+        if cx.backtick {
+            self.arg_backtick = true;
+            self.shell_ran();
+        }
+        if otype == OptionType::FilePipe {
+            self.arg_output = r.as_ref().map(|o| match o.value.first() {
+                Some(b'|') => Output::Pipe,
+                _ => Output::File,
+            });
+        }
         r
+    }
+
+    /// `SetShellResultVariables` (common.c L508-L526): a shell command ran,
+    /// and only a real run knows with what result.
+    fn shell_ran(&mut self) {
+        for name in ["SHELL_ERROR", "SHELL_EXIT_CODE"] {
+            self.vars.set(name.as_bytes(), Some(Value::Unknown));
+        }
     }
 
     fn opt_value(&mut self, otype: OptionType, semicolon: bool) -> Option<Vec<u8>> {
@@ -855,6 +883,7 @@ impl<'a> Psql<'a> {
         self.cmd_line = self.lineno;
         self.arg_unknown = false;
         self.arg_backtick = false;
+        self.arg_output = None;
         self.recalled = false;
         let active = self.active();
         let status = if self.restricted.is_some() && cmd != b"unrestrict" {
@@ -863,6 +892,24 @@ impl<'a> Psql<'a> {
         } else {
             self.exec_command(&cmd)
         };
+        // \g's file or pipe waits for its query
+        let output = match status {
+            Status::Send => None,
+            _ => self.arg_output.take(),
+        };
+        if active && status == Status::SkipLine {
+            let pipe = output == Some(Output::Pipe);
+            let ran = match cmd.as_slice() {
+                b"!" => true,
+                b"w" | b"write" => pipe,
+                // setQFout closes the pipe that the last \o opened
+                b"o" | b"out" => std::mem::replace(&mut self.out_pipe, pipe),
+                _ => false,
+            };
+            if ran {
+                self.shell_ran();
+            }
+        }
         if active || is_branching_command(&cmd) {
             self.out.push(Submission::Meta {
                 command: String::from_utf8_lossy(&cmd).into_owned(),
@@ -1398,6 +1445,9 @@ impl<'a> Psql<'a> {
         };
         let line = self.cmd_line;
         let count = i32::from(copy.from);
+        if copy.file && !copy.from {
+            self.arg_output = Some(Output::File);
+        }
         self.send_query(
             &copy.query,
             line,
@@ -1406,6 +1456,9 @@ impl<'a> Psql<'a> {
             Some("copy".to_string()),
             stream,
         );
+        if copy.program {
+            self.shell_ran();
+        }
         Status::SkipLine
     }
 
@@ -1823,7 +1876,10 @@ impl<'a> Psql<'a> {
         stream: CopyStream,
     ) -> bool {
         let settings = self.settings.clone();
+        let is_watch = sent_by.as_deref() == Some("watch");
+        let output = self.arg_output.take();
         let mut read = 0;
+        let mut has_result = self.gdesc;
         let success;
         let protocol = if self.gdesc {
             // DescribeQuery's PQprepare is refused in a pipeline
@@ -1876,21 +1932,38 @@ impl<'a> Psql<'a> {
             // the extended protocol takes a single statement
             let copy = matches!(protocol, Some(Protocol::Extended))
                 && matches!(stmts.as_slice(), [stmt] if is_client_copy(stmt));
+            let runs = matches!(protocol, Some(Protocol::Simple | Protocol::Extended));
+            let mut status = match self.send_mode {
+                SendMode::ExtendedParse | SendMode::ExtendedClose => true,
+                _ => runs && stmts.iter().any(|s| kind_of_result(s, output).1),
+            };
             let results;
-            (success, results) = self.send(copy);
+            (success, results) = self.send(copy, status);
             if let Some(results) = results {
                 read = results;
+                // a flush request outside a pipeline has no result
+                has_result = read > 0 || self.send_mode != SendMode::FlushRequest;
                 for piped in self.piped.drain(..results) {
                     match piped {
-                        Piped::Command { copy: true } => {
+                        Piped::Command { copy: true, .. } => {
                             // "COPY in a pipeline is not supported, aborting
                             // connection" (common.c L1940-L1967)
                             self.exited = true;
                             return false;
                         }
-                        Piped::Command { copy: false } => {}
+                        Piped::Command { status: s, .. } => status |= s,
                         Piped::Sync(settings) => self.known = settings,
                     }
+                }
+                if status {
+                    // INSERT's tag has a 0 where the row's OID was before
+                    // PostgreSQL 12 (BuildQueryCompletionString, cmdtag.c)
+                    self.vars.set(b"LASTOID", Some(Value::Known(b"0".to_vec())));
+                }
+                if output == Some(Output::Pipe) && stmts.iter().any(|s| kind_of_result(s, output).0)
+                {
+                    // CloseGOutput
+                    self.shell_ran();
                 }
                 if !self.pipeline {
                     self.known = self.settings.clone();
@@ -1915,8 +1988,13 @@ impl<'a> Psql<'a> {
         if self.gexec {
             self.unmodeled(b"gexec", Unmodeled::Gexec);
         }
-        for name in RESULT_VARIABLES {
-            self.vars.set(name.as_bytes(), Some(Value::Unknown));
+        if !self.gdesc {
+            self.set_pipeline_variables();
+        }
+        if has_result && !is_watch {
+            for name in RESULT_VARIABLES {
+                self.vars.set(name.as_bytes(), Some(Value::Unknown));
+            }
         }
         // track effects of SET CLIENT_ENCODING
         if self.encoding != self.known.client_encoding {
@@ -1939,7 +2017,7 @@ impl<'a> Psql<'a> {
     /// Send in `send_mode` (common.c L1602-L1750): whether that works, and
     /// how many of the results queued in a pipeline psql then reads. `None`
     /// where it returns without looking for a result.
-    fn send(&mut self, copy: bool) -> (bool, Option<usize>) {
+    fn send(&mut self, copy: bool, status: bool) -> (bool, Option<usize>) {
         match self.send_mode {
             // PQflush gives 0 when it works, which psql takes for failure
             SendMode::Flush => return (false, None),
@@ -1966,12 +2044,27 @@ impl<'a> Psql<'a> {
                 };
             }
             _ if self.pipeline => {
-                self.piped.push_back(Piped::Command { copy });
+                self.piped.push_back(Piped::Command { copy, status });
                 self.piped_commands += 1;
             }
             _ => {}
         }
         (true, (!self.pipeline).then_some(0))
+    }
+
+    /// `SetPipelineVariables` (common.c L535-L546).
+    fn set_pipeline_variables(&mut self) {
+        let is_sync = |p: &&Piped| matches!(p, Piped::Sync(_));
+        let syncs = self.piped.iter().filter(is_sync).count();
+        let commands = self.piped_commands;
+        for (name, n) in [
+            ("PIPELINE_SYNC_COUNT", syncs),
+            ("PIPELINE_COMMAND_COUNT", commands),
+            ("PIPELINE_RESULT_COUNT", self.piped.len() - syncs - commands),
+        ] {
+            let n = Value::Known(n.to_string().into_bytes());
+            self.vars.set(name.as_bytes(), Some(n));
+        }
     }
 
     /// `handleCopyIn` (copy.c L512-L744) in text mode, reading from the
@@ -2022,6 +2115,39 @@ fn is_client_copy(stmt: &[u8]) -> bool {
         }
     }
     false
+}
+
+/// What psql gets for a statement (`PrintQueryResult`, common.c
+/// L1033-L1105): whether rows or `COPY` data, which `\g` may send to a pipe,
+/// and whether a status that it prints, which sets `LASTOID`
+/// (`PrintQueryStatus`, L989-L1030). `CALL` and `EXECUTE` are taken to give
+/// rows, and `SHOW_ALL_RESULTS` to be on.
+fn kind_of_result(stmt: &[u8], output: Option<Output>) -> (bool, bool) {
+    let words = words(stmt);
+    let mut depth = 0i32;
+    let mut outer: Vec<&[u8]> = Vec::new();
+    for (word, quoted) in &words {
+        let word = if *quoted { b"" } else { word.as_slice() };
+        depth -= i32::from(word == b")");
+        if depth == 0 {
+            outer.push(word);
+        }
+        depth += i32::from(word == b"(");
+    }
+    let has = |word: &[u8]| outer.contains(&word);
+    let writes = has(b"insert") || has(b"update") || has(b"delete") || has(b"merge");
+    match outer.first().copied() {
+        // an empty statement
+        None | Some(b";") => (false, false),
+        // no status where the data goes (HandleCopyResult, L957-L967)
+        Some(b"copy") if is_client_copy(stmt) && has(b"to") => (true, output.is_some()),
+        Some(b"select") => (!has(b"into"), has(b"into")),
+        Some(b"with") if !writes => (true, false),
+        Some(
+            b"(" | b"call" | b"execute" | b"explain" | b"fetch" | b"show" | b"table" | b"values",
+        ) => (true, false),
+        _ => (has(b"returning"), true),
+    }
 }
 
 /// `conditional_active` (conditional.c L142-L148).

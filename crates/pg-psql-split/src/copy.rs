@@ -16,6 +16,10 @@ pub(crate) struct SlashCopy {
     /// the same stream when the script is psql's standard input, as under
     /// pg_regress.
     pub from_script: bool,
+    /// `options->file` is set: the data is a file's or a program's.
+    pub file: bool,
+    /// `PROGRAM`.
+    pub program: bool,
 }
 
 /// `strtokx`'s static state: the string and where the next call starts.
@@ -192,8 +196,11 @@ pub(crate) fn parse_slash_copy(
         return None;
     };
     token = t.next(WS, Some(b";"), Some(b"'"), 0, false)?;
+    let is = |word: &[u8]| token.eq_ignore_ascii_case(word);
+    let file = !(is(b"stdin") || is(b"stdout") || is(b"pstdin") || is(b"pstdout"));
+    let program = is(b"program");
     let mut from_script = false;
-    if token.eq_ignore_ascii_case(b"program") {
+    if program {
         let file = t.next(WS, Some(b";"), Some(b"'"), 0, false)?;
         if file.first() != Some(&b'\'') || file.len() < 2 || file.last() != Some(&b'\'') {
             return None;
@@ -217,6 +224,8 @@ pub(crate) fn parse_slash_copy(
         query,
         from,
         from_script,
+        file,
+        program,
     })
 }
 

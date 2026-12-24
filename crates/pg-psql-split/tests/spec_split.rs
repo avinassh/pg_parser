@@ -300,3 +300,62 @@ fn a_copy_in_a_pipeline_ends_psql() {
         [copy, "SELECT 1;"]
     );
 }
+
+#[test]
+fn psql_sets_variables_from_what_ran() {
+    // LASTOID from a status that psql prints (`PrintQueryStatus`, common.c
+    // L989-L1030), not from rows, nor from a COPY whose data it prints.
+    assert_eq!(
+        sql(
+            "SELECT 1;\nCOPY t TO STDOUT;\nSELECT :{?LASTOID};\nCREATE TABLE x();\n\
+             SELECT :{?LASTOID}, :LASTOID;\n"
+        ),
+        [
+            "SELECT 1;",
+            "COPY t TO STDOUT;",
+            "SELECT FALSE;",
+            "CREATE TABLE x();",
+            "SELECT TRUE, 0;"
+        ]
+    );
+    // SHELL_ERROR and SHELL_EXIT_CODE from a shell command (L508-L526): one
+    // in backticks, \!, and a pipe, which \o closes at the next \o
+    for script in [
+        "\\set a `true`\n",
+        "\\! true\n",
+        "\\w |cat >/dev/null\n",
+        "\\o |cat >/dev/null\n\\o\n",
+    ] {
+        let script = format!("{script}SELECT :{{?SHELL_ERROR}}, :{{?SHELL_EXIT_CODE}};\n");
+        assert_eq!(sql(&script), ["SELECT TRUE, TRUE;"], "{script}");
+    }
+    assert_eq!(
+        sql("\\o |cat >/dev/null\nSELECT :{?SHELL_ERROR};\n"),
+        ["SELECT FALSE;"]
+    );
+    // ERROR and the like from the last result that psql reads for a query
+    // (L2250-L2252), so not where a pipeline queues it
+    assert_eq!(
+        sql(
+            "\\startpipeline\nSELECT :{?ERROR};\n\\syncpipeline\n\\getresults 1\n\
+             SELECT :{?ERROR};\n\\endpipeline\n"
+        ),
+        ["SELECT FALSE;", "SELECT TRUE;"]
+    );
+    // the counts of a pipeline's queue (`SetPipelineVariables`, L535-L546)
+    let counts = "SELECT :PIPELINE_SYNC_COUNT, :PIPELINE_COMMAND_COUNT, :PIPELINE_RESULT_COUNT;\n";
+    assert_eq!(
+        sql(&format!(
+            "\\startpipeline\n{counts}{counts}\\syncpipeline\n{counts}\\flushrequest\n\
+             {counts}\\getresults 3\n{counts}\\endpipeline\n{counts}"
+        )),
+        [
+            "SELECT 0, 0, 0;",
+            "SELECT 0, 1, 0;",
+            "SELECT 1, 0, 2;",
+            "SELECT 1, 0, 3;",
+            "SELECT 0, 1, 1;",
+            "SELECT 0, 0, 0;"
+        ]
+    );
+}
