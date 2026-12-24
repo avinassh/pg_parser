@@ -81,6 +81,7 @@ mod expr;
 mod extension;
 mod foreign;
 mod func;
+mod grant;
 mod json;
 mod machine;
 mod merge;

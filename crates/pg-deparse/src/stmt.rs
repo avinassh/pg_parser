@@ -10,8 +10,8 @@ use pg_ast::view::NodeRef;
 
 use crate::machine::{Printer, R, Sel, invalid, unsupported};
 use crate::{
-    database, define, dml, extension, foreign, func, merge, object, opclass, policy, publication,
-    relation, role, schema, select, stats, subscription, table, tablespace, trigger,
+    database, define, dml, extension, foreign, func, grant, merge, object, opclass, policy,
+    publication, relation, role, schema, select, stats, subscription, table, tablespace, trigger,
 };
 
 /// Prints the statement `node`.
@@ -99,13 +99,13 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::CreateSubscriptionStmt(s) => subscription::create_subscription_stmt(p, s),
         NodeRef::AlterSubscriptionStmt(s) => subscription::alter_subscription_stmt(p, s),
         NodeRef::DropSubscriptionStmt(s) => subscription::drop_subscription_stmt(p, s),
+        NodeRef::GrantStmt(s) => grant::grant_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
             "RETURN outside a function's body",
         )),
-        // TODO(TODO-TASKS 10): the rest of other DDL, and the utility
-        // statements.
+        // TODO(TODO-TASKS 10): the rest of the utility statements.
         _ => Err(unsupported(node.tag())),
     }
 }
