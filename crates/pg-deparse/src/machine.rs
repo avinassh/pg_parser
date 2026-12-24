@@ -94,6 +94,8 @@ pub(crate) enum Role {
     JsonKeyValue(Ex),
     /// An argument of PASSING, a `JsonArgument`: `value AS name`.
     JsonArgument,
+    /// A column of JSON_TABLE, a `JsonTableColumn`.
+    JsonTableColumn,
     /// A column of INSERT: a `ResTarget` without a value.
     InsertColumn,
     /// A target of SET, in a list that `dml::set_clause_list` checked.
@@ -218,15 +220,6 @@ pub(crate) fn invalid(tag: Option<NodeTag>, detail: &'static str) -> DeparseErro
         kind: ErrorKind::Invalid,
         tag,
         detail,
-    }
-}
-
-/// An error for a node the printer has no text for yet.
-pub(crate) fn unsupported(tag: NodeTag) -> DeparseError {
-    DeparseError {
-        kind: ErrorKind::Unsupported,
-        tag: Some(tag),
-        detail: "the deparser does not print this node type yet",
     }
 }
 
@@ -379,6 +372,7 @@ impl<'a> Printer<'a> {
             Role::JsonValue(ex) => json::value(self, node, ex),
             Role::JsonKeyValue(ex) => json::key_value(self, node, ex),
             Role::JsonArgument => json::argument(self, node),
+            Role::JsonTableColumn => json::table_column(self, node),
             Role::InsertColumn => dml::insert_column(self, node),
             Role::SetTarget => dml::set_target(self, node),
             Role::ReturningOption => dml::returning_option(self, node),

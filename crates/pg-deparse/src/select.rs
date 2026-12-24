@@ -504,7 +504,7 @@ pub(crate) fn from_item<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
             None => join(p, j),
         },
         NodeRef::RangeTableFunc(t) => crate::xmltable::range_table_func(p, t),
-        NodeRef::JsonTable(_) => Err(crate::machine::unsupported(node.tag())),
+        NodeRef::JsonTable(t) => crate::json::json_table(p, t),
         _ => Err(invalid(
             Some(node.tag()),
             "an item of FROM that gram.y does not build",
