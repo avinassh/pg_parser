@@ -79,6 +79,7 @@ mod cursor;
 mod database;
 mod define;
 mod dml;
+mod explain;
 mod expr;
 mod extension;
 mod foreign;
