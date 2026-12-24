@@ -21,16 +21,20 @@ use pg_ast::{
     DropBehavior, DropRoleStmt, DropStmt, DropUserMappingStmt, ExplainStmt, FETCH_ALL,
     FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, FetchStmt, Float, FuncCall, FunctionParameter,
     FunctionParameterMode, GrantRoleStmt, GrantStmt, GrantTargetType, ImportForeignSchemaStmt,
-    ImportForeignSchemaType, IndexStmt, InsertStmt, Integer, IntoClause, List, ListId, ListRef,
-    ListenStmt, LoadStmt, LockStmt, MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef,
-    NodeId, NodeKind, NotifyStmt, OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs,
-    OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind, PartitionBoundSpec,
-    PartitionCmd, PartitionSpec, PgString, PrepareStmt, PublicationObjSpec, PublicationObjSpecType,
-    PublicationTable, RangeTableFunc, RangeTableFuncCol, RangeVar, RawStmt, ReassignOwnedStmt,
-    RefreshMatViewStmt, ReindexObjectType, ReindexStmt, RenameStmt, ReplicaIdentityStmt, ResTarget,
-    ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, StatsElem, TableLikeClause,
-    TransactionStmt, TransactionStmtKind, TruncateStmt, TypeName, VacuumRelation, VacuumStmt,
-    Value, VariableSetKind, VariableSetStmt, VariableShowStmt, ViewStmt,
+    ImportForeignSchemaType, IndexStmt, InsertStmt, Integer, IntoClause, JsonAggConstructor,
+    JsonArrayAgg, JsonArrayConstructor, JsonArrayQueryConstructor, JsonEncoding, JsonFormat,
+    JsonFormatType, JsonIsPredicate, JsonKeyValue, JsonObjectAgg, JsonObjectConstructor,
+    JsonOutput, JsonParseExpr, JsonReturning, JsonScalarExpr, JsonSerializeExpr, JsonValueExpr,
+    List, ListId, ListRef, ListenStmt, LoadStmt, LockStmt, MergeMatchKind, MergeStmt,
+    MergeWhenClause, MultiAssignRef, NodeId, NodeKind, NotifyStmt, OPCLASS_ITEM_STORAGETYPE,
+    ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind,
+    PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString, PrepareStmt, PublicationObjSpec,
+    PublicationObjSpecType, PublicationTable, RangeTableFunc, RangeTableFuncCol, RangeVar, RawStmt,
+    ReassignOwnedStmt, RefreshMatViewStmt, ReindexObjectType, ReindexStmt, RenameStmt,
+    ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt,
+    StatsElem, TableLikeClause, TransactionStmt, TransactionStmtKind, TruncateStmt, TypeName,
+    VacuumRelation, VacuumStmt, Value, VariableSetKind, VariableSetStmt, VariableShowStmt,
+    ViewStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{
@@ -2036,4 +2040,166 @@ fn xmltable_must_be_what_gram_y_builds() {
         out.ast.lists_mut().items_mut(list)[0] = Some(one);
         refused(&out, &format!("{what} that is a constant"));
     }
+}
+
+/// `sql` with its `n`th `JsonOutput` given to its first node of type `T`
+/// by `give`.
+fn with_output<T: NodeKind>(
+    sql: &str,
+    n: usize,
+    give: impl FnOnce(&mut T, Option<pg_ast::Id<JsonOutput>>),
+) -> ParseOutput {
+    let mut out = parsed(sql);
+    let output = out.ast.cast::<JsonOutput>(nth::<JsonOutput>(&out, n));
+    let node = out.ast.cast::<T>(nth::<T>(&out, 0)).expect("the node");
+    give(out.ast.get_mut(node), output);
+    out
+}
+
+#[test]
+fn sql_json_expressions_must_be_what_gram_y_builds() {
+    let pred = "SELECT x IS JSON";
+    refused(
+        &with_nth::<JsonFormat>(pred, 0, |f| {
+            f.format_type = JsonFormatType::JsFormatJson;
+        }),
+        "IS JSON with a format",
+    );
+    refused(
+        &with_nth::<JsonIsPredicate>(pred, 0, |j| j.format = None),
+        "IS JSON without its format",
+    );
+    #[cfg(not(feature = "pg18"))]
+    refused(
+        &with_nth::<JsonIsPredicate>(pred, 0, |j| j.expr_base_type = 25),
+        "IS JSON with the base type that analysis sets",
+    );
+    let empty = "SELECT JSON_OBJECT(), JSON_ARRAY()";
+    refused(
+        &with_nth::<JsonObjectConstructor>(empty, 0, |c| c.absent_on_null = true),
+        "JSON_OBJECT() with ABSENT ON NULL",
+    );
+    refused(
+        &with_nth::<JsonObjectConstructor>(empty, 0, |c| c.unique = true),
+        "JSON_OBJECT() with WITH UNIQUE KEYS",
+    );
+    refused(
+        &with_nth::<JsonArrayConstructor>(empty, 0, |c| c.absent_on_null = false),
+        "JSON_ARRAY() with NULL ON NULL",
+    );
+    let query = "SELECT JSON_ARRAY(SELECT 1)";
+    refused(
+        &with_nth::<JsonArrayQueryConstructor>(query, 0, |c| c.absent_on_null = false),
+        "JSON_ARRAY of a query with NULL ON NULL",
+    );
+    refused(
+        &with_nth::<JsonFormat>(query, 0, |f| {
+            f.format_type = JsonFormatType::JsFormatJsonb;
+        }),
+        "the format JSONB, which analysis sets",
+    );
+    let mut out = parsed(query);
+    let one = a_const(&out);
+    let c = out
+        .ast
+        .cast::<JsonArrayQueryConstructor>(nth::<JsonArrayQueryConstructor>(&out, 0))
+        .expect("a JsonArrayQueryConstructor");
+    out.ast.get_mut(c).query = Some(one);
+    refused(&out, "JSON_ARRAY of a constant in place of its query");
+    let value = "SELECT JSON_ARRAY(1)";
+    refused(
+        &with_nth::<JsonFormat>(value, 0, |f| f.encoding = JsonEncoding::JsEncUtf8),
+        "an encoding without FORMAT JSON",
+    );
+    refused(
+        &with_nth::<JsonValueExpr>(value, 0, |v| v.formatted_expr = v.raw_expr),
+        "a formatted expression, which analysis sets",
+    );
+    refused(
+        &with_nth::<JsonValueExpr>(value, 0, |v| v.format = None),
+        "a value without its format",
+    );
+    let mut out = parsed(value);
+    let one = a_const(&out);
+    let c = out
+        .ast
+        .cast::<JsonArrayConstructor>(nth::<JsonArrayConstructor>(&out, 0))
+        .expect("a JsonArrayConstructor");
+    let values = out.ast.get(c).exprs;
+    out.ast.lists_mut().items_mut(values)[0] = Some(one);
+    refused(&out, "a value that is not a JsonValueExpr");
+    let pair = "SELECT JSON_OBJECT('a' : 1)";
+    refused(
+        &with_nth::<JsonKeyValue>(pair, 0, |kv| kv.value = None),
+        "a pair without a value",
+    );
+    for (what, element) in [("a NULL pair", false), ("a pair that is a constant", true)] {
+        let mut out = parsed(pair);
+        let key = a_const(&out);
+        let c = out
+            .ast
+            .cast::<JsonObjectConstructor>(nth::<JsonObjectConstructor>(&out, 0))
+            .expect("a JsonObjectConstructor");
+        let pairs = out.ast.get(c).exprs;
+        out.ast.lists_mut().items_mut(pairs)[0] = element.then_some(key);
+        refused(&out, what);
+    }
+    let returning = "SELECT JSON_ARRAY(1 RETURNING text)";
+    refused(
+        &with_nth::<JsonReturning>(returning, 0, |r| r.typid = 25),
+        "RETURNING with a type's OID",
+    );
+    refused(
+        &with_nth::<JsonReturning>(returning, 0, |r| r.typmod = 4),
+        "RETURNING with a type's modifier",
+    );
+    refused(
+        &with_nth::<JsonOutput>(returning, 0, |o| o.type_name = None),
+        "RETURNING without a type",
+    );
+    refused(
+        &with_nth::<JsonOutput>(returning, 0, |o| o.returning = None),
+        "RETURNING without its JsonReturning",
+    );
+    let functions = "SELECT JSON('1'), JSON_SCALAR(1), JSON_SERIALIZE(x RETURNING text)";
+    refused(
+        &with_output::<JsonParseExpr>(functions, 0, |j, o| j.output = o),
+        "JSON() with RETURNING",
+    );
+    refused(
+        &with_output::<JsonScalarExpr>(functions, 0, |s, o| s.output = o),
+        "JSON_SCALAR with RETURNING",
+    );
+    refused(
+        &with_nth::<JsonParseExpr>(functions, 0, |j| j.expr = None),
+        "JSON() without a value",
+    );
+    refused(
+        &with_nth::<JsonSerializeExpr>(functions, 0, |s| s.expr = None),
+        "JSON_SERIALIZE without a value",
+    );
+    let aggregates = "SELECT JSON_OBJECTAGG(k : v), JSON_ARRAYAGG(x ORDER BY y)";
+    let mut out = parsed(aggregates);
+    let constructors: Vec<_> = (0..2)
+        .map(|n| {
+            out.ast
+                .cast::<JsonAggConstructor>(nth::<JsonAggConstructor>(&out, n))
+                .expect("a JsonAggConstructor")
+        })
+        .collect();
+    let order = out.ast.get(constructors[1]).agg_order;
+    out.ast.get_mut(constructors[0]).agg_order = order;
+    refused(&out, "JSON_OBJECTAGG with ORDER BY");
+    refused(
+        &with_nth::<JsonObjectAgg>(aggregates, 0, |a| a.constructor = None),
+        "an aggregate without its JsonAggConstructor",
+    );
+    refused(
+        &with_nth::<JsonObjectAgg>(aggregates, 0, |a| a.arg = None),
+        "JSON_OBJECTAGG without a pair",
+    );
+    refused(
+        &with_nth::<JsonArrayAgg>(aggregates, 0, |a| a.arg = None),
+        "JSON_ARRAYAGG without a value",
+    );
 }
