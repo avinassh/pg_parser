@@ -85,6 +85,7 @@ mod func;
 mod grant;
 mod json;
 mod machine;
+mod maint;
 mod merge;
 mod object;
 mod opclass;
