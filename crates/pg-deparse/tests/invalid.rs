@@ -5,20 +5,21 @@
 
 use pg_ast::walk::preorder;
 use pg_ast::{
-    AConst, AStar, AlterDatabaseSetStmt, AlterDomainStmt, AlterEnumStmt, AlterEventTrigStmt,
-    AlterExtensionContentsStmt, AlterExtensionStmt, AlterFdwStmt, AlterForeignServerStmt,
-    AlterFunctionStmt, AlterOpFamilyStmt, AlterPublicationAction, AlterPublicationStmt,
-    AlterRoleStmt, AlterSeqStmt, AlterSubscriptionStmt, AlterSubscriptionType, AlterTableCmd,
-    AlterTableSpaceOptionsStmt, AlterTableStmt, AlterTableType, AlterTsConfigType,
-    AlterTsConfigurationStmt, AlterTsDictionaryStmt, AlterTypeStmt, AlterUserMappingStmt, Ast,
-    AtAlterConstraint, BitString, Boolean, CmdType, CoercionContext, CollateClause, ConstrType,
-    Constraint, CreateAmStmt, CreateCastStmt, CreateConversionStmt, CreateEnumStmt,
-    CreateExtensionStmt, CreateFunctionStmt, CreateOpClassItem, CreateOpClassStmt,
-    CreatePolicyStmt, CreatePublicationStmt, CreateRoleStmt, CreateSchemaStmt, CreateSeqStmt,
-    CreateStatsStmt, CreateStmt, CreateSubscriptionStmt, CreateTableSpaceStmt, CreateTransformStmt,
-    CreateTrigStmt, CurrentOfExpr, DefElem, DefineStmt, DropBehavior, DropRoleStmt, DropStmt,
-    DropUserMappingStmt, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter,
-    FunctionParameterMode, GrantStmt, ImportForeignSchemaStmt, ImportForeignSchemaType, IndexStmt,
+    AConst, AStar, AccessPriv, AlterDatabaseSetStmt, AlterDomainStmt, AlterEnumStmt,
+    AlterEventTrigStmt, AlterExtensionContentsStmt, AlterExtensionStmt, AlterFdwStmt,
+    AlterForeignServerStmt, AlterFunctionStmt, AlterOpFamilyStmt, AlterPublicationAction,
+    AlterPublicationStmt, AlterRoleStmt, AlterSeqStmt, AlterSubscriptionStmt,
+    AlterSubscriptionType, AlterTableCmd, AlterTableSpaceOptionsStmt, AlterTableStmt,
+    AlterTableType, AlterTsConfigType, AlterTsConfigurationStmt, AlterTsDictionaryStmt,
+    AlterTypeStmt, AlterUserMappingStmt, Ast, AtAlterConstraint, BitString, Boolean, CmdType,
+    CoercionContext, CollateClause, ConstrType, Constraint, CreateAmStmt, CreateCastStmt,
+    CreateConversionStmt, CreateEnumStmt, CreateExtensionStmt, CreateFunctionStmt,
+    CreateOpClassItem, CreateOpClassStmt, CreatePolicyStmt, CreatePublicationStmt, CreateRoleStmt,
+    CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt, CreateStmt, CreateSubscriptionStmt,
+    CreateTableSpaceStmt, CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DefElem, DefineStmt,
+    DropBehavior, DropRoleStmt, DropStmt, DropUserMappingStmt, FKCONSTR_ACTION_CASCADE,
+    FKCONSTR_MATCH_PARTIAL, Float, FunctionParameter, FunctionParameterMode, GrantRoleStmt,
+    GrantStmt, GrantTargetType, ImportForeignSchemaStmt, ImportForeignSchemaType, IndexStmt,
     InsertStmt, Integer, IntoClause, List, ListId, ListRef, MergeMatchKind, MergeStmt,
     MergeWhenClause, MultiAssignRef, NodeId, NodeKind, OPCLASS_ITEM_STORAGETYPE, ObjectType,
     ObjectWithArgs, OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind,
@@ -1494,4 +1495,87 @@ fn tables_left_out_and_servers_must_be_what_gram_y_builds() {
     let sql = "CREATE SUBSCRIPTION s SERVER srv PUBLICATION p";
     let both = with_nth::<CreateSubscriptionStmt>(sql, 0, |s| s.conninfo = s.servername);
     refused(&both, "a subscription with a server and a connection");
+}
+
+#[test]
+fn privileges_must_be_what_gram_y_builds() {
+    // Default privileges are ALTER DEFAULT PRIVILEGES's action alone
+    // (DefACLAction, L8129-L8174), and GRANT leaves the drop behavior
+    // unset (L7640-L7655).
+    let sql = "GRANT SELECT ON t TO u";
+    let defaults = with_nth::<GrantStmt>(sql, 0, |g| {
+        g.targtype = GrantTargetType::AclTargetDefaults;
+    });
+    refused(&defaults, "default privileges in GRANT");
+    let cascade = with_nth::<GrantStmt>(sql, 0, |g| g.behavior = DropBehavior::DropCascade);
+    refused(&cascade, "GRANT with CASCADE");
+    // ALL with columns is one AccessPriv without a name, alone, and
+    // every other privilege has a name (L7702-L7769).
+    let all = with_nth::<AccessPriv>("GRANT SELECT (a), INSERT ON t TO u", 0, |a| {
+        a.priv_name = None;
+    });
+    refused(&all, "ALL with columns among other privileges");
+    let bare = with_nth::<AccessPriv>(sql, 0, |a| a.priv_name = None);
+    refused(&bare, "ALL as a privilege without columns");
+    let roles = with_nth::<GrantStmt>(sql, 0, |g| g.privileges = g.grantees);
+    refused(&roles, "privileges that are roles");
+    // Each type of object has names of its own, one at least
+    // (privilege_target, L7797-L7986).
+    let function = with_nth::<GrantStmt>(sql, 0, |g| g.objtype = ObjectType::ObjectFunction);
+    refused(&function, "a function named by a RangeVar");
+    let view = with_nth::<GrantStmt>(sql, 0, |g| g.objtype = ObjectType::ObjectView);
+    refused(&view, "privileges on a view");
+    let none = with_nth::<GrantStmt>(sql, 0, |g| g.objects = ListId::NIL);
+    refused(&none, "privileges on no object");
+    let only = with_nth::<RangeVar>(sql, 0, |r| r.inh = false);
+    refused(&only, "privileges on ONLY a table");
+    let sql = "GRANT USAGE ON ALL SEQUENCES IN SCHEMA s TO u";
+    let databases = with_nth::<GrantStmt>(sql, 0, |g| g.objtype = ObjectType::ObjectDatabase);
+    refused(&databases, "all databases in a schema");
+    // ALTER DEFAULT PRIVILEGES's action is on no object, by no grantor,
+    // of a type that defacl_privilege_target names (L8176-L8184), and
+    // its options are IN SCHEMA's schemas and FOR ROLE's roles
+    // (DefACLOption, L8110-L8123).
+    let sql = "ALTER DEFAULT PRIVILEGES IN SCHEMA s GRANT SELECT ON TABLES TO u";
+    let object = with_nth::<GrantStmt>(sql, 0, |g| {
+        g.targtype = GrantTargetType::AclTargetObject;
+    });
+    refused(&object, "default privileges on an object");
+    let procedures = with_nth::<GrantStmt>(sql, 0, |g| g.objtype = ObjectType::ObjectProcedure);
+    refused(&procedures, "default privileges on procedures");
+    let mut out = parsed(&format!("GRANT SELECT ON t TO u GRANTED BY v; {sql}"));
+    let [grant, action] = [0, 1].map(|n| {
+        out.ast
+            .cast::<GrantStmt>(nth::<GrantStmt>(&out, n))
+            .expect("a GrantStmt")
+    });
+    let GrantStmt {
+        grantor, objects, ..
+    } = *out.ast.get(grant);
+    out.ast.get_mut(action).objects = objects;
+    refused(&out, "default privileges on objects");
+    out.ast.get_mut(action).objects = ListId::NIL;
+    out.ast.get_mut(action).grantor = grantor;
+    refused(&out, "default privileges granted by a role");
+    let nameless = with_nth::<DefElem>(sql, 0, |d| d.defname = None);
+    refused(
+        &nameless,
+        "an option that is neither IN SCHEMA nor FOR ROLE",
+    );
+    let empty = with_nth::<List>(sql, 0, |l| l.items = ListId::NIL);
+    refused(&empty, "IN SCHEMA without schemas");
+    // GRANT of roles leaves the drop behavior unset, and REVOKE's option
+    // is one, whose value is false (L8011-L8064).
+    let sql = "GRANT r TO u WITH ADMIN OPTION, INHERIT TRUE";
+    let cascade = with_nth::<GrantRoleStmt>(sql, 0, |g| g.behavior = DropBehavior::DropCascade);
+    refused(&cascade, "GRANT of a role with CASCADE");
+    let none = with_nth::<GrantRoleStmt>(sql, 0, |g| g.granted_roles = ListId::NIL);
+    refused(&none, "GRANT of no role");
+    let two = with_nth::<GrantRoleStmt>(sql, 0, |g| g.is_grant = false);
+    refused(&two, "REVOKE of two options");
+    let valueless = with_nth::<DefElem>(sql, 0, |d| d.arg = None);
+    refused(&valueless, "an option of GRANT without its value");
+    let sql = "REVOKE ADMIN OPTION FOR r FROM u";
+    let granted = with_nth::<Boolean>(sql, 0, |b| b.boolval = true);
+    refused(&granted, "REVOKE of an option that is true");
 }
