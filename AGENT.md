@@ -1197,8 +1197,8 @@ decision D100). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
 nightly workflow. Item 22's round trip runs (`pg-difftest deparse`,
-decision D101) and waits for the deparser to print SQL/JSON, XMLTABLE
-and JSON_TABLE; the others need nothing that is unbuilt.
+decision D101) and waits for the deparser to print SQL/JSON and
+JSON_TABLE; the others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
@@ -1212,8 +1212,8 @@ numbered items, such as published crates and a reused parser for turso.
 Items 1-10 are ranked by value for cost, highest first. Items 8 and 9
 wait until turso needs them. Item 10, the deparser, started on
 2026-12-23 (`pg-deparse`, decision D101): it prints every node type but
-those of SQL/JSON, XMLTABLE and JSON_TABLE, which are left. The others
-need nothing that is unbuilt.
+those of SQL/JSON and JSON_TABLE, which are left. The others need
+nothing that is unbuilt.
 
 ### All work, by milestone
 
@@ -1454,11 +1454,11 @@ crates/
                             MATERIALIZED VIEW, CHECKPOINT, LOAD, DROP OWNED and REASSIGN
                             OWNED, WAIT FOR LSN), call.rs (CALL and DO), notify.rs
                             (LISTEN, NOTIFY and UNLISTEN), explain.rs (EXPLAIN), copy.rs
-                            (COPY), json.rs, sent there by stmt.rs, and parts.rs, what more
-                            than one class takes (index elements, options, utility
-                            statements' options, definitions, role names, relations, lists
-                            of types, SET and RESET); every node type but those of SQL/JSON,
-                            XMLTABLE and JSON_TABLE so far
+                            (COPY), json.rs, sent there by stmt.rs, xmltable.rs (XMLTABLE),
+                            and parts.rs, what more than one class takes (index elements,
+                            options, utility statements' options, definitions, role names,
+                            relations, lists of types, SET and RESET); every node type but
+                            those of SQL/JSON and JSON_TABLE so far
     tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
                             trees on a 256 KiB thread, and nestings at Bison's stack limit),
                             invalid.rs (trees that no parse makes, which the printer refuses)
