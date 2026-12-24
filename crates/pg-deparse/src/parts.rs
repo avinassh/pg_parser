@@ -372,6 +372,48 @@ pub(crate) fn alter_generic_option<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -
     }
 }
 
+/// `utility_option_list` (gram.y L11963-L11972) in parentheses: the
+/// options of VACUUM, ANALYZE, CLUSTER, REINDEX and EXPLAIN, and in
+/// PostgreSQL 19 of REPACK, CHECKPOINT and WAIT too. It holds one
+/// option at least.
+pub(crate) fn utility_option_list<'a>(p: &mut Printer<'a>, list: ListRef<'a>, tag: NodeTag) -> R {
+    if list.is_empty() {
+        return Err(invalid(Some(tag), "an empty list of options"));
+    }
+    p.paren_list(list, Role::UtilityOption);
+    Ok(())
+}
+
+/// `utility_option_elem`, with `utility_option_name` and
+/// `utility_option_arg` (gram.y L11979-L11996): `name [value]`.
+///
+/// The name is a `NonReservedWord`, or `analyze` from `ANALYZE` or
+/// `ANALYSE`, which are reserved (`analyze_keyword`, L11974-L11977),
+/// or `format` from `FORMAT_LA`, which an unreserved `FORMAT` gives as
+/// well. The value is a number (`NumericOnly`, L5075-L5086), nothing,
+/// or a `String` (`opt_boolean_or_string`, L1828-L1838), which `TRUE`,
+/// `FALSE`, `ON`, a word and a string all give, so it prints as a
+/// string.
+pub(crate) fn utility_option<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let d = plain_def_elem(node, "a utility statement's option that is not a DefElem")?;
+    match d.defname() {
+        Some("analyze") => p.kw("ANALYZE"),
+        name => p.req_name(name, NodeTag::DefElem, Class::NonReserved)?,
+    }
+    match d.arg() {
+        None => {}
+        Some(NodeRef::String(value)) => p.string(value.sval()),
+        Some(number @ (NodeRef::Integer(_) | NodeRef::Float(_))) => numeric_only(p, number)?,
+        Some(other) => {
+            return Err(invalid(
+                Some(other.tag()),
+                "an option's value that utility_option_arg does not give",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// `RoleSpec` (gram.y L17502-L17542): a role's name, `CURRENT_ROLE`,
 /// `CURRENT_USER`, `SESSION_USER`, or `public`, which is no keyword
 /// but which gram.y reads as `ROLESPEC_PUBLIC` however it is written. A
