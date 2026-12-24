@@ -7,6 +7,7 @@
 //! | `keywords` | `--keywords` | every keyword in every position of its category: a statement per keyword pair that `coverage` counts ([`keywords`]) |
 //! | `depth` | `--depth` | `recognizer-check`'s depth inputs (the stack limit of eleven kinds of nesting, found with the oracle, and a 1,000,000-term `+` chain), then the statement on which the oracle crashes in `exprLocation` (`known-differences/<major>.tsv`) |
 //! | `corpus` | `--corpus`, `--corpus-file FILE` | the regression corpus, each statement under the settings psql sent it with |
+//! | `multi` | `--multi` | 2 to 5 statements of the regression corpus in one string, joined by `;`, white space, comments and empty statements, and in about one input in four a token deleted so that it fails (TODO.md item 3, decision D103), under the default settings ([`multi`]) |
 //! | `scripts` | `SCRIPT...` | psql scripts, split as the corpus splits them |
 //! | `collected` | `--collected DIR` | every distinct input that PostgreSQL's own tests gave `raw_parser`, each in its parse mode and under its settings, from a directory that `crates/pg-oracle/scripts/collect-pg.sh` wrote for the build's pin ([`collected`](crate::collected); TODO.md item 2) |
 //! | `sentences-rules`, `sentences-actions`, `sentences-depth` | `--sentences rules\|actions\|depth` | the statements derived from gram.y's automaton (decision D41), accepted and rejected, each in its parse mode |
@@ -18,7 +19,9 @@
 //!
 //! `--sentences all` names the eight sets of sentences. Every statement but
 //! the sentences, `inputs/modes.txt`'s and the collected inputs is parsed
-//! in the default mode.
+//! in the default mode. `server-check` takes every set but `multi`, whose
+//! inputs are several statements each, where a Parse message may hold
+//! one.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -34,14 +37,16 @@ use crate::pool::Oracle;
 use crate::sentences::{self, Mode, Set};
 
 mod keywords;
+mod multi;
 
 /// The sets, in the order they are read and reported.
-pub const SETS: [&str; 15] = [
+pub const SETS: [&str; 16] = [
     "golden",
     "inputs",
     "keywords",
     "depth",
     "corpus",
+    "multi",
     "scripts",
     "collected",
     "sentences-rules",
@@ -101,6 +106,8 @@ pub struct Inputs {
     /// The collection that `--collected` read, without its inputs, which
     /// are set `collected`.
     pub collection: Option<Collection>,
+    /// What set `multi` was made of, when it was read.
+    pub multi: Option<String>,
 }
 
 /// Which sets to read.
@@ -112,6 +119,7 @@ pub struct Selection {
     pub depth: bool,
     pub corpus: bool,
     pub corpus_file: Option<PathBuf>,
+    pub multi: bool,
     pub collected: Option<PathBuf>,
     pub sentences: Vec<Set>,
     pub scripts: Vec<PathBuf>,
@@ -132,6 +140,7 @@ impl Selection {
             "--depth" => self.depth = true,
             "--corpus" => self.corpus = true,
             "--corpus-file" => self.corpus_file = Some(path_arg(args, arg)?),
+            "--multi" => self.multi = true,
             "--collected" => self.collected = Some(path_arg(args, arg)?),
             "--sentences" => {
                 let sets: &[Set] = match args.next().map(String::as_str) {
@@ -173,6 +182,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
     let mut items: Vec<Item> = Vec::new();
     let mut times = Vec::new();
     let mut regress = None;
+    let mut multi_summary = None;
     let mut started = Instant::now();
     let mut lap = |set: &'static str, times: &mut Vec<(&'static str, Duration)>| {
         times.push((set, started.elapsed()));
@@ -217,6 +227,18 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
             statement_items("corpus", &corpus::read_jsonl(path)?, &mut items);
         }
         lap("corpus", &mut times);
+    }
+    if selection.multi {
+        let read;
+        let statements = match &regress {
+            Some(corpus) => &corpus.statements,
+            None => {
+                read = corpus::regress()?;
+                &read.statements
+            }
+        };
+        multi_summary = Some(multi::items(statements, &mut items)?);
+        lap("multi", &mut times);
     }
     if !selection.scripts.is_empty() {
         let (_, tag, _) = paths::pin()?;
@@ -290,6 +312,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
         read: times,
         regress,
         collection,
+        multi: multi_summary,
     })
 }
 
@@ -394,6 +417,8 @@ mod tests {
         assert_eq!(s.sentences, SENTENCES);
         let s = take(&["--keywords"]).expect("a set");
         assert!(s.keywords && !s.inputs);
+        let s = take(&["--multi"]).expect("a set");
+        assert!(s.multi && !s.corpus && !s.is_empty());
         let s = take(&["--corpus-file", "c.jsonl"]).expect("a file");
         assert_eq!(s.corpus_file, Some(PathBuf::from("c.jsonl")));
         assert!(!s.is_empty());

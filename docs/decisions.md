@@ -5939,3 +5939,91 @@ faults and 226 MB with copies.
 - A difference in what a client sent is a finding like any other:
   `pg-difftest reduce` makes it small, and it becomes a golden case
   whose expected result comes from the oracle.
+
+## D103. Several statements in one string: `check`'s `multi` set, joined from the corpus by a seeded generator, and left out of `server-check`
+
+**Decision.**
+
+- `check` has an input set `multi` (TODO.md item 3,
+  `crates/pg-difftest/src/check/inputs/multi.rs`), in its default run
+  and behind `--multi`. Each input is 2 to 5 statements of the
+  regression corpus in one string, parsed under the default settings in
+  the default mode, as turso gets a string through the simple query
+  protocol.
+- A *source* is a corpus statement under the default settings that
+  `pg_lexer` lexes and filters without an error and that gram.y's tables
+  accept (`Parser::recognize`), so that an input fails only where the
+  generator makes it fail, or where an action raises. Its body is its
+  text without its trailing `;` and with a newline at its end, so that a
+  statement that ends in a `--` comment does not swallow the next. 51,550
+  of PostgreSQL 18's 51,936 corpus statements are sources, and 54,802 of
+  19's 55,130.
+- The rng module's SplitMix64, with seed 0, makes 12,288 inputs. Each
+  picks its sources at random, with repeats, and joins them:
+
+  ```text
+  sql    = [lead] body_1 sep ... sep body_n (sep | filler)
+  sep    = filler ';' filler
+  filler = 0 to 3 of: ' ', '\t', '\n', "-- a comment; not the end\n",
+           "--\n", "/* a comment */", "/* a /* nested; */ comment */",
+           "/**/", and ';' (an empty statement)
+  lead   = a filler, in one input in four
+  ```
+
+  The last body is followed by a `sep` in half the inputs and by a
+  filler without `;` in the others. In one input in four, a random token
+  of a random body, as `pg_lexer::scan` spans it, gives way to a space,
+  which keeps its neighbours' tokens apart, and the input keeps the
+  change only if the tables then reject the whole input; up to 8 tokens
+  are tried, else the input stays whole (1 input of 3,015 for 18, 2 of
+  2,998 for 19). An input's label names its statements by file and line,
+  and the token that went with its offset:
+  `timestamp.sql:178 + arrays.sql:359 without "FROM" at 274 (#5)`.
+- The count makes the set take about as long in `check`'s default run
+  as `sentences-mutations`: 0.72-0.83 s (0.19-0.22 s to make, 0.50-0.64
+  s to check) against 0.81-0.93 s, in three runs for 18 on 4 CPUs; for
+  19, 0.78-0.96 s against 0.92-0.94 s in two. With it, `check` runs 582,220
+  statements for 18 (30,391 rejected by both sides) and 594,581 for 19,
+  in about 30 s, as before. 3,033 inputs fail for 18: the 3,014 with a
+  token gone and 19 more, whose actions raise.
+- `server-check` leaves the set out of its default run and refuses
+  `--multi`: it sends each input as one Parse message, and its sample is
+  of inputs that a Parse holds, one statement each. `stack` measures the
+  set by default, as it measures every set of `check`'s. `coverage`
+  takes `--multi`, but leaves the set out of the default inputs that its
+  record counts.
+
+**Why.**
+
+- Until now `check`'s inputs were single statements, nearly all at
+  offset 0 and ending in their own `;`, so statement spans (L3) were
+  compared mostly for the first statement of a string. turso splits a
+  string with the spans of one parse (D20, `ParseOutput::statements`).
+  Here every statement after the first starts after other text, the
+  spans run across empty statements and comments, an error's cursor
+  falls in the third or fifth statement, and the notices of several
+  statements arrive in one list. A planted bug that added one byte to
+  the length of every statement not at offset 0 failed 8,329 of the
+  set's inputs, against 119 of the corpus's statements, those that
+  start with a comment.
+- Sources that the tables accept make the failing inputs the ones the
+  generator chose, a quarter, so that three quarters reach their last
+  statement. The space in place of the token keeps `5-(-3)` from
+  becoming `5--3)`, a comment, and `2/(*)` from opening one.
+- A seeded generator and a fixed count keep the set the same from run
+  to run, a function of the corpus (pinned by its manifest), the seed
+  and the count, as the mutations, splices and walks are (D46, D92,
+  D93).
+
+**Consequences.**
+
+- `cargo xtask c-coverage` runs `check`'s default sets, so it runs this
+  one: the set reaches no line or branch of PostgreSQL's C that the
+  other sets did not, and both majors' records stand as they were.
+- A change to the corpus, the seed, the count, the fillers or the
+  sources' rule changes the inputs; what `check` compares stays
+  PostgreSQL's answer to each.
+- `server-check`'s probe already sends a string of several statements
+  in one Parse message (D56), and the server's raw parser runs on all of
+  it before it refuses more than one, so a later change could give it
+  the set; this decision keeps it out.
