@@ -38,7 +38,7 @@ the `cost` fuzz target (decision D97).
 | 7 | An optional limit on a parse's memory | S/M | open |
 | 8 | A PL/pgSQL parser | L | open |
 | 9 | A jsonpath parser | M | open |
-| 10 | A deparser | L | open; expressions, SELECT, DML, MERGE, table DDL, the statements on any object, functions, types, operator classes, sequences, views, rules, schemas, triggers, roles, policies, statistics, extensions, foreign data, databases, tablespaces, publications, subscriptions, GRANT, REVOKE, ALTER DEFAULT PRIVILEGES, SET, RESET, SHOW, ALTER SYSTEM, SET CONSTRAINTS, DISCARD, the statements that control transactions, cursors, prepared statements, VACUUM, ANALYZE, CLUSTER, REINDEX, LOCK, TRUNCATE and the other statements that maintain a database's data print (D101) |
+| 10 | A deparser | L | open; every node type prints but those of SQL/JSON, XMLTABLE and JSON_TABLE (D101) |
 | 11 | A warmed-up parser that allocates nothing | S | open |
 | 12 | Runs of operator characters in linear time | S/M | open |
 
@@ -347,44 +347,12 @@ vendored; they are in the oracle's source tree in the cache.
   that a raw parse tree of either major can hold.
 - **Done when:** TODO.md item 22's round trip passes on every input set.
 - **Status:** started on 2026-12-23, as the crate `pg-deparse` (decision
-  D101). It prints expressions, SELECT with its WITH, INSERT, UPDATE,
-  DELETE and MERGE, table DDL (CREATE TABLE, CREATE INDEX, ALTER TABLE
-  and the like), the statements on an object of any type (DROP, COMMENT
-  ON, SECURITY LABEL, ALTER EXTENSION's ADD and DROP, and ALTER's
-  RENAME, SET SCHEMA, OWNER TO and DEPENDS ON EXTENSION), functions and
-  their kin (CREATE and ALTER FUNCTION, PROCEDURE and ROUTINE, CREATE
-  CAST, CREATE CONVERSION, CREATE TRANSFORM and CREATE LANGUAGE), types
-  and their kin (CREATE TYPE and DOMAIN, CREATE AGGREGATE, OPERATOR and
-  COLLATION, CREATE TEXT SEARCH PARSER, DICTIONARY, TEMPLATE and
-  CONFIGURATION, ALTER TYPE, DOMAIN and OPERATOR, ALTER TEXT SEARCH
-  DICTIONARY and CONFIGURATION, and ALTER COLLATION), operator classes
-  and families (CREATE OPERATOR CLASS and FAMILY, and ALTER OPERATOR
-  FAMILY), sequences, views and rules (CREATE and ALTER SEQUENCE, CREATE
-  VIEW and CREATE RULE), schemas and triggers (CREATE SCHEMA, CREATE
-  TRIGGER, and CREATE and ALTER EVENT TRIGGER), roles, policies and
-  statistics (CREATE, ALTER and DROP ROLE, USER and GROUP, with ALTER
-  ROLE's SET and RESET, CREATE and ALTER POLICY, and CREATE and ALTER
-  STATISTICS), extensions and foreign data (CREATE EXTENSION, ALTER
-  EXTENSION's UPDATE, CREATE ACCESS METHOD, CREATE and ALTER FOREIGN
-  DATA WRAPPER and SERVER, CREATE, ALTER and DROP USER MAPPING, and
-  IMPORT FOREIGN SCHEMA), databases and tablespaces (CREATE, ALTER and
-  DROP DATABASE, with ALTER DATABASE's SET and RESET and REFRESH
-  COLLATION VERSION, and CREATE, ALTER and DROP TABLESPACE),
-  publications and subscriptions (CREATE and ALTER PUBLICATION, and
-  CREATE, ALTER and DROP SUBSCRIPTION), GRANT and REVOKE, of privileges
-  and of roles, ALTER DEFAULT PRIVILEGES, SET, RESET and SHOW, ALTER
-  SYSTEM, SET CONSTRAINTS, DISCARD, the statements that control
-  transactions (BEGIN, COMMIT, SAVEPOINT and the like), cursors
-  (DECLARE, FETCH, MOVE and CLOSE), prepared statements (PREPARE,
-  EXECUTE and DEALLOCATE), the statements that maintain a database's
-  data (VACUUM and ANALYZE, CLUSTER, REINDEX, LOCK, TRUNCATE, REFRESH
-  MATERIALIZED VIEW, CHECKPOINT, LOAD, DROP OWNED and REASSIGN OWNED,
-  and PostgreSQL 19's REPACK and WAIT FOR LSN), PL/pgSQL's expressions
-  and assignments, type names and XML's expressions, and `pg-difftest
-  deparse` finds no failure on any set for either major.
-  Left: the other utility statements (CALL, DO, EXPLAIN, COPY, LISTEN,
-  NOTIFY and UNLISTEN), SQL/JSON, XMLTABLE and JSON_TABLE, each class
-  in a module of its own, or in several.
+  D101). It prints every node type of a raw parse tree but those of
+  SQL/JSON, XMLTABLE and JSON_TABLE: every statement type, expressions,
+  PL/pgSQL's expressions and assignments, type names and XML's
+  expressions, and `pg-difftest deparse` finds no failure on any set
+  for either major. Left: SQL/JSON's expressions (json.rs), and XMLTABLE
+  and JSON_TABLE in FROM.
 
 ## Recorded elsewhere
 
