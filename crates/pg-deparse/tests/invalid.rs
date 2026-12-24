@@ -21,14 +21,16 @@ use pg_ast::{
     DropRoleStmt, DropStmt, DropUserMappingStmt, FETCH_ALL, FKCONSTR_ACTION_CASCADE,
     FKCONSTR_MATCH_PARTIAL, FetchStmt, Float, FunctionParameter, FunctionParameterMode,
     GrantRoleStmt, GrantStmt, GrantTargetType, ImportForeignSchemaStmt, ImportForeignSchemaType,
-    IndexStmt, InsertStmt, Integer, IntoClause, List, ListId, ListRef, MergeMatchKind, MergeStmt,
-    MergeWhenClause, MultiAssignRef, NodeId, NodeKind, OPCLASS_ITEM_STORAGETYPE, ObjectType,
-    ObjectWithArgs, OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind,
-    PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString, PrepareStmt, PublicationObjSpec,
-    PublicationObjSpecType, PublicationTable, RangeVar, RawStmt, RenameStmt, ReplicaIdentityStmt,
-    ResTarget, ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, StatsElem,
-    TableLikeClause, TransactionStmt, TransactionStmtKind, TypeName, Value, VariableSetKind,
-    VariableSetStmt, VariableShowStmt, ViewStmt,
+    IndexStmt, InsertStmt, Integer, IntoClause, List, ListId, ListRef, LoadStmt, LockStmt,
+    MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind,
+    OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction,
+    OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString,
+    PrepareStmt, PublicationObjSpec, PublicationObjSpecType, PublicationTable, RangeVar, RawStmt,
+    ReassignOwnedStmt, RefreshMatViewStmt, ReindexObjectType, ReindexStmt, RenameStmt,
+    ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt,
+    StatsElem, TableLikeClause, TransactionStmt, TransactionStmtKind, TruncateStmt, TypeName,
+    VacuumRelation, VacuumStmt, Value, VariableSetKind, VariableSetStmt, VariableShowStmt,
+    ViewStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{
@@ -1728,4 +1730,94 @@ fn fetch_keywords_must_be_what_gram_y_builds() {
     refused(&bare, "a bare count of FETCH_ALL");
     let all = with_nth::<FetchStmt>("FETCH ALL FROM c", 0, |f| f.direction = FetchBackward);
     refused(&all, "ALL backward");
+}
+
+#[test]
+fn maintenance_statements_must_be_what_gram_y_builds() {
+    // An option's value is a String, a number or nothing
+    // (`utility_option_arg`, gram.y L11992-L11996).
+    let mut boolean = parsed("VACUUM (full) t");
+    let value = NodeId::from(boolean.ast.alloc(Boolean { boolval: true }));
+    let d = boolean
+        .ast
+        .cast::<DefElem>(nth::<DefElem>(&boolean, 0))
+        .expect("a DefElem");
+    boolean.ast.get_mut(d).arg = Some(value);
+    refused(&boolean, "an option whose value is a Boolean");
+    // A table is a VacuumRelation, to which `makeVacuumRelation` gives
+    // no OID (L12021-L12026).
+    let mut bare = parsed("VACUUM t");
+    let rel = nth::<RangeVar>(&bare, 0);
+    let s = bare
+        .ast
+        .cast::<VacuumStmt>(nth::<VacuumStmt>(&bare, 0))
+        .expect("a VacuumStmt");
+    let rels = bare.ast.get(s).rels;
+    bare.ast.lists_mut().items_mut(rels)[0] = Some(rel);
+    refused(&bare, "a table of VACUUM that is a bare RangeVar");
+    let oid = with_nth::<VacuumRelation>("VACUUM t", 0, |v| v.oid = 1);
+    refused(&oid, "a table of VACUUM with an OID");
+    let tableless = with_nth::<VacuumRelation>("ANALYZE t (a)", 0, |v| v.relation = None);
+    refused(&tableless, "a VacuumRelation without a table");
+    // CLUSTER names an index only after a table (L11837-L11897).
+    #[cfg(feature = "pg18")]
+    {
+        let sql = "CLUSTER t USING i";
+        let index = with_nth::<pg_ast::ClusterStmt>(sql, 0, |s| s.relation = None);
+        refused(&index, "CLUSTER USING i without a table");
+    }
+    // REINDEX INDEX and TABLE take a table, SCHEMA a name, and SYSTEM
+    // and DATABASE a name or none (L9297-L9345).
+    let sql = "REINDEX SCHEMA s";
+    let index = with_nth::<ReindexStmt>(sql, 0, |s| s.kind = ReindexObjectType::ReindexObjectIndex);
+    refused(&index, "REINDEX INDEX with a name");
+    let sql = "REINDEX DATABASE";
+    let schema =
+        with_nth::<ReindexStmt>(sql, 0, |s| s.kind = ReindexObjectType::ReindexObjectSchema);
+    refused(&schema, "REINDEX SCHEMA without a name");
+    // LOCK's modes are lockdefs.h's eight, not NoLock (L12465-L12477).
+    let no_lock = with_nth::<LockStmt>("LOCK t", 0, |s| s.mode = 0);
+    refused(&no_lock, "LOCK in NoLock's mode");
+    let nine = with_nth::<LockStmt>("LOCK t", 0, |s| s.mode = 9);
+    refused(&nine, "LOCK in a mode of 9");
+    // LOCK and TRUNCATE take one table at least (L13961-L13964).
+    let none = with_nth::<TruncateStmt>("TRUNCATE t", 0, |s| s.relations = ListId::NIL);
+    refused(&none, "TRUNCATE of no table");
+    // LOAD takes a file, REFRESH a view and REASSIGN OWNED a new owner
+    // (L11368-L11375, L4925-L4935, L6896-L6905).
+    let file = with_nth::<LoadStmt>("LOAD 'x'", 0, |s| s.filename = None);
+    refused(&file, "LOAD without a file");
+    let sql = "REFRESH MATERIALIZED VIEW v";
+    let view = with_nth::<RefreshMatViewStmt>(sql, 0, |s| s.relation = None);
+    refused(&view, "REFRESH without a view");
+    let sql = "REASSIGN OWNED BY r TO s";
+    let owner = with_nth::<ReassignOwnedStmt>(sql, 0, |s| s.newrole = None);
+    refused(&owner, "REASSIGN OWNED without a new owner");
+}
+
+/// PostgreSQL 19's REPACK and CLUSTER give a `RepackStmt` (gram.y
+/// L12080-L12182 at REL_19_0), and WAIT FOR LSN a `WaitStmt`
+/// (L16635-L16649 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn repack_and_wait_must_be_what_gram_y_builds() {
+    use pg_ast::{RepackCommand, RepackStmt, WaitStmt};
+    // gram.y sets REPACK_COMMAND_REPACK or REPACK_COMMAND_CLUSTER, and
+    // CLUSTER always uses an index.
+    let full = with_nth::<RepackStmt>("REPACK t", 0, |s| s.command = RepackCommand::Vacuumfull);
+    refused(&full, "REPACK as VACUUM FULL");
+    let cluster = with_nth::<RepackStmt>("CLUSTER t", 0, |s| s.usingindex = false);
+    refused(&cluster, "CLUSTER without an index");
+    // REPACK names an index only after a table and with USING INDEX,
+    // and CLUSTER names no columns.
+    let sql = "REPACK t USING INDEX i";
+    let using = with_nth::<RepackStmt>(sql, 0, |s| s.usingindex = false);
+    refused(&using, "an index without USING INDEX");
+    let tableless = with_nth::<RepackStmt>("CLUSTER t USING i", 0, |s| s.relation = None);
+    refused(&tableless, "CLUSTER USING i without a table");
+    let sql = "REPACK t (a) USING INDEX";
+    let columns = with_nth::<RepackStmt>(sql, 0, |s| s.command = RepackCommand::Cluster);
+    refused(&columns, "CLUSTER with columns");
+    let lsn = with_nth::<WaitStmt>("WAIT FOR LSN '0/1'", 0, |s| s.lsn_literal = None);
+    refused(&lsn, "WAIT FOR LSN without an LSN");
 }
