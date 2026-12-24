@@ -27,13 +27,6 @@ structure Body (src : List U8) (sink0 : token.Sink) (start : Nat) (q : strings.Q
   count : st.notices.length + start ≤ pos
   le : pos ≤ src.length
 
-/-- The earlier texts stay where they are. -/
-theorem _root_.ScanL.Holds.prefix {src buf0 buf lits : List U8} {lit : lexer.Literal}
-    (h : Holds src buf0 lit buf lits) : buf0 <+: buf := by
-  cases hb : lit.in_buf
-  · rw [(h.source hb).1]
-  · rw [(h.buffer hb).1]; exact List.prefix_append _ _
-
 /-- Reading on without adding to the literal. Flex's other fields do not matter. -/
 theorem Body.advance (h : Body src sink0 start q pos lit esc sink st) {pos' : Nat}
     (h1 : pos ≤ pos') (h2 : pos' ≤ src.length) {st' : St} (hp : st'.pos = pos')

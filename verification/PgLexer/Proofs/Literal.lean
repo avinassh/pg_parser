@@ -18,6 +18,13 @@ structure Holds (src buf0 : List U8) (lit : lexer.Literal) (buf : List U8) (lits
     lits = slice src lit.start.val (lit.start.val + lit.len.val)
   buffer : lit.in_buf = true → buf = buf0 ++ lits ∧ lit.start.val = buf0.length
 
+/-- The earlier texts stay where they are. -/
+theorem Holds.prefix {src buf0 buf lits : List U8} {lit : lexer.Literal}
+    (h : Holds src buf0 lit buf lits) : buf0 <+: buf := by
+  cases hb : lit.in_buf
+  · rw [(h.source hb).1]
+  · rw [(h.buffer hb).1]; exact List.prefix_append _ _
+
 /-- `Literal::new` -/
 theorem Literal.new_spec {src buf0 : List U8} (at_ : Usize) (h : at_.val ≤ src.length) :
     lexer.Literal.new at_ ⦃ lit => Holds src buf0 lit buf0 [] ⦄ := by

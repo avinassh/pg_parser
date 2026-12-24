@@ -8,12 +8,6 @@ set_option linter.auxLemma false
 
 namespace ScanL
 
-theorem Holds.prefix_ {src buf0 buf lits : List U8} {lit : lexer.Literal}
-    (h : Holds src buf0 lit buf lits) : buf0 <+: buf := by
-  cases hb : lit.in_buf with
-  | false => rw [(h.source hb).1]
-  | true => rw [(h.buffer hb).1]; exact List.prefix_append _ _
-
 namespace Idents
 
 variable {c : Ctx} {st : St} {u : Bool} {start pos : Nat} {lits : List U8}
@@ -255,7 +249,7 @@ theorem delimited_body_spec (c : Ctx) (s : Slice U8) (hs : s.val = c.src) (u : B
         rw [branch_Err, bind_ok]
         dsimp only
         rw [from_residual_Err, bind_ok]
-        refine (WP.spec_ok _).2 ⟨hav.prefix_, fun st hst => ?_⟩
+        refine (WP.spec_ok _).2 ⟨hav.prefix, fun st hst => ?_⟩
         rw [run_step (hturn st hst)]
         exact after_addlit_err (by simpa only [hst.literal] using hm1) hst.notices
     · next hc =>
@@ -296,7 +290,7 @@ theorem delimited_body_spec (c : Ctx) (s : Slice U8) (hs : s.val = c.src) (u : B
           rw [branch_Err, bind_ok]
           dsimp only
           rw [from_residual_Err, bind_ok]
-          refine (WP.spec_ok _).2 ⟨hav.prefix_, fun st hst => ?_⟩
+          refine (WP.spec_ok _).2 ⟨hav.prefix, fun st hst => ?_⟩
           rw [run_step (hturn st hst)]
           exact after_addlit_err (by simpa only [hst.literal] using hm1) hst.notices
       · next hd =>
@@ -308,7 +302,7 @@ theorem delimited_body_spec (c : Ctx) (s : Slice U8) (hs : s.val = c.src) (u : B
     have hls : (Slice.len s).val = s.val.length := by simp
     simp only [L825_eq, bind_ok]
     rw [ScanL.yyerror_eq _ _ _ _ _ (by omega) (by omega), bind_ok]
-    refine (WP.spec_ok _).2 ⟨h.prefix_, fun st hst => ?_⟩
+    refine (WP.spec_ok _).2 ⟨h.prefix, fun st hst => ?_⟩
     rw [run_unterminated hst (by rw [← hs]; omega), hls, ← hs,
       show pos.val = s.val.length by omega]
 

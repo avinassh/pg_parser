@@ -215,7 +215,7 @@ theorem lex_quoted_identifier_spec (self : lexer.Lexer) (start body : Usize) (un
         · exact L814_eq
       rw [hsite, bind_ok, Lexer.yyerror_eq _ _ _ _ _ (by omega) (by omega), bind_ok]
       refine (WP.spec_ok _).2 ⟨⟨⟨.Err _, []⟩, fun st hst => ?_,
-        { src := rfl, cfg := rfl, notices := by simp, buf := g1.prefix_, result := rfl }⟩, rfl⟩
+        { src := rfl, cfg := rfl, notices := by simp, buf := g1.prefix, result := rfl }⟩, rfl⟩
       obtain ⟨st1, g5, g6, g7, g8, g9⟩ := hrun st hst
       rw [g9, stopped_zero (g7.trans hz) g8, g5, g6]
     · next hz =>
@@ -227,7 +227,7 @@ theorem lex_quoted_identifier_spec (self : lexer.Lexer) (start body : Usize) (un
         obtain ⟨sp, h3, h4, h5⟩ := ok_of_spec (Literal.span_spec hsp (by omega) (by omega))
         simp only [h3, bind_ok, token_eq, uncurry_apply_pair, UIDENT_eq]
         refine (WP.spec_ok _).2 ⟨Lexes.str (notices := []) (fun st hst => ?_) (by omega) (by omega)
-          g2 (by simp) (by simp) g1.prefix_ (by show v.val.length + _ ≤ _; omega) h4 h5, rfl⟩
+          g2 (by simp) (by simp) g1.prefix (by show v.val.length + _ ≤ _; omega) h4 h5, rfl⟩
         obtain ⟨st1, g5, g6, g7, g8, g9⟩ := hrun st hst
         rw [g9, stopped_unicode (by rw [g7]; exact hz) g8, g5, g6, g7]
       · next hu =>
@@ -260,7 +260,7 @@ theorem lex_quoted_identifier_spec (self : lexer.Lexer) (start body : Usize) (un
             obtain ⟨sp, h12, h13, h14⟩ := ok_of_spec (Literal.span_spec h11 (by omega) (by omega))
             simp only [h10, h12, bind_ok, token_eq, uncurry_apply_pair, IDENT_eq]
             refine (WP.spec_ok _).2 ⟨Lexes.str (fun st hst => ?_) (by omega) (by omega)
-              g2 h7 h8 g1.prefix_ (by show v.val.length + _ ≤ _; omega) h13 h14, rfl⟩
+              g2 h7 h8 g1.prefix (by show v.val.length + _ ≤ _; omega) h13 h14, rfl⟩
             obtain ⟨st1, g5, g6, g7, g8⟩ := hrun st hst
             rw [g8, h9 _ _ g7]
             simp only [identOutcome, cutText, g5, g6]
@@ -269,7 +269,7 @@ theorem lex_quoted_identifier_spec (self : lexer.Lexer) (start body : Usize) (un
             dsimp only
             rw [from_residual_Err, bind_ok]
             refine (WP.spec_ok _).2 ⟨⟨⟨.Err e', notices⟩, fun st hst => ?_,
-              { src := rfl, cfg := rfl, notices := h7, buf := g1.prefix_, result := rfl }⟩, rfl⟩
+              { src := rfl, cfg := rfl, notices := h7, buf := g1.prefix, result := rfl }⟩, rfl⟩
             obtain ⟨st1, g5, g6, g7, g8⟩ := hrun st hst
             rw [g8, h9 _ _ g7]
             simp only [identOutcome, cutText]
@@ -278,7 +278,7 @@ theorem lex_quoted_identifier_spec (self : lexer.Lexer) (start body : Usize) (un
           obtain ⟨sp, h3, h4, h5⟩ := ok_of_spec (Literal.span_spec hsp (by omega) (by omega))
           simp only [h3, bind_ok, token_eq, uncurry_apply_pair, IDENT_eq]
           refine (WP.spec_ok _).2 ⟨Lexes.str (notices := []) (fun st hst => ?_) (by omega)
-            (by omega) g2 (by simp) (by simp) g1.prefix_ (by show v.val.length + _ ≤ _; omega)
+            (by omega) g2 (by simp) (by simp) g1.prefix (by show v.val.length + _ ≤ _; omega)
             h4 h5, rfl⟩
           obtain ⟨st1, g5, g6, g7, g8⟩ := hrun st hst
           rw [g8, truncate_identifier_and_return, ite_eq_left hle, St.ret, after, g5, g6, g7]
