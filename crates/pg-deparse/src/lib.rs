@@ -41,11 +41,12 @@
 //!   as the same name, and quoted otherwise; the lookahead filter's pairs
 //!   (`NULLS FIRST`, `WITH TIME`, ...) are kept apart (`out.rs`).
 //! - **Trees no parse builds** are refused where the printer can see that
-//!   no text would give them back ([`ErrorKind::Invalid`]); a node type
-//!   the printer has no text for yet is [`ErrorKind::Unsupported`]. Text
-//!   written as the tree holds it, an operator's name, a Float's digits,
-//!   a bit string, must be what the scanner would have made, so a tree
-//!   that a program builds cannot print as more tokens than it holds.
+//!   no text would give them back ([`DeparseError`]). Every node type
+//!   that a parse builds has a printer (decision D102), so a refusal
+//!   always means such a tree. Text written as the tree holds it, an
+//!   operator's name, a Float's digits, a bit string, must be what the
+//!   scanner would have made, so a tree that a program builds cannot
+//!   print as more tokens than it holds.
 //!
 //! ## Status
 //!
@@ -121,19 +122,10 @@ use crate::machine::{Printer, Role, Sel, invalid};
 use crate::out::Punct;
 use crate::prec::Ex;
 
-/// Why a tree has no text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ErrorKind {
-    /// The printer has no text for this node type yet.
-    Unsupported,
-    /// No parse builds this tree, and no text gives it back.
-    Invalid,
-}
-
-/// A tree that [`deparse`] cannot print.
+/// A tree that [`deparse`] cannot print: no parse builds it, and no text
+/// gives it back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeparseError {
-    pub kind: ErrorKind,
     /// The node the printer stopped at, if it knows.
     pub tag: Option<NodeTag>,
     pub detail: &'static str,
@@ -141,13 +133,9 @@ pub struct DeparseError {
 
 impl fmt::Display for DeparseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let kind = match self.kind {
-            ErrorKind::Unsupported => "unsupported",
-            ErrorKind::Invalid => "invalid tree",
-        };
         match self.tag {
-            Some(tag) => write!(f, "{kind}: {tag:?}: {}", self.detail),
-            None => write!(f, "{kind}: {}", self.detail),
+            Some(tag) => write!(f, "invalid tree: {tag:?}: {}", self.detail),
+            None => write!(f, "invalid tree: {}", self.detail),
         }
     }
 }

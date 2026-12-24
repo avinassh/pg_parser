@@ -28,9 +28,7 @@ use pg_lexer::NAMEDATALEN;
 
 use crate::out::{Class, Out, Punct};
 use crate::prec::Ex;
-use crate::{
-    DeparseError, ErrorKind, copy, dml, expr, json, merge, parts, select, stmt, table, xmltable,
-};
+use crate::{DeparseError, copy, dml, expr, json, merge, parts, select, stmt, table, xmltable};
 
 /// A printer's result.
 pub(crate) type R = Result<(), DeparseError>;
@@ -216,11 +214,7 @@ pub(crate) struct Printer<'a> {
 
 /// An error for a tree no parse produces.
 pub(crate) fn invalid(tag: Option<NodeTag>, detail: &'static str) -> DeparseError {
-    DeparseError {
-        kind: ErrorKind::Invalid,
-        tag,
-        detail,
-    }
+    DeparseError { tag, detail }
 }
 
 impl<'a> Printer<'a> {
