@@ -30,6 +30,31 @@ fn semicolons_inside_quotes_and_dollar_quotes_do_not_split() {
 }
 
 #[test]
+fn single_step_mode_reads_its_answers_from_the_script() {
+    // `SendQuery` asks before each query and reads two bytes of the answer
+    // from standard input, where the script is (common.c L1142-L1157).
+    assert_eq!(
+        sql("\\set SINGLESTEP on\nSELECT 1;\nSELECT 2;\n"),
+        ["SELECT 1;", "LECT 2;"]
+    );
+    // an empty line proceeds, and an x cancels
+    assert_eq!(
+        sql("\\set SINGLESTEP on\nSELECT 1;\n\nSELECT 2;\nx\nSELECT 3;\n"),
+        ["SELECT 1;", "SELECT 3;"]
+    );
+    // a \copy that is cancelled fails, and reads no data
+    assert_eq!(
+        sql("\\set SINGLESTEP on\n\\copy t from stdin\nx\nSELECT 2;\n"),
+        ["SELECT 2;"]
+    );
+    // \watch does not ask
+    assert_eq!(
+        sql("\\set SINGLESTEP on\nSELECT 1 \\watch c=1\nSELECT 2;\n"),
+        ["SELECT 1 ", "SELECT 2;"]
+    );
+}
+
+#[test]
 fn backslash_semicolon_joins_statements() {
     // `\;` keeps accumulating: one submission containing both statements,
     // with a plain `;` where the script had `\;` (psqlscan.l L696-L709).

@@ -1355,7 +1355,7 @@ impl<'a> Psql<'a> {
         };
         let line = self.cmd_line;
         let count = i32::from(copy.from);
-        self.send_query(
+        let ok = self.send_query(
             &copy.query,
             line,
             Vec::new(),
@@ -1363,7 +1363,7 @@ impl<'a> Psql<'a> {
             Some("copy".to_string()),
             stream,
         );
-        Status::SkipLine
+        if ok { Status::SkipLine } else { Status::Error }
     }
 
     /// `exec_command_d` (command.c L1022-L1303) and `exec_command_dfo`
@@ -1779,6 +1779,15 @@ impl<'a> Psql<'a> {
         sent_by: Option<String>,
         stream: CopyStream,
     ) -> bool {
+        // \watch sends its query with PSQLexecWatch, which does not ask
+        if sent_by.as_deref() != Some("watch") && self.single_step_cancels() {
+            // sendquery_cleanup
+            self.gset_prefix = None;
+            self.gdesc = false;
+            self.gexec = false;
+            self.clean_extended_state();
+            return false;
+        }
         let settings = self.settings.clone();
         let mut success = true;
         let protocol = if self.gdesc {
@@ -1879,6 +1888,24 @@ impl<'a> Psql<'a> {
         self.gexec = false;
         self.clean_extended_state();
         success
+    }
+
+    /// Under `SINGLESTEP`, `SendQuery` asks before each query, and an answer
+    /// that starts with `x` cancels it (common.c L1142-L1157). It reads the
+    /// answer from psql's standard input, which is the script, with an
+    /// `fgets` for two bytes: a longer line loses its first two.
+    fn single_step_cancels(&mut self) -> bool {
+        if self.vars.bool_value("SINGLESTEP") != Some(true) {
+            return false;
+        }
+        let rest = &self.script[self.pos..];
+        let answer = match rest {
+            [b'\n', ..] => &rest[..1],
+            _ => &rest[..rest.len().min(2)],
+        };
+        self.pos += answer.len();
+        self.lineno += u32::from(answer.ends_with(b"\n"));
+        answer.starts_with(b"x")
     }
 
     /// `handleCopyIn` (copy.c L512-L744) in text mode, reading from the
