@@ -115,10 +115,151 @@ arena. With the feature on, every suite in the table ran again on the
 moved series, with the counts of the "On" column, and the parser
 crate's clippy passed off, on and with `--all-features`.
 
-Not run: the jobs that need a PostgreSQL server or Docker
+Not run then: the jobs that need a PostgreSQL server or Docker
 (`run-postgres`, the pg_dump fuzzer, the SQLSTATE and identifier
-differential fuzzers, the differential fuzzer in PostgreSQL mode), and
-the rest of turso's workspace, which does not reach the parser.
+differential fuzzers, the differential fuzzer in PostgreSQL mode), which
+ran later (section 2.1), and the rest of turso's workspace, which does
+not reach the parser.
+
+### 2.1 Suites that need a PostgreSQL server
+
+On 2026-12-24, turso's suites that need a PostgreSQL server ran on both
+paths (TODO.md item 19). They ran on the fork's branch
+`pg-parser-server-suites`, which is `pg-parser-lints` (`947a55c0`): the
+series with its git dependency moved to this repository's `504962b`
+and turso-pg-parser named in turso's `NOTICE.md`
+(`pg-parser-on-main`, <https://github.com/avinassh/limbo/pull/16>),
+then `MAX_TREE_DEPTH` made private, as turso's visibility lint asks
+(<https://github.com/avinassh/limbo/pull/17>).
+
+**The server.** turso's `postgres/conformance/with-postgres.sh` uses
+`PG_DSN` when it is set, and otherwise starts the Docker image
+`postgres:18.7` (the version in `postgres/version`). There is no Docker
+here, so the server was the installation that
+`crates/pg-oracle/scripts/install-pg.sh` makes for `server-check`:
+PostgreSQL 18.7 at the pin. As the user `pgcheck`, `initdb -U postgres
+--auth=trust --encoding=UTF8 --locale=en_US.utf8` made a throwaway
+cluster, and `pg_ctl` started it on `127.0.0.1:55432` with the settings
+that `with-postgres.sh` gives the image (`fsync`, `synchronous_commit`,
+`full_page_writes`, `autovacuum` and `jit` off, `wal_level=minimal`,
+`max_wal_senders=0`, `max_connections=500`). Each suite ran with
+`PG_DSN=postgres://postgres@127.0.0.1:55432/postgres`, and with the
+installation's `bin` first in `PATH`, for `psql` and `pg_dump`. Each
+path had a new cluster. The installation differs from the image in one
+way that a suite sees: the oracle builds PostgreSQL without its contrib
+modules (and without ICU, zlib and readline). The builds were debug
+builds, as turso's Makefile makes them outside CI, on 4 CPUs.
+
+| Suite and command | Off (pg_query) | On (pg_parser) |
+|---|---|---|
+| The `validate_psql` feature: `cargo test -p turso_pg_parser --features validate_psql` | 355 passed | 356 passed |
+| `cargo test -p turso_pg` | 1,113 passed, 11 ignored | the same |
+| Its type differential: `SEED=1 cargo test -p turso_pg --lib type_differential -- --ignored` | 9 of 10 tests fail: of 2,788 cases, 87 give PostgreSQL's types, 157 PostgreSQL's SQLSTATE, 2,244 tursopg's 0A000 (which the default relaxed mode does not count as a failure), and 300 differ | the same, with the same cases |
+| `SEED=1 cargo test -p turso_pg_server` (the SQLSTATE and identifier fuzzers among its tests) | 66 passed, 1 failed: the SQLSTATE fuzzer, 24 divergences in 16 groups | the same, with the same divergences |
+| SQLSTATE fuzzer: `SEED=n cargo test -p turso_pg_server --test sqlstate_differential`, 256 statements (the default), seeds 2 and 3 | fails: 44 divergences in 22 groups, and 17 in 12 | the same, with the same divergences |
+| The same, seed 4, `GEN_CASES=4096` | fails: 129 divergences in 26 groups | the same, with the same divergences |
+| Identifier fuzzer: `SEED=n cargo test -p turso_pg_server --test identifier_differential`, 40 scripts (the default), seeds 1 to 3 | passes | passes |
+| The same, seed 4, `GEN_CASES=400` | passes: 16,808 steps agree | the same |
+| `make -C postgres/conformance run-postgres` | 10,938 passed, 1 failed, 111 skipped | the same, test by test |
+| `make -C postgres/conformance test-pgdump`: the dump fuzzer's tests, then a replay of each fixture of `pgdump/` | 79 passed (9 of them the tests of `--test pg_dump -- --ignored`, against the server); the replay passes `enums.sql`, `sequence-types.sql` and `sequences.sql`, and fails on `tables.sql` | the same |
+| The replay of the last fixture alone: `test-pgdump FILE=pgdump/text.sql` | passes | passes |
+| `make -C postgres/conformance fuzz-pgdump FUZZ_ARGS='--cases 100 --seed 42 --fail-fast'` (CI's job, with a fixed seed) | 100 of 100 cases pass | the same; the JSON summaries are equal |
+| The same, `FUZZ_ARGS='--cases 400 --seed 7'` | 400 of 400 cases pass | the same; the JSON summaries are equal |
+| `cargo test -p differential-fuzzer pg` and `cargo test -p sql_gen --test postgres_dialect type_correct` (CI's check before the fuzzer) | 21 and 3 passed | the same |
+| `differential_fuzzer --dialect postgres --profile foreign-keys --require-fk-shapes -n 1000`, 300 s per seed (CI's job), seeds 1 and 3 | 1,000 statements each, no difference | the same, with the same statistics |
+| The same, seed 2 | stopped at 300 s; without the limit, 1,000 statements, no difference, in 365 s | 1,000 statements, no difference, in 288 s; without the limit, 302 s, with the same statistics |
+| The same, `--profile balanced`, seeds 1 to 3 | stops at statement 29, 36 and 29 | the same, with the same statements and outputs |
+
+"On" adds `--features pg_parser` to the cargo commands
+(`--no-default-features --features pg_parser,validate_psql` for the
+parser crate, and `--features turso_pg/pg_parser` for the differential
+fuzzer), and `FEATURES=pg_parser` to the make commands, which build
+`tursopg` and the sqltest runner with it. The parser crate's counts
+differ by its own tests, as in section 2 (without `test_assign` here):
+`test_normalize` runs only off, and two tests of the depth limit only on.
+No code reads `validate_psql`: `postgres/parser/Cargo.toml` declares it,
+and neither `1fcf62e9e63c` nor the branch tests it, so with it the
+crate runs the same tests.
+
+**What reaches the parser.** The fuzzers run turso's frontend: the
+SQLSTATE and identifier fuzzers and the type differential run it
+embedded, the pg_dump fuzzer runs the `tursopg` binary that the
+Makefile builds, and the differential fuzzer runs `turso_pg` embedded.
+`run-postgres` does not: it runs turso's `.sqltest` files against
+PostgreSQL alone, which checks their expected results, and the sqltest
+runner's PostgreSQL backend splits the scripts and finds CREATE ROLE
+with pg_query.rs itself (section 7). It ran on both paths as the item
+asks; it cannot tell them apart. Nor can `sql_gen`'s test or the dump
+fuzzer's own tests, which parse with pg_query.rs.
+
+**Findings.** None: no suite fails only with pg_parser. Each suite that
+fails with it fails with pg_query too, with the same output: the same
+divergences for each seed of the SQLSTATE fuzzer, the same 300 cases of
+the type differential, the same 11,050 outcomes of `run-postgres`, and
+the same statement and difference where each run of the differential
+fuzzer stops.
+
+**What fails on both paths.** These are turso's, or this
+installation's:
+
+- `run-postgres`: `create-extension`
+  (`pg-sqltests/gaps/ddl-catalog.sqltest`) fails with `extension
+  "pgcrypto" is not available`. The installation has no contrib
+  modules; the Docker image has them. It is the one difference of the
+  environment that a suite showed.
+- The SQLSTATE fuzzer reports divergences on every seed. turso's
+  `.github/workflows/sqltest.yml` keeps it out of CI for that reason:
+  expression types that the engine does not track (operator and
+  function overload resolution, the type of unknown literals, int4
+  overflow). The groups whose tursopg code is 42601 come from turso's
+  checks after the parse, not from a parser: tursopg raises "non-integer
+  constant in ORDER BY" before it looks for the relation, where
+  PostgreSQL's parse analysis raises 42P01 for the relation first (`SELECT
+  'a' FROM tf ... ORDER BY TRUE`), and it refuses `INSERT INTO te VALUES
+  (0)` on a table of two columns ("table te has 2 columns but 1 values
+  were supplied"), and `ALTER TABLE ... DROP COLUMN` of a column that a
+  key or an index uses, which PostgreSQL accepts.
+- `turso_pg`'s type differential compares the types and SQLSTATEs that
+  tursopg's typer gives fixed and generated statements with
+  PostgreSQL's. Its tests are ignored ("requires PG_DSN"), and no CI
+  job runs them. Nine of the ten fail on the same 300 cases on both
+  paths, such as `SELECT i, t FROM ty GROUP BY i`, which PostgreSQL
+  refuses with 42803 and tursopg runs, and `VALUES ((ROW(1,2)).*),
+  (3,4)`, which PostgreSQL runs and tursopg refuses with 42601.
+- The replay of `pgdump/tables.sql` stops at its line 40: tursopg
+  refuses the foreign key `("First", "Second") REFERENCES "other
+  schema"."Mixed Table" ("K1", "K2")`, whose primary key is `("K2",
+  "K1")`, with "a foreign key that references the columns of a unique
+  constraint of table "Mixed Table" in another order than the constraint
+  is not supported", and PostgreSQL accepts it. The Makefile's loop stops
+  at the first fixture that fails, so `text.sql` ran alone. turso's CI
+  runs `test-pgdump-integration` and `fuzz-pgdump`, not the replay.
+- The differential fuzzer's balanced profile stops within a few dozen
+  statements, as the comment on turso's job says it does (it runs only
+  the foreign-keys profile): tursopg raises 22003 "bigint out of range"
+  where PostgreSQL returns no rows (seed 1), returns 22 rows of a
+  `greatest(...)` query where PostgreSQL returns 29 (seed 2), and raises
+  42P10 "for SELECT DISTINCT, ORDER BY expressions must appear in select
+  list" for an ORDER BY expression that is the select list's own
+  (seed 3).
+
+Seed 2 of the foreign-keys profile is the one run that fails on one path
+alone, and it fails on pg_query's, on time: CI's limit of 300 s stopped
+it, where pg_parser's run ended in 288 s. Without the limit, both paths
+run its 1,000 statements, with no difference from PostgreSQL and the
+same statistics, in 365 s and 302 s. turso's comment on the job gives
+this seed about 70 seconds on a fast laptop; in a debug build here it
+is near the limit on both paths.
+
+The runs' own times, off and on, without the builds: the SQLSTATE
+fuzzer, 1 to 2 s for 256 statements and 16 s and 15 s for 4,096; the
+identifier fuzzer, 40 s and 37 s for 40 scripts and 439 s and 407 s for
+400; `run-postgres`, 112 s and 104 s; the pg_dump fuzzer, 156 s and
+135 s for 100 cases and 767 s and 665 s for 400; the foreign-keys
+profile's seeds 1 and 3, 183 s and 166 s, and 233 s and 217 s. Each
+pair is one run of each path, one after the other on the same idle
+machine, so the pg_parser path's shorter times are a sign, not a
+measurement.
 
 ## 3. Differences from the pg_query path
 
