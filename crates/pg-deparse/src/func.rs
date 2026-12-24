@@ -19,7 +19,7 @@ use pg_ast::walk;
 use pg_ast::{
     AlterFunctionStmt, CoercionContext, CreateCastStmt, CreateConversionStmt, CreateFunctionStmt,
     CreatePLangStmt, CreateTransformStmt, FunctionParameter, FunctionParameterMode as Mode,
-    NodeTag, ObjectType, ReturnStmt, TypeName,
+    NodeTag, ObjectType, ReturnStmt, TransactionStmtKind, TypeName,
 };
 
 use crate::DeparseError;
@@ -230,6 +230,16 @@ fn routine_body<'a>(p: &mut Printer<'a>, body: NodeRef<'a>) -> R {
         // list drops the empty statements (L8859-L8872).
         match node {
             Some(NodeRef::ReturnStmt(r)) => return_stmt(p, r)?,
+            // BEGIN is `TransactionStmtLegacy`'s, which only
+            // `toplevel_stmt` takes (L986-L989).
+            Some(NodeRef::TransactionStmt(t))
+                if t.kind() == TransactionStmtKind::TransStmtBegin =>
+            {
+                return Err(invalid(
+                    Some(NodeTag::TransactionStmt),
+                    "BEGIN in a function's body",
+                ));
+            }
             Some(n) => p.node(n, Role::Stmt),
             None => {
                 return Err(invalid(

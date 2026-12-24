@@ -1,15 +1,15 @@
 //! The session's statements: SET, RESET and SHOW, ALTER SYSTEM, SET
-//! CONSTRAINTS and DISCARD.
+//! CONSTRAINTS, DISCARD, and the statements that control transactions.
 
 use pg_ast::view::View;
 use pg_ast::{
-    AlterSystemStmt, ConstraintsSetStmt, DiscardMode, DiscardStmt, NodeTag, VariableSetKind,
-    VariableSetStmt, VariableShowStmt,
+    AlterSystemStmt, ConstraintsSetStmt, DiscardMode, DiscardStmt, NodeTag, TransactionStmt,
+    TransactionStmtKind as Kind, VariableSetKind, VariableSetStmt, VariableShowStmt,
 };
 
 use crate::machine::{Printer, R, invalid};
-use crate::out::Punct;
-use crate::parts::{generic_set, reset_rest, set_rest, var_name};
+use crate::out::{Class, Punct};
+use crate::parts::{generic_set, reset_rest, set_rest, transaction_modes, var_name};
 use crate::select;
 
 /// Whether a `VariableSetStmt` is RESET's (`reset_rest`, gram.y
@@ -123,5 +123,90 @@ pub(crate) fn discard_stmt(p: &mut Printer<'_>, s: View<'_, DiscardStmt>) -> R {
         DiscardMode::DiscardSequences => "DISCARD SEQUENCES",
         DiscardMode::DiscardTemp => "DISCARD TEMP",
     });
+    Ok(())
+}
+
+/// What a kind of `TransactionStmt` sets besides its kind: the others
+/// stay as `makeNode` left them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sets {
+    /// BEGIN's and START TRANSACTION's modes, which may be none.
+    Modes,
+    /// COMMIT's and ROLLBACK's `AND CHAIN`, which may be false.
+    Chain,
+    /// A savepoint's name.
+    Savepoint,
+    /// A prepared transaction's identifier.
+    Gid,
+}
+
+/// The statements that control transactions (`TransactionStmt`, gram.y
+/// L11096-L11208, and `TransactionStmtLegacy`, L11210-L11230):
+///
+/// ```text
+/// BEGIN [mode, ...]                  START TRANSACTION [mode, ...]
+/// COMMIT [AND CHAIN]                 ROLLBACK [AND CHAIN]
+/// SAVEPOINT name                     RELEASE SAVEPOINT name
+/// ROLLBACK TO SAVEPOINT name         PREPARE TRANSACTION 'gid'
+/// COMMIT PREPARED 'gid'              ROLLBACK PREPARED 'gid'
+/// ```
+///
+/// `END` builds the tree of `COMMIT`, `ABORT` that of `ROLLBACK`, and
+/// `WORK` or `TRANSACTION` after them, `AND NO CHAIN`, and `SAVEPOINT`
+/// after `RELEASE` and `ROLLBACK TO` leave nothing in it. BEGIN is
+/// `TransactionStmtLegacy`'s, which only `toplevel_stmt` takes
+/// (L986-L989), so a function's body refuses it (func.rs).
+pub(crate) fn transaction_stmt<'a>(p: &mut Printer<'a>, s: View<'a, TransactionStmt>) -> R {
+    let tag = NodeTag::TransactionStmt;
+    let kind = s.kind();
+    let sets = match kind {
+        Kind::TransStmtBegin | Kind::TransStmtStart => Sets::Modes,
+        Kind::TransStmtCommit | Kind::TransStmtRollback => Sets::Chain,
+        Kind::TransStmtSavepoint | Kind::TransStmtRelease | Kind::TransStmtRollbackTo => {
+            Sets::Savepoint
+        }
+        Kind::TransStmtPrepare
+        | Kind::TransStmtCommitPrepared
+        | Kind::TransStmtRollbackPrepared => Sets::Gid,
+    };
+    let options = s.options();
+    if (sets != Sets::Modes && !options.is_empty())
+        || (sets != Sets::Chain && s.chain())
+        || (sets != Sets::Savepoint && s.savepoint_name().is_some())
+        || (sets != Sets::Gid && s.gid().is_some())
+    {
+        return Err(invalid(
+            Some(tag),
+            "a field that the statement's kind does not set",
+        ));
+    }
+    p.kw(match kind {
+        Kind::TransStmtBegin => "BEGIN",
+        Kind::TransStmtStart => "START TRANSACTION",
+        Kind::TransStmtCommit => "COMMIT",
+        Kind::TransStmtRollback => "ROLLBACK",
+        Kind::TransStmtSavepoint => "SAVEPOINT",
+        Kind::TransStmtRelease => "RELEASE SAVEPOINT",
+        Kind::TransStmtRollbackTo => "ROLLBACK TO SAVEPOINT",
+        Kind::TransStmtPrepare => "PREPARE TRANSACTION",
+        Kind::TransStmtCommitPrepared => "COMMIT PREPARED",
+        Kind::TransStmtRollbackPrepared => "ROLLBACK PREPARED",
+    });
+    match sets {
+        Sets::Modes if !options.is_empty() => transaction_modes(p, options, tag)?,
+        Sets::Modes => {}
+        Sets::Chain => {
+            if s.chain() {
+                p.kw("AND CHAIN");
+            }
+        }
+        Sets::Savepoint => p.req_name(s.savepoint_name(), tag, Class::ColId)?,
+        Sets::Gid => {
+            let gid = s
+                .gid()
+                .ok_or_else(|| invalid(Some(tag), "a prepared transaction without its name"))?;
+            p.string(gid);
+        }
+    }
     Ok(())
 }
