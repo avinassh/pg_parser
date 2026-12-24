@@ -38,7 +38,7 @@ the `cost` fuzz target (decision D97).
 | 7 | An optional limit on a parse's memory | S/M | open |
 | 8 | A PL/pgSQL parser | L | open |
 | 9 | A jsonpath parser | M | open |
-| 10 | A deparser | L | open; expressions, SELECT, DML, MERGE, table DDL, the statements on any object, functions, types, operator classes, sequences, views, rules, schemas, triggers, roles, policies, statistics, extensions, foreign data, databases, tablespaces, publications, subscriptions, GRANT, REVOKE, ALTER DEFAULT PRIVILEGES, SET, RESET, SHOW, ALTER SYSTEM, SET CONSTRAINTS, DISCARD, the statements that control transactions, cursors and prepared statements print (D101) |
+| 10 | A deparser | L | open; expressions, SELECT, DML, MERGE, table DDL, the statements on any object, functions, types, operator classes, sequences, views, rules, schemas, triggers, roles, policies, statistics, extensions, foreign data, databases, tablespaces, publications, subscriptions, GRANT, REVOKE, ALTER DEFAULT PRIVILEGES, SET, RESET, SHOW, ALTER SYSTEM, SET CONSTRAINTS, DISCARD, the statements that control transactions, cursors, prepared statements, VACUUM, ANALYZE, CLUSTER, REINDEX, LOCK, TRUNCATE and the other statements that maintain a database's data print (D101) |
 | 11 | A warmed-up parser that allocates nothing | S | open |
 | 12 | Runs of operator characters in linear time | S/M | open |
 
@@ -376,11 +376,15 @@ vendored; they are in the oracle's source tree in the cache.
   SYSTEM, SET CONSTRAINTS, DISCARD, the statements that control
   transactions (BEGIN, COMMIT, SAVEPOINT and the like), cursors
   (DECLARE, FETCH, MOVE and CLOSE), prepared statements (PREPARE,
-  EXECUTE and DEALLOCATE), PL/pgSQL's expressions and assignments, type
-  names and XML's expressions, and `pg-difftest deparse` finds no
-  failure on any set for either major.
-  Left: the other utility statements, SQL/JSON, XMLTABLE and
-  JSON_TABLE, each class in a module of its own, or in several.
+  EXECUTE and DEALLOCATE), the statements that maintain a database's
+  data (VACUUM and ANALYZE, CLUSTER, REINDEX, LOCK, TRUNCATE, REFRESH
+  MATERIALIZED VIEW, CHECKPOINT, LOAD, DROP OWNED and REASSIGN OWNED,
+  and PostgreSQL 19's REPACK and WAIT FOR LSN), PL/pgSQL's expressions
+  and assignments, type names and XML's expressions, and `pg-difftest
+  deparse` finds no failure on any set for either major.
+  Left: the other utility statements (CALL, DO, EXPLAIN, COPY, LISTEN,
+  NOTIFY and UNLISTEN), SQL/JSON, XMLTABLE and JSON_TABLE, each class
+  in a module of its own, or in several.
 
 ## Recorded elsewhere
 
