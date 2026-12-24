@@ -3302,6 +3302,271 @@ fn repacking_and_waiting() {
 }
 
 #[test]
+fn calling_procedures_and_running_code() {
+    expect(&[
+        // CALL takes a func_application alone: no FILTER, OVER or
+        // WITHIN GROUP, and since the keywords' calls belong to
+        // func_expr, a name that type_function_name does not take, such
+        // as overlay, takes quotes. ALL before the arguments sets
+        // nothing. DO's items are its code and LANGUAGE, in any order
+        // and any number; the language is a NonReservedWord_or_Sconst,
+        // which gives the same String for a word as for a string.
+        ("call p()", "CALL p()"),
+        ("call p(1, 2)", "CALL p(1, 2)"),
+        ("call s.p(a => 1, b := 2)", "CALL s.p(a => 1, b => 2)"),
+        ("call p(variadic array[1])", "CALL p(VARIADIC ARRAY[1])"),
+        (
+            "call p(1, variadic array[2])",
+            "CALL p(1, VARIADIC ARRAY[2])",
+        ),
+        ("call p(*)", "CALL p(*)"),
+        (
+            "call p(distinct 1 order by 2)",
+            "CALL p(DISTINCT 1 ORDER BY 2)",
+        ),
+        ("call p(all 1)", "CALL p(1)"),
+        ("call \"overlay\"(1)", "CALL \"overlay\"(1)"),
+        ("call \"Proc\"('x')", "CALL \"Proc\"('x')"),
+        ("do 'begin end'", "DO 'begin end'"),
+        ("do $$begin end$$", "DO 'begin end'"),
+        (
+            "do language plpgsql 'begin end'",
+            "DO LANGUAGE 'plpgsql' 'begin end'",
+        ),
+        ("do 'x' language 'sql' 'y'", "DO 'x' LANGUAGE 'sql' 'y'"),
+        ("do language \"Lang\" 'x'", "DO LANGUAGE 'Lang' 'x'"),
+        (
+            "create procedure p() begin atomic call q(); do 'x'; notify c; listen c; unlisten *; explain select 1; copy t to stdout; end",
+            "CREATE PROCEDURE p() BEGIN ATOMIC CALL q(); DO 'x'; NOTIFY c; LISTEN c; UNLISTEN *; EXPLAIN SELECT 1; COPY t TO STDOUT; END",
+        ),
+    ]);
+}
+
+#[test]
+fn notifying_and_listening() {
+    expect(&[
+        // NOTIFY's payload is a string, and UNLISTEN * leaves the
+        // channel NULL. A rule's action may be a NOTIFY.
+        ("notify c", "NOTIFY c"),
+        ("notify c, 'payload'", "NOTIFY c, 'payload'"),
+        ("notify \"Ch\", ''", "NOTIFY \"Ch\", ''"),
+        ("notify c, 'it''s'", "NOTIFY c, 'it''s'"),
+        ("listen c", "LISTEN c"),
+        ("listen \"select\"", "LISTEN \"select\""),
+        ("unlisten c", "UNLISTEN c"),
+        ("unlisten *", "UNLISTEN *"),
+        (
+            "create rule r as on insert to t do also notify c",
+            "CREATE RULE r AS ON INSERT TO t DO NOTIFY c",
+        ),
+        (
+            "create rule r as on update to t do instead (notify c; notify d, 'x')",
+            "CREATE RULE r AS ON UPDATE TO t DO INSTEAD (NOTIFY c; NOTIFY d, 'x')",
+        ),
+    ]);
+}
+
+#[test]
+fn explaining() {
+    expect(&[
+        // EXPLAIN's ANALYZE (or ANALYSE) and VERBOSE before the
+        // statement give the options that the same words in parentheses
+        // give, so the options print in parentheses. The statement is a
+        // query, DECLARE, CREATE TABLE AS, CREATE MATERIALIZED VIEW,
+        // REFRESH MATERIALIZED VIEW or EXECUTE.
+        ("explain select 1", "EXPLAIN SELECT 1"),
+        ("explain analyze select 1", "EXPLAIN (ANALYZE) SELECT 1"),
+        (
+            "explain analyse verbose select 1",
+            "EXPLAIN (ANALYZE, verbose) SELECT 1",
+        ),
+        ("explain verbose select 1", "EXPLAIN (verbose) SELECT 1"),
+        (
+            "explain (analyze, costs off, buffers true, format json, serialize text) select 1",
+            "EXPLAIN (ANALYZE, costs 'off', buffers 'true', format 'json', serialize 'text') SELECT 1",
+        ),
+        (
+            "explain (format 'yaml', settings) insert into t values (1)",
+            "EXPLAIN (format 'yaml', settings) INSERT INTO t VALUES (1)",
+        ),
+        ("explain update t set a = 1", "EXPLAIN UPDATE t SET a = 1"),
+        (
+            "explain delete from t where a = 1",
+            "EXPLAIN DELETE FROM t WHERE a = 1",
+        ),
+        (
+            "explain merge into t using s on true when matched then delete",
+            "EXPLAIN MERGE INTO t USING s ON TRUE WHEN MATCHED THEN DELETE",
+        ),
+        (
+            "explain declare c cursor for select 1",
+            "EXPLAIN DECLARE c CURSOR FOR SELECT 1",
+        ),
+        (
+            "explain create table t2 as select 1",
+            "EXPLAIN CREATE TABLE t2 AS SELECT 1",
+        ),
+        (
+            "explain create materialized view v as select 1 with no data",
+            "EXPLAIN CREATE MATERIALIZED VIEW v AS SELECT 1 WITH NO DATA",
+        ),
+        (
+            "explain refresh materialized view concurrently v",
+            "EXPLAIN REFRESH MATERIALIZED VIEW CONCURRENTLY v",
+        ),
+        ("explain execute p(1)", "EXPLAIN EXECUTE p (1)"),
+        (
+            "explain create table t3 as execute p",
+            "EXPLAIN CREATE TABLE t3 AS EXECUTE p",
+        ),
+        ("explain (select 1)", "EXPLAIN SELECT 1"),
+        ("explain values (1)", "EXPLAIN VALUES (1)"),
+        ("explain select 1 into t", "EXPLAIN SELECT 1 INTO TABLE t"),
+        (
+            "explain with x as (select 1) select * from x",
+            "EXPLAIN WITH x AS (SELECT 1) SELECT * FROM x",
+        ),
+    ]);
+}
+
+#[test]
+fn copying() {
+    expect(&[
+        // COPY's options in parentheses give every option that its
+        // words give, but for FREEZE's and HEADER's, whose words give
+        // the Boolean true where freeze true gives the String 'true'.
+        // So the options print in parentheses unless one is a Boolean,
+        // and as words then. BINARY before the table and USING
+        // DELIMITERS after the file give options too. STDIN and STDOUT
+        // both leave the file NULL, and the one that fits the direction
+        // prints.
+        ("copy t from stdin", "COPY t FROM STDIN"),
+        ("copy t to stdout", "COPY t TO STDOUT"),
+        ("copy t (a, b) from 'f'", "COPY t (a, b) FROM 'f'"),
+        (
+            "copy s.t to program 'gzip > f'",
+            "COPY s.t TO PROGRAM 'gzip > f'",
+        ),
+        (
+            "copy t from program 'zcat f'",
+            "COPY t FROM PROGRAM 'zcat f'",
+        ),
+        (
+            "copy binary t from stdin",
+            "COPY t FROM STDIN (format 'binary')",
+        ),
+        (
+            "copy t from stdin using delimiters ','",
+            "COPY t FROM STDIN (delimiter ',')",
+        ),
+        (
+            "copy t from stdin delimiters '|'",
+            "COPY t FROM STDIN (delimiter '|')",
+        ),
+        (
+            "copy t from stdin with delimiter as ',' null as 'x' csv quote '\"' escape '\\' encoding 'utf8'",
+            "COPY t FROM STDIN (delimiter ',', null 'x', format 'csv', quote '\"', escape E'\\\\', encoding 'utf8')",
+        ),
+        (
+            "copy binary t to stdout freeze",
+            "COPY t TO STDOUT BINARY FREEZE",
+        ),
+        (
+            "copy t from stdin csv header force not null a, b force null *",
+            "COPY t FROM STDIN CSV HEADER FORCE NOT NULL a, b FORCE NULL *",
+        ),
+        (
+            "copy t to stdout csv header force quote a",
+            "COPY t TO STDOUT CSV HEADER FORCE QUOTE a",
+        ),
+        (
+            "copy t to stdout (format csv, header true, force_quote (a, b), force_not_null *, delimiter ',', quote '\"')",
+            "COPY t TO STDOUT (format 'csv', header 'true', force_quote ('a', 'b'), force_not_null *, delimiter ',', quote '\"')",
+        ),
+        (
+            "copy t to stdout (format 'binary', freeze, header 1, x -1.5, y +2, z default, w on, v false)",
+            "COPY t TO STDOUT (format 'binary', freeze, header 1, x -1.5, y 2, z 'default', w 'on', v 'false')",
+        ),
+        (
+            "copy t from stdin (on_error ignore, reject_limit 10, log_verbosity verbose)",
+            "COPY t FROM STDIN (on_error 'ignore', reject_limit 10, log_verbosity 'verbose')",
+        ),
+        (
+            "copy t from stdin (default '\\N', force_null (a, \"B\"))",
+            "COPY t FROM STDIN (default E'\\\\N', force_null ('a', 'B'))",
+        ),
+        (
+            "copy t from stdin where a > 1",
+            "COPY t FROM STDIN WHERE a > 1",
+        ),
+        (
+            "copy t from stdin (format csv) where a > 1",
+            "COPY t FROM STDIN (format 'csv') WHERE a > 1",
+        ),
+        (
+            "copy t from stdin csv freeze where a > 1",
+            "COPY t FROM STDIN CSV FREEZE WHERE a > 1",
+        ),
+        ("copy (select 1) to stdout", "COPY (SELECT 1) TO STDOUT"),
+        (
+            "copy (select 1) to stdout with csv header",
+            "COPY (SELECT 1) TO STDOUT CSV HEADER",
+        ),
+        (
+            "copy (insert into t values (1) returning *) to 'f' (format csv)",
+            "COPY (INSERT INTO t VALUES (1) RETURNING *) TO 'f' (format 'csv')",
+        ),
+        (
+            "copy (update t set a = 1 returning a) to stdout",
+            "COPY (UPDATE t SET a = 1 RETURNING a) TO STDOUT",
+        ),
+        (
+            "copy (delete from t returning *) to stdout",
+            "COPY (DELETE FROM t RETURNING *) TO STDOUT",
+        ),
+        (
+            "copy (merge into t using s on true when matched then delete returning *) to stdout",
+            "COPY (MERGE INTO t USING s ON TRUE WHEN MATCHED THEN DELETE RETURNING *) TO STDOUT",
+        ),
+        ("copy ((select 1)) to stdout", "COPY (SELECT 1) TO STDOUT"),
+        ("copy (values (1)) to stdout", "COPY (VALUES (1)) TO STDOUT"),
+        // An option's name is a ColLabel, which takes reserved
+        // keywords, and NOT, NULLS, WITH, WITHOUT and FORMAT, which the
+        // lookahead filter reads with the token after them; the value
+        // never prints as a word, so the filter changes none of them.
+        (
+            "copy t to stdout (not 'x', nulls 'y', with 'z', without 'w', format 'csv')",
+            "COPY t TO STDOUT (not 'x', nulls 'y', with 'z', without 'w', format 'csv')",
+        ),
+        (
+            "copy t to stdout (select 1, not, nulls, with, without, format)",
+            "COPY t TO STDOUT (select 1, not, nulls, with, without, format)",
+        ),
+    ]);
+}
+
+/// PostgreSQL 19's COPY options: the word JSON (gram.y L3567-L3570 at
+/// REL_19_0) and FORMAT_LA in parentheses (L3648-L3657 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn copying_json() {
+    expect(&[
+        // PostgreSQL 19's JSON word gives the format json, and FORMAT
+        // JSON in parentheses, which the lookahead filter reads as
+        // FORMAT_LA, gives the option that format 'json' gives.
+        ("copy t to stdout json", "COPY t TO STDOUT (format 'json')"),
+        (
+            "copy t to stdout json freeze",
+            "COPY t TO STDOUT JSON FREEZE",
+        ),
+        (
+            "copy t from stdin with (format json)",
+            "COPY t FROM STDIN (format 'json')",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
