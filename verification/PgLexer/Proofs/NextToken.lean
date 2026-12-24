@@ -7,6 +7,7 @@ import PgLexer.Proofs.Operators
 import PgLexer.Proofs.Dollar
 import PgLexer.Proofs.Idents
 import PgLexer.Proofs.Strings
+import PgLexer.Proofs.Keywords
 open Aeneas Aeneas.Std Result pg_lexer Flex
 set_option linter.auxLemma false
 
@@ -215,11 +216,6 @@ theorem choice_xnstart {b : U8} (h : byteAt src i = b) (hb : b = 110#u8 ∨ b = 
     (h1 : byteAt src (i + 1) = 39#u8) : choice .initial src i = some (4, 2) := by
   rcases hb with rfl | rfl <;>
     exact choice_pair (by decide +kernel) h h1 (by decide) (by decide)
-
-/-- PostgreSQL's keyword list has `nchar`. -/
-theorem nchar_is_keyword :
-    ∃ n k, Keywords.lookup [110#u8, 99#u8, 104#u8, 97#u8, 114#u8] = some (n, k) := by
-  sorry
 
 theorem nchar_eq : (toStr "nchar").val = [110#u8, 99#u8, 104#u8, 97#u8, 114#u8] := by
   decide +kernel
