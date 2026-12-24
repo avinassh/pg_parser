@@ -1,10 +1,10 @@
-//! The session's statements: SET, RESET and SHOW.
+//! The session's statements: SET, RESET and SHOW, and ALTER SYSTEM.
 
 use pg_ast::view::View;
-use pg_ast::{NodeTag, VariableSetKind, VariableSetStmt, VariableShowStmt};
+use pg_ast::{AlterSystemStmt, NodeTag, VariableSetKind, VariableSetStmt, VariableShowStmt};
 
 use crate::machine::{Printer, R, invalid};
-use crate::parts::{reset_rest, set_rest, var_name};
+use crate::parts::{generic_set, reset_rest, set_rest, var_name};
 
 /// Whether a `VariableSetStmt` is RESET's (`reset_rest`, gram.y
 /// L1902-L1951), not SET's.
@@ -49,4 +49,31 @@ pub(crate) fn variable_show_stmt<'a>(p: &mut Printer<'a>, s: View<'a, VariableSh
         return Ok(());
     }
     var_name(p, name, tag)
+}
+
+/// `ALTER SYSTEM SET generic_set` and `ALTER SYSTEM RESET generic_reset`
+/// (`AlterSystemStmt`, gram.y L11593-L11608). `reset_rest`'s own forms
+/// build the trees of names that `generic_reset` takes, so RESET prints
+/// as the statement's does.
+pub(crate) fn alter_system_stmt<'a>(p: &mut Printer<'a>, s: View<'a, AlterSystemStmt>) -> R {
+    let v = s.setstmt().ok_or_else(|| {
+        invalid(
+            Some(NodeTag::AlterSystemStmt),
+            "ALTER SYSTEM without a setting",
+        )
+    })?;
+    if v.is_local() {
+        return Err(invalid(
+            Some(NodeTag::VariableSetStmt),
+            "SET LOCAL in ALTER SYSTEM",
+        ));
+    }
+    p.kw("ALTER SYSTEM");
+    if is_reset(v) {
+        p.kw("RESET");
+        reset_rest(p, v)
+    } else {
+        p.kw("SET");
+        generic_set(p, v)
+    }
 }

@@ -105,6 +105,7 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::AlterDefaultPrivilegesStmt(s) => grant::alter_default_privileges_stmt(p, s),
         NodeRef::VariableSetStmt(s) => session::variable_set_stmt(p, s),
         NodeRef::VariableShowStmt(s) => session::variable_show_stmt(p, s),
+        NodeRef::AlterSystemStmt(s) => session::alter_system_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
