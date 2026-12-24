@@ -3667,3 +3667,109 @@ fn several_statements_and_none() {
         ("select 1; select 2;", "SELECT 1; SELECT 2"),
     ]);
 }
+
+#[test]
+fn json_predicates_print_is_json_and_its_clauses() {
+    expect(&[
+        // VALUE and WITHOUT UNIQUE KEYS are the defaults, and IS NOT
+        // JSON is a NOT over the predicate.
+        (
+            "select x is json, x is json value, x is json object, x is json array with unique, x is json scalar without unique keys",
+            "SELECT x IS JSON, x IS JSON, x IS JSON OBJECT, x IS JSON ARRAY WITH UNIQUE KEYS, x IS JSON SCALAR",
+        ),
+        (
+            "select x is not json, x is not json array with unique keys",
+            "SELECT NOT x IS JSON, NOT x IS JSON ARRAY WITH UNIQUE KEYS",
+        ),
+        (
+            "select (a = b) is json, (not a) is json, x is json is null, x is json = y, a = (b is json)",
+            "SELECT a = b IS JSON, (NOT a) IS JSON, x IS JSON IS NULL, x IS JSON = y, a = (b IS JSON)",
+        ),
+    ]);
+}
+
+#[test]
+fn is_json_goes_in_parentheses_before_with() {
+    expect(&[
+        // Without its WITH UNIQUE KEYS, IS JSON would take a WITH after
+        // it as the start of that clause.
+        (
+            "select json_object('a' : (x is json) with unique keys), json_object('a' : x is json absent on null with unique keys)",
+            "SELECT JSON_OBJECT('a' : (x IS JSON) WITH UNIQUE KEYS), JSON_OBJECT('a' : x IS JSON ABSENT ON NULL WITH UNIQUE KEYS)",
+        ),
+        (
+            "select json((x is json) with unique keys), json_objectagg(k : (v is json) with unique keys)",
+            "SELECT JSON((x IS JSON) WITH UNIQUE KEYS), JSON_OBJECTAGG(k : (v IS JSON) WITH UNIQUE KEYS)",
+        ),
+        // A statement that puts WITH after its query puts the query in
+        // parentheses when it holds such a predicate.
+        (
+            "create view v as select (x is json) with check option",
+            "CREATE VIEW v AS (SELECT x IS JSON) WITH CHECK OPTION",
+        ),
+        (
+            "create view v as select x is json with unique keys with local check option",
+            "CREATE VIEW v AS SELECT x IS JSON WITH UNIQUE KEYS WITH LOCAL CHECK OPTION",
+        ),
+        (
+            "create table t as select (x is json) with no data",
+            "CREATE TABLE t AS (SELECT x IS JSON) WITH NO DATA",
+        ),
+        (
+            "create materialized view m as select 1 where (x is json) with no data",
+            "CREATE MATERIALIZED VIEW m AS (SELECT 1 WHERE x IS JSON) WITH NO DATA",
+        ),
+    ]);
+}
+
+#[test]
+fn json_constructors_print_their_clauses() {
+    expect(&[
+        (
+            "select json_object(), json_object(returning jsonb), json_object('a' value 1, 'b' : 2 absent on null with unique keys returning text format json)",
+            "SELECT JSON_OBJECT(), JSON_OBJECT(RETURNING jsonb), JSON_OBJECT('a' : 1, 'b' : 2 ABSENT ON NULL WITH UNIQUE KEYS RETURNING text FORMAT JSON)",
+        ),
+        (
+            "select json_object('a' : 1 null on null without unique), json_object(k : v format json encoding utf8), json_object(a || b : c)",
+            "SELECT JSON_OBJECT('a' : 1), JSON_OBJECT(k : v FORMAT JSON ENCODING UTF8), JSON_OBJECT(a || b : c)",
+        ),
+        (
+            "select json_array(), json_array(returning jsonb), json_array(1, 2 null on null), json_array(1 absent on null returning text), json_array(x format json, y)",
+            "SELECT JSON_ARRAY(), JSON_ARRAY(RETURNING jsonb), JSON_ARRAY(1, 2 NULL ON NULL), JSON_ARRAY(1 RETURNING text), JSON_ARRAY(x FORMAT JSON, y)",
+        ),
+        // The query of JSON_ARRAY is select_no_parens: in parentheses
+        // it would be a subquery among values.
+        (
+            "select json_array(select x from t order by 1 format json returning jsonb), json_array((select 1)), json_array((select 1) union select 2)",
+            "SELECT JSON_ARRAY(SELECT x FROM t ORDER BY 1 FORMAT JSON RETURNING jsonb), JSON_ARRAY((SELECT 1)), JSON_ARRAY(SELECT 1 UNION SELECT 2)",
+        ),
+        (
+            "select json('{}'), json(x format json with unique), json_scalar(1 + 2), json_serialize(x format json returning bytea format json encoding utf16)",
+            "SELECT JSON('{}'), JSON(x FORMAT JSON WITH UNIQUE KEYS), JSON_SCALAR(1 + 2), JSON_SERIALIZE(x FORMAT JSON RETURNING bytea FORMAT JSON ENCODING UTF16)",
+        ),
+        (
+            "select json_array(1 returning json), json_object()::text, -json_scalar(1)",
+            "SELECT JSON_ARRAY(1 RETURNING pg_catalog.json), JSON_OBJECT()::text, -JSON_SCALAR(1)",
+        ),
+    ]);
+}
+
+#[test]
+fn json_aggregates_print_filter_and_over() {
+    expect(&[
+        (
+            "select json_objectagg(k value v absent on null with unique keys returning jsonb) filter (where k > 1) over (partition by x)",
+            "SELECT JSON_OBJECTAGG(k : v ABSENT ON NULL WITH UNIQUE KEYS RETURNING jsonb) FILTER (WHERE k > 1) OVER (PARTITION BY x)",
+        ),
+        (
+            "select json_arrayagg(v order by v desc nulls last null on null returning jsonb) over w, json_arrayagg(x) filter (where true)::text",
+            "SELECT JSON_ARRAYAGG(v ORDER BY v DESC NULLS LAST NULL ON NULL RETURNING jsonb) OVER w, JSON_ARRAYAGG(x) FILTER (WHERE TRUE)::text",
+        ),
+        // In FROM, an aggregate without FILTER and OVER is
+        // func_expr_windowless.
+        (
+            "select * from json_array(1) as t, json_arrayagg(1), json_object('a' : 1) with ordinality",
+            "SELECT * FROM JSON_ARRAY(1) AS t, JSON_ARRAYAGG(1), JSON_OBJECT('a' : 1) WITH ORDINALITY",
+        ),
+    ]);
+}
