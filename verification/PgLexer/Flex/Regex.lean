@@ -96,12 +96,18 @@ def mkSeq : Re → Re → Re
   | .eps, b => b
   | a, b => .seq a b
 
-/-- `alt`, simplified. -/
-def mkAlt (a b : Re) : Re :=
-  match a, b with
+/-- Is `a` one of the alternatives of `b`? -/
+def hasAlt (a : Re) : Re → Bool
+  | .alt b c => decide (a = b) || a.hasAlt c
+  | b => decide (a = b)
+
+/-- `alt`, simplified. No alternative comes twice, or the derivatives of a
+pattern such as `(a+|b[ab]*)*` would grow with every byte. -/
+def mkAlt : Re → Re → Re
   | .empty, b => b
+  | .alt a a', b => mkAlt a (mkAlt a' b)
   | a, .empty => a
-  | a, b => if a = b then a else .alt a b
+  | a, b => if a.hasAlt b then b else .alt a b
 
 /-- What is left of `r` to match after the byte `c`. -/
 def der (c : Nat) : Re → Re
@@ -134,14 +140,30 @@ theorem matches_mkSeq {a b w} : Matches (mkSeq a b) w ↔ Matches (.seq a b) w :
   · simp [matches_seq]
   · rfl
 
+theorem matches_of_hasAlt {a b w} (h : a.hasAlt b = true) (ha : Matches a w) : Matches b w := by
+  induction b with
+  | alt b c _ ihc =>
+    simp only [hasAlt, Bool.or_eq_true, decide_eq_true_iff] at h
+    rcases h with rfl | h
+    · exact .altL ha
+    · exact .altR (ihc h)
+  | _ => simp only [hasAlt, decide_eq_true_iff] at h; exact h ▸ ha
+
 theorem matches_mkAlt {a b w} : Matches (mkAlt a b) w ↔ Matches (.alt a b) w := by
-  unfold mkAlt
-  split
-  · simp
-  · simp
-  · split
-    · next h => subst h; simp
-    · rfl
+  induction a generalizing b with
+  | empty => simp [mkAlt]
+  | alt a a' iha iha' => simp only [mkAlt, iha, iha', matches_alt, or_assoc]
+  | _ =>
+    unfold mkAlt
+    split
+    all_goals first
+      | (simp; done)
+      | (rename_i h; cases h)
+      | (split
+         · next h =>
+            simp only [matches_alt]
+            exact ⟨.inr, fun h' => h'.elim (matches_of_hasAlt h) id⟩
+         · rfl)
 
 /-- The derivative does what its name says. -/
 theorem matches_der (r : Re) (c : U8) (w : List U8) :

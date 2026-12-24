@@ -29,6 +29,30 @@ def I64.Insts.CoreConvertFromU32.from (x : Std.U32) : Result Std.I64 :=
 def Shared0Slice.Insts.CoreDefaultDefault.default (T : Type _) : Result (Slice T) :=
   ok (Slice.from [] (by simp))
 
+/-- `<[T]>::get_mut(start..)`. This replaces Aeneas's own model
+(`Aeneas.Std.core.slice.index.SliceIndexRangeFromUsizeSlice.get_mut`), which
+writes the part back as `new ++ s.drop start` where Rust gives
+`s.take start ++ new`. It is that library's model of `index_mut(start..)`,
+which is right. -/
+def pg_lexer.core.slice.index.SliceIndexRangeFromUsizeSlice.get_mut {T : Type _}
+    (r : Aeneas.Std.core.ops.range.RangeFrom Std.Usize) (s : Slice T) :
+    Result (Option (Slice T) × (Option (Slice T) → Slice T)) :=
+  if r.start ≤ s.length then
+    ok (some (s.drop r.start), fun s' =>
+      match s' with
+      | none => s
+      | some s' => .from (s.val.setSlice! r.start s') (by simp))
+  else ok (none, fun _ => s)
+
+/-- `Funs.lean` is in the namespace `pg_lexer`, so this is the instance that it
+uses. -/
+@[reducible]
+def pg_lexer.core.slice.index.SliceIndexRangeFromUsizeSlice (T : Type _) :
+    Aeneas.Std.core.slice.index.SliceIndex (Aeneas.Std.core.ops.range.RangeFrom Std.Usize)
+      (Slice T) (Slice T) :=
+  { Aeneas.Std.core.slice.index.SliceIndexRangeFromUsizeSlice T with
+    get_mut := pg_lexer.core.slice.index.SliceIndexRangeFromUsizeSlice.get_mut }
+
 /-- Aeneas models a `str` as its bytes, so `as_bytes` is the identity. -/
 @[rust_fun "core::str::{str}::as_bytes"]
 def core.str.Str.as_bytes (s : Str) : Result (Slice Std.U8) := ok s
