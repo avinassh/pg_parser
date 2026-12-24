@@ -687,19 +687,18 @@ every level. It takes `check`'s set flags and scripts, `--limit N` and
 a node that the deparser cannot print yet is counted as unsupported,
 by the node's type, and fails only in the classes that `--class`
 names, one or several, comma-separated: `deparse --class
-select,dml,merge_with,table_ddl` passing means that expressions,
-SELECT, INSERT, UPDATE, DELETE, MERGE and table DDL (CREATE TABLE,
-CREATE INDEX, ALTER TABLE and the like) print in full. A text that
-Bison's stack limit stops is counted as too deep when its statement
-needs a third of that stack itself. In about 30 s for either major
-(release build, 4 CPUs):
+select,dml,merge_with,table_ddl,other_ddl,utility` passing means that
+every class but JSON and XML prints in full. A text that Bison's stack
+limit stops is counted as too deep when its statement needs a third of
+that stack itself. In about 30 s for either major (release build, 4
+CPUs):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse
 ```
 
 ```bash
-cargo run --release -p pg-difftest --features oracle -- deparse --class select,dml,merge_with,table_ddl
+cargo run --release -p pg-difftest --features oracle -- deparse --class select,dml,merge_with,table_ddl,other_ddl,utility
 ```
 
 Count what `Parser::parse` covers on the golden inputs,
@@ -1198,8 +1197,8 @@ decision D100). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
 nightly workflow. Item 22's round trip runs (`pg-difftest deparse`,
-decision D101) and waits for the deparser to print the other classes;
-the others need nothing that is unbuilt.
+decision D101) and waits for the deparser to print SQL/JSON, XMLTABLE
+and JSON_TABLE; the others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
@@ -1210,20 +1209,9 @@ prompts that change the same files run, and the status of each.
 numbered items, such as published crates and a reused parser for turso.
 Items 1-10 are ranked by value for cost, highest first. Items 8 and 9
 wait until turso needs them. Item 10, the deparser, started on
-2026-12-23 (`pg-deparse`, decision D101): it prints expressions,
-SELECT, INSERT, UPDATE, DELETE, MERGE, table DDL and, of the other DDL,
-the statements on an object of any type (DROP, COMMENT ON, RENAME and
-the like), functions with their kin (CREATE FUNCTION, CREATE CAST and
-the like), types with theirs (CREATE TYPE, CREATE DOMAIN, CREATE
-AGGREGATE and the like), operator classes and families, sequences,
-views and rules, schemas and triggers, roles, policies and statistics,
-extensions and foreign data, databases and tablespaces, and
-publications and subscriptions, and, of the utility statements, GRANT,
-REVOKE, ALTER DEFAULT PRIVILEGES, SET, RESET, SHOW, ALTER SYSTEM, SET
-CONSTRAINTS, DISCARD, the statements that control transactions,
-cursors, prepared statements, and VACUUM, ANALYZE, CLUSTER, REINDEX,
-LOCK, TRUNCATE and the other statements that maintain a database's
-data; the rest is left. The others need nothing that is unbuilt.
+2026-12-23 (`pg-deparse`, decision D101): it prints every node type but
+those of SQL/JSON, XMLTABLE and JSON_TABLE, which are left. The others
+need nothing that is unbuilt.
 
 ### All work, by milestone
 
@@ -1462,16 +1450,13 @@ crates/
                             MOVE, CLOSE, PREPARE and DEALLOCATE), maint.rs (VACUUM and
                             ANALYZE, CLUSTER and REPACK, REINDEX, LOCK, TRUNCATE, REFRESH
                             MATERIALIZED VIEW, CHECKPOINT, LOAD, DROP OWNED and REASSIGN
-                            OWNED, WAIT FOR LSN), json.rs, sent there by stmt.rs, and
-                            parts.rs, what more than one class takes (index elements,
-                            options, utility statements' options, definitions, role names,
-                            relations, lists of types, SET and RESET);
-                            expressions, SELECT, DML, MERGE, table DDL, and object.rs's,
-                            func.rs's, define.rs's, opclass.rs's, relation.rs's, schema.rs's,
-                            trigger.rs's, role.rs's, policy.rs's, stats.rs's, extension.rs's,
-                            foreign.rs's, database.rs's, tablespace.rs's, publication.rs's,
-                            subscription.rs's, grant.rs's, session.rs's, cursor.rs's and
-                            maint.rs's statements so far
+                            OWNED, WAIT FOR LSN), call.rs (CALL and DO), notify.rs
+                            (LISTEN, NOTIFY and UNLISTEN), explain.rs (EXPLAIN), copy.rs
+                            (COPY), json.rs, sent there by stmt.rs, and parts.rs, what more
+                            than one class takes (index elements, options, utility
+                            statements' options, definitions, role names, relations, lists
+                            of types, SET and RESET); every node type but those of SQL/JSON,
+                            XMLTABLE and JSON_TABLE so far
     tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
                             trees on a 256 KiB thread, and nestings at Bison's stack limit),
                             invalid.rs (trees that no parse makes, which the printer refuses)
