@@ -68,8 +68,8 @@ use pg_ast::meta::FieldKind;
 use pg_ast::walk::equal_except_locations;
 use pg_grammar_tables::Active;
 use pg_lexer::dump::{write_error, write_input};
-use pg_lexer::{Filter, Lexer, PgResult, Sink, Token};
-use pg_oracle::{Gucs, ParseVerdict};
+use pg_lexer::{Filter, LexConfig, Lexer, PgResult, Sink, Token};
+use pg_oracle::ParseVerdict;
 use pg_parser::driver::{self, Recognizer, Reducer, Stacks, YYMAXDEPTH};
 use pg_parser::slot::Slot;
 use pg_parser::{ParseFailure, ParseOptions, ParseOutput, Parser};
@@ -217,7 +217,7 @@ enum Verdict {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Failure {
+pub(crate) struct Failure {
     kind: Kind,
     /// The printed text, once there is one.
     text: Option<String>,
@@ -327,61 +327,87 @@ fn round_trip(oracle: &mut Oracle, input: &Input) -> Verdict {
 /// Steps 2-5: `Ok` holds the class and the printed text.
 fn print_and_reparse(input: &Input) -> Result<(Class, String), Verdict> {
     let opts = input.parse_options();
-    let mode = opts.mode;
     let first = Parser::new().parse(&input.sql, &opts).map_err(|f| {
         let class = classes::of_keywords(&input.sql, lex_config(input.gucs), input.mode);
         failed(class, Kind::OursRejects, None, error_line(&f, &input.sql))
     })?;
     let class = classes::of_tree(&first.ast, first.stmts);
+    match reprint(&first, &input.sql, &opts) {
+        Ok(text) => Ok((class, text)),
+        Err(Miss::TooDeep { need }) => Err(Verdict::TooDeep { class, need }),
+        Err(Miss::Failed(failure)) => Err(Verdict::Failed {
+            class,
+            failure: Box::new(failure),
+        }),
+    }
+}
+
+/// Why steps 3-5 did not pass for a tree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Miss {
+    /// The limit of Bison's stack stops the text, and the statement needs
+    /// `need` entries of that stack, at least [`TOO_DEEP_SOURCE`].
+    TooDeep {
+        need: usize,
+    },
+    Failed(Failure),
+}
+
+/// Steps 3-5 for `first`, the tree that `Parser::parse` gives for `sql`
+/// under `opts`, which need no oracle: `Ok` holds the printed text.
+pub(crate) fn reprint(first: &ParseOutput, sql: &str, opts: &ParseOptions) -> Result<String, Miss> {
+    let mode = opts.mode;
+    let fail = |kind: Kind, text: Option<&str>, detail: String| {
+        Miss::Failed(Failure {
+            kind,
+            text: text.map(str::to_owned),
+            detail,
+        })
+    };
     let text = pg_deparse::deparse(&first.ast, first.stmts, mode)
-        .map_err(|e| failed(class, Kind::Invalid, None, e.to_string()))?;
-    let reparse = |gucs: Gucs| -> Result<ParseOutput, Verdict> {
-        let opts = ParseOptions {
-            mode,
-            lex: lex_config(gucs),
-        };
-        let second = Parser::new().parse(&text, &opts).map_err(|f| {
-            let mut detail = error_line(&f, &text);
-            if gucs != input.gucs {
-                detail.push_str(" (under the default settings)");
-            }
-            if f.error.message.starts_with("memory exhausted") {
-                let need = stack_need(&input.sql, &input.parse_options());
-                if need >= TOO_DEEP_SOURCE {
-                    return Verdict::TooDeep { class, need };
+        .map_err(|e| fail(Kind::Invalid, None, e.to_string()))?;
+    let reparse = |lex: LexConfig| -> Result<ParseOutput, Miss> {
+        let second = Parser::new()
+            .parse(&text, &ParseOptions { mode, lex })
+            .map_err(|f| {
+                let mut detail = error_line(&f, &text);
+                if lex != opts.lex {
+                    detail.push_str(" (under the default settings)");
                 }
-                let _ = write!(
-                    detail,
-                    "; the statement needs {need} of Bison's {YYMAXDEPTH} stack entries"
-                );
-            }
-            failed(class, Kind::TextRejected, Some(&text), detail)
-        })?;
-        if !same_trees(&first, &second) {
-            return Err(failed(
-                class,
+                if f.error.message.starts_with("memory exhausted") {
+                    let need = stack_need(sql, opts);
+                    if need >= TOO_DEEP_SOURCE {
+                        return Miss::TooDeep { need };
+                    }
+                    let _ = write!(
+                        detail,
+                        "; the statement needs {need} of Bison's {YYMAXDEPTH} stack entries"
+                    );
+                }
+                fail(Kind::TextRejected, Some(&text), detail)
+            })?;
+        if !same_trees(first, &second) {
+            return Err(fail(
                 Kind::OtherTree,
                 Some(&text),
-                tree_difference(&first, &second),
+                tree_difference(first, &second),
             ));
         }
         Ok(second)
     };
-    let second = reparse(input.gucs)?;
-    if input.gucs != Gucs::default() {
-        reparse(Gucs::default())?;
+    let second = reparse(opts.lex)?;
+    if opts.lex != LexConfig::default() {
+        reparse(LexConfig::default())?;
     }
     // Step 5.
     match pg_deparse::deparse(&second.ast, second.stmts, mode) {
-        Ok(again) if again == text => Ok((class, text)),
-        Ok(again) => Err(failed(
-            class,
+        Ok(again) if again == text => Ok(text),
+        Ok(again) => Err(fail(
             Kind::Unstable,
             Some(&text),
             format!("it prints again as {}", cut(&again)),
         )),
-        Err(e) => Err(failed(
-            class,
+        Err(e) => Err(fail(
             Kind::Unstable,
             Some(&text),
             format!("it does not print again: {e}"),
