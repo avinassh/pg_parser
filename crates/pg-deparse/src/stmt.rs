@@ -124,6 +124,12 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::LockStmt(s) => maint::lock_stmt(p, s),
         NodeRef::TruncateStmt(s) => maint::truncate_stmt(p, s),
         NodeRef::RefreshMatViewStmt(s) => maint::refresh_mat_view_stmt(p, s),
+        NodeRef::CheckPointStmt(s) => maint::check_point_stmt(p, s),
+        NodeRef::LoadStmt(s) => maint::load_stmt(p, s),
+        #[cfg(not(feature = "pg18"))]
+        NodeRef::WaitStmt(s) => maint::wait_stmt(p, s),
+        NodeRef::DropOwnedStmt(s) => maint::drop_owned_stmt(p, s),
+        NodeRef::ReassignOwnedStmt(s) => maint::reassign_owned_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
