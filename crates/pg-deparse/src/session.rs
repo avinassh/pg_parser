@@ -1,10 +1,16 @@
-//! The session's statements: SET, RESET and SHOW, and ALTER SYSTEM.
+//! The session's statements: SET, RESET and SHOW, ALTER SYSTEM, SET
+//! CONSTRAINTS and DISCARD.
 
 use pg_ast::view::View;
-use pg_ast::{AlterSystemStmt, NodeTag, VariableSetKind, VariableSetStmt, VariableShowStmt};
+use pg_ast::{
+    AlterSystemStmt, ConstraintsSetStmt, DiscardMode, DiscardStmt, NodeTag, VariableSetKind,
+    VariableSetStmt, VariableShowStmt,
+};
 
 use crate::machine::{Printer, R, invalid};
+use crate::out::Punct;
 use crate::parts::{generic_set, reset_rest, set_rest, var_name};
+use crate::select;
 
 /// Whether a `VariableSetStmt` is RESET's (`reset_rest`, gram.y
 /// L1902-L1951), not SET's.
@@ -76,4 +82,46 @@ pub(crate) fn alter_system_stmt<'a>(p: &mut Printer<'a>, s: View<'a, AlterSystem
         p.kw("SET");
         generic_set(p, v)
     }
+}
+
+/// `SET CONSTRAINTS` (`ConstraintsSetStmt`, gram.y L2005-L2024): `ALL`,
+/// which leaves no list, or the constraints' names, which
+/// `qualified_name_list` (L17297-L17300) makes `RangeVar`s, then
+/// `DEFERRED` or `IMMEDIATE`.
+pub(crate) fn constraints_set_stmt<'a>(p: &mut Printer<'a>, s: View<'a, ConstraintsSetStmt>) -> R {
+    p.kw("SET CONSTRAINTS");
+    let constraints = s.constraints();
+    if constraints.is_empty() {
+        p.kw("ALL");
+    }
+    for (i, node) in constraints.iter().enumerate() {
+        let node = node.ok_or_else(|| {
+            invalid(
+                Some(NodeTag::ConstraintsSetStmt),
+                "a constraint that is NULL",
+            )
+        })?;
+        if i > 0 {
+            p.p(Punct::Comma);
+        }
+        select::plain_rel(p, node)?;
+    }
+    p.kw(if s.deferred() {
+        "DEFERRED"
+    } else {
+        "IMMEDIATE"
+    });
+    Ok(())
+}
+
+/// `DISCARD` (`DiscardStmt`, gram.y L2046-L2083). `TEMPORARY` builds
+/// the tree of `TEMP`.
+pub(crate) fn discard_stmt(p: &mut Printer<'_>, s: View<'_, DiscardStmt>) -> R {
+    p.kw(match s.target() {
+        DiscardMode::DiscardAll => "DISCARD ALL",
+        DiscardMode::DiscardPlans => "DISCARD PLANS",
+        DiscardMode::DiscardSequences => "DISCARD SEQUENCES",
+        DiscardMode::DiscardTemp => "DISCARD TEMP",
+    });
+    Ok(())
 }
