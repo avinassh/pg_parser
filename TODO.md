@@ -1034,8 +1034,10 @@ The port is the branch `pg-parser-experiment` of
   PUBLICATION, and CREATE, ALTER and DROP SUBSCRIPTION. Of the utility
   statements it prints GRANT and REVOKE, of privileges and of roles,
   ALTER DEFAULT PRIVILEGES, SET, RESET and SHOW, ALTER SYSTEM, SET
-  CONSTRAINTS, DISCARD, and the statements that control transactions:
-  BEGIN, START TRANSACTION, COMMIT, ROLLBACK, SAVEPOINT and the like.
+  CONSTRAINTS, DISCARD, the statements that control transactions
+  (BEGIN, START TRANSACTION, COMMIT, ROLLBACK, SAVEPOINT and the like),
+  cursors (DECLARE, FETCH, MOVE and CLOSE) and prepared statements
+  (PREPARE, EXECUTE and DEALLOCATE).
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the
