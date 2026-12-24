@@ -252,12 +252,12 @@ cargo xtask c-coverage
 cargo xtask c-coverage --pg 19
 ```
 
-CI also fuzzes the lexer, the parser and the comparison with PostgreSQL,
-on fuzzed text and on walks of the tables, and times the parser against
-PostgreSQL's, for a minute each (the `fuzz` job), in PostgreSQL 18 only
-(decision D75). It needs nightly Rust and `cargo-fuzz`
-([Environment](#environment)); without `-max_total_time` it runs until
-it finds something:
+CI also fuzzes, for a minute each (the `fuzz` job), in PostgreSQL 18
+only (decision D75): the lexer; the parser; its comparison with
+PostgreSQL, on fuzzed text and on walks of the tables; the deparser's
+round trip; and the parser's speed against PostgreSQL's. It needs
+nightly Rust and `cargo-fuzz` ([Environment](#environment)); without
+`-max_total_time` it runs until it finds something:
 
 ```bash
 cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
@@ -305,6 +305,20 @@ but PostgreSQL's errors (decision D98):
 PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run walk -- -max_total_time=60
 ```
 
+The `deparse` target runs the deparser's round trip on fuzzed text
+(decision D103), with the same worker, and reads and mutates its input
+as the `diff` target does. Each input that our parser accepts prints
+with `pg_deparse::deparse`; the text must parse back to the same tree,
+under the input's settings and under the defaults, and print again as
+the same text, and the oracle's parse of the text must equal ours. An
+input that our parser rejects stays out of its corpus.
+`fuzz/fuzz_targets/deparse.rs` says how to start its corpus from the
+`parse` and `diff` targets' and what to do with a finding:
+
+```bash
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run deparse -- -dict=fuzz/dict/sql.dict -max_total_time=60
+```
+
 The `cost` target searches for inputs on which our parser is slow
 against PostgreSQL's (decision D97). The same worker, which must be a
 release build, times `pg_parser::parse` and `raw_parser` on each
@@ -340,8 +354,8 @@ difference the finding shows, each with what differs (`--level` keeps
 some), and prints the smallest text it reaches as an `INPUT` line
 (`--out FILE` writes that line). A panic that a fuzz target found with
 its debug assertions shows only in a debug build, so for one, leave out
-`--release`. The `lex` and `parse` targets' own assertions are outside
-what it sees; `cargo fuzz tmin` minimises their findings:
+`--release`. The `lex`, `parse` and `deparse` targets' own assertions
+are outside what it sees; `cargo fuzz tmin` minimises their findings:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- reduce --artifact fuzz/artifacts/diff/<file>
@@ -687,8 +701,9 @@ every level. It takes `check`'s set flags and scripts, `--class NAME`
 and fails on a failure, a tree that the deparser refuses included: it
 prints every node type that a parse builds (decision D102). A text
 that Bison's stack limit stops is counted as too deep when its
-statement needs a third of that stack itself. In about 30 s for either
-major (release build, 4 CPUs):
+statement needs a third of that stack itself. The `deparse` fuzz target
+runs the same round trip on fuzzed text (decision D103). In about 30 s
+for either major (release build, 4 CPUs):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse
@@ -1180,8 +1195,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 [TODO.md](TODO.md) lists verification work to build: 34 numbered items,
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
-ranked by value for cost, highest first. Items 2, 9, 10, 29, 31, 32
-and 34 are done. So are the first half of item 23, the first bullet of
+ranked by value for cost, highest first. Items 2, 9, 10, 22, 29, 31,
+32 and 34 are done. So are the first half of item 23, the first bullet of
 item 24 (the `cost` target), the third bullet of item 28 (the `walk`
 target's guards), item 12's coverage of PostgreSQL's C (`cargo xtask
 c-coverage`, decision D99) and item 4's queries of ORMs, collected
@@ -1189,10 +1204,7 @@ from the test suites of client drivers and ORMs (`clients-pg.sh`,
 decision D100). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
-nightly workflow. Item 22's round trip passes on every set
-(`pg-difftest deparse`, decisions D101 and D102); what is left of it,
-the round trip in the `parse` and `diff` targets, and the others need
-nothing that is unbuilt.
+nightly workflow. The others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
@@ -1482,8 +1494,10 @@ crates/
                             (a finding made small along gram.y's derivation, keeping what
                             differs; reduce/: tree.rs, passes.rs, marks.rs; D91), the
                             oracle pool, fuzz.rs, the comparison of the `diff` and `walk` fuzz
-                            targets, the `cost` target's timing (D97) and `Reruns`, which
-                            counts each input once though libFuzzer runs some twice (D98),
+                            targets, the deparser's round trip that the `deparse` target
+                            runs (D103), the `cost` target's timing (D97) and `Reruns`,
+                            which counts each input once though libFuzzer runs some twice
+                            (D98),
                             splice.rs, fragments of statements by nonterminal, which the
                             `splices` set and the `diff` target's mutator splice (D92), walk.rs,
                             walks of the tables that the `walks` set and the `walk` target take
@@ -1518,9 +1532,9 @@ xtask/                      generators (gen_*.rs, all done; gen_actions/ holds t
                             automaton.rs's tests read (D94)
   panics.tsv                the places that can panic and stay, each with its reason (D88)
 fuzz/                       cargo-fuzz targets: lex, parse, diff (with a mutator that
-                            splices, D92), walk (walks of the tables, D93) and cost (our
-                            parse timed against raw_parser's, D97), for either major
-                            (done; D75); dict/sql.dict
+                            splices, D92), walk (walks of the tables, D93), deparse (the
+                            deparser's round trip, D103) and cost (our parse timed against
+                            raw_parser's, D97), for either major (done; D75); dict/sql.dict
 spike/                      frozen prototype; README.md maps each file to where it goes
 docs/                       design.md, decisions.md, research/, reviews/
 ```
@@ -1623,11 +1637,12 @@ sources were copied to `spike/bisonrust2/`.
   Then run `fuzz/target/x86_64-unknown-linux-gnu/release/lex <corpus dir>
   -dict=fuzz/dict/sql.dict`. The `--target` keeps the flags off build
   scripts; libfuzzer-sys comes from crates.io.
-  The `parse`, `diff`, `walk` and `cost` targets build the same way
-  with `--bin parse`, `--bin diff`, `--bin walk` and `--bin cost`. The
-  `diff`, `walk` and `cost` targets also need `pg-difftest` built with
-  the oracle, its path in `PG_DIFFTEST_WORKER` ([Commands](#commands)),
-  and the `cost` target needs it built in release.
+  The other targets build the same way with `--bin parse`,
+  `--bin diff`, `--bin walk`, `--bin deparse` and `--bin cost`. The
+  `diff`, `walk`, `deparse` and `cost` targets also need `pg-difftest`
+  built with the oracle, its path in `PG_DIFFTEST_WORKER`
+  ([Commands](#commands)), and the `cost` target needs it built in
+  release.
 - **Instruction counts** (by hand, [Commands](#commands)) need valgrind
   (`sudo apt-get install -y valgrind` on Ubuntu). Nothing else does.
 - **The C's coverage** (`cargo xtask c-coverage`, decision D99) needs
