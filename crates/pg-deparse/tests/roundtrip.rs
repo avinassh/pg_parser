@@ -401,6 +401,40 @@ fn from_items_print_their_shapes() {
 }
 
 #[test]
+fn xmltable_prints_its_namespaces_and_columns() {
+    expect(&[
+        (
+            "select * from xmltable('/r' passing x columns a int path 'a' default 1 not null, o for ordinality) t",
+            "SELECT * FROM XMLTABLE('/r' PASSING x COLUMNS a pg_catalog.int4 PATH 'a' DEFAULT 1 NOT NULL, o FOR ORDINALITY) AS t",
+        ),
+        // BY REF and BY VALUE set nothing, NULL sets what no option
+        // does, and the options print in one order.
+        (
+            "select * from xmltable('/r' passing by ref x by value columns a int null, b text not null default 'x' path 'p', \"path\" int \"path\" 'q')",
+            "SELECT * FROM XMLTABLE('/r' PASSING x COLUMNS a pg_catalog.int4, b text PATH 'p' DEFAULT 'x' NOT NULL, path pg_catalog.int4 PATH 'q')",
+        ),
+        (
+            "select * from t, lateral xmltable(xmlnamespaces('u' as n, default 'd'), '/r' passing t.x columns a text) as x(b)",
+            "SELECT * FROM t, LATERAL XMLTABLE(XMLNAMESPACES('u' AS n, DEFAULT 'd'), '/r' PASSING t.x COLUMNS a text) AS x(b)",
+        ),
+        // The row and the document are c_exprs, the options and the
+        // namespaces b_exprs.
+        (
+            "select * from xmltable(('/r' || 'x') passing (x || y) columns a int path 'a' || 'b' default -1)",
+            "SELECT * FROM XMLTABLE(('/r' || 'x') PASSING (x || y) COLUMNS a pg_catalog.int4 PATH 'a' || 'b' DEFAULT -1)",
+        ),
+        (
+            "select * from xmltable(xmlnamespaces('a' || 'b' as \"select\", default 1 + 1), '/r' passing x columns \"for\" int, \"nested\" int)",
+            "SELECT * FROM XMLTABLE(XMLNAMESPACES('a' || 'b' AS select, DEFAULT 1 + 1), '/r' PASSING x COLUMNS \"for\" pg_catalog.int4, nested pg_catalog.int4)",
+        ),
+        (
+            "select * from xmltable('/r' passing x columns a int path (a is null), b int default (b and c))",
+            "SELECT * FROM XMLTABLE('/r' PASSING x COLUMNS a pg_catalog.int4 PATH (a IS NULL), b pg_catalog.int4 DEFAULT (b AND c))",
+        ),
+    ]);
+}
+
+#[test]
 fn common_table_expressions_print_their_options() {
     expect(&[
         (
