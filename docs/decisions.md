@@ -6213,3 +6213,121 @@ could come back while they are written.
   `parse` and `diff` fuzz targets.
 - `ErrorKind` leaves pg-deparse's API, and `DeparseError` its `kind`
   field.
+
+## D103. The deparser's round trip has a fuzz target of its own, `deparse`
+
+**Decision.** This finishes TODO.md item 22, whose round trip D101
+and D102 run on every input set.
+
+- `pg_difftest::fuzz::reprint` runs steps 3-5 of `pg-difftest deparse`
+  on a tree that `Parser::parse` gave: the tree prints with
+  `pg_deparse::deparse`; the text parses, under the input's settings
+  and, when they are not the defaults, under the defaults too, each
+  time to a tree equal to the first but for its locations
+  (`walk::equal_except_locations`); and that tree prints as the same
+  text. `deparse` runs the same steps through the same function. It
+  gives the text, or `TooDeep` for a text that Bison's stack limit
+  stops when the input needs a third of that stack itself (D101), or
+  the failure as `deparse` reports one, with the input as a golden
+  `INPUT` line.
+- A fuzz target, `deparse` (`fuzz/fuzz_targets/deparse.rs`), runs the
+  round trip and nothing else. It reads its input as the `diff` target
+  does, the first byte through `pg_difftest::fuzz::settings` and then
+  the SQL, and mutates it as the `diff` target does, half of the
+  mutations splices (D92). `Parser::parse` takes step 2 of `pg-difftest
+  deparse`. A tree that it gives goes through `Diff::round_trip`, steps
+  3-6, and an input that it rejects stays out of the corpus.
+- `Diff::round_trip` takes the tree that our parser gave, with its
+  input and options. It runs `reprint`, then compares the printed text
+  with PostgreSQL as `compare` compares an input: at every level, L1
+  included, and in the notices, with the major's known differences.
+  So our parser decides what to print, not the oracle, and an input
+  costs one request to the worker, for the text. An input that one
+  parser accepts and the other rejects is the `diff` target's finding;
+  here, one that only our parser accepts still prints, its text goes
+  to the oracle, and a difference on the text is reported with the
+  input that printed it.
+- A round trip that fails panics, and libFuzzer saves the input as it
+  does any finding. `pg-difftest reduce` does not see these failures;
+  `cargo fuzz tmin` minimises them by bytes, as it does the `lex` and
+  `parse` targets' findings. Once the printer is fixed, the statement
+  and the text that it then prints as become a case of
+  `crates/pg-deparse/tests/roundtrip.rs`.
+- The `parse`, `diff` and `walk` targets do not run the round trip.
+  CI's `fuzz` job runs a minute of the `deparse` target, with the SQL
+  dictionary, after the `walk` target's minute.
+
+**Why.**
+
+- Item 22 asked for the round trip on every set and in the `parse` and
+  `diff` targets. The sets are fixed. The fuzzers write statements
+  that no set holds, under every combination of the scanner settings
+  and in every parse mode, where most statements of the sets use the
+  defaults and the default mode.
+- One function for the command and the target keeps the rules of the
+  round trip in one place: both settings, and when a text counts as
+  too deep.
+- Built into the `parse`, `diff` and `walk` targets instead, with the
+  oracle deciding what to print in `diff` and `walk`, the round trip
+  added from 11% to 217% to what an input that the parsers accept
+  cost, and CI gives each target a minute:
+
+  ```text
+  target  measured on                           without   with
+  parse   release build, the 10,138 inputs       79 µs    139 µs
+          of its corpus that our parser
+          accepts
+  diff    fuzz build, the slope from 2,000 to    0.53 ms  1.68 ms
+          6,000 of the 9,426 inputs of its
+          corpus that both parsers accept
+  walk    fuzz build, 2,000 walks, less the      5.55 ms  6.18 ms
+          start-up
+  ```
+
+  In the `parse` target the round trip added 60 µs to the 79: 15 to
+  print, 15 to parse the text, 5 to compare the trees, 11 and 3 to
+  parse and compare again under the defaults, and 11 to print again.
+  In its fuzz build, under AddressSanitizer, the 883 inputs of the
+  first 3,000 of its corpus by name that our parser accepts took 4.14 s
+  against 2.25 s, 1.84 times as long; the 2,117 that it rejects, 0.59 s
+  against 0.54 s. The parser itself was no slower: in `pg-difftest
+  bench`, a reused `Parser` took 0.91 of `raw_parser`'s time.
+- A target of its own spends all of its time on the round trip, and
+  keeps in its corpus only inputs that our parser accepts, which reach
+  the printers: 24,619 of the 34,757 inputs of the `parse` target's
+  corpus are ones that it rejects.
+- With our parser deciding, an input costs the worker one request.
+  Where the oracle decided, in the `diff` and `walk` targets, an input
+  that it accepted cost two, one for itself and one for its text, and
+  the first is the target's own comparison.
+- The `walk` target's statements do not go through the round trip in a
+  fuzz run: they cost that target 11% per walk. In CI, `pg-difftest
+  deparse` still prints the statements of the `walks` set that
+  PostgreSQL accepts, with those of every other set.
+- `reduce`'s test of a candidate asks the oracle and our parser,
+  where a failing round trip is about the printer. A test of its own
+  for `reduce` would be a second reducer's worth of work, for findings
+  of which there are none so far.
+
+**Revisit if** a round trip fails on an input too large for `cargo
+fuzz tmin` to make readable, since `reduce` could then take the round
+trip as its test of a candidate; or if the printers fail on statements
+that walks write and that the `deparse` target's mutations seldom
+reach, since the `deparse` target could then take a walk as its input,
+as the `walk` target does.
+
+**Consequences.**
+
+- On nightly, under AddressSanitizer, with the SQL dictionary, the
+  `deparse` target found nothing. Every input of the `parse` and `diff`
+  targets' corpora, 60,668, went through it in 194 s, and libFuzzer
+  kept the 7,565 that added coverage. Fifteen minutes from those
+  corpora, that replay included, ran 399,458 inputs; built for 19, 14
+  minutes from the same corpora and that run's, 362,889; and a minute
+  from an empty corpus, as CI runs it, 40,272.
+- Built into the three targets, from their corpora, the round trip
+  found nothing either: ten minutes of `parse` ran 298,674 inputs,
+  fifteen of `diff` 529,126, and ten of `walk` 58,067, of whose first
+  32,768 walks PostgreSQL accepted 28,256.
+- CI's `fuzz` job fuzzes for six minutes, one more than before.
+- TODO.md item 22 is done.
