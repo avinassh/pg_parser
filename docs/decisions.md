@@ -6002,8 +6002,10 @@ faults and 226 MB with copies.
 - PostgreSQL 18: in the four areas, 89 branches did not go both ways
   (62 of pg-lexer, 7 of the driver, 4 of the actions, 2 of them
   generated, and 16 of the runtime), and 10 conditions are folded.
-  PostgreSQL 19: 92, the same ones and three conditions of code that
-  only 19 builds. pg-parser runs 97.7% of its lines and 90.3% of its
+  PostgreSQL 19: 92, the same ones and three conditions more: one on a
+  line that each major builds differently (`LexConfig::standard_strings`)
+  and two in a function that only 19 builds
+  (`preprocess_pub_all_objtype_list`). pg-parser runs 97.7% of its lines and 90.3% of its
   branches in 18.
 - A run takes about two and a half minutes a major on 4 CPUs, and
   about 130 MB of disk. Nothing runs it in CI.
