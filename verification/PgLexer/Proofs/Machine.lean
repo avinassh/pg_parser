@@ -186,7 +186,7 @@ theorem bytes_eq (self : lexer.Lexer) : lexer.Lexer.bytes self = ok (strBytes se
 abbrev text (self : lexer.Lexer) : List U8 := (strBytes self.src).val
 
 /-- The context of a call of the scanner. -/
-def ctx (self : lexer.Lexer) : Ctx := ⟨self.cfg, text self⟩
+abbrev ctx (self : lexer.Lexer) : Ctx := ⟨self.cfg, text self⟩
 
 /-- `r`, `self'` and `sink'` are the outcome `o`: the same token with the same
 value, or the same error, after the same notices. -/
@@ -204,7 +204,8 @@ structure Matches (self : lexer.Lexer) (start : Nat) (sink : token.Sink) (o : Ou
         t'.val = valOf (text self) sink'.buf.val t.value ∧
         spanOk (text self) sink'.buf.val t.value ∧
         /- The scanner writes no more than it reads. -/
-        sink'.buf.val.length + start ≤ sink.buf.val.length + t.end.val
+        sink'.buf.val.length + start ≤ sink.buf.val.length + t.end.val ∧
+        o.notices.length + start ≤ t.end.val
     | .Err e, .Err e' => e' = e
     | _, _ => False
 
@@ -220,9 +221,28 @@ structure Input (s : List U8) : Prop where
   noNul : NoNul s
   len : s.length ≤ 2 ^ 30 - 3
 
-/-- Room in the caller's buffer and list, so that offsets fit in a `u32`. -/
+/-- Room in the caller's buffer and list, so that offsets fit in a `u32`. A
+token takes no more of it than it is long, so what is left is enough for the
+rest of the input (`Matches.room`). -/
 structure Room (s : List U8) (pos : Nat) (sink : token.Sink) : Prop where
   buf : sink.buf.val.length + (s.length - pos) < 2 ^ 32
-  notices : sink.notices.val.length < 2 ^ 32
+  notices : sink.notices.val.length + (s.length - pos) < 2 ^ 32
+
+theorem Matches.room {self self' : lexer.Lexer} {start : Nat} {sink sink' : token.Sink}
+    {o : Outcome} {t : token.Token} (h : Matches self start sink o (.Ok t) self' sink')
+    (hr : Room (text self) start sink) : Room (text self') t.end.val sink' := by
+  obtain ⟨h1, -, h3, -, h5⟩ := h
+  obtain ⟨r1, r2⟩ := hr
+  unfold text at *
+  rw [h1]
+  obtain ⟨res, notices⟩ := o
+  cases res with
+  | Err e => exact h5.elim
+  | Ok t' =>
+    obtain ⟨-, -, -, -, h6, -, -, h7, h8⟩ := h5
+    constructor
+    · omega
+    · simp only at h3 h8
+      rw [h3, List.length_append]; omega
 
 end ScanL

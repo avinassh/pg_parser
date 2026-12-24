@@ -83,7 +83,8 @@ theorem Lexes.tok {self : lexer.Lexer} {start e : Usize} {sink : token.Sink} {co
   refine ⟨_, h, { src := rfl, cfg := rfl, notices := by simp, buf := List.prefix_refl _, result := ?_ }⟩
   have h1 := cast_u32 (n := start) (by omega)
   have h2 := cast_u32 (n := e) (by omega)
-  exact ⟨rfl, h1.symm, h2.symm, h2.symm, by rw [h2]; exact he, rfl, hv, by rw [h2]; omega⟩
+  exact ⟨rfl, h1.symm, h2.symm, h2.symm, by rw [h2]; exact he, rfl, hv, by rw [h2]; omega,
+    by rw [h2]; simpa using hs⟩
 
 theorem Lexes.tok_spec {self : lexer.Lexer} {start e : Usize} {sink : token.Sink} {code : U16}
     {v : token.TokenValue}
