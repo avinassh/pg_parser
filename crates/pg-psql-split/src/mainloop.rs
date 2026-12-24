@@ -1914,7 +1914,9 @@ fn is_active(cond: &[IfFrame]) -> bool {
     )
 }
 
-/// `atoi`: leading space, a sign and digits; 0 if none.
+/// `atoi`: leading space, a sign and digits; 0 if none. As in glibc, where
+/// it is `(int) strtol(s, NULL, 10)`, a number out of range keeps the low 32
+/// bits of a `long`, which itself stops at its limits.
 fn atoi(s: &[u8]) -> i32 {
     let start = s
         .iter()
@@ -1922,8 +1924,17 @@ fn atoi(s: &[u8]) -> i32 {
         .count();
     let s = &s[start..];
     let sign = usize::from(matches!(s.first(), Some(b'-' | b'+')));
-    let end = sign + s[sign..].iter().take_while(|c| c.is_ascii_digit()).count();
-    parse_c_int(&s[..end], 10).unwrap_or(0)
+    let mut n = 0i64;
+    for c in s[sign..].iter().take_while(|c| c.is_ascii_digit()) {
+        let digit = i64::from(c - b'0');
+        n = n.saturating_mul(10);
+        n = if s.starts_with(b"-") {
+            n.saturating_sub(digit)
+        } else {
+            n.saturating_add(digit)
+        };
+    }
+    n as i32
 }
 
 /// `is_branching_command` (command.c L3800-L3807).
@@ -2000,5 +2011,13 @@ mod tests {
         assert_eq!(atoi(b" 12abc"), 12);
         assert_eq!(atoi(b"-3"), -3);
         assert_eq!(atoi(b"x"), 0);
+        assert_eq!(atoi(b"2147483647"), i32::MAX);
+        assert_eq!(atoi(b"-2147483648"), i32::MIN);
+        // out of range, as glibc gives them
+        assert_eq!(atoi(b"4294967295"), -1);
+        assert_eq!(atoi(b"4294967298"), 2);
+        assert_eq!(atoi(b"-4294967295"), 1);
+        assert_eq!(atoi(b"9223372036854775808"), -1);
+        assert_eq!(atoi(b"-9223372036854775809"), 0);
     }
 }
