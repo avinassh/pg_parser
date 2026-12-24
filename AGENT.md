@@ -1178,6 +1178,8 @@ that is unbuilt.
 part, to agent sessions: 28 prompts, each for one session on its own
 branch, with the rules that every prompt follows, the order in which
 prompts that change the same files run, and the status of each.
+The model column of TODO.md's table says which items a small model
+can do, and which need a large model for some or all of what is left.
 
 [TODO-TASKS.md](TODO-TASKS.md) lists the other work in the same way: 12
 numbered items, such as published crates and a reused parser for turso.
