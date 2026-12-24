@@ -371,7 +371,7 @@ fn lock_strength(c: View<'_, OnConflictClause>) -> Option<&'static str> {
 }
 
 /// `where_clause` (gram.y L14074-L14077).
-fn where_clause<'a>(p: &mut Printer<'a>, w: Option<NodeRef<'a>>) {
+pub(crate) fn where_clause<'a>(p: &mut Printer<'a>, w: Option<NodeRef<'a>>) {
     if let Some(w) = w {
         p.kw("WHERE");
         p.node(w, Role::Expr(Ex::TOP));

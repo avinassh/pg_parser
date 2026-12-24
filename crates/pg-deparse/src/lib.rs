@@ -75,6 +75,7 @@
 )]
 
 mod call;
+mod copy;
 mod cursor;
 mod database;
 mod define;
