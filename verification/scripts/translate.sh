@@ -11,8 +11,9 @@
 # With --check nothing is written, and the script fails if a file is not
 # what the crate gives.
 #
-# It needs `charon` and `aeneas` on the PATH, at the release that
-# TOOLCHAIN names (scripts/setup.sh installs it).
+# It runs the release of `charon` and `aeneas` that TOOLCHAIN names, from the
+# cache where scripts/setup.sh puts it, or else from the PATH. Another release
+# may well write other Lean, so the script refuses one.
 #
 # Aeneas also writes FunsExternal_Template.lean, the list of functions that
 # it has no body for. FunsExternal.lean is the hand-written models of those.
@@ -20,6 +21,11 @@ set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 crate=$here/../crates/pg-lexer
+release=$(awk -F'\t' '$1 == "release" { print $2 }' "$here/TOOLCHAIN")
+PATH=${TURSO_PG_PARSER_CACHE:-$HOME/.cache/turso-pg-parser}/aeneas/$release:$PATH
+found=$(aeneas -version 2>/dev/null) || found="no aeneas"
+[ "$found" = "aeneas $release" ] ||
+    { echo "translate.sh: needs aeneas $release (scripts/setup.sh), found: $found" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 

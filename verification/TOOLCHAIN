@@ -1,0 +1,12 @@
+# The tools that verification/ is made with, read by scripts/setup.sh and
+# scripts/translate.sh. One release of Aeneas holds both of its programs,
+# `charon` and `aeneas`. Two more pins have files of their own, where Lean's
+# tools look for them: Lean's version (lean-toolchain), and the commit of
+# Aeneas's Lean library (lakefile.toml), which is this release's.
+#
+# A new release moves all of them together, with every line below.
+release	nightly-2026.12.24-e70d34e
+rust	nightly-2026-11-25
+sha256	aeneas-linux-x86_64.tar.gz	f23699501b10209661fd5f21882d1d51f474cb82cee581a7829e5e7ebeff2607
+sha256	aeneas-linux-aarch64.tar.gz	a1684aa5e3f50410756faad7f3b5c88d7257ccb7c7dff67736cf2ff79b00eb58
+sha256	aeneas-macos-aarch64.tar.gz	3647b5d8bf97167a28925e8b5ae9a713f21ee30b99879d2a41998fbad2917c4d
