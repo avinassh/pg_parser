@@ -99,11 +99,13 @@ fn backslash_g_sends_the_buffer_or_the_previous_query() {
 #[test]
 fn copy_data_is_not_sql() {
     // Every COPY ... FROM STDIN of a submission reads data up to `\.`,
-    // including one joined by `\;`; `\copy` builds its own COPY (copy.c).
+    // including one joined by `\;`; `\copy` builds its own COPY (copy.c),
+    // and after FROM takes `stdout` for `stdin` (L224-L234).
     let script = "CREATE TEMP TABLE t (a int, b text);\n\
                   COPY t FROM STDIN;\n1\tone\n2\ttwo;still data\n\\.\n\
                   COPY t FROM STDIN \\; SELECT count(*) FROM t;\n3\tthree\n\\.\n\
                   \\copy t from stdin\n4\tfour\n\\.\n\
+                  \\copy t from stdout\n5\tfive\n\\.\n\
                   \\copy t to stdout\n\
                   SELECT * FROM t ORDER BY a;\n";
     assert_eq!(
@@ -112,6 +114,7 @@ fn copy_data_is_not_sql() {
             "CREATE TEMP TABLE t (a int, b text);",
             "COPY t FROM STDIN;",
             "COPY t FROM STDIN ; SELECT count(*) FROM t;",
+            "COPY  t FROM STDIN ",
             "COPY  t FROM STDIN ",
             "COPY  t TO STDOUT ",
             "SELECT * FROM t ORDER BY a;",

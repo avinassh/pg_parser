@@ -14,7 +14,7 @@ pub(crate) struct SlashCopy {
     pub from: bool,
     /// Data comes from psql's own input: `stdin`, or `pstdin`, which is
     /// the same stream when the script is psql's standard input, as under
-    /// pg_regress.
+    /// pg_regress. After `FROM`, `stdout` and `pstdout` mean the same.
     pub from_script: bool,
 }
 
@@ -198,7 +198,10 @@ pub(crate) fn parse_slash_copy(
         if file.first() != Some(&b'\'') || file.len() < 2 || file.last() != Some(&b'\'') {
             return None;
         }
-    } else if token.eq_ignore_ascii_case(b"stdin") || token.eq_ignore_ascii_case(b"pstdin") {
+    } else if [&b"stdin"[..], b"stdout", b"pstdin", b"pstdout"]
+        .iter()
+        .any(|name| token.eq_ignore_ascii_case(name))
+    {
         from_script = from;
     }
     let after = t.next(b"", None, None, 0, false);
@@ -238,6 +241,10 @@ mod tests {
         assert_eq!(
             q("no_such_table from stdin"),
             Some(("COPY  no_such_table FROM STDIN ".to_string(), true))
+        );
+        assert_eq!(
+            q("t from PSTDOUT"),
+            Some(("COPY  t FROM STDIN ".to_string(), true))
         );
         assert_eq!(
             q("(insert into t (t) values ('f') returning id) to stdout;"),
