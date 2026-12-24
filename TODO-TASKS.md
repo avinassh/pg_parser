@@ -38,7 +38,7 @@ the `cost` fuzz target (decision D97).
 | 7 | An optional limit on a parse's memory | S/M | open |
 | 8 | A PL/pgSQL parser | L | open |
 | 9 | A jsonpath parser | M | open |
-| 10 | A deparser | L | open; every node type prints but those of SQL/JSON, XMLTABLE and JSON_TABLE (D101) |
+| 10 | A deparser | L | open; every node type prints but those of SQL/JSON and JSON_TABLE (D101) |
 | 11 | A warmed-up parser that allocates nothing | S | open |
 | 12 | Runs of operator characters in linear time | S/M | open |
 
@@ -348,11 +348,11 @@ vendored; they are in the oracle's source tree in the cache.
 - **Done when:** TODO.md item 22's round trip passes on every input set.
 - **Status:** started on 2026-12-23, as the crate `pg-deparse` (decision
   D101). It prints every node type of a raw parse tree but those of
-  SQL/JSON, XMLTABLE and JSON_TABLE: every statement type, expressions,
-  PL/pgSQL's expressions and assignments, type names and XML's
-  expressions, and `pg-difftest deparse` finds no failure on any set
-  for either major. Left: SQL/JSON's expressions (json.rs), and XMLTABLE
-  and JSON_TABLE in FROM.
+  SQL/JSON and JSON_TABLE: every statement type, expressions, PL/pgSQL's
+  expressions and assignments, type names, XML's expressions and
+  XMLTABLE, and `pg-difftest deparse` finds no failure on any set for
+  either major. Left: SQL/JSON's expressions (json.rs), and JSON_TABLE
+  in FROM.
 
 ## Recorded elsewhere
 
