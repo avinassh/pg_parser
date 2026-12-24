@@ -29,7 +29,7 @@ use pg_lexer::NAMEDATALEN;
 use crate::out::{Class, Out, Punct};
 use crate::prec::Ex;
 use crate::{
-    DeparseError, ErrorKind, copy, dml, expr, merge, parts, select, stmt, table, xmltable,
+    DeparseError, ErrorKind, copy, dml, expr, json, merge, parts, select, stmt, table, xmltable,
 };
 
 /// A printer's result.
@@ -87,6 +87,11 @@ pub(crate) enum Role {
     XmlNamespace,
     /// A column of XMLTABLE, a `RangeTableFuncCol`.
     XmlTableColumn,
+    /// A `JsonValueExpr`: an expression and its FORMAT clause, the whole in
+    /// the context given.
+    JsonValue(Ex),
+    /// A `JsonKeyValue`: `key : value`, the value in the context given.
+    JsonKeyValue(Ex),
     /// A column of INSERT: a `ResTarget` without a value.
     InsertColumn,
     /// A target of SET, in a list that `dml::set_clause_list` checked.
@@ -369,6 +374,8 @@ impl<'a> Printer<'a> {
             Role::Const => select::constant(self, node),
             Role::XmlNamespace => xmltable::namespace(self, node),
             Role::XmlTableColumn => xmltable::column(self, node),
+            Role::JsonValue(ex) => json::value(self, node, ex),
+            Role::JsonKeyValue(ex) => json::key_value(self, node, ex),
             Role::InsertColumn => dml::insert_column(self, node),
             Role::SetTarget => dml::set_target(self, node),
             Role::ReturningOption => dml::returning_option(self, node),
