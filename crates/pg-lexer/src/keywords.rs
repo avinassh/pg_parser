@@ -88,12 +88,12 @@ pub(crate) fn lookup_entry(word: &[u8]) -> Option<(KeywordId, &'static Keyword)>
     }
     // L57-L61: an out-of-range hash means no match.
     let h = scan_keywords_hash_func(word);
-    let kw = usize::try_from(h).ok().and_then(|i| KEYWORDS.get(i))?;
+    let kw = KEYWORDS.get(usize::try_from(h).ok()?)?;
     // L68-L81: fold only A-Z. Keywords contain no upper-case letter
     // (gen-keywords checks), so folding both sides, as
     // `eq_ignore_ascii_case` does, is the same comparison.
     if word.eq_ignore_ascii_case(kw.name.as_bytes()) {
-        KeywordId::try_from(h).ok().map(|id| (id, kw))
+        Some((KeywordId::try_from(h).ok()?, kw))
     } else {
         None
     }

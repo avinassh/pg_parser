@@ -3,7 +3,7 @@
 //! M6, decision D61).
 
 use crate::config::LexConfig;
-use crate::diag::{Notice, PgError};
+use crate::diag::{Notice, PgError, PgResult};
 use crate::lexer::Lexer;
 use crate::token::{Sink, Token, TokenValue};
 
@@ -132,32 +132,35 @@ pub struct ScanFailure {
 ///   the whole [`PgError`], cursor included, and the notices raised
 ///   before it; libpg_query drops notices.
 pub fn scan(src: &str, cfg: LexConfig) -> Result<Scan<'_>, ScanFailure> {
-    let mut lexer = Lexer::new(src, cfg);
-    let mut tokens = Vec::new();
-    let mut buf = Vec::new();
-    let mut notices = Vec::new();
+    let mut scanner = Lexer::new(src, cfg);
+    let mut out = Scan {
+        source: scanner.source(),
+        tokens: Vec::new(),
+        buf: Vec::new(),
+        notices: Vec::new(),
+    };
+    match push_tokens(&mut scanner, &mut out) {
+        Ok(()) => Ok(out),
+        Err(error) => Err(ScanFailure {
+            error: *error,
+            notices: out.notices,
+        }),
+    }
+}
+
+/// Lexes to the end of the input, adding every token to `out`.
+fn push_tokens(scanner: &mut Lexer<'_>, out: &mut Scan<'_>) -> PgResult<()> {
     loop {
         let mut sink = Sink {
-            buf: &mut buf,
-            notices: &mut notices,
+            buf: &mut out.buf,
+            notices: &mut out.notices,
         };
-        match lexer.next_token(&mut sink) {
-            Ok(token) if token.code == 0 => break,
-            Ok(token) => tokens.push(token),
-            Err(error) => {
-                return Err(ScanFailure {
-                    error: *error,
-                    notices,
-                });
-            }
+        let token = scanner.next_token(&mut sink)?;
+        if token.code == 0 {
+            return Ok(());
         }
+        out.tokens.push(token);
     }
-    Ok(Scan {
-        source: lexer.source(),
-        tokens,
-        buf,
-        notices,
-    })
 }
 
 impl<'src> Scan<'src> {
