@@ -828,6 +828,19 @@ pub(crate) fn set_rest<'a>(p: &mut Printer<'a>, v: View<'a, VariableSetStmt>) ->
     transaction_modes(p, v.args())
 }
 
+/// `generic_set` (gram.y L1656-L1695), which ALTER SYSTEM takes: a
+/// setting's name and its values, or `DEFAULT`, as `set_rest_more`
+/// prints them, but none of its other forms.
+pub(crate) fn generic_set<'a>(p: &mut Printer<'a>, v: View<'a, VariableSetStmt>) -> R {
+    if v.jumble_args() || !matches!(v.kind(), Kind::VarSetValue | Kind::VarSetDefault) {
+        return Err(invalid(
+            Some(NodeTag::VariableSetStmt),
+            "a SET that generic_set does not give",
+        ));
+    }
+    set_rest_more(p, v)
+}
+
 /// `transaction_mode_list` (gram.y L11256-L11263): one
 /// `transaction_mode_item` (L11237-L11253) or more, with commas between
 /// them, which the list may leave out.
