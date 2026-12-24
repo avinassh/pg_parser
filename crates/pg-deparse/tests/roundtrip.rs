@@ -3773,3 +3773,72 @@ fn json_aggregates_print_filter_and_over() {
         ),
     ]);
 }
+
+#[test]
+fn json_query_value_and_exists_print_their_clauses() {
+    expect(&[
+        (
+            "select json_query(js format json, '$.a' passing 1 as x, y format json as \"Y\" returning jsonb format json with conditional array wrapper keep quotes on scalar string empty on empty error on error)",
+            "SELECT JSON_QUERY(js FORMAT JSON, '$.a' PASSING 1 AS x, y FORMAT JSON AS \"Y\" RETURNING jsonb FORMAT JSON WITH CONDITIONAL WRAPPER KEEP QUOTES EMPTY ARRAY ON EMPTY ERROR ON ERROR)",
+        ),
+        // ARRAY is a noise word, WITH WRAPPER is unconditional, and
+        // EMPTY alone is EMPTY ARRAY.
+        (
+            "select json_query(js, '$' with unconditional array wrapper), json_query(js, '$' without array wrapper omit quotes), json_query(js, '$' empty on error)",
+            "SELECT JSON_QUERY(js, '$' WITH WRAPPER), JSON_QUERY(js, '$' WITHOUT WRAPPER OMIT QUOTES), JSON_QUERY(js, '$' EMPTY ARRAY ON ERROR)",
+        ),
+        (
+            "select json_query(js, '$' empty object on empty default x + 1 on error), json_value(js, '$' returning int default 0 on empty null on error)",
+            "SELECT JSON_QUERY(js, '$' EMPTY OBJECT ON EMPTY DEFAULT x + 1 ON ERROR), JSON_VALUE(js, '$' RETURNING pg_catalog.int4 DEFAULT 0 ON EMPTY NULL ON ERROR)",
+        ),
+        (
+            "select json_exists(js, '$.a'), json_exists(js, '$' passing 1 as a unknown on error), json_exists(js, '$' || p true on error)",
+            "SELECT JSON_EXISTS(js, '$.a'), JSON_EXISTS(js, '$' PASSING 1 AS a UNKNOWN ON ERROR), JSON_EXISTS(js, '$' || p TRUE ON ERROR)",
+        ),
+        (
+            "select (json_query(js, '$'))[1], json_value(js, '$')::int, -json_value(js, '$' returning int)",
+            "SELECT (JSON_QUERY(js, '$'))[1], JSON_VALUE(js, '$')::pg_catalog.int4, -JSON_VALUE(js, '$' RETURNING pg_catalog.int4)",
+        ),
+    ]);
+}
+
+#[test]
+fn json_query_puts_is_json_in_parentheses_before_a_wrapper() {
+    expect(&[
+        // Without its WITH UNIQUE KEYS, IS JSON would take the
+        // wrapper's WITH or WITHOUT as the start of that clause.
+        (
+            "select json_query(js, (p is json) with wrapper), json_query(js, (p is json object) without wrapper), json_query(js, not (p is json) with wrapper)",
+            "SELECT JSON_QUERY(js, (p IS JSON) WITH WRAPPER), JSON_QUERY(js, (p IS JSON OBJECT) WITHOUT WRAPPER), JSON_QUERY(js, NOT (p IS JSON) WITH WRAPPER)",
+        ),
+        (
+            "select json_query(js, p is json with unique keys with wrapper), json_query(js, p is json passing 1 as a with wrapper), json_query(js, p is json returning text with wrapper)",
+            "SELECT JSON_QUERY(js, p IS JSON WITH UNIQUE KEYS WITH WRAPPER), JSON_QUERY(js, p IS JSON PASSING 1 AS a WITH WRAPPER), JSON_QUERY(js, p IS JSON RETURNING text WITH WRAPPER)",
+        ),
+    ]);
+}
+
+#[test]
+fn json_table_prints_its_columns() {
+    expect(&[
+        (
+            "select * from json_table(js format json, '$[*]' as p passing 1 as x columns (id for ordinality, a int path '$.a', b text format json path '$.b' with wrapper omit quotes, c int exists path '$.c' error on error) error on error) as t",
+            "SELECT * FROM JSON_TABLE(js FORMAT JSON, '$[*]' AS p PASSING 1 AS x COLUMNS (id FOR ORDINALITY, a pg_catalog.int4 PATH '$.a', b text FORMAT JSON PATH '$.b' WITH WRAPPER OMIT QUOTES, c pg_catalog.int4 EXISTS PATH '$.c' ERROR ON ERROR) ERROR ON ERROR) AS t",
+        ),
+        // NESTED's PATH is a noise word.
+        (
+            "select * from t, lateral json_table(t.js, '$' columns (a int null on empty default 1 on error, nested '$.n' as n columns (b int, nested path '$.m' columns (c text)))) jt (x, y, z)",
+            "SELECT * FROM t, LATERAL JSON_TABLE(t.js, '$' COLUMNS (a pg_catalog.int4 NULL ON EMPTY DEFAULT 1 ON ERROR, NESTED PATH '$.n' AS n COLUMNS (b pg_catalog.int4, NESTED PATH '$.m' COLUMNS (c text)))) AS jt(x, y, z)",
+        ),
+        // NESTED before PATH starts a NESTED column, so a column named
+        // so has quotes.
+        (
+            "select * from json_table(js, '$' columns (\"nested\" path, nested int, path int path '$.p', exists int exists))",
+            "SELECT * FROM JSON_TABLE(js, '$' COLUMNS (\"nested\" path, \"nested\" pg_catalog.int4, path pg_catalog.int4 PATH '$.p', exists pg_catalog.int4 EXISTS))",
+        ),
+        (
+            "select * from a join json_table(js, E'$.\\\\a' columns (x timestamp with wrapper, y int[] path '$.y' without wrapper)) as \"select\" on true",
+            "SELECT * FROM a JOIN JSON_TABLE(js, E'$.\\\\a' COLUMNS (x pg_catalog.timestamp WITH WRAPPER, y pg_catalog.int4[] PATH '$.y' WITHOUT WRAPPER)) AS \"select\" ON TRUE",
+        ),
+    ]);
+}
