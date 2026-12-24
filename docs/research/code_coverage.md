@@ -51,12 +51,13 @@ default set, in a release build of pg-difftest with the oracle, under
 | `<major>.check.txt` | what `check` printed |
 
 It exits with `check`'s failure, if any, after writing the reports of
-what ran. A run takes about two and a half minutes a major on 4 CPUs,
-once the oracle is built: 36 s to build in a new target directory,
-about two minutes for `check` (111.6 s for PostgreSQL 18's 569,932
-statements and 116.5 s for 19's 582,293, about four times as long as
-without coverage), and a few seconds for the reports. Each major's
-build and profiles take about 130 MB of disk, in
+what ran. A run takes about three minutes a major on 4 CPUs, once
+the oracle is built: about 40 s to build our crates, which each run
+builds again (section 2), about two minutes for `check` (124.1 s for
+PostgreSQL 18's 569,932 statements and 127.2 s for 19's 582,293,
+about four times as long as without coverage), and a few seconds for
+the reports: 167 s and 170 s in all. Each major's build and profiles
+take about 115 MB of disk, in
 `target/coverage-rust/build-<major>/`. `coverage-rust.py --self-test`
 checks the report on a small export.
 
@@ -85,13 +86,13 @@ lines.
 **Release, without LTO.** The workspace's release profile builds with
 fat LTO and one codegen unit (`Cargo.toml`). Under coverage, llvm-cov
 cannot then match some functions' counters with their code: it warns
-`305 functions have mismatched data` and counts them as never run. With
-16 codegen units it is 166. On `check --golden`, 204 statements, the
+`288 functions have mismatched data` and counts them as never run. With
+16 codegen units it is 332. On `check --golden`, 204 statements, the
 same code ran in each build, but llvm-cov counted:
 
 | Build | Mismatched | Functions run | Lines run |
 |---|---|---|---|
-| release, fat LTO (the profile's) | 305 | 1,342 | 10,287 |
+| release, fat LTO (the profile's) | 288 | 1,342 | 10,287 |
 | release, LTO off | none | 1,383 | 10,453 |
 | debug | none | 1,383 | 10,463 |
 
@@ -105,11 +106,22 @@ that `check` runs in CI.
 
 **Processes.** cargo-llvm-cov points `LLVM_PROFILE_FILE` at a file per
 process, so each worker of the oracle's pool writes its own profile (54
-for PostgreSQL 18's run, 55 for 19's). A process writes its profile
+in each major's run). A process writes its profile
 when it exits, so one that dies of a signal writes none. The workers run only
 PostgreSQL's side (`pool.rs`'s `serve`), and our parser runs in the
 parent, so the worker that the `exprLocation` statement crashes loses
 no count of the parser's crates.
+
+**Earlier builds.** `cargo llvm-cov report` reads every executable of
+pg-difftest in the target directory. A build of another tree, whose
+pg-difftest had other dependencies, leaves a second executable beside
+the new one, and the reports then count that one's crates as never
+run and warn that the functions the two share "have mismatched data".
+A run in a directory that held a build of a tree with a crate that
+this one lacks did both: it listed that crate, and warned of one
+mismatched function in PostgreSQL 18 and three in 19. So the script
+removes the workspace's artifacts and profiles before each run
+(`cargo llvm-cov clean --workspace`), and builds our crates again.
 
 **Folded conditions.** Where rustc gives a way the constant zero for
 its counter, llvm-cov calls the way folded and does not count it.
@@ -132,8 +144,8 @@ report's count of missed branches equals the summary's on every file
 of section 4, in both majors, and the report says where it would not.
 
 **Scope.** pg-difftest links every crate for all its commands, so each
-crate's totals hold code that only other commands run: none of
-pg-deparse runs, since only `pg-difftest deparse` calls it. Section 4
+crate's totals hold code that only other commands run, such as
+pg-difftest's `bench`, `reduce`, `server-check` and `stack`. Section 4
 covers pg-lexer, pg-parser's driver.rs, actions/ and runtime/. The hand
 ports' files that hold only docs, all their actions being translated
 (`hand/ddl_other.rs`, `ddl_table.rs`, `dml.rs`, `select.rs` and
@@ -147,31 +159,29 @@ PostgreSQL 18:
 
 | Crate | Lines | Regions | Branches |
 |---|---|---|---|
-| pg-ast | 1,685 / 9,980 (16.9%) | 2,143 / 13,724 (15.6%) | 434 / 1,942 (22.3%) |
-| pg-deparse | 0 / 9,763 (0.0%) | 0 / 12,496 (0.0%) | 0 / 2,481 (0.0%) |
-| pg-difftest | 5,581 / 13,829 (40.4%) | 6,757 / 16,990 (39.8%) | 952 / 2,247 (42.4%) |
+| pg-ast | 1,682 / 9,971 (16.9%) | 2,140 / 13,711 (15.6%) | 434 / 1,942 (22.3%) |
+| pg-difftest | 5,581 / 13,344 (41.8%) | 6,757 / 16,374 (41.3%) | 952 / 2,171 (43.9%) |
 | pg-grammar-tables | 40 / 48 (83.3%) | 56 / 67 (83.6%) | 2 / 4 (50.0%) |
 | pg-lexer | 1,592 / 1,905 (83.6%) | 1,892 / 2,298 (82.3%) | 368 / 430 (85.6%) |
 | pg-node-text | 1,618 / 3,910 (41.4%) | 1,678 / 5,555 (30.2%) | 50 / 178 (28.1%) |
 | pg-oracle | 169 / 372 (45.4%) | 167 / 386 (43.3%) | 11 / 18 (61.1%) |
 | pg-parser | 19,878 / 20,337 (97.7%) | 30,383 / 32,066 (94.8%) | 477 / 528 (90.3%) |
 | pg-psql-split | 2,356 / 2,658 (88.6%) | 2,962 / 3,414 (86.8%) | 841 / 1,086 (77.4%) |
-| all | 32,919 / 62,802 (52.4%) | 46,038 / 86,996 (52.9%) | 3,135 / 8,914 (35.2%) |
+| all | 32,916 / 52,545 (62.6%) | 46,035 / 73,871 (62.3%) | 3,135 / 6,357 (49.3%) |
 
 PostgreSQL 19:
 
 | Crate | Lines | Regions | Branches |
 |---|---|---|---|
-| pg-ast | 1,693 / 10,154 (16.7%) | 2,151 / 13,947 (15.4%) | 436 / 2,010 (21.7%) |
-| pg-deparse | 0 / 9,867 (0.0%) | 0 / 12,635 (0.0%) | 0 / 2,532 (0.0%) |
-| pg-difftest | 5,570 / 13,830 (40.3%) | 6,748 / 16,991 (39.7%) | 953 / 2,253 (42.3%) |
+| pg-ast | 1,690 / 10,145 (16.7%) | 2,148 / 13,934 (15.4%) | 436 / 2,010 (21.7%) |
+| pg-difftest | 5,570 / 13,345 (41.7%) | 6,748 / 16,375 (41.2%) | 953 / 2,177 (43.8%) |
 | pg-grammar-tables | 40 / 48 (83.3%) | 56 / 67 (83.6%) | 2 / 4 (50.0%) |
 | pg-lexer | 1,537 / 1,847 (83.2%) | 1,853 / 2,255 (82.2%) | 360 / 423 (85.1%) |
 | pg-node-text | 1,639 / 3,962 (41.4%) | 1,699 / 5,637 (30.1%) | 50 / 178 (28.1%) |
 | pg-oracle | 169 / 372 (45.4%) | 167 / 386 (43.3%) | 11 / 18 (61.1%) |
 | pg-parser | 20,258 / 20,720 (97.8%) | 30,936 / 32,636 (94.8%) | 485 / 538 (90.1%) |
 | pg-psql-split | 2,353 / 2,658 (88.5%) | 2,959 / 3,414 (86.7%) | 838 / 1,086 (77.2%) |
-| all | 33,259 / 63,458 (52.4%) | 46,569 / 87,968 (52.9%) | 3,135 / 9,042 (34.7%) |
+| all | 33,256 / 53,097 (62.6%) | 46,566 / 74,704 (62.3%) | 3,135 / 6,434 (48.7%) |
 
 ## 4. Totals per file
 
