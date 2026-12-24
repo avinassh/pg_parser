@@ -1,5 +1,5 @@
 name = "pg_verification"
-defaultTargets = ["PgLexer"]
+defaultTargets = ["PgLexer", "PgKeywords"]
 
 # Aeneas's Lean library, at the release that TOOLCHAIN names. It brings
 # mathlib v4.36.0 with it.
@@ -11,3 +11,6 @@ subDir = "backends/lean"
 
 [[lean_lib]]
 name = "PgLexer"
+
+[[lean_lib]]
+name = "PgKeywords"

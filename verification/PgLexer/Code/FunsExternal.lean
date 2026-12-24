@@ -192,13 +192,8 @@ def encoding.invalid_byte_sequence (rest : Slice Std.U8) : Result diag.PgError :
 
 /-! ### Keywords -/
 
-/-- What `ScanKeywordLookup` compares: `A` to `Z` in lower case (kwlookup.c
-L74-L75). -/
-def Keywords.fold (b : Std.U8) : Nat :=
-  if 65 ≤ b.val ∧ b.val ≤ 90 then b.val + 32 else b.val
-
 /-- The Rust table's entry for one of kwlist.h (`Spec/Kwlist.lean`). -/
-def Keywords.entry (e : List Nat × Nat × Nat × Bool) : keywords.Keyword where
+def Keywords.entry (e : Kwlist.Entry) : keywords.Keyword where
   «name» := Slice.from ((e.1.map fun b => ⟨BitVec.ofNat 8 b⟩).take 63)
     (Nat.le_trans (List.length_take_le _ _) (by scalar_tac))
   token := ⟨BitVec.ofNat 16 e.2.1⟩
@@ -209,16 +204,12 @@ def Keywords.entry (e : List Nat × Nat × Nat × Bool) : keywords.Keyword where
     | _ => .Reserved
   bare_label := e.2.2.2
 
-/-- `ScanKeywordLookup` (kwlookup.c L37-L84): the keyword of kwlist.h that
-`word` spells, ignoring ASCII case, and its index. `Proofs/Keywords.lean` shows
-that the port's perfect hash gives it. -/
-@[irreducible]
+/-- The keyword that `word` spells, and its index in kwlist.h. -/
 def Keywords.lookup (word : List Std.U8) : Option (Std.U16 × keywords.Keyword) :=
-  (Kwlist.entries.zipIdx.find? fun e => e.1.1 == word.map Keywords.fold).map fun e =>
-    (⟨BitVec.ofNat 16 e.2⟩, Keywords.entry e.1)
+  (Kwlist.lookup (word.map (·.val))).map fun e => (⟨BitVec.ofNat 16 e.1⟩, Keywords.entry e.2)
 
-/-- `keywords::lookup_entry(word)` -/
-
+/-- `keywords::lookup_entry(word)`. Its body is a unit of its own, `PgKeywords`,
+whose theorem `lookup_entry_spec` says this of it. -/
 def keywords.lookup_entry (word : Slice Std.U8) :
     Result (Option (Std.U16 × keywords.Keyword)) :=
   ok (Keywords.lookup word.val)

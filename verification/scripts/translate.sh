@@ -35,6 +35,7 @@ done
 [ ${#units[@]} -gt 0 ] || units=(PgLexer)
 
 # translate UNIT NAMESPACE CHARON_ARGS...
+# $recdepth is Lean's maxRecDepth for the unit's files.
 translate() {
     local unit=$1 namespace=$2 old new f
     shift 2
@@ -45,6 +46,7 @@ translate() {
     mkdir -p "$work/out"
     aeneas -backend lean "$work/$unit.llbc" -dest "$work/out" -subdir "/$unit/Code" \
         -namespace "$namespace" -split-files -loops-to-rec -no-progress-bar \
+        -max-recdepth "$recdepth" \
         >"$work/aeneas.log" 2>&1 || { cat "$work/aeneas.log" >&2; exit 1; }
     new=$work/out/$unit/Code
     old=$here/$unit/Code
@@ -67,6 +69,7 @@ translate() {
 
 for unit in "${units[@]}"; do
     args=()
+    recdepth=2048
     case $unit in
     PgLexer)
         # The entry points; everything they reach comes along.
@@ -101,6 +104,8 @@ for unit in "${units[@]}"; do
             args+=(--include "$f")
         done
         args+=(--include 'pg_grammar_tables::pg18::tok::_')
+        # Lean builds the tables, of up to 989 entries, one entry at a time.
+        recdepth=16384
         # A namespace of its own, since both units have the type Keyword.
         translate PgKeywords pg_keywords "${args[@]}"
         ;;
