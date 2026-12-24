@@ -19,10 +19,24 @@ is done. The sizes are relative:
 - **M:** a new tool or fuzz target;
 - **L:** a change across many files.
 
+The model column says which model can do what is left of an item:
+
+- **small:** a small model can do all of it. The work follows a pattern
+  that the repository has, and the oracle or CI checks what it builds.
+- **small, then large:** a small model can do the part that
+  [TODO-PROMPTS.md](TODO-PROMPTS.md) has a prompt for. The rest, which
+  that file lists, needs a large model.
+- **large:** all of it needs a large model. It needs judgement that no
+  check can confirm, such as a reason why no input can reach a branch.
+- **–:** nothing is left to hand out. The item is done, or what is
+  left waits for another item or for a finding.
+
 Items keep their numbers. When an item is done, set its status to `done`
-and name the commits or the decision that did it. When an item makes a
-choice that later work must respect, record that choice as a decision in
-[docs/decisions.md](docs/decisions.md), as for any other work.
+and its model to `–`, and name the commits or the decision that did
+it. When part of an item is done, set its model to what the rest needs.
+When an item makes a choice that later work must respect, record that
+choice as a decision in [docs/decisions.md](docs/decisions.md), as for
+any other work.
 
 Items 23-34 come from a survey, also made on 2026-12-21, of how other
 parsers are tested: PostgreSQL itself, other parsers of its dialect,
@@ -39,42 +53,42 @@ in CI only if what it finds is worth the minutes.
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of these items, whole or in
 part, to agent sessions, with a prompt for each session.
 
-| # | Item | Size | Status |
-|---|---|---|---|
-| 1 | PostgreSQL's other test SQL | S | open |
-| 2 | Everything PostgreSQL parses during its own tests | M | done |
-| 3 | Several statements in one string | S | open |
-| 4 | SQL from outside PostgreSQL | S/M | open; the queries of ORMs done (D100) |
-| 5 | Nightly fuzzing in CI | S | open |
-| 6 | A fuzz target that writes valid SQL | M | open; the target is built and ran for an hour (D93), and waits for item 5's workflow |
-| 7 | A reused parser after a different statement | S | open |
-| 8 | Every tree read through the view | S | open |
-| 9 | A limit on native stack use | M | done |
-| 10 | Panic paths | M/L | done |
-| 11 | Citation check | S | open |
-| 12 | Code coverage of both parsers | M | open; PostgreSQL's C done (D99) |
-| 13 | Mutation testing | M | open |
-| 14 | Instruction counts on every push | S/M | open |
-| 15 | Scaling | S/M | open |
-| 16 | Other platforms | S | open |
-| 17 | turso's own lints on the port | S | open |
-| 18 | Both parsers through turso's translator | M | open |
-| 19 | turso's suites that need a PostgreSQL server | S/M | open |
-| 20 | The port on this repository's current main | M | open |
-| 21 | Watch PostgreSQL upstream | S | open |
-| 22 | A round trip through the deparser | later | open |
-| 23 | Statements that must fail | S/M | open; first bullet done |
-| 24 | A search for slow inputs | S/M | open; first bullet done (D97) |
-| 25 | Fuzzing from a kept corpus | S | open |
-| 26 | Coverage of fields and enum values | S/M | open |
-| 27 | Our tree code on every tree | S | open |
-| 28 | Guards against a run that checks nothing | S | open; third bullet done (D98) |
-| 29 | Coverage of rules in context | M | done |
-| 30 | Comments and multibyte text | S | open |
-| 31 | Fragments of statements spliced together | M | done |
-| 32 | A safety check of the tables | S/M | done |
-| 33 | A reducer for findings | S/M | open; the reducer is built (D91) and waits for a finding |
-| 34 | The automaton's changes at a pin bump | S/M | done |
+| # | Item | Size | Model | Status |
+|---|---|---|---|---|
+| 1 | PostgreSQL's other test SQL | S | small | open |
+| 2 | Everything PostgreSQL parses during its own tests | M | – | done |
+| 3 | Several statements in one string | S | small | open |
+| 4 | SQL from outside PostgreSQL | S/M | small | open; the queries of ORMs done (D100) |
+| 5 | Nightly fuzzing in CI | S | small | open |
+| 6 | A fuzz target that writes valid SQL | M | – | open; the target is built and ran for an hour (D93), and waits for item 5's workflow |
+| 7 | A reused parser after a different statement | S | small | open |
+| 8 | Every tree read through the view | S | small | open |
+| 9 | A limit on native stack use | M | – | done |
+| 10 | Panic paths | M/L | – | done |
+| 11 | Citation check | S | small | open |
+| 12 | Code coverage of both parsers | M | small, then large | open; PostgreSQL's C done (D99) |
+| 13 | Mutation testing | M | small, then large | open |
+| 14 | Instruction counts on every push | S/M | small | open |
+| 15 | Scaling | S/M | small | open |
+| 16 | Other platforms | S | small | open |
+| 17 | turso's own lints on the port | S | small | open |
+| 18 | Both parsers through turso's translator | M | small, then large | open |
+| 19 | turso's suites that need a PostgreSQL server | S/M | small | open |
+| 20 | The port on this repository's current main | M | small | open |
+| 21 | Watch PostgreSQL upstream | S | small | open |
+| 22 | A round trip through the deparser | later | – | open |
+| 23 | Statements that must fail | S/M | small | open; first bullet done |
+| 24 | A search for slow inputs | S/M | small | open; first bullet done (D97) |
+| 25 | Fuzzing from a kept corpus | S | small | open |
+| 26 | Coverage of fields and enum values | S/M | small, then large | open |
+| 27 | Our tree code on every tree | S | small | open |
+| 28 | Guards against a run that checks nothing | S | small | open; third bullet done (D98) |
+| 29 | Coverage of rules in context | M | – | done |
+| 30 | Comments and multibyte text | S | small | open |
+| 31 | Fragments of statements spliced together | M | – | done |
+| 32 | A safety check of the tables | S/M | – | done |
+| 33 | A reducer for findings | S/M | – | open; the reducer is built (D91) and waits for a finding |
+| 34 | The automaton's changes at a pin bump | S/M | – | done |
 
 ## More SQL to compare with PostgreSQL
 

@@ -17,7 +17,9 @@ budget, or waits for other work:
     GitHub, and the queries that ORMs send, which need the ORMs' test
     suites to run (the queries done: decision D100);
   - item 12: coverage of PostgreSQL's C, and an input or a reason for
-    each branch that no input reaches (done: decision D99);
+    each of its branches that no input reaches (done: decision D99);
+    then an input or a reason for each gap in our crates that prompt
+    12a's report lists;
   - item 13: the full run, and an input or a reason for each mutant
     that survives;
   - item 18: a check of each difference against `PG_PARSER_PORT.md`;
@@ -37,8 +39,10 @@ budget, or waits for other work:
    prompt](#rules-for-every-prompt), works on its own branch, pushes
    it, and ends with a report.
 4. Review the branch and merge it. In the same change, set the prompt's
-   status here to `merged`. When the last prompt of an item is merged,
-   set the item's status in TODO.md to `done` and name the commits.
+   status here to `merged`, and the item's status and model in TODO.md
+   by the rules there. An item is done only when nothing of it is left:
+   for an item that the prompts split, that includes the rest listed
+   above.
 
 ## Index
 
