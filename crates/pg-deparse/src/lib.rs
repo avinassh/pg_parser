@@ -109,6 +109,7 @@ mod subscription;
 mod table;
 mod tablespace;
 mod trigger;
+mod xmltable;
 
 use std::fmt;
 
