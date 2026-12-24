@@ -825,7 +825,7 @@ pub(crate) fn set_rest<'a>(p: &mut Printer<'a>, v: View<'a, VariableSetStmt>) ->
         }
     };
     p.kw(words);
-    transaction_modes(p, v.args())
+    transaction_modes(p, v.args(), NodeTag::VariableSetStmt)
 }
 
 /// `generic_set` (gram.y L1656-L1695), which ALTER SYSTEM takes: a
@@ -843,9 +843,9 @@ pub(crate) fn generic_set<'a>(p: &mut Printer<'a>, v: View<'a, VariableSetStmt>)
 
 /// `transaction_mode_list` (gram.y L11256-L11263): one
 /// `transaction_mode_item` (L11237-L11253) or more, with commas between
-/// them, which the list may leave out.
-fn transaction_modes<'a>(p: &mut Printer<'a>, modes: ListRef<'a>) -> R {
-    let tag = NodeTag::VariableSetStmt;
+/// them, which the list may leave out. `tag` names the statement that
+/// holds the list.
+pub(crate) fn transaction_modes<'a>(p: &mut Printer<'a>, modes: ListRef<'a>, tag: NodeTag) -> R {
     if modes.is_empty() {
         return Err(invalid(
             Some(tag),
