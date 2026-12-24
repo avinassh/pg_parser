@@ -5955,6 +5955,11 @@ faults and 226 MB with copies.
   `target/coverage-rust/`.
 - The build turns off the release profile's fat LTO
   (`CARGO_PROFILE_RELEASE_LTO=off`), and keeps the rest of the profile.
+- Each run first removes the workspace's artifacts and profiles
+  (`cargo llvm-cov clean --workspace`) and builds our crates again:
+  the reports read every executable of pg-difftest in the target
+  directory, and an earlier tree's build would stay there beside this
+  one's.
 - The report counts branches as llvm-cov does: each way of a condition
   of an `if`, a `while`, an `if let`, a `while let`, a `let ... else`,
   or an operand of `&&` or `||`, without the folded ways, whose counter
@@ -5979,7 +5984,7 @@ faults and 226 MB with copies.
   that compiler: another can lay out the regions and conditions
   differently.
 - Without LTO, because fat LTO loses counts. With the workspace's
-  profile, llvm-cov warns that 305 functions "have mismatched data" and
+  profile, llvm-cov warns that 288 functions "have mismatched data" and
   counts them as never run: on `check --golden`, 1,342 functions run
   against 1,383 in a debug build. Without LTO it warns of none and
   counts 1,383 functions, and lines equal to the debug build's but for
@@ -6007,8 +6012,8 @@ faults and 226 MB with copies.
   and two in a function that only 19 builds
   (`preprocess_pub_all_objtype_list`). pg-parser runs 97.7% of its lines and 90.3% of its
   branches in 18.
-- A run takes about two and a half minutes a major on 4 CPUs, and
-  about 130 MB of disk. Nothing runs it in CI.
+- A run takes about three minutes a major on 4 CPUs, and about
+  115 MB of disk. Nothing runs it in CI.
 - Item 12's next part gives each listed branch an input or a reason, as
   D99 does for the C. A record of those reasons, checked in CI as
   `c-coverage` checks the C's, would rest on these counts, so it would

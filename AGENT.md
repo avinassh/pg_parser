@@ -265,8 +265,8 @@ per file of the lexer, the driver, the actions and the runtime, and
 the branches of those files that did not go both ways, by file and
 function (`docs/research/code_coverage.md` has both majors'). It needs
 cargo-llvm-cov, LLVM's tools on the pinned nightly, python3 and
-binutils' `c++filt` ([Environment](#environment)), and takes about two
-and a half minutes a major on 4 CPUs; without an argument it does both
+binutils' `c++filt` ([Environment](#environment)), and takes about
+three minutes a major on 4 CPUs; without an argument it does both
 majors:
 
 ```bash

@@ -46,10 +46,11 @@
 #   - python3, and binutils' c++filt, which demangles the functions' names;
 #   - what the oracle's build needs (AGENT.md, "Environment").
 #
-# Takes about two and a half minutes a major on 4 CPUs, once the oracle is
-# built: under a minute to build, two for `check`, which runs about four
-# times as long as without coverage, and seconds for the reports. Each
-# major's build and profiles take about 130 MB of disk.
+# Takes about three minutes a major on 4 CPUs, once the oracle is built:
+# under a minute to build our crates, which each run builds again
+# (below), two for `check`, which runs about four times as long as
+# without coverage, and seconds for the reports. Each major's build and
+# profiles take about 115 MB of disk.
 set -euo pipefail
 
 NIGHTLY=nightly-2026-12-20
@@ -101,9 +102,15 @@ for major in "${majors[@]}"; do
   llvm_cov=(cargo "+$NIGHTLY" llvm-cov)
   start=$(date +%s)
   echo "coverage-rust.sh: PostgreSQL $major: check under coverage" >&2
-  # `run` keeps the profiles of an earlier run in the same directory,
-  # which the reports would merge with this one's.
-  "${llvm_cov[@]}" clean --profraw-only
+  # An earlier run leaves its profiles, which the reports would merge
+  # with this one's, and its build. The reports read every executable of
+  # pg-difftest in the target directory, and a build of another tree,
+  # whose pg-difftest had other dependencies, is a second executable
+  # beside this one's: its crates would be counted, never run, and the
+  # functions the two share would "have mismatched data". So the run
+  # starts from the workspace's artifacts and profiles removed, and
+  # builds our crates again.
+  "${llvm_cov[@]}" clean --workspace
   status=0
   "${llvm_cov[@]}" run --release --branch -p pg-difftest "${features[@]}" --no-report \
     -- check > "$out/$major.check.txt" || status=$?
