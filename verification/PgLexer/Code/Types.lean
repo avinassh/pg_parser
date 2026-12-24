@@ -206,4 +206,20 @@ structure keywords.Keyword where
 @[reducible]
 def uescape.located.closure := Unit
 
+/-- [pg_lexer::scan::Scan]
+    Source: 'crates/pg-lexer/src/scan.rs', lines 18:0-25:1
+    Visibility: public -/
+structure scan.Scan where
+  source : Str
+  tokens : alloc.vec.Vec token.Token
+  buf : alloc.vec.Vec Std.U8
+  notices : alloc.vec.Vec diag.Notice
+
+/-- [pg_lexer::scan::ScanFailure]
+    Source: 'crates/pg-lexer/src/scan.rs', lines 32:0-36:1
+    Visibility: public -/
+structure scan.ScanFailure where
+  error : diag.PgError
+  notices : alloc.vec.Vec diag.Notice
+
 end pg_lexer

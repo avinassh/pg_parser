@@ -67,28 +67,6 @@ structure Returns (l : lexer.Lexer) (notices : List diag.Notice) (buf : List U8)
 
 /-! ### A call of the scanner -/
 
-theorem Same.mono {src buf buf' : List U8} {t : token.Token} {t' : Tok} (h : Same src buf t t')
-    (hb : buf <+: buf') : Same src buf' t t' := by
-  obtain ⟨h1, h2, h3, h4, h5⟩ := h
-  obtain ⟨more, rfl⟩ := hb
-  obtain ⟨code, start, stop, value⟩ := t
-  refine ⟨h1, h2, h3, ?_, ?_⟩
-  · rw [h4]
-    match value, h5 with
-    | .None, _ | .Int _, _ | .Keyword _, _ | .Str (.Source _ _), _ => rfl
-    | .Str (.Buffer s l), h5 =>
-      have h5 : s.val + l.val ≤ buf.length := h5
-      show Val.str _ = Val.str _
-      rw [List.drop_append_of_le_length (by omega), List.take_append_of_le_length
-        (by rw [List.length_drop]; omega)]
-  · match value, h5 with
-    | .None, _ | .Int _, _ | .Keyword _, _ => trivial
-    | .Str (.Source _ _), h5 => exact h5
-    | .Str (.Buffer s l), h5 =>
-      have h5 : s.val + l.val ≤ buf.length := h5
-      show s.val + l.val ≤ (buf ++ more).length
-      rw [List.length_append]; omega
-
 theorem Good.weaken {p : Nat} {t : Tok} (h : Good p t) : Good 0 t :=
   ⟨h.sconst, fun hc => by
     obtain ⟨s, h1, h2, -, h4, h5⟩ := h.unicode hc

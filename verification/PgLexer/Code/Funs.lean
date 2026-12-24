@@ -6226,4 +6226,66 @@ def lexer.Lexer.new
   let s1 ← lift (core.option.Option.unwrap_or o1 src)
   ok { src := s1, pos := 0#usize, cfg }
 
+/-- [pg_lexer::scan::push_tokens]: loop 0:
+    Source: 'crates/pg-lexer/src/scan.rs', lines 153:4-164:1 -/
+@[rust_loop]
+def scan.push_tokens_loop
+  (scanner : lexer.Lexer) (v : alloc.vec.Vec token.Token)
+  (v1 : alloc.vec.Vec Std.U8) (v2 : alloc.vec.Vec diag.Notice) :
+  Result ((core.result.Result Unit diag.PgError) × lexer.Lexer ×
+    (alloc.vec.Vec token.Token) × (alloc.vec.Vec Std.U8) × (alloc.vec.Vec
+    diag.Notice))
+  := do
+  let (r, scanner1, s, next_token_back) ←
+    lexer.Lexer.next_token scanner { buf := v1, notices := v2 }
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    if val.code = 0#u16
+    then
+      ok (core.result.Result.Ok (), scanner1, v, (next_token_back s).buf,
+        (next_token_back s).notices)
+    else
+      let v3 ← alloc.vec.Vec.push v val
+      scan.push_tokens_loop scanner1 v3 (next_token_back s).buf
+        (next_token_back s).notices
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame diag.PgError) residual
+    ok (r1, scanner1, v, (next_token_back s).buf, (next_token_back s).notices)
+partial_fixpoint
+
+/-- [pg_lexer::scan::push_tokens]:
+    Source: 'crates/pg-lexer/src/scan.rs', lines 152:0-164:1 -/
+def scan.push_tokens
+  (scanner : lexer.Lexer) (out : scan.Scan) :
+  Result ((core.result.Result Unit diag.PgError) × lexer.Lexer × scan.Scan)
+  := do
+  let (r, scanner1, v, v1, v2) ←
+    scan.push_tokens_loop scanner out.tokens out.buf out.notices
+  ok (r, scanner1, { out with tokens := v, buf := v1, notices := v2 })
+
+/-- [pg_lexer::scan::scan]:
+    Source: 'crates/pg-lexer/src/scan.rs', lines 134:0-149:1
+    Visibility: public -/
+def scan.scan
+  (src : Str) (cfg : config.LexConfig) :
+  Result (core.result.Result scan.Scan scan.ScanFailure)
+  := do
+  let scanner ← lexer.Lexer.new src cfg
+  let s ← lexer.Lexer.source scanner
+  let (r, _, out) ←
+    scan.push_tokens scanner
+      {
+        source := s,
+        tokens := (alloc.vec.Vec.new token.Token),
+        buf := (alloc.vec.Vec.new Std.U8),
+        notices := (alloc.vec.Vec.new diag.Notice)
+      }
+  match r with
+  | core.result.Result.Ok _ => ok (core.result.Result.Ok out)
+  | core.result.Result.Err error =>
+    ok (core.result.Result.Err { error, notices := out.notices })
+
 end pg_lexer

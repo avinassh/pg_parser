@@ -262,6 +262,12 @@ theorem pair_codes :
 
 theorem not_in {b : U8} {l : List U8} {p : Prop} (h : b ∉ l) : b ∈ l → p := fun h' => absurd h' h
 
+theorem max_input_len : ∃ m : Usize, MAX_INPUT_LEN = ok m ∧ m.val = 2 ^ 30 - 3 := by
+  refine ok_of_spec (p := fun m : Usize => m.val = 2 ^ 30 - 3) ?_
+  unfold MAX_INPUT_LEN MAX_ALLOC_SIZE
+  step as ⟨m, hm⟩
+  rw [hm]; rfl
+
 /-- `Lexer::next_token` -/
 theorem next_token_spec (self : lexer.Lexer) (sink : token.Sink) (hi : Input (text self))
     (hp : self.pos.val ≤ (text self).length) (hr : Room (text self) self.pos.val sink) :
@@ -270,11 +276,7 @@ theorem next_token_spec (self : lexer.Lexer) (sink : token.Sink) (hi : Input (te
   have hlen := hi.len
   have hsl : (core.str.Str.len self.src) = ok (Slice.len (strBytes self.src)) := by
     unfold core.str.Str.len; rw [as_bytes_eq, bind_ok]
-  obtain ⟨m, hmax, hm⟩ : ∃ m : Usize, MAX_INPUT_LEN = ok m ∧ m.val = 2 ^ 30 - 3 := by
-    refine ok_of_spec (p := fun m : Usize => m.val = 2 ^ 30 - 3) ?_
-    unfold MAX_INPUT_LEN MAX_ALLOC_SIZE
-    step as ⟨m, hm⟩
-    rw [hm]; rfl
+  obtain ⟨m, hmax, hm⟩ := max_input_len
   unfold lexer.Lexer.next_token
   rw [hsl, hmax]
   simp only [bind_ok]
