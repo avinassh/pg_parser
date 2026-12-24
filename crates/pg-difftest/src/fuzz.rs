@@ -672,8 +672,8 @@ fn with_whole_input(mut text: String, sql: &str, config: LexConfig) -> String {
 /// (`standard_conforming_strings` off, `backslash_quote` off or on,
 /// `escape_string_warning` off), and bits 4-6 the mode, the default one
 /// most often. A PostgreSQL 19 build keeps the two settings 19 lacks at
-/// their defaults (decision D70). The `diff` target reads its inputs so,
-/// and `reduce --artifact` reads theirs.
+/// their defaults (decision D70). The `diff` and `deparse` targets read
+/// their inputs so, and `reduce --artifact` reads the `diff` target's.
 pub fn settings(flags: u8) -> (LexConfig, RawParseMode) {
     let lex = LexConfig {
         standard_conforming_strings: flags & 1 == 0 || cfg!(not(feature = "pg18")),
