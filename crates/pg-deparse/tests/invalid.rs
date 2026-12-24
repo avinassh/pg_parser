@@ -26,11 +26,11 @@ use pg_ast::{
     NodeId, NodeKind, NotifyStmt, OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs,
     OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind, PartitionBoundSpec,
     PartitionCmd, PartitionSpec, PgString, PrepareStmt, PublicationObjSpec, PublicationObjSpecType,
-    PublicationTable, RangeVar, RawStmt, ReassignOwnedStmt, RefreshMatViewStmt, ReindexObjectType,
-    ReindexStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt,
-    SecLabelStmt, SelectStmt, StatsElem, TableLikeClause, TransactionStmt, TransactionStmtKind,
-    TruncateStmt, TypeName, VacuumRelation, VacuumStmt, Value, VariableSetKind, VariableSetStmt,
-    VariableShowStmt, ViewStmt,
+    PublicationTable, RangeTableFunc, RangeTableFuncCol, RangeVar, RawStmt, ReassignOwnedStmt,
+    RefreshMatViewStmt, ReindexObjectType, ReindexStmt, RenameStmt, ReplicaIdentityStmt, ResTarget,
+    ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, StatsElem, TableLikeClause,
+    TransactionStmt, TransactionStmtKind, TruncateStmt, TypeName, VacuumRelation, VacuumStmt,
+    Value, VariableSetKind, VariableSetStmt, VariableShowStmt, ViewStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{
@@ -1982,4 +1982,58 @@ fn a_statement_must_be_one() {
         .expect("a RawStmt");
     out.ast.get_mut(raw).stmt = Some(one);
     refused(&out, "a statement that is a constant");
+}
+
+#[test]
+fn xmltable_must_be_what_gram_y_builds() {
+    let sql =
+        "SELECT * FROM XMLTABLE(XMLNAMESPACES('u' AS n), '/r' PASSING x COLUMNS a int PATH 'a')";
+    refused(
+        &with_nth::<RangeTableFunc>(sql, 0, |t| t.columns = ListId::NIL),
+        "XMLTABLE without columns",
+    );
+    refused(
+        &with_nth::<RangeTableFuncCol>(sql, 0, |c| c.for_ordinality = true),
+        "FOR ORDINALITY with a type and a path",
+    );
+    refused(
+        &with_nth::<RangeTableFuncCol>(sql, 0, |c| c.type_name = None),
+        "a column without a type",
+    );
+    refused(
+        &with_nth::<RangeTableFuncCol>(sql, 0, |c| c.colname = None),
+        "a column without a name",
+    );
+    // The first ResTarget is the target list's `*`.
+    refused(
+        &with_nth::<ResTarget>(sql, 1, |r| r.val = None),
+        "a namespace without a URI",
+    );
+    let mut out = parsed(sql);
+    let t = out
+        .ast
+        .cast::<RangeTableFunc>(nth::<RangeTableFunc>(&out, 0))
+        .expect("a RangeTableFunc");
+    let columns = out.ast.get(t).columns;
+    let ns = out
+        .ast
+        .cast::<ResTarget>(nth::<ResTarget>(&out, 1))
+        .expect("a ResTarget");
+    out.ast.get_mut(ns).indirection = columns;
+    refused(&out, "a namespace with an indirection");
+    for (field, what) in [("namespaces", "a namespace"), ("columns", "a column")] {
+        let mut out = parsed(sql);
+        let one = a_const(&out);
+        let t = out
+            .ast
+            .cast::<RangeTableFunc>(nth::<RangeTableFunc>(&out, 0))
+            .expect("a RangeTableFunc");
+        let list = if field == "namespaces" {
+            out.ast.get(t).namespaces
+        } else {
+            out.ast.get(t).columns
+        };
+        out.ast.lists_mut().items_mut(list)[0] = Some(one);
+        refused(&out, &format!("{what} that is a constant"));
+    }
 }
