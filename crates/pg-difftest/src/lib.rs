@@ -49,9 +49,12 @@
 //! worker process of this binary ([`fuzz`]), and splice fragments of the
 //! regression corpus into its inputs ([`splice`]), the `walk` target
 //! (`fuzz/fuzz_targets/walk.rs`) can compare the statements that walks of
-//! gram.y's tables write ([`walk`]), and the `cost` target
+//! gram.y's tables write ([`walk`]), the `cost` target
 //! (`fuzz/fuzz_targets/cost.rs`) can time `pg_parser::parse` against
-//! `raw_parser` in the same worker ([`fuzz::Cost`], decision D97).
+//! `raw_parser` in the same worker ([`fuzz::Cost`], decision D97), and
+//! the `deparse` target (`fuzz/fuzz_targets/deparse.rs`) can run
+//! `deparse`'s round trip ([`fuzz::reprint`], [`fuzz::Diff::round_trip`],
+//! decision D103).
 //! Nothing else is public.
 
 mod bench;

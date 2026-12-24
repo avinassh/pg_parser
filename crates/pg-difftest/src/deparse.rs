@@ -1,5 +1,5 @@
 //! `deparse`: the deparser's round trip on every input set (TODO.md item
-//! 22, decisions D101 and D102).
+//! 22, decisions D101-D103).
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- deparse \
@@ -57,6 +57,10 @@
 //! and the text it printed as. `--failures FILE` writes every failure as
 //! a JSON line. The run fails on a failure. `--class NAME` counts that
 //! class alone, or several, comma-separated (`--class select,dml`).
+//!
+//! Steps 3-5 need no oracle, and [`reprint`] runs them for the `deparse`
+//! fuzz target too, through [`crate::fuzz::Diff::round_trip`], which then
+//! takes step 6, on each input that our parser accepts (decision D103).
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -354,7 +358,8 @@ pub(crate) enum Miss {
 }
 
 /// Steps 3-5 for `first`, the tree that `Parser::parse` gives for `sql`
-/// under `opts`, which need no oracle: `Ok` holds the printed text.
+/// under `opts`, which need no oracle: `Ok` holds the printed text. The
+/// `deparse` fuzz target runs them too (`crate::fuzz::reprint`).
 pub(crate) fn reprint(first: &ParseOutput, sql: &str, opts: &ParseOptions) -> Result<String, Miss> {
     let mode = opts.mode;
     let fail = |kind: Kind, text: Option<&str>, detail: String| {
@@ -683,7 +688,7 @@ impl Report {
 
 /// One failure as the report prints it: a heading, the statement as an
 /// `INPUT` line, the text it printed as, and what went wrong.
-fn failure_block(out: &mut String, input: &Input, class: Class, failure: &Failure) {
+pub(crate) fn failure_block(out: &mut String, input: &Input, class: Class, failure: &Failure) {
     let _ = writeln!(
         out,
         "{} {} {}: class {}",
