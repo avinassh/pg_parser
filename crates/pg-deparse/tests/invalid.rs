@@ -12,25 +12,25 @@ use pg_ast::{
     AlterSubscriptionType, AlterSystemStmt, AlterTableCmd, AlterTableSpaceOptionsStmt,
     AlterTableStmt, AlterTableType, AlterTsConfigType, AlterTsConfigurationStmt,
     AlterTsDictionaryStmt, AlterTypeStmt, AlterUserMappingStmt, Ast, AtAlterConstraint, BitString,
-    Boolean, CURSOR_OPT_FAST_PLAN, CmdType, CoercionContext, CollateClause, ConstrType, Constraint,
-    CreateAmStmt, CreateCastStmt, CreateConversionStmt, CreateEnumStmt, CreateExtensionStmt,
-    CreateFunctionStmt, CreateOpClassItem, CreateOpClassStmt, CreatePolicyStmt,
-    CreatePublicationStmt, CreateRoleStmt, CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt,
-    CreateStmt, CreateSubscriptionStmt, CreateTableSpaceStmt, CreateTransformStmt, CreateTrigStmt,
-    CurrentOfExpr, DeallocateStmt, DeclareCursorStmt, DefElem, DefineStmt, DropBehavior,
-    DropRoleStmt, DropStmt, DropUserMappingStmt, FETCH_ALL, FKCONSTR_ACTION_CASCADE,
-    FKCONSTR_MATCH_PARTIAL, FetchStmt, Float, FunctionParameter, FunctionParameterMode,
-    GrantRoleStmt, GrantStmt, GrantTargetType, ImportForeignSchemaStmt, ImportForeignSchemaType,
-    IndexStmt, InsertStmt, Integer, IntoClause, List, ListId, ListRef, LoadStmt, LockStmt,
-    MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind,
-    OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction,
-    OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString,
-    PrepareStmt, PublicationObjSpec, PublicationObjSpecType, PublicationTable, RangeVar, RawStmt,
-    ReassignOwnedStmt, RefreshMatViewStmt, ReindexObjectType, ReindexStmt, RenameStmt,
-    ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt,
-    StatsElem, TableLikeClause, TransactionStmt, TransactionStmtKind, TruncateStmt, TypeName,
-    VacuumRelation, VacuumStmt, Value, VariableSetKind, VariableSetStmt, VariableShowStmt,
-    ViewStmt,
+    Boolean, CURSOR_OPT_FAST_PLAN, CallStmt, CmdType, CoercionContext, CoercionForm, CollateClause,
+    ConstrType, Constraint, CopyStmt, CreateAmStmt, CreateCastStmt, CreateConversionStmt,
+    CreateEnumStmt, CreateExtensionStmt, CreateFunctionStmt, CreateOpClassItem, CreateOpClassStmt,
+    CreatePolicyStmt, CreatePublicationStmt, CreateRoleStmt, CreateSchemaStmt, CreateSeqStmt,
+    CreateStatsStmt, CreateStmt, CreateSubscriptionStmt, CreateTableSpaceStmt, CreateTransformStmt,
+    CreateTrigStmt, CurrentOfExpr, DeallocateStmt, DeclareCursorStmt, DefElem, DefineStmt, DoStmt,
+    DropBehavior, DropRoleStmt, DropStmt, DropUserMappingStmt, ExplainStmt, FETCH_ALL,
+    FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, FetchStmt, Float, FuncCall, FunctionParameter,
+    FunctionParameterMode, GrantRoleStmt, GrantStmt, GrantTargetType, ImportForeignSchemaStmt,
+    ImportForeignSchemaType, IndexStmt, InsertStmt, Integer, IntoClause, List, ListId, ListRef,
+    ListenStmt, LoadStmt, LockStmt, MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef,
+    NodeId, NodeKind, NotifyStmt, OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs,
+    OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind, PartitionBoundSpec,
+    PartitionCmd, PartitionSpec, PgString, PrepareStmt, PublicationObjSpec, PublicationObjSpecType,
+    PublicationTable, RangeVar, RawStmt, ReassignOwnedStmt, RefreshMatViewStmt, ReindexObjectType,
+    ReindexStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt,
+    SecLabelStmt, SelectStmt, StatsElem, TableLikeClause, TransactionStmt, TransactionStmtKind,
+    TruncateStmt, TypeName, VacuumRelation, VacuumStmt, Value, VariableSetKind, VariableSetStmt,
+    VariableShowStmt, ViewStmt,
 };
 use pg_deparse::{ErrorKind, deparse};
 use pg_parser::actions::support::{
@@ -1820,6 +1820,154 @@ fn repack_and_wait_must_be_what_gram_y_builds() {
     refused(&columns, "CLUSTER with columns");
     let lsn = with_nth::<WaitStmt>("WAIT FOR LSN '0/1'", 0, |s| s.lsn_literal = None);
     refused(&lsn, "WAIT FOR LSN without an LSN");
+}
+
+#[test]
+fn calls_and_blocks_of_code_must_be_what_gram_y_builds() {
+    // CALL's call is a func_application (gram.y L1150-L1157): a call by
+    // its name, without the FILTER that func_expr adds (L15747-L15795).
+    let sql = "CALL p(1)";
+    let syntax = with_nth::<FuncCall>(sql, 0, |f| f.funcformat = CoercionForm::CoerceSqlSyntax);
+    refused(&syntax, "CALL of a call in SQL's syntax");
+    let mut filter = parsed(sql);
+    let arg = a_const(&filter);
+    let f = filter
+        .ast
+        .cast::<FuncCall>(nth::<FuncCall>(&filter, 0))
+        .expect("a FuncCall");
+    filter.ast.get_mut(f).agg_filter = Some(arg);
+    refused(&filter, "CALL of a call with FILTER");
+    let none = with_nth::<CallStmt>(sql, 0, |s| s.funccall = None);
+    refused(&none, "CALL without a call");
+    // DO takes one item at least, its code or LANGUAGE, each a String
+    // (L9145-L9168).
+    let empty = with_nth::<DoStmt>("DO 'x'", 0, |s| s.args = ListId::NIL);
+    refused(&empty, "DO without an item");
+    let mut number = parsed("DO LANGUAGE sql 'x'");
+    let one = NodeId::from(number.ast.alloc(Integer { ival: 1 }));
+    let d = number
+        .ast
+        .cast::<DefElem>(nth::<DefElem>(&number, 0))
+        .expect("a DefElem");
+    number.ast.get_mut(d).arg = Some(one);
+    refused(&number, "a language that is a number");
+}
+
+#[test]
+fn notifications_must_be_what_gram_y_builds() {
+    // NOTIFY and LISTEN name a channel (L11045-L11067).
+    let notify = with_nth::<NotifyStmt>("NOTIFY c", 0, |s| s.conditionname = None);
+    refused(&notify, "NOTIFY without a channel");
+    let listen = with_nth::<ListenStmt>("LISTEN c", 0, |s| s.conditionname = None);
+    refused(&listen, "LISTEN without a channel");
+}
+
+#[test]
+fn explain_must_be_what_gram_y_builds() {
+    // EXPLAIN's statement is an ExplainableStmt (L12087-L12098).
+    let none = with_nth::<ExplainStmt>("EXPLAIN SELECT 1", 0, |s| s.query = None);
+    refused(&none, "EXPLAIN of nothing");
+    let mut notify = parsed("EXPLAIN SELECT 1; NOTIFY c");
+    let n = nth::<NotifyStmt>(&notify, 0);
+    let e = notify
+        .ast
+        .cast::<ExplainStmt>(nth::<ExplainStmt>(&notify, 0))
+        .expect("an ExplainStmt");
+    notify.ast.get_mut(e).query = Some(n);
+    refused(&notify, "EXPLAIN of a NOTIFY");
+}
+
+#[test]
+fn copy_must_be_what_gram_y_builds() {
+    // The action refuses PROGRAM without a file, and WHERE with TO
+    // (L3385-L3441).
+    let program = with_nth::<CopyStmt>("COPY t TO PROGRAM 'x'", 0, |s| s.filename = None);
+    refused(&program, "PROGRAM with STDOUT");
+    let sql = "COPY t FROM STDIN WHERE a > 1";
+    let to = with_nth::<CopyStmt>(sql, 0, |s| s.is_from = false);
+    refused(&to, "COPY TO with WHERE");
+    // COPY copies a table, or a query TO and with no columns, the query
+    // a PreparableStmt (L12122-L12128).
+    let neither = with_nth::<CopyStmt>("COPY t FROM STDIN", 0, |s| s.relation = None);
+    refused(&neither, "COPY of nothing");
+    let from = with_nth::<CopyStmt>("COPY (SELECT 1) TO STDOUT", 0, |s| s.is_from = true);
+    refused(&from, "COPY of a query FROM");
+    let mut both = parsed("COPY (SELECT * FROM t) TO STDOUT");
+    let t = both
+        .ast
+        .cast::<RangeVar>(nth::<RangeVar>(&both, 0))
+        .expect("a RangeVar");
+    let c = both
+        .ast
+        .cast::<CopyStmt>(nth::<CopyStmt>(&both, 0))
+        .expect("a CopyStmt");
+    both.ast.get_mut(c).relation = Some(t);
+    refused(&both, "COPY of a table and a query");
+    let mut columns = parsed("COPY t (a) FROM STDIN; SELECT 1");
+    let select = nth::<SelectStmt>(&columns, 0);
+    let c = columns
+        .ast
+        .cast::<CopyStmt>(nth::<CopyStmt>(&columns, 0))
+        .expect("a CopyStmt");
+    let s = columns.ast.get_mut(c);
+    s.relation = None;
+    s.query = Some(select);
+    s.is_from = false;
+    refused(&columns, "COPY of a query with columns");
+    let mut notify = parsed("COPY (SELECT 1) TO STDOUT; NOTIFY c");
+    let n = nth::<NotifyStmt>(&notify, 0);
+    let c = notify
+        .ast
+        .cast::<CopyStmt>(nth::<CopyStmt>(&notify, 0))
+        .expect("a CopyStmt");
+    notify.ast.get_mut(c).query = Some(n);
+    refused(&notify, "COPY of a NOTIFY");
+    // The words give true to FREEZE and HEADER alone (`copy_opt_item`,
+    // L3474-L3535), and only the options that the list gives as well
+    // (L3561-L3602) but for those Booleans: the format text, ON_ERROR
+    // and the like have no words.
+    let sql = "COPY t FROM STDIN FREEZE";
+    let freeze = with_nth::<Boolean>(sql, 0, |b| b.boolval = false);
+    refused(&freeze, "FREEZE false");
+    let boolean = |sql: &str, n: usize| {
+        let mut out = parsed(sql);
+        let value = NodeId::from(out.ast.alloc(Boolean { boolval: true }));
+        let d = out
+            .ast
+            .cast::<DefElem>(nth::<DefElem>(&out, n))
+            .expect("a DefElem");
+        out.ast.get_mut(d).arg = Some(value);
+        out
+    };
+    let x = boolean("COPY t FROM STDIN (x)", 0);
+    refused(&x, "an option x that is a Boolean");
+    let on_error = boolean("COPY t FROM STDIN (on_error 'stop', freeze)", 1);
+    refused(&on_error, "ON_ERROR beside FREEZE");
+    let text = boolean("COPY t FROM STDIN (format 'text', freeze)", 1);
+    refused(&text, "the format text beside FREEZE");
+    // PostgreSQL 19's JSON gives the format json (L3567-L3570 at
+    // REL_19_0).
+    let json = boolean("COPY t FROM STDIN (format 'json', freeze)", 1);
+    #[cfg(feature = "pg18")]
+    refused(&json, "the format json beside FREEZE");
+    #[cfg(not(feature = "pg18"))]
+    assert_eq!(
+        printed(&json).expect("prints"),
+        "COPY t FROM STDIN JSON FREEZE"
+    );
+    // A list's values are Strings, one at least (L3588-L3602).
+    let sql = "COPY t FROM STDIN (force_null (a))";
+    let mut number = parsed(sql);
+    let one = NodeId::from(number.ast.alloc(Integer { ival: 1 }));
+    let list = number
+        .ast
+        .cast::<List>(nth::<List>(&number, 0))
+        .expect("a List");
+    let items = number.ast.get(list).items;
+    number.ast.lists_mut().items_mut(items)[0] = Some(one);
+    refused(&number, "a list of a number");
+    let empty = with_nth::<List>(sql, 0, |l| l.items = ListId::NIL);
+    refused(&empty, "an empty list");
 }
 
 #[test]
