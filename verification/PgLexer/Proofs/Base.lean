@@ -137,6 +137,34 @@ theorem copied_eq {T : Type} (inst : core.marker.Copy T) (o : Option T) :
     core.option.OptionShared0T.copied inst o = ok o := by
   cases o <;> rfl
 
+/-! ### The text between two offsets -/
+
+/-- The text `i..e` of the source. -/
+def slice (l : List U8) (i e : Nat) : List U8 := (l.drop i).take (e - i)
+
+theorem slice_length {l : List U8} {i e : Nat} (h : e ≤ l.length) : (slice l i e).length = e - i := by
+  simp [slice]; omega
+
+theorem slice_cons {l : List U8} {i e : Nat} (h : i < e) (he : e ≤ l.length) :
+    slice l i e = byteAt l i :: slice l (i + 1) e := by
+  unfold slice
+  rw [drop_eq_cons (by omega), show e - i = (e - (i + 1)) + 1 by omega, List.take_succ_cons]
+
+theorem slice_nil {l : List U8} {i e : Nat} (h : e ≤ i) : slice l i e = [] := by
+  simp [slice, Nat.sub_eq_zero_of_le h]
+
+theorem slice_getElem? {l : List U8} {i e k : Nat} (h : i + k < e) (he : e ≤ l.length) :
+    (slice l i e)[k]? = some (byteAt l (i + k)) := by
+  unfold slice
+  rw [List.getElem?_take_of_lt (by omega), List.getElem?_drop, getElem?_eq_byteAt (by omega)]
+
+theorem slice_take {l : List U8} {i e n : Nat} (h : i + n ≤ e) :
+    (slice l i e).take n = slice l i (i + n) := by
+  unfold slice; rw [List.take_take]; congr 1; omega
+
+theorem val_eq {a : U8} {b : U8} : a.val = b.val ↔ a = b :=
+  ⟨fun h => UScalar.eq_of_val_eq h, fun h => by rw [h]⟩
+
 /-! ### `classes::byte_at` -/
 
 theorem byte_at_eq (s : Slice U8) (i : Usize) : classes.byte_at s i = ok (byteAt s.val i.val) := by

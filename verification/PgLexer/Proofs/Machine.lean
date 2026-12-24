@@ -165,10 +165,15 @@ def spanOk (src buf : List U8) : token.TokenValue → Prop
   | .Str (.Buffer s l) => s.val + l.val ≤ buf.length
   | _ => True
 
+/-- A state between two tokens, or before the first. -/
+structure Idle (st : St) (pos : Nat) : Prop where
+  start : st.start = .initial
+  pos : st.pos = pos
+  notices : st.notices = []
+
 /-- From any state that flex can be in between two tokens, at `pos`, the call
 of `core_yylex` ends in `o`. -/
-def Answers (c : Ctx) (pos : Nat) (o : Outcome) : Prop :=
-  ∀ st : St, st.start = .initial → st.pos = pos → st.notices = [] → run c st = some o
+def Answers (c : Ctx) (pos : Nat) (o : Outcome) : Prop := ∀ st, Idle st pos → run c st = some o
 
 /-- The bytes of a `str`, which is how Aeneas models it. -/
 def strBytes (s : Str) : Slice U8 := s
@@ -178,7 +183,7 @@ theorem as_bytes_eq (s : Str) : core.str.Str.as_bytes s = ok (strBytes s) := rfl
 theorem bytes_eq (self : lexer.Lexer) : lexer.Lexer.bytes self = ok (strBytes self.src) := rfl
 
 /-- The input of a scanner. -/
-def text (self : lexer.Lexer) : List U8 := (strBytes self.src).val
+abbrev text (self : lexer.Lexer) : List U8 := (strBytes self.src).val
 
 /-- The context of a call of the scanner. -/
 def ctx (self : lexer.Lexer) : Ctx := ⟨self.cfg, text self⟩

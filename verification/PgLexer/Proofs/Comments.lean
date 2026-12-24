@@ -1,7 +1,7 @@
 /-
 `comments.rs`: white space and comments, which no token shows.
 -/
-import PgLexer.Proofs.Machine
+import PgLexer.Proofs.Token
 open Aeneas Aeneas.Std Result pg_lexer Flex
 
 namespace ScanL
@@ -207,12 +207,6 @@ theorem stars_end_spec (s : Slice U8) (pos : Usize) (hs : s.val.length ≤ 2 ^ 3
 termination_by s.val.length - pos.val
 decreasing_by scalar_decr_tac
 
-/-- A state between two tokens. -/
-structure Idle (st : St) (pos : Nat) : Prop where
-  start : st.start = .initial
-  pos : st.pos = pos
-  notices : st.notices = []
-
 theorem isNone_eq {α} (o : Option α) : o = none ∨ ∃ a, o = some a := by cases o <;> simp
 
 /-- `comments::c_comment_end`'s loop. In a comment `depth` deep, at `pos`: flex
@@ -343,23 +337,6 @@ theorem line_end_spec (s : Slice U8) (pos : Usize) (hs : s.val.length ≤ 2 ^ 30
 termination_by s.val.length - pos.val
 decreasing_by scalar_decr_tac
 
-/-- No white space and no comment starts at `i`. -/
-structure NoBlank (src : List U8) (i : Nat) : Prop where
-  space : space.has (byteAt src i) = false
-  line : ¬ (byteAt src i = 45#u8 ∧ byteAt src (i + 1) = 45#u8)
-  comment : ¬ (byteAt src i = 47#u8 ∧ byteAt src (i + 1) = 42#u8)
-
-theorem yyerror_eq (s : Slice U8) (site : site.Site) (m : Str) (loc e : Usize)
-    (h1 : loc.val < 2 ^ 32) (h2 : e.val < 2 ^ 32) :
-    lexer.yyerror s site m loc e = ok (Diag.yyerror site s.val m loc.val e.val) := by
-  have h3 : (UScalar.cast .U32 loc).val = loc.val := by
-    rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt h1
-  have h4 : (UScalar.cast .U32 e).val = e.val := by
-    rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt h2
-  simp only [lexer.yyerror, diag.scanner_yyerror, lift_eq, bind_ok, h3, h4]
-
-theorem L483_eq : site.table.scan_l.L483 = ok 96#u16 := by unfold site.table.scan_l.L483; rfl
-
 /-- `comments::whitespace_and_comments_end` -/
 theorem whitespace_and_comments_end_spec (cfg : config.LexConfig) (s : Slice U8)
     (hs : s.val.length ≤ 2 ^ 30) (pos : Usize) (hp : pos.val ≤ s.val.length) (st : St)
@@ -482,14 +459,13 @@ theorem skip_whitespace_and_comments_spec (self : lexer.Lexer)
     reads [WP.spec_ok]
     have h := key { pos := self.pos.val } ⟨rfl, rfl, rfl⟩
     refine ⟨rfl, rfl, h.1, h.2.1, h.2.2.1, ?_⟩
-    intro o ho st h1 h2 h3
-    obtain ⟨-, -, -, st', hst', hrun⟩ := key st ⟨h1, h2, h3⟩
+    intro o ho st hst
+    obtain ⟨-, -, -, st', hst', hrun⟩ := key st hst
     show run ⟨self.cfg, text self⟩ st = _
     rw [text, hrun]
-    exact ho st' hst'.start hst'.pos hst'.notices
+    exact ho st' hst'
   | Err err =>
     reads [WP.spec_ok]
-    intro st h1 h2 h3
-    exact key st ⟨h1, h2, h3⟩
+    exact key
 
 end ScanL
