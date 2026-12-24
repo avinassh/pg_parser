@@ -1,10 +1,11 @@
 # Research notes behind docs/design.md
 
 These are the working notes from the December 2026 design research, copied
-unchanged, and six later notes: `turso_pg_query_use.md` and
+unchanged, and seven later notes: `turso_pg_query_use.md` and
 `turso_port.md`, written for M6, `pg19_port.md`, written for M7,
 `allocation_limits.md`, written for M4, `speed_and_allocations.md`,
-written for M5, and `c_coverage.md`, written for TODO.md item 12.
+written for M5, `c_coverage.md`, written for TODO.md item 12, and
+`mutation_testing.md`, written for TODO.md item 13.
 `docs/design.md` is the synthesis; read the notes when a TODO points at one,
 or when you need the evidence behind a number.
 
@@ -22,6 +23,7 @@ or when you need the evidence behind a number.
 | `allocation_limits.md` | PostgreSQL's allocation limits that only statements of 134 MB to 1 GiB reach: the oracle's outcome on both sides of each list and text limit at both pins, what porting them cost in `pg-difftest bench`, and the checks they passed (decisions D79-D81) | the lists of `pg-ast`, the texts of errors and notices, and the tests run by hand |
 | `speed_and_allocations.md` | What M5's report measured: the ratios by statement class, by size and on deep expressions, allocation counts on both sides (pallocs and blocks for PostgreSQL), instruction counts, where a new `Parser`'s cost went and each step that cut it, the lazy box that was not kept, and why M4's limits cost time while removing instructions (decisions D82-D85) | performance work: `pg-difftest bench`, the driver's stacks, `Cx::reset`, and D59's remaining items |
 | `c_coverage.md` | The lines and branches of PostgreSQL's parser C that `pg-difftest check` runs, measured with gcov: why gcov and not llvm-cov, the build, the scope, how to read gcov's branches, the 99 inputs added for the gaps, the kinds of reason for the rest, and what PostgreSQL 19 changed (decision D99) | `cargo xtask c-coverage`, its records (`baselines/<major>-c-coverage.tsv`), and a pin bump |
+| `mutation_testing.md` | What a run of cargo-mutants on our crates would cost: the mutants of the lexer, the filter, the driver, the dispatch of actions and the runtime, the time of the baseline and of a mutant under three test commands, an estimate of a full run per area and per command, the survivors of one shard of the lexer's mutants, and five things about cargo-mutants 27.1.0 that shape the numbers | a run of `cargo mutants`: its test command, its shards, and an input or a reason for each survivor (TODO.md item 13) |
 
 Notes on reading them:
 
