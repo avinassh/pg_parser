@@ -1221,8 +1221,9 @@ AGGREGATE and the like), operator classes and families, sequences,
 views and rules, schemas and triggers, roles, policies and statistics,
 extensions and foreign data, databases and tablespaces, and
 publications and subscriptions, and, of the utility statements, GRANT,
-REVOKE and ALTER DEFAULT PRIVILEGES; the rest is left. The others need
-nothing that is unbuilt.
+REVOKE, ALTER DEFAULT PRIVILEGES, SET, RESET, SHOW, ALTER SYSTEM, SET
+CONSTRAINTS, DISCARD and the statements that control transactions; the
+rest is left. The others need nothing that is unbuilt.
 
 ### All work, by milestone
 
@@ -1454,14 +1455,17 @@ crates/
                             TABLESPACE's SET and RESET), publication.rs (CREATE and ALTER
                             PUBLICATION), subscription.rs (CREATE, ALTER and DROP
                             SUBSCRIPTION), grant.rs (GRANT and REVOKE, of privileges and of
-                            roles, ALTER DEFAULT PRIVILEGES), json.rs, sent there by stmt.rs,
-                            and parts.rs, what more than one class takes (index elements,
-                            options, definitions, role names, relations, SET and RESET);
+                            roles, ALTER DEFAULT PRIVILEGES), session.rs (SET, RESET and SHOW,
+                            ALTER SYSTEM, SET CONSTRAINTS, DISCARD, and the statements that
+                            control transactions: BEGIN, COMMIT, SAVEPOINT and the like),
+                            json.rs, sent there by stmt.rs, and parts.rs, what more than one
+                            class takes (index elements, options, definitions, role names,
+                            relations, SET and RESET);
                             expressions, SELECT, DML, MERGE, table DDL, and object.rs's,
                             func.rs's, define.rs's, opclass.rs's, relation.rs's, schema.rs's,
                             trigger.rs's, role.rs's, policy.rs's, stats.rs's, extension.rs's,
                             foreign.rs's, database.rs's, tablespace.rs's, publication.rs's,
-                            subscription.rs's and grant.rs's statements so far
+                            subscription.rs's, grant.rs's and session.rs's statements so far
     tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
                             trees on a 256 KiB thread, and nestings at Bison's stack limit),
                             invalid.rs (trees that no parse makes, which the printer refuses)
