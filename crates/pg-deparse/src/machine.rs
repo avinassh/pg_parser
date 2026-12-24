@@ -122,6 +122,9 @@ pub(crate) enum Role {
     GenericOption,
     /// A `DefElem` of an `OPTIONS` list that ALTER changes.
     AlterGenericOption,
+    /// A `DefElem` of a utility statement's options, as VACUUM and
+    /// EXPLAIN take them.
+    UtilityOption,
     /// A `RoleSpec`: a role's name, `CURRENT_USER` and the like.
     #[allow(
         clippy::enum_variant_names,
@@ -373,6 +376,7 @@ impl<'a> Printer<'a> {
             Role::IdentityOption => table::identity_option(self, node),
             Role::GenericOption => parts::generic_option(self, node),
             Role::AlterGenericOption => parts::alter_generic_option(self, node),
+            Role::UtilityOption => parts::utility_option(self, node),
             Role::RoleSpec => parts::role_spec(self, node),
         }
     }
