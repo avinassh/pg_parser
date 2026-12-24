@@ -988,13 +988,24 @@ impl<'a> Psql<'a> {
                 }
                 Status::SkipLine
             }
-            b"C" | b"cd" | b"s" | b"t" | b"x" | b"z" | b"zS" | b"zx" | b"zSx" | b"zxS" => {
+            b"C" | b"cd" | b"t" | b"x" | b"z" | b"zS" | b"zx" | b"zSx" | b"zxS" => {
                 if active {
                     self.opt(Normal, true);
                 } else {
                     self.ignore_slash_options();
                 }
                 Status::SkipLine
+            }
+            b"s" => {
+                if active {
+                    self.opt(Normal, true);
+                    // printHistory (input.c L494-L536) fails: only a terminal
+                    // has a history
+                    Status::Error
+                } else {
+                    self.ignore_slash_options();
+                    Status::SkipLine
+                }
             }
             b"l" | b"list" | b"lx" | b"listx" | b"l+" | b"list+" | b"lx+" | b"listx+" | b"l+x"
             | b"list+x" => {
@@ -1093,12 +1104,15 @@ impl<'a> Psql<'a> {
                 }
             }
             b"h" | b"help" | b"sf" | b"sf+" | b"sv" | b"sv+" => {
-                if active {
-                    self.opt(WholeLine, true);
-                } else {
+                if !active {
                     self.ignore_slash_whole_line();
+                    Status::SkipLine
+                } else if self.opt(WholeLine, true).is_none() && cmd[0] == b's' {
+                    // function (view) name is required (command.c L3005-L3012)
+                    Status::Error
+                } else {
+                    Status::SkipLine
                 }
-                Status::SkipLine
             }
             b"!" => {
                 if active {
@@ -1123,12 +1137,15 @@ impl<'a> Psql<'a> {
             }
             _ if cmd.starts_with(b"lo_") => self.exec_command_lo(cmd, active),
             b"o" | b"out" | b"w" | b"write" => {
-                if active {
-                    self.opt(FilePipe, true);
-                } else {
+                if !active {
                     self.ignore_slash_filepipe();
+                    Status::SkipLine
+                } else if self.opt(FilePipe, true).is_none() && cmd[0] == b'w' {
+                    // missing required argument (command.c L3299-L3303)
+                    Status::Error
+                } else {
+                    Status::SkipLine
                 }
-                Status::SkipLine
             }
             b"password" => {
                 if active {

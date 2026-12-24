@@ -133,6 +133,34 @@ fn inactive_branches_send_nothing_and_drop_their_text() {
 }
 
 #[test]
+fn a_command_without_the_argument_it_needs_fails() {
+    // \w, \sf and \sv need an argument (command.c L3299-L3303, L3005-L3012),
+    // and \s has no history to print, since psql keeps one only for a
+    // terminal (input.c L494-L536). A command that fails discards the rest of
+    // its line (command.c L289-L295).
+    for script in [
+        "\\w \\\\ SELECT 1;\nSELECT 2;\n",
+        "\\s \\\\ SELECT 1;\nSELECT 2;\n",
+        "\\s /dev/null \\\\ SELECT 1;\nSELECT 2;\n",
+    ] {
+        assert_eq!(sql(script), ["SELECT 2;"], "{script}");
+    }
+    for command in ["w", "s", "sf", "sf ;", "sv+"] {
+        let script = format!("\\set ON_ERROR_STOP on\n\\{command}\nSELECT 1;\n");
+        assert!(sql(&script).is_empty(), "{script}");
+    }
+    // \o needs none, and in a branch not taken nothing fails
+    assert_eq!(
+        sql("\\o \\\\ SELECT 1;\nSELECT 2;\n"),
+        ["SELECT 1;", "SELECT 2;"]
+    );
+    assert_eq!(
+        sql("\\if false\n\\w \\\\ SELECT 1;\n\\s\n\\sf\n\\endif\nSELECT 3;\n"),
+        ["SELECT 3;"]
+    );
+}
+
+#[test]
 fn standard_conforming_strings_decides_where_a_string_ends() {
     // psql reads the setting from the server at each line (mainloop.c
     // L382, common.c L2641-L2655) and lexes quotes by it (psqlscan.l
