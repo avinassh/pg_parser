@@ -1,5 +1,5 @@
 //! `deparse`: the deparser's round trip on every input set (TODO.md item
-//! 22, decision D101).
+//! 22, decisions D101 and D102).
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- deparse \
@@ -28,16 +28,16 @@
 //!    [`compare`]). With step 2, that makes step 4's equality
 //!    PostgreSQL's, not only our parser's.
 //!
-//! A statement whose tree holds a node that the printer has no text for
-//! yet is *unsupported*, and counted by that node's type. A text that the
-//! limit of Bison's stack stops in step 4 ("memory exhausted",
-//! `YYMAXDEPTH`), where the statement itself needs at least a third of
-//! that stack, is *too deep*: the printer may spell a nesting with more of
-//! the stack than its source did, as `'s'::pg_catalog.numeric(...)` for
-//! `numeric(...) 's'`, so a statement near the limit may print as a text
-//! past it (decision D101). [`stack_need`] measures the statement's need,
-//! as the driver counts its stack. Every other way a step can go wrong is
-//! a failure:
+//! A text that the limit of Bison's stack stops in step 4 ("memory
+//! exhausted", `YYMAXDEPTH`), where the statement itself needs at least a
+//! third of that stack, is *too deep*: the printer may spell a nesting
+//! with more of the stack than its source did, as
+//! `'s'::pg_catalog.numeric(...)` for `numeric(...) 's'`, so a statement
+//! near the limit may print as a text past it (decision D101).
+//! [`stack_need`] measures the statement's need, as the driver counts its
+//! stack. Every other way a step can go wrong is a failure, the printer's
+//! refusal included, since it prints every node type that a parse builds
+//! (decision D102):
 //!
 //! | Failure | Step | Means |
 //! |---|---|---|
@@ -51,27 +51,21 @@
 //!
 //! The report counts, by class (the class of our tree, `check`'s
 //! [`classes`]) and by set, the statements the oracle accepts, those
-//! that pass, those that are unsupported, those too deep and those that
-//! fail; then the node types that make statements unsupported, the most
-//! first; then the first `--limit` (20) statements too deep, with the
-//! stack each needs, and the first `--limit` failures, each with its
-//! statement as an `INPUT` line and the text it printed as.
-//! `--failures FILE` writes every failure as a JSON line. The run fails on
-//! a failure. `--class NAME` counts that class alone, and fails on an
-//! unsupported statement of it too, so `deparse --class NAME` passing is
-//! what "the round trip of class NAME is at 100%" means. It takes several
-//! classes, comma-separated (`--class select,dml`), for the classes that
-//! are done, which CI checks in one run.
+//! that pass, those too deep and those that fail; then the first
+//! `--limit` (20) statements too deep, with the stack each needs, and the
+//! first `--limit` failures, each with its statement as an `INPUT` line
+//! and the text it printed as. `--failures FILE` writes every failure as
+//! a JSON line. The run fails on a failure. `--class NAME` counts that
+//! class alone, or several, comma-separated (`--class select,dml`).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use pg_ast::ListRef;
 use pg_ast::meta::FieldKind;
 use pg_ast::walk::equal_except_locations;
-use pg_ast::{ListRef, NodeTag};
-use pg_deparse::ErrorKind;
 use pg_grammar_tables::Active;
 use pg_lexer::dump::{write_error, write_input};
 use pg_lexer::{Filter, Lexer, PgResult, Sink, Token};
@@ -90,9 +84,6 @@ use crate::pool::{Oracle, Pool};
 
 /// How many failures the report prints unless `--limit` says otherwise.
 const LIMIT: usize = 20;
-
-/// How many node types the report lists as unsupported.
-const UNSUPPORTED_SHOWN: usize = 40;
 
 /// How much of a long statement or text the report shows, in characters.
 const SHOWN: usize = 300;
@@ -159,32 +150,19 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         );
     }
     println!(
-        "deparse: {} statements in {:.1?}; {} passed, {} unsupported, {} too deep, {} failing{}",
+        "deparse: {} statements in {:.1?}; {} passed, {} too deep, {} failing{}",
         read.list.len(),
         started.elapsed(),
         report.total.passed,
-        report.total.unsupported,
         report.total.too_deep,
         report.total.failing,
         only.as_deref()
             .map_or(String::new(), |only| format!(" ({})", class_names(only))),
     );
-    let mut problems = Vec::new();
     if report.total.failing > 0 {
-        problems.push(format!("{} statement(s) fail", report.total.failing));
+        return Err(format!("{} statement(s) fail", report.total.failing));
     }
-    if let (Some(only), true) = (only.as_deref(), report.total.unsupported > 0) {
-        problems.push(format!(
-            "{} statement(s) of {} are unsupported",
-            report.total.unsupported,
-            class_names(only)
-        ));
-    }
-    if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(problems.join("; "))
-    }
+    Ok(())
 }
 
 /// `--class`'s classes, one name or several comma-separated, in
@@ -225,11 +203,6 @@ enum Verdict {
     LeftOut,
     Passed {
         class: Class,
-    },
-    /// The printer has no text for a node of the tree yet.
-    Unsupported {
-        class: Class,
-        tag: Option<NodeTag>,
     },
     /// The limit of Bison's stack stops the text, and the statement needs
     /// `need` entries of that stack, at least [`TOO_DEEP_SOURCE`].
@@ -360,13 +333,8 @@ fn print_and_reparse(input: &Input) -> Result<(Class, String), Verdict> {
         failed(class, Kind::OursRejects, None, error_line(&f, &input.sql))
     })?;
     let class = classes::of_tree(&first.ast, first.stmts);
-    let text = match pg_deparse::deparse(&first.ast, first.stmts, mode) {
-        Ok(text) => text,
-        Err(e) if e.kind == ErrorKind::Unsupported => {
-            return Err(Verdict::Unsupported { class, tag: e.tag });
-        }
-        Err(e) => return Err(failed(class, Kind::Invalid, None, e.to_string())),
-    };
+    let text = pg_deparse::deparse(&first.ast, first.stmts, mode)
+        .map_err(|e| failed(class, Kind::Invalid, None, e.to_string()))?;
     let reparse = |gucs: Gucs| -> Result<ParseOutput, Verdict> {
         let opts = ParseOptions {
             mode,
@@ -547,7 +515,6 @@ struct Row {
     statements: usize,
     left_out: usize,
     passed: usize,
-    unsupported: usize,
     too_deep: usize,
     failing: usize,
 }
@@ -558,7 +525,6 @@ impl Row {
         match verdict {
             Verdict::LeftOut => self.left_out += 1,
             Verdict::Passed { .. } => self.passed += 1,
-            Verdict::Unsupported { .. } => self.unsupported += 1,
             Verdict::TooDeep { .. } => self.too_deep += 1,
             Verdict::Failed { .. } => self.failing += 1,
         }
@@ -569,7 +535,6 @@ fn class_of(verdict: &Verdict) -> Option<Class> {
     match verdict {
         Verdict::LeftOut => None,
         Verdict::Passed { class }
-        | Verdict::Unsupported { class, .. }
         | Verdict::TooDeep { class, .. }
         | Verdict::Failed { class, .. } => Some(*class),
     }
@@ -588,7 +553,6 @@ impl Report {
     fn new(inputs: &[Input], verdicts: &[Verdict], only: Option<&[Class]>, limit: usize) -> Report {
         let mut by_class = [Row::default(); Class::ALL.len()];
         let mut by_set: Vec<(&str, Row)> = Vec::new();
-        let mut unsupported: BTreeMap<String, [usize; Class::ALL.len()]> = BTreeMap::new();
         let mut total = Row::default();
         let mut failures = String::new();
         let mut failure_lines = Vec::new();
@@ -611,10 +575,6 @@ impl Report {
                 }
             }
             match verdict {
-                Verdict::Unsupported { class, tag } => {
-                    let name = tag.map_or("(no node)".to_owned(), |t| format!("{t:?}"));
-                    unsupported.entry(name).or_default()[*class as usize] += 1;
-                }
                 Verdict::Failed { class, failure } => {
                     failure_lines.push(failure_line(input, *class, failure));
                     if failure_lines.len() <= limit {
@@ -639,15 +599,15 @@ impl Report {
         let header = |text: &mut String, title: &str| {
             let _ = writeln!(
                 text,
-                "{title:<20} {:>10} {:>9} {:>10} {:>11} {:>8} {:>8}",
-                "statements", "left out", "passed", "unsupported", "too deep", "failing"
+                "{title:<20} {:>10} {:>9} {:>10} {:>8} {:>8}",
+                "statements", "left out", "passed", "too deep", "failing"
             );
         };
         let row = |text: &mut String, name: &str, r: &Row| {
             let _ = writeln!(
                 text,
-                "{name:<20} {:>10} {:>9} {:>10} {:>11} {:>8} {:>8}",
-                r.statements, r.left_out, r.passed, r.unsupported, r.too_deep, r.failing
+                "{name:<20} {:>10} {:>9} {:>10} {:>8} {:>8}",
+                r.statements, r.left_out, r.passed, r.too_deep, r.failing
             );
         };
         header(&mut text, "class");
@@ -663,37 +623,6 @@ impl Report {
             row(&mut text, set, r);
         }
         row(&mut text, "all", &total);
-        if !unsupported.is_empty() {
-            let mut tags: Vec<(String, [usize; Class::ALL.len()])> =
-                unsupported.into_iter().collect();
-            tags.sort_by_key(|(name, counts)| {
-                (
-                    std::cmp::Reverse(counts.iter().sum::<usize>()),
-                    name.clone(),
-                )
-            });
-            let _ = writeln!(
-                text,
-                "\nunsupported: {} statement(s), by the node type the printer stopped at",
-                total.unsupported
-            );
-            for (name, counts) in tags.iter().take(UNSUPPORTED_SHOWN) {
-                let classes: Vec<String> = Class::ALL
-                    .into_iter()
-                    .filter(|c| counts[*c as usize] > 0)
-                    .map(|c| format!("{} {}", c.name(), counts[c as usize]))
-                    .collect();
-                let _ = writeln!(
-                    text,
-                    "  {name:<30} {:>8}  ({})",
-                    counts.iter().sum::<usize>(),
-                    classes.join(", ")
-                );
-            }
-            if tags.len() > UNSUPPORTED_SHOWN {
-                let _ = writeln!(text, "  ... and {} more", tags.len() - UNSUPPORTED_SHOWN);
-            }
-        }
         if !too_deep.is_empty() {
             let _ = writeln!(
                 text,
