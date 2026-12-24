@@ -75,11 +75,12 @@ false: the condition of an `if`, a `while`, an `if let`, a `while let`
 and a `let ... else`, and each operand of `&&` and `||`. llvm-cov counts
 each way as one branch, so a condition that always went one way is one
 branch missed, and one that never ran is two. A `match` gets no branch
-counter, so neither does `matches!` nor `?`, which expand to one: of
-the lines of pg-lexer and of driver.rs that hold a `?` or a `matches!`
-and no `if`, `&&` or `||`, 51 and 7, none has a branch. Their arms count
-only as regions and lines. Regions are the spans of code that rustc
-gives a counter, so they are finer than lines.
+counter, so neither does `matches!` nor `?`, which expand to one: in
+pg-lexer and driver.rs, none of the 51 lines that hold a `?`, nor of
+the 7 that hold a `matches!`, without an `if`, `&&` or `||`, has a
+branch. A `match`'s arms count only as regions and lines. Regions are
+the spans of code that rustc gives a counter, so they are finer than
+lines.
 
 **Release, without LTO.** The workspace's release profile builds with
 fat LTO and one codegen unit (`Cargo.toml`). Under coverage, llvm-cov
@@ -94,17 +95,18 @@ same code ran in each build, but llvm-cov counted:
 | release, LTO off | none | 1,383 | 10,453 |
 | debug | none | 1,383 | 10,463 |
 
-So the script sets `CARGO_PROFILE_RELEASE_LTO=off`. The debug build's
-ten lines more are in five files, each of which holds `debug_assert!`s,
-which a release build leaves out: three in pg-ast's `strs.rs`, three in
-pg-lexer's `lexer.rs`, two in pg-parser's `actions/mod.rs`, and one
-each in pg-ast's `list.rs` and pg-parser's `runtime/epilogue.rs`. The
-report measures the release build, the one that `check` runs in CI.
+So the script sets `CARGO_PROFILE_RELEASE_LTO=off`. The debug build
+runs ten lines more, in five files that each hold `debug_assert!`s,
+which a release build leaves out: three more in pg-ast's `strs.rs`,
+three in pg-lexer's `lexer.rs`, two in pg-parser's `actions/mod.rs`,
+and one each in pg-ast's `list.rs` and pg-parser's
+`runtime/epilogue.rs`. The report measures the release build, the one
+that `check` runs in CI.
 
 **Processes.** cargo-llvm-cov points `LLVM_PROFILE_FILE` at a file per
-process, so each worker of the oracle's pool writes its own profile
-(54 for PostgreSQL 18's run, 55 for 19's). A process writes its profile when it
-exits, so one that dies of a signal writes none. The workers run only
+process, so each worker of the oracle's pool writes its own profile (54
+for PostgreSQL 18's run, 55 for 19's). A process writes its profile
+when it exits, so one that dies of a signal writes none. The workers run only
 PostgreSQL's side (`pool.rs`'s `serve`), and our parser runs in the
 parent, so the worker that the `exprLocation` statement crashes loses
 no count of the parser's crates.
@@ -116,18 +118,18 @@ never compiled into the binary: `classes.rs`'s `build` is a `const fn`
 that runs only at compile time, for `CLASS`, though its lines still
 count as not run (33 of `classes.rs`'s 63). It does so too for the
 conditions of code that the compiler removed, such as a
-`debug_assert!` in a release build. llvm-cov's
-JSON export does not say which ways are folded, and its annotated source
-does, so the report reads both. Section 5 lists folded conditions, and
-does not count them, as llvm-cov does not.
+`debug_assert!` in a release build. llvm-cov's JSON export does not
+say which ways are folded, and its annotated source does, so the report
+reads both. Section 5 lists folded conditions, and does not count them,
+as llvm-cov does not.
 
 **Instantiations.** A generic function has a record per
 instantiation, and the export a branch record per instantiation for
 each of its conditions. The report merges them: a way that any
-instantiation took counts as taken. llvm-cov's summary of a file takes,
-for each function, the instantiation that covered most. The two agree
-on every file of section 4, in both majors, and the report says where
-they would not.
+instantiation took counts as taken. llvm-cov's summary of a file also
+counts each function once, however many instantiations it has. The
+report's count of missed branches equals the summary's on every file
+of section 4, in both majors, and the report says where it would not.
 
 **Scope.** pg-difftest links every crate for all its commands, so each
 crate's totals hold code that only other commands run: none of
@@ -422,7 +424,11 @@ four areas, and 10 folded conditions.
 
 92 branches missed in the four areas, and the same 10 folded
 conditions. The list is PostgreSQL 18's, with the same lines, and
-three conditions more, in code that only PostgreSQL 19 builds:
+three conditions more. One is on a line that each major builds
+differently: `standard_strings` is `self.standard_conforming_strings ||
+cfg!(not(feature = "pg18"))`, and PostgreSQL 19 has no setting that
+turns standard strings off (decision D70). The other two are in a
+function that only PostgreSQL 19 builds:
 
 - `crates/pg-lexer/src/config.rs`, 1 branch missed:
   - `<pg_lexer::config::LexConfig>::standard_strings` (L53):
