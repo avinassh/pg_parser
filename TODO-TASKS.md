@@ -23,7 +23,8 @@ that it builds.
 Items 1-10 are ranked by value for cost, highest first. Items 1-3 cost
 little and help turso directly; items 4 and 5 come next. Items 8 and 9
 wait until turso needs them. On 2026-12-21 we decided to write item 10's
-deparser later, and started it on 2026-12-23. Item 11 was the one task
+deparser later; it was started on 2026-12-23 and done on 2026-12-24.
+Item 11 was the one task
 of AGENT.md's task table, which this file replaces. Item 12 comes from
 the `cost` fuzz target (decision D97).
 
@@ -38,7 +39,7 @@ the `cost` fuzz target (decision D97).
 | 7 | An optional limit on a parse's memory | S/M | open |
 | 8 | A PL/pgSQL parser | L | open |
 | 9 | A jsonpath parser | M | open |
-| 10 | A deparser | L | open; every node type prints but those of JSON_QUERY, JSON_VALUE, JSON_EXISTS and JSON_TABLE (D101) |
+| 10 | A deparser | L | done (D101, D102) |
 | 11 | A warmed-up parser that allocates nothing | S | open |
 | 12 | Runs of operator characters in linear time | S/M | open |
 
@@ -346,14 +347,13 @@ vendored; they are in the oracle's source tree in the cache.
   recurse (rule 5), and it needs a printed form for every node type
   that a raw parse tree of either major can hold.
 - **Done when:** TODO.md item 22's round trip passes on every input set.
-- **Status:** started on 2026-12-23, as the crate `pg-deparse` (decision
-  D101). It prints every node type of a raw parse tree but those of
-  JSON_QUERY, JSON_VALUE, JSON_EXISTS and JSON_TABLE: every statement
-  type, expressions, PL/pgSQL's expressions and assignments, type names,
+- **Done:** decisions D101 and D102. The crate `pg-deparse` prints
+  every node type of a raw parse tree: every statement type,
+  expressions, PL/pgSQL's expressions and assignments, type names,
   XML's expressions and XMLTABLE, SQL/JSON's predicate, constructors,
-  functions and aggregates, and `pg-difftest deparse` finds no failure
-  on any set for either major. Left: JSON_QUERY, JSON_VALUE and
-  JSON_EXISTS (json.rs), and JSON_TABLE in FROM.
+  functions and aggregates, and JSON_TABLE. `pg-difftest deparse`
+  finds no failure on any set for either major, and CI runs it on
+  every class.
 
 ## Recorded elsewhere
 

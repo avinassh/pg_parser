@@ -6146,3 +6146,70 @@ faults and 226 MB with copies.
   `TODO(TODO-TASKS 10)` marks where the node types without a printer
   are refused today, in stmt.rs and json.rs.
 - `equal_except_locations` is part of pg-ast's API.
+
+## D102. Every node type of a raw parse tree prints: the deparser refuses only trees that no parse builds, and the round trip fails on any refusal
+
+**Decision.** This refines D101 now that every node type has a
+printer.
+
+- `pg_deparse::DeparseError` has no kind. D101 gave it two:
+  `Unsupported`, for a node type without a printer yet, and `Invalid`,
+  for a tree that no parse builds. JSON_QUERY, JSON_VALUE, JSON_EXISTS
+  and JSON_TABLE were the last node types without one
+  (`JsonFuncExpr`, `JsonTable` and their parts), and nothing gives the
+  first now. A node type where gram.y never puts one, such as an
+  analyzed tree's `Var` or a statement where an expression goes, is
+  refused as a tree that no parse builds, as it was. The error keeps
+  the tag of the node that the printer stopped at and the detail, and
+  prints as `invalid tree: ...`.
+- `pg-difftest deparse` counts no statements as unsupported. A
+  statement whose tree the printer refuses fails, as `invalid` in the
+  report's table of failures, wherever it is. `--class` narrows the
+  report and the run's verdict to some classes, as `check --class`
+  does, and nothing else. CI runs `deparse` once, on every class,
+  where it ran it a second time with `--class` naming the classes that
+  printed in full.
+
+**Why.**
+
+- D101's count of unsupported statements let the printers land a
+  class at a time, each class checked in full once it was done
+  (`--class`), while the round trip ran on every set from the start.
+  With every node type printed, the count is always zero, and the kind
+  a promise that the API no longer makes: a caller that tells
+  `Unsupported` apart writes code that never runs.
+- A later major can add a node type. Its printer is then part of
+  adding the major, as its generated files are (AGENT.md, "A new
+  major"). Until it is written, a dispatch's wildcard refuses the new
+  type as a tree that no parse builds, and `deparse` fails on each
+  statement that holds one, which lists what to print. A kind of its
+  own would need each wildcard to tell a node type that a raw parse
+  builds from one that it never does, which nothing generated says.
+
+**Revisit if** a new major brings more node types than can be printed
+at once; a kind for them, counted apart from failures as D101 did,
+could come back while they are written.
+
+**Consequences.**
+
+- Neither major has a failure, and no statement is too deep but D101's
+  eight. In release builds, on 4 CPUs:
+
+  ```text
+                               PostgreSQL 18        PostgreSQL 19
+  statements                   569,932              582,293
+  left out (the oracle
+    rejects or cannot answer)  27,359               27,643
+  passed                       542,565              554,642
+  too deep                     8                    8
+  failing                      0                    0
+  time                         21.9 s               26.2 s
+  ```
+
+  The JSON and XML class passes in full, 30,347 statements for 18 and
+  30,650 for 19, as every other class does.
+- TODO-TASKS.md item 10 is done. TODO.md item 22's round trip passes
+  on every set, for both majors; it still owes the round trip in the
+  `parse` and `diff` fuzz targets.
+- `ErrorKind` leaves pg-deparse's API, and `DeparseError` its `kind`
+  field.

@@ -11,8 +11,8 @@ they leave needs judgement about gram.y's automaton, PostgreSQL's C or a
 budget, or waits for other work:
 
 - items 2, 6, 9, 10, 29, 31, 32, 33 and 34;
-- item 22, whose round trip runs and waits for the deparser's printers
-  of the other classes (decision D101);
+- item 22, whose round trip passes on every set and is still to run
+  in the `parse` and `diff` fuzz targets (decisions D101 and D102);
 - the rest of the items that the prompts split:
   - item 4: SQLite's sqllogictest, which sqlite.org serves rather than
     GitHub, and the queries that ORMs send, which need the ORMs' test
