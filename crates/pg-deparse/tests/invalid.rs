@@ -1821,3 +1821,17 @@ fn repack_and_wait_must_be_what_gram_y_builds() {
     let lsn = with_nth::<WaitStmt>("WAIT FOR LSN '0/1'", 0, |s| s.lsn_literal = None);
     refused(&lsn, "WAIT FOR LSN without an LSN");
 }
+
+#[test]
+fn a_statement_must_be_one() {
+    // Every statement type prints, so a node that is no statement, where
+    // gram.y puts one, is a tree that no parse builds.
+    let mut out = parsed("SELECT 1");
+    let one = a_const(&out);
+    let raw = out
+        .ast
+        .cast::<RawStmt>(nth::<RawStmt>(&out, 0))
+        .expect("a RawStmt");
+    out.ast.get_mut(raw).stmt = Some(one);
+    refused(&out, "a statement that is a constant");
+}
