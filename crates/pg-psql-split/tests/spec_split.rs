@@ -285,6 +285,52 @@ fn in_a_pipeline_psql_learns_of_a_setting_late() {
 }
 
 #[test]
+fn a_copy_that_psql_did_not_count_ends_the_script() {
+    // `\\copy` tells SendQuery how many `COPY ... FROM STDIN` it sends, its
+    // own, and psql exits when the server starts another (common.c
+    // L2001-L2012).
+    for (command, sent) in [
+        (
+            "\\copy t from f ;COPY t FROM STDIN",
+            "COPY  t FROM STDIN ;COPY t FROM STDIN",
+        ),
+        (
+            "\\copy (SELECT 1) to stdout ;COPY t FROM STDIN",
+            "COPY  ( SELECT 1 ) TO STDOUT ;COPY t FROM STDIN",
+        ),
+    ] {
+        assert_eq!(sql(&format!("{command}\n1\n\\.\nSELECT 1;\n")), [sent]);
+    }
+    // One that gives data does not need a count, a file no data, and the
+    // server runs nothing of a text that ends inside a quote.
+    for rest in [
+        ";COPY t TO STDOUT",
+        ";COPY t FROM '/dev/null'",
+        ";COPY t FROM STDIN 'a",
+        // psql's scanner counts the COPY before it again at an empty statement
+        ";;",
+    ] {
+        assert_eq!(
+            sql(&format!("\\copy t from f {rest}\nSELECT 1;\n")),
+            [&format!("COPY  t FROM STDIN {rest}"), "SELECT 1;"]
+        );
+    }
+    // Nor does it run two statements in the extended protocol, or one that
+    // \parse prepares. (psql counts no COPY in the second text: x is set by
+    // then, and leaves a bracket open.)
+    assert_eq!(
+        sql("\\bind \\copy t from f ;COPY t FROM STDIN\nSELECT 1;\n"),
+        ["COPY  t FROM STDIN ;COPY t FROM STDIN", "SELECT 1;"]
+    );
+    let copy = "COPY t FROM STDIN WHERE a[1:x] IS NULL";
+    assert_eq!(
+        sql(&format!("{copy}\\set x (\\parse s\nSELECT 1;\n")),
+        [copy, "SELECT 1;"]
+    );
+    assert_eq!(sql(&format!("{copy}\\set x (\\g\nSELECT 1;\n")), [copy]);
+}
+
+#[test]
 fn a_variable_is_put_into_a_query_once() {
     // x is not set when psql reads the query, so the server gets `:x`, and
     // psql puts it in later only to count (common.c L1792-L1827).

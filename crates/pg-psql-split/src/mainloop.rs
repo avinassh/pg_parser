@@ -1862,11 +1862,11 @@ impl<'a> Psql<'a> {
             // ExecQueryAndProcessResults
             // The server reads the text as psql sent it. psql puts variables
             // into it once more, but only to count.
-            let (stmts, _) = self.rescan(query, &VarSpace::default());
+            let (stmts, counted) = self.rescan(query, &VarSpace::default());
             let n = count.unwrap_or_else(|| self.rescan(query, &self.vars).1);
-            if matches!(protocol, Some(Protocol::Simple))
-                || (matches!(protocol, Some(Protocol::Extended)) && stmts.len() == 1)
-            {
+            let executes = matches!(protocol, Some(Protocol::Simple))
+                || (matches!(protocol, Some(Protocol::Extended)) && stmts.len() == 1);
+            if executes {
                 for stmt in &stmts {
                     apply_setting_change(
                         &mut self.settings,
@@ -1905,6 +1905,15 @@ impl<'a> Psql<'a> {
                     for _ in 0..n.max(0) {
                         self.read_copy_data();
                     }
+                }
+                // \copy counts one COPY, its own, and what follows it can have
+                // the server run another: "unexpected COPY_IN result, aborting
+                // connection" (common.c L1999-L2012). The server runs nothing of
+                // a text that ends inside a quote, where the scanner counts 0.
+                let started = stmts.iter().filter(|stmt| is_copy_in(stmt)).count();
+                if executes && counted > 0 && started > usize::try_from(n).unwrap_or(0) {
+                    self.exited = true;
+                    return false;
                 }
                 if self.send_mode == SendMode::EndPipeline {
                     self.pipeline = false;
@@ -2005,25 +2014,40 @@ impl<'a> Psql<'a> {
 /// client or gives to it: the word after its first `FROM` or `TO` outside
 /// brackets is `STDIN` or `STDOUT` (gram.y's copy_file_name).
 fn is_client_copy(stmt: &[u8]) -> bool {
+    client_copy(stmt).is_some()
+}
+
+/// Whether it is one whose data the server takes, `COPY ... FROM STDIN`.
+fn is_copy_in(stmt: &[u8]) -> bool {
+    client_copy(stmt) == Some(CopyData::In)
+}
+
+/// Which way the data of a `COPY` goes, seen from the server.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CopyData {
+    In,
+    Out,
+}
+
+fn client_copy(stmt: &[u8]) -> Option<CopyData> {
     let words = words(stmt);
     let mut words = words
         .iter()
         .map(|(word, quoted)| if *quoted { b"" } else { word.as_slice() });
     if words.next() != Some(b"copy") {
-        return false;
+        return None;
     }
     let mut depth = 0i32;
-    while let Some(word) = words.next() {
-        match word {
+    let data = loop {
+        match words.next()? {
             b"(" => depth += 1,
             b")" => depth -= 1,
-            b"from" | b"to" if depth == 0 => {
-                return matches!(words.next(), Some(b"stdin" | b"stdout"));
-            }
+            b"from" if depth == 0 => break CopyData::In,
+            b"to" if depth == 0 => break CopyData::Out,
             _ => {}
         }
-    }
-    false
+    };
+    matches!(words.next(), Some(b"stdin" | b"stdout")).then_some(data)
 }
 
 /// `conditional_active` (conditional.c L142-L148).

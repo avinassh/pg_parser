@@ -63,7 +63,11 @@
 //! * COPY data is read in text mode, up to a `\.` line, for every
 //!   `COPY ... FROM STDIN` psql counts, whether or not the server accepts
 //!   it (psql reads it either way; common.c L2321-L2330). A binary
-//!   `COPY FROM STDIN` the server accepts would take the rest of the script;
+//!   `COPY FROM STDIN` the server accepts would take the rest of the script.
+//!   psql quits at a `COPY` that it did not count: so does the splitter for
+//!   one that follows the `COPY` of a `\copy`, but it does not see one that
+//!   `\bind_named` runs, or that psql's scanner takes for a part of the
+//!   statement before it, as after `CREATE FUNCTION begin() ...;`;
 //! * in a pipeline, libpq refuses the `BEGIN` and `SAVEPOINT` that psql
 //!   sends itself (`AUTOCOMMIT off`, `ON_ERROR_ROLLBACK`), and psql then
 //!   sends nothing more, not even the end of the pipeline. A `COPY` there
@@ -251,7 +255,8 @@ pub enum Unmodeled {
     /// and sends nothing.
     CustomDump,
     /// psql stops here: a meta-command failed with `ON_ERROR_STOP` on, or
-    /// psql read the result of a `COPY` in a pipeline, at which it exits.
+    /// psql read the result of a `COPY` in a pipeline or of one that it did
+    /// not count, at which it exits.
     Stopped,
     /// An `\if` or `\elif` condition used a value only a real run knows
     /// (a `\gset` result, `ROW_COUNT`, a backtick, ...). The splitter took
