@@ -73,9 +73,8 @@ mod frame {
 }
 
 /// Puts `node` in parentheses when `form` cannot stand in `ex`, and says
-/// whether it did. `'(' a_expr ')'` adds no node (gram.y L15540-L15552),
-/// so the text inside is the node again, in a delimited position.
-fn wrap<'a>(
+/// whether it did.
+pub(crate) fn wrap<'a>(
     p: &mut Printer<'a>,
     node: NodeRef<'a>,
     ex: Ex,
@@ -84,6 +83,14 @@ fn wrap<'a>(
     if ex.fits(form) {
         return Ok(false);
     }
+    parens(p, node, ex)?;
+    Ok(true)
+}
+
+/// Puts `node` in parentheses. `'(' a_expr ')'` adds no node (gram.y
+/// L15540-L15552), so the text inside is the node again, in a delimited
+/// position.
+pub(crate) fn parens<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
     if ex.cat == Cat::Func {
         return Err(invalid(
             Some(node.tag()),
@@ -93,7 +100,7 @@ fn wrap<'a>(
     p.p(Punct::Open);
     p.node(node, Role::Expr(Ex::TOP));
     p.p(Punct::Close);
-    Ok(true)
+    Ok(())
 }
 
 /// Prints `node` as an expression in the context `ex`.
