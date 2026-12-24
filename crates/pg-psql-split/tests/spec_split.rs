@@ -61,6 +61,22 @@ fn case_inside_begin_atomic_does_not_end_the_body() {
 }
 
 #[test]
+fn intervals_are_read_by_strtod() {
+    // WATCH_INTERVAL's hook refuses what C's strtod does not take as a whole
+    // or sets ERANGE for (`ParseVariableDouble`, variables.c L195-L251), and
+    // so does \watch (command.c L3436-L3442).
+    assert_eq!(
+        sql("\\set WATCH_INTERVAL 0x10\nSELECT :WATCH_INTERVAL;\n\
+             \\set WATCH_INTERVAL 1e-400\nSELECT :WATCH_INTERVAL;\n"),
+        ["SELECT 0x10;", "SELECT 0x10;"]
+    );
+    assert_eq!(
+        sql("SELECT 1 \\watch i=0x0 c=1\nSELECT 2 \\watch i=1e-400 c=1\nSELECT 3;\n"),
+        ["SELECT 1 ", "SELECT 3;"]
+    );
+}
+
+#[test]
 fn variables_are_interpolated_outside_quotes_only() {
     // An unset variable stays as written, and the server then rejects it.
     let script = "\\set x 5\n\\set s 'it''s'\n\

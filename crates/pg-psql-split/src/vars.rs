@@ -146,18 +146,78 @@ pub(crate) fn parse_c_int(value: &[u8], base: u32) -> Option<i32> {
     i32::try_from(if negative { -n } else { n }).ok()
 }
 
-/// `strtod(value, &end)` with the checks psql makes: the whole string is
-/// a number, not out of range, and between `min` and `max`. C's `strtod`
-/// also reads hexadecimal floats; this does not.
+/// `strtod(value, &end)` with the checks psql makes: the whole string is a
+/// number, `errno` is not `ERANGE`, and it is between `min` and `max`. The
+/// number is out of range if it is not 0 and too large for a `double`, or
+/// too small for a normal one. (glibc takes one of the latter too, if the
+/// `double` holds it exactly.)
 pub(crate) fn parse_c_double(value: &[u8], min: f64, max: f64) -> Option<f64> {
-    let text = std::str::from_utf8(value).ok()?;
-    let trimmed = text.trim_start_matches(|c: char| c.is_ascii() && is_c_space(c as u8));
-    let v: f64 = trimmed.parse().ok()?;
-    let infinite_input = trimmed.to_ascii_lowercase().contains("inf");
-    if (v.is_infinite() && !infinite_input) || v < min || v > max {
+    let spaces = value.iter().take_while(|&&c| is_c_space(c)).count();
+    let text = std::str::from_utf8(&value[spaces..]).ok()?;
+    let text = text.to_ascii_lowercase();
+    let number = text.strip_prefix(['-', '+']).unwrap_or(&text);
+    let v = if let Some(hex) = number.strip_prefix("0x") {
+        parse_hex_double(hex)?
+    } else if number.starts_with("nan(") && number.ends_with(')') {
+        let chars = &number.as_bytes()[4..number.len() - 1];
+        let ok = |c: &u8| c.is_ascii_alphanumeric() || *c == b'_';
+        chars.iter().all(ok).then_some(f64::NAN)?
+    } else {
+        if number.starts_with(['-', '+']) {
+            // a second sign, which Rust would take
+            return None;
+        }
+        let v: f64 = number.parse().ok()?;
+        // so has 0, and so have inf and nan
+        let no_digit = |s: &str| !s.contains(|c| matches!(c, '1'..='9'));
+        (v.is_normal() || number.split('e').next().is_some_and(no_digit)).then_some(v)?
+    };
+    let v = if text.starts_with('-') { -v } else { v };
+    // a NaN passes, as in C
+    (!(v < min || v > max)).then_some(v)
+}
+
+/// What `strtod` reads after `0x`: hexadecimal digits with a point among
+/// them, then `p` and a power of two. `None` if it is out of range, too.
+fn parse_hex_double(hex: &str) -> Option<f64> {
+    let (mantissa, mut exponent) = match hex.split_once('p') {
+        None => (hex, 0),
+        Some((mantissa, power)) => {
+            let digits = power.strip_prefix(['-', '+']).unwrap_or(power);
+            if digits.is_empty() || !digits.bytes().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            let n = digits.parse().unwrap_or(1i64 << 60);
+            (mantissa, if power.starts_with('-') { -n } else { n })
+        }
+    };
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if whole.is_empty() && fraction.is_empty() {
         return None;
     }
-    Some(v)
+    // the number is m * 2^exponent
+    let mut m = 0u64;
+    for (i, c) in whole.chars().chain(fraction.chars()).enumerate() {
+        let digit = u64::from(c.to_digit(16)?);
+        if i >= whole.len() {
+            exponent -= 4;
+        }
+        if m >> 60 == 0 {
+            m = m << 4 | digit;
+        } else {
+            // past a double's precision, only whether it is 0 matters
+            m |= u64::from(digit != 0);
+            exponent += 4;
+        }
+    }
+    if m == 0 {
+        return Some(0.0);
+    }
+    // in two steps, as 2^exponent alone may be out of range
+    let half = i32::try_from(exponent / 2).ok()?;
+    let rest = i32::try_from(exponent - exponent / 2).ok()?;
+    let v = m as f64 * 2f64.powi(half) * 2f64.powi(rest);
+    v.is_normal().then_some(v)
 }
 
 /// A hooked variable's substitute hook, then its assign hook: the value
@@ -480,6 +540,38 @@ mod tests {
         assert_eq!(parse_c_int(b"1x", 10), None);
         assert_eq!(parse_c_double(b"1e999", 0.0, f64::INFINITY), None);
         assert_eq!(parse_c_double(b"2.5", 0.0, 10.0), Some(2.5));
+        // as glibc's strtod gives them
+        let strtod = |s: &str| parse_c_double(s.as_bytes(), f64::NEG_INFINITY, f64::INFINITY);
+        for (text, value) in [
+            ("0x10", 16.0),
+            (" -0X1.8p1", -3.0),
+            ("0x.8", 0.5),
+            ("0x0p-99999999999999999999", 0.0),
+            ("0x1.fffffffffffffp1023", f64::MAX),
+            ("0x1p-1022", f64::MIN_POSITIVE),
+            ("0x123456789abcdef01", 20_988_295_479_420_645_121.0),
+            ("0e-400", 0.0),
+            ("+inf", f64::INFINITY),
+        ] {
+            assert_eq!(strtod(text), Some(value), "{text}");
+        }
+        assert!(strtod("nan").is_some_and(f64::is_nan) && strtod("-NAN(1)").is_some());
+        for text in [
+            "1e-400",
+            "0x1p1024",
+            "0x1p-1080",
+            "0x",
+            "0x.p1",
+            "0x1p",
+            "0x1.8.1",
+            "+-1",
+            "nan(-)",
+            "infinit",
+            "1 ",
+            "",
+        ] {
+            assert_eq!(strtod(text), None, "{text}");
+        }
     }
 
     #[test]
