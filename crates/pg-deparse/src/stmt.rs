@@ -10,9 +10,9 @@ use pg_ast::view::NodeRef;
 
 use crate::machine::{Printer, R, Sel, invalid, unsupported};
 use crate::{
-    call, cursor, database, define, dml, explain, extension, foreign, func, grant, maint, merge,
-    notify, object, opclass, policy, publication, relation, role, schema, select, session, stats,
-    subscription, table, tablespace, trigger,
+    call, copy, cursor, database, define, dml, explain, extension, foreign, func, grant, maint,
+    merge, notify, object, opclass, policy, publication, relation, role, schema, select, session,
+    stats, subscription, table, tablespace, trigger,
 };
 
 /// Prints the statement `node`.
@@ -136,6 +136,7 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::ListenStmt(s) => notify::listen_stmt(p, s),
         NodeRef::UnlistenStmt(s) => notify::unlisten_stmt(p, s),
         NodeRef::ExplainStmt(s) => explain::explain_stmt(p, s),
+        NodeRef::CopyStmt(s) => copy::copy_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
