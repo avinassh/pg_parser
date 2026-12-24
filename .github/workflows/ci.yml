@@ -529,9 +529,11 @@ jobs:
     # (fuzz/fuzz_targets/lex.rs, parse.rs); and the parser agrees with
     # PostgreSQL at L0-L3 and in the notices, on fuzzed text (diff.rs,
     # decision D60) and on statements that walks of gram.y's tables write
-    # (walk.rs, decisions D93 and D98); and, once our parse takes 1 ms, it
-    # takes less than four times as long as raw_parser's on the same input
-    # (cost.rs, decision D97).
+    # (walk.rs, decisions D93 and D98); each tree that it gives prints as a
+    # text that both parsers read back to the same tree (deparse.rs,
+    # decision D103); and, once our parse takes 1 ms, it takes less than
+    # four times as long as raw_parser's on the same input (cost.rs,
+    # decision D97).
     # That finds regressions, not deep bugs; long runs are done by hand
     # (AGENT.md, "Environment"). It fuzzes PostgreSQL 18, the default
     # major, only (decision D75).
@@ -571,6 +573,15 @@ jobs:
       # one walk in eight, as it would if the walks reached it in another
       # parse mode (decision D98).
       - run: cargo +nightly fuzz run walk -- -max_total_time=60
+        env:
+          PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
+      # The deparser's round trip on fuzzed text: each tree that the parser
+      # gives prints, parses back to the same tree under the input's
+      # settings and under the defaults, and prints again as the same
+      # text, and the worker's raw_parser reads the text as ours does. Its
+      # input and its mutations are diff's, and what the parser rejects
+      # stays out of its corpus (fuzz/fuzz_targets/deparse.rs).
+      - run: cargo +nightly fuzz run deparse -- -dict=fuzz/dict/sql.dict -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
       # Our parse's time against raw_parser's on the same input, both
