@@ -106,6 +106,8 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::VariableSetStmt(s) => session::variable_set_stmt(p, s),
         NodeRef::VariableShowStmt(s) => session::variable_show_stmt(p, s),
         NodeRef::AlterSystemStmt(s) => session::alter_system_stmt(p, s),
+        NodeRef::ConstraintsSetStmt(s) => session::constraints_set_stmt(p, s),
+        NodeRef::DiscardStmt(s) => session::discard_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
