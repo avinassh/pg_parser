@@ -38,7 +38,7 @@ the `cost` fuzz target (decision D97).
 | 7 | An optional limit on a parse's memory | S/M | open |
 | 8 | A PL/pgSQL parser | L | open |
 | 9 | A jsonpath parser | M | open |
-| 10 | A deparser | L | open; expressions, SELECT, DML, MERGE, table DDL, the statements on any object, functions, types, operator classes, sequences, views, rules, schemas, triggers, roles, policies, statistics, extensions, foreign data, databases, tablespaces, publications, subscriptions, GRANT, REVOKE and ALTER DEFAULT PRIVILEGES print (D101) |
+| 10 | A deparser | L | open; expressions, SELECT, DML, MERGE, table DDL, the statements on any object, functions, types, operator classes, sequences, views, rules, schemas, triggers, roles, policies, statistics, extensions, foreign data, databases, tablespaces, publications, subscriptions, GRANT, REVOKE, ALTER DEFAULT PRIVILEGES, SET, RESET, SHOW, ALTER SYSTEM, SET CONSTRAINTS, DISCARD and the statements that control transactions print (D101) |
 | 11 | A warmed-up parser that allocates nothing | S | open |
 | 12 | Runs of operator characters in linear time | S/M | open |
 
@@ -372,8 +372,10 @@ vendored; they are in the oracle's source tree in the cache.
   COLLATION VERSION, and CREATE, ALTER and DROP TABLESPACE),
   publications and subscriptions (CREATE and ALTER PUBLICATION, and
   CREATE, ALTER and DROP SUBSCRIPTION), GRANT and REVOKE, of privileges
-  and of roles, and ALTER DEFAULT PRIVILEGES, PL/pgSQL's expressions
-  and assignments, type names and XML's expressions, and
+  and of roles, ALTER DEFAULT PRIVILEGES, SET, RESET and SHOW, ALTER
+  SYSTEM, SET CONSTRAINTS, DISCARD, the statements that control
+  transactions (BEGIN, COMMIT, SAVEPOINT and the like), PL/pgSQL's
+  expressions and assignments, type names and XML's expressions, and
   `pg-difftest deparse` finds no failure on any set for either major.
   Left: the other utility statements, SQL/JSON, XMLTABLE and
   JSON_TABLE, each class in a module of its own, or in several.
