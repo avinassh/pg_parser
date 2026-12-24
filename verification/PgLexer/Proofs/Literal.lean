@@ -119,12 +119,13 @@ theorem Literal.grow_eq (lit : lexer.Literal) (n : Usize) (h : lit.len.val ≤ m
   · next hgt => rw [ite_eq_right (by scalar_tac), diag.literal_too_long, bind_ok]
   · next hgt => rw [ite_eq_left (by scalar_tac)]
 
-/-- What adding `text` to a literal does: scan.l's `addlit`. -/
+/-- What adding `text` to a literal does: scan.l's `addlit`. A literal that would
+grow too long stays as it was. -/
 def Added (src buf0 lits text : List U8) (r : core.result.Result Unit diag.PgError)
     (lit' : lexer.Literal) (buf' : List U8) : Prop :=
   if lits.length + text.length ≤ maxLiteral then
     r = .Ok () ∧ Holds src buf0 lit' buf' (lits ++ text)
-  else r = .Err Diag.literalTooLong
+  else r = .Err Diag.literalTooLong ∧ Holds src buf0 lit' buf' lits
 
 /-- `Literal::add_byte` -/
 theorem Literal.add_byte_spec {src : Slice U8} {buf0 : List U8} {lit : lexer.Literal}
@@ -153,7 +154,7 @@ theorem Literal.add_byte_spec {src : Slice U8} {buf0 : List U8} {lit : lexer.Lit
   · rw [ite_eq_right hle, branch_Err, bind_ok]
     simp only [from_residual_Err, bind_ok, WP.spec_ok]
     unfold Added
-    exact (ite_eq_right (by simpa using hle)).mpr rfl
+    exact (ite_eq_right (by simpa using hle)).mpr ⟨rfl, h⟩
 
 /-- Copying a piece of the source to the end of the buffer. -/
 theorem copy_spec {src : Slice U8} {buf0 : List U8} {lit : lexer.Literal}
@@ -259,7 +260,7 @@ theorem Literal.add_src_spec {src : Slice U8} {buf0 : List U8} {lit : lexer.Lite
   · rw [ite_eq_right hle, branch_Err, bind_ok]
     simp only [from_residual_Err, bind_ok, WP.spec_ok]
     unfold Added
-    exact (ite_eq_right (by rw [hsl, ← hn]; exact hle)).mpr rfl
+    exact (ite_eq_right (by rw [hsl, ← hn]; exact hle)).mpr ⟨rfl, h⟩
 
 /-- `Literal::add_utf8` -/
 theorem Literal.add_utf8_spec {src : Slice U8} {buf0 : List U8} {lit : lexer.Literal}
@@ -297,7 +298,7 @@ theorem Literal.add_utf8_spec {src : Slice U8} {buf0 : List U8} {lit : lexer.Lit
   · rw [ite_eq_right hle, branch_Err, bind_ok]
     simp only [from_residual_Err, bind_ok, WP.spec_ok]
     unfold Added
-    exact (ite_eq_right hle).mpr rfl
+    exact (ite_eq_right hle).mpr ⟨rfl, h⟩
 
 /-! ### Reading it back -/
 
