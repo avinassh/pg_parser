@@ -74,6 +74,16 @@ pub(crate) const UMINUS: Level = 16;
 /// `%left TYPECAST` (gram.y L894).
 pub(crate) const TYPECAST: Level = 19;
 
+/// Not a level: `WITH` or `WITHOUT` follows. gram.y gives the two
+/// `IDENT`'s level (L882-L883) for one conflict after an expression:
+/// after `x IS JSON` and its optional type, the empty
+/// `json_key_uniqueness_constraint_opt` has the lower `UNBOUNDED` (L881,
+/// L17147-L17153), so the parser shifts a `WITH` or `WITHOUT` that
+/// follows, as the start of `WITH UNIQUE KEYS`. Every other form ends
+/// before them, as before a comma, so [`Ex::fits`] reads this as 0, and
+/// `IS JSON` without that clause goes in parentheses before them.
+pub(crate) const WITH: Level = Level::MAX;
+
 /// The associativity of a level.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Assoc {
@@ -189,14 +199,11 @@ impl Ex {
         }
         // The form's last rule must reduce before the next token is
         // shifted.
-        if form.open != 0
-            && self.right != 0
-            && !(form.open > self.right
-                || (form.open == self.right && assoc(form.open) == Assoc::Left))
-        {
-            return false;
-        }
-        true
+        let right = if self.right == WITH { 0 } else { self.right };
+        form.open == 0
+            || right == 0
+            || form.open > right
+            || (form.open == right && assoc(form.open) == Assoc::Left)
     }
 }
 
@@ -308,6 +315,19 @@ mod tests {
         assert!(a.at(0, CMP).fits(Form::postfix(IS, Cat::A)));
         // "a = (b IS NULL)".
         assert!(!a.at(CMP, 0).fits(Form::postfix(IS, Cat::A)));
+    }
+
+    #[test]
+    fn with_ends_every_form() {
+        let a = Ex::TOP;
+        // "x IS NOT DISTINCT FROM y WITH ...": no rule takes the WITH, so
+        // the form reduces, though IDENT's level is above IS's.
+        assert!(a.at(0, WITH).fits(Form::binary(IS, Cat::A)));
+        assert!(a.at(0, WITH).fits(Form::prefix(NOT, Cat::A)));
+        assert!(a.at(0, WITH).fits(Form::postfix(IS, Cat::A)));
+        // The left side is unchanged: "a + (b * c)" is "a + b * c".
+        assert!(a.at(ADD, WITH).fits(Form::binary(MUL, Cat::B)));
+        assert!(!a.at(MUL, WITH).fits(Form::binary(ADD, Cat::B)));
     }
 
     #[test]
