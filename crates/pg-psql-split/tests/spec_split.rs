@@ -175,6 +175,30 @@ fn a_meta_command_line_inside_a_statement_drops_its_newline() {
 }
 
 #[test]
+fn a_nul_joins_its_line_with_the_next() {
+    // `gets_fromFile` appends what each fgets read as a C string, and looks
+    // for the newline at the end of the buffer (input.c L211-L234): a NUL
+    // hides the rest of its line and the newline.
+    assert_eq!(sql("SELECT 1\x002\n3;\n"), ["SELECT 13;"]);
+    assert_eq!(
+        sql("SELECT 1;\0 SELECT 2;\nSELECT 3;\n"),
+        ["SELECT 1;", "SELECT 3;"]
+    );
+    assert_eq!(
+        sql("SELECT 1\n\0\n;SELECT 2;\n"),
+        ["SELECT 1\n;", "SELECT 2;"]
+    );
+    assert_eq!(sql("SELECT 1;\n\0"), ["SELECT 1;"]);
+    // An fgets reads 1023 bytes: of a longer line, the NUL hides only the
+    // rest of its piece, here four of the seven b.
+    let a = "a".repeat(1010);
+    assert_eq!(
+        sql(&format!("SELECT '{a}\0bbbbbbbc', 2;\n")),
+        [format!("SELECT '{a}bbbc', 2;")]
+    );
+}
+
+#[test]
 fn gset_values_are_not_invented() {
     // A real run sent `SELECT 7, 'v';` and `SELECT 1;`: the values come
     // from the server. The splitter keeps the references and says so.

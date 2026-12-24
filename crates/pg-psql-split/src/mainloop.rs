@@ -616,12 +616,11 @@ impl<'a> Psql<'a> {
 
     /// `gets_fromFile` (input.c L185-L242): the next line without its
     /// `\n`. psql reads it with `fgets` in 1023-byte pieces and appends each
-    /// as a C string, so a NUL drops the rest of its piece.
+    /// as a C string, so a NUL drops the rest of its piece, the newline
+    /// included: the next line then continues this one.
     fn gets_from_file(&mut self) -> Option<Vec<u8>> {
         let mut buf = Vec::new();
-        let mut read_any = false;
         while self.pos < self.script.len() {
-            read_any = true;
             let rest = &self.script[self.pos..];
             let max = rest.len().min(1023);
             let n = rest[..max]
@@ -632,15 +631,13 @@ impl<'a> Psql<'a> {
             let upto = piece.iter().position(|&c| c == 0).unwrap_or(n);
             buf.extend_from_slice(&piece[..upto]);
             self.pos += n;
-            if piece.last() == Some(&b'\n') {
-                // a NUL may have dropped the newline from the buffer
-                if buf.last() == Some(&b'\n') {
-                    buf.pop();
-                }
+            // EOL?
+            if buf.last() == Some(&b'\n') {
+                buf.pop();
                 return Some(buf);
             }
         }
-        read_any.then_some(buf)
+        (!buf.is_empty()).then_some(buf)
     }
 
     /// `MainLoop` (mainloop.c L32-L665) for a script that is not
