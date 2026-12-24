@@ -28,7 +28,7 @@ use pg_lexer::NAMEDATALEN;
 
 use crate::out::{Class, Out, Punct};
 use crate::prec::Ex;
-use crate::{DeparseError, ErrorKind, dml, expr, merge, parts, select, stmt, table};
+use crate::{DeparseError, ErrorKind, copy, dml, expr, merge, parts, select, stmt, table};
 
 /// A printer's result.
 pub(crate) type R = Result<(), DeparseError>;
@@ -125,6 +125,8 @@ pub(crate) enum Role {
     /// A `DefElem` of a utility statement's options, as VACUUM and
     /// EXPLAIN take them.
     UtilityOption,
+    /// A `DefElem` of COPY's options in parentheses.
+    CopyOption,
     /// A `RoleSpec`: a role's name, `CURRENT_USER` and the like.
     #[allow(
         clippy::enum_variant_names,
@@ -377,6 +379,7 @@ impl<'a> Printer<'a> {
             Role::GenericOption => parts::generic_option(self, node),
             Role::AlterGenericOption => parts::alter_generic_option(self, node),
             Role::UtilityOption => parts::utility_option(self, node),
+            Role::CopyOption => copy::copy_generic_opt_elem(self, node),
             Role::RoleSpec => parts::role_spec(self, node),
         }
     }
