@@ -4,7 +4,7 @@
 # comparisons with the oracle, the lines and branches of PostgreSQL's
 # parser C that they run, the most native stack the parser uses and a
 # minute of fuzzing per target. The bench runs on demand instead
-# (bench.yml).
+# (bench.yml), and the long fuzzing runs once a day (fuzz.yml).
 #
 # Every job that builds the crates runs once per PostgreSQL major, a row
 # of its matrix each: the default feature, PostgreSQL 18, then each other
@@ -525,9 +525,10 @@ jobs:
     # (walk.rs, decisions D93 and D98); and, once our parse takes 1 ms, it
     # takes less than four times as long as raw_parser's on the same input
     # (cost.rs, decision D97).
-    # That finds regressions, not deep bugs; long runs are done by hand
-    # (AGENT.md, "Environment"). It fuzzes PostgreSQL 18, the default
-    # major, only (decision D75).
+    # That finds regressions, not deep bugs; fuzz.yml runs each target for
+    # an hour a day, for both majors, from corpora it keeps (decision
+    # D105). This job fuzzes PostgreSQL 18, the default major, only
+    # (decision D75).
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

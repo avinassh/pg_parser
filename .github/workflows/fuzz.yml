@@ -1,0 +1,260 @@
+# The long fuzzing runs (TODO.md item 5, decision D105). CI's fuzz job
+# runs each target for a minute, in PostgreSQL 18 only (decision D75);
+# this workflow runs each of the five targets for an hour a day, for
+# PostgreSQL 18 and 19, each from the corpus its last run left, and
+# checks the walks of a new seed each day (decision D93):
+#
+#   fuzz (lex, pg18)    fuzz (parse, pg18)    ...    fuzz (cost, pg19)
+#        |                                                  |
+#        +-- download <target>-<major>.tar.gz from the pre-release
+#        |   `fuzz-corpora`, which holds nothing else (made by the first
+#        |   run that finds it missing)
+#        +-- cargo fuzz run, from that corpus, for `minutes`
+#        +-- cargo fuzz cmin, then upload the archive again (--clobber)
+#        +-- a finding: fuzz/artifacts/<target> becomes the workflow
+#            artifact findings-<target>-<major>, and the job fails
+#   walks (pg18)    walks (pg19)
+#        +-- sentences --set walks --seed <the date, 20261222> --count 65536 --check
+#
+# Each job writes a step summary: the inputs run, the corpus's size and
+# the findings, or the walks and the command that writes a failing one
+# again. AGENT.md ("Commands") says how to reproduce a finding locally.
+name: fuzz
+
+on:
+  schedule:
+    # Every day at 03:17 UTC.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes per fuzz target
+        default: "60"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # The input when run by hand, an hour on the schedule.
+  MINUTES: ${{ inputs.minutes || '60' }}
+
+jobs:
+  fuzz:
+    name: fuzz (${{ matrix.target }}, ${{ matrix.major }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    # The corpus's archive is written back to the release.
+    permissions:
+      contents: write
+    # Two runs never write one archive at once: a run waits for the one
+    # before it with the same target and major.
+    concurrency:
+      group: fuzz-corpus-${{ matrix.target }}-${{ matrix.major }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [lex, parse, diff, walk, cost]
+        major: [pg18, pg19]
+        include:
+          - major: pg18
+            features: ""
+            oracle: --features oracle
+          - major: pg19
+            features: --no-default-features --features pg19
+            oracle: --no-default-features --features pg19,oracle
+    env:
+      TARGET: ${{ matrix.target }}
+      FEATURES: ${{ matrix.features }}
+      ASSET: ${{ matrix.target }}-${{ matrix.major }}.tar.gz
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      # The worker of diff, walk and cost: pg-difftest with the oracle,
+      # in release, which cost needs to time (fuzz_targets/cost.rs).
+      PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@nightly
+      - run: cargo install cargo-fuzz --locked
+      # diff, walk and cost talk to PostgreSQL in a worker process, built
+      # as ci.yml's fuzz job builds it, from the oracle job's cached
+      # PostgreSQL build for the major. diff's mutator also reads the
+      # regression corpus from that build's source tree (decision D92).
+      - if: matrix.target != 'lex' && matrix.target != 'parse'
+        run: sudo apt-get update && sudo apt-get install -y bison flex
+      - if: matrix.target != 'lex' && matrix.target != 'parse'
+        run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - if: matrix.target != 'lex' && matrix.target != 'parse'
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      - if: matrix.target != 'lex' && matrix.target != 'parse'
+        run: cargo build --release -p pg-difftest ${{ matrix.oracle }}
+      # The corpus that the last run kept. Two first runs may both find
+      # the release missing; the one whose create fails finds the
+      # other's.
+      - name: Fetch the corpus
+        id: fetch
+        shell: bash
+        run: |
+          if ! gh release view fuzz-corpora > /dev/null 2>&1; then
+            gh release create fuzz-corpora --prerelease --title "Fuzz corpora" \
+              --notes "The corpora of the fuzz targets, one archive per target and PostgreSQL major, which .github/workflows/fuzz.yml downloads, fuzzes from and uploads again (decision D105). Nothing else belongs here." \
+              || gh release view fuzz-corpora > /dev/null
+          fi
+          mkdir -p "fuzz/corpus/$TARGET"
+          # The list first: under pipefail, grep -q quitting at its match
+          # could end gh with SIGPIPE and fail the test.
+          assets=$(gh release view fuzz-corpora --json assets -q '.assets[].name')
+          if grep -qxF "$ASSET" <<< "$assets"; then
+            gh release download fuzz-corpora --pattern "$ASSET" --dir "$RUNNER_TEMP"
+            tar -xzf "$RUNNER_TEMP/$ASSET" -C "fuzz/corpus/$TARGET"
+          fi
+          echo "inputs=$(find "fuzz/corpus/$TARGET" -type f | wc -l)" >> "$GITHUB_OUTPUT"
+      # The arguments of ci.yml's fuzz job: the SQL dictionary for the
+      # targets that read text, none for walk, whose bytes are choices,
+      # and longer inputs for cost (decision D97).
+      - name: Fuzz
+        id: fuzz
+        shell: bash
+        run: |
+          case "$TARGET" in
+            walk) args=() ;;
+            cost) args=(-dict=fuzz/dict/sql.dict -max_len=65536) ;;
+            *) args=(-dict=fuzz/dict/sql.dict) ;;
+          esac
+          # $FEATURES is empty or two words.
+          # shellcheck disable=SC2086
+          cargo +nightly fuzz run "$TARGET" $FEATURES -- "${args[@]}" \
+            -max_total_time=$((MINUTES * 60)) -print_final_stats=1 2>&1 | tee "fuzz/$TARGET.log"
+      # Keep only the inputs that add coverage, then put the archive back.
+      # A run that found something keeps its corpus too: the finding is in
+      # fuzz/artifacts, not in the corpus.
+      - name: Minimize the corpus
+        id: cmin
+        if: ${{ !cancelled() && (steps.fuzz.outcome == 'success' || steps.fuzz.outcome == 'failure') }}
+        shell: bash
+        run: |
+          echo "inputs=$(find "fuzz/corpus/$TARGET" -type f | wc -l)" >> "$GITHUB_OUTPUT"
+          args=()
+          if [ "$TARGET" = cost ]; then args=(-max_len=65536); fi
+          # shellcheck disable=SC2086
+          cargo +nightly fuzz cmin "$TARGET" $FEATURES -- "${args[@]}"
+      - name: Keep the corpus
+        id: keep
+        if: ${{ !cancelled() && steps.cmin.outcome == 'success' }}
+        shell: bash
+        run: |
+          tar -czf "$RUNNER_TEMP/$ASSET" -C "fuzz/corpus/$TARGET" .
+          gh release upload fuzz-corpora "$RUNNER_TEMP/$ASSET" --clobber
+          echo "inputs=$(find "fuzz/corpus/$TARGET" -type f | wc -l)" >> "$GITHUB_OUTPUT"
+          echo "bytes=$(stat -c %s "$RUNNER_TEMP/$ASSET")" >> "$GITHUB_OUTPUT"
+      - name: Keep the findings
+        if: ${{ !cancelled() && hashFiles(format('fuzz/artifacts/{0}/*', matrix.target)) != '' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: findings-${{ matrix.target }}-${{ matrix.major }}
+          path: |
+            fuzz/artifacts/${{ matrix.target }}/
+            fuzz/${{ matrix.target }}.log
+      - name: Summary
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          MAJOR: ${{ matrix.major }}
+          FETCHED: ${{ steps.fetch.outputs.inputs }}
+          FUZZED: ${{ steps.cmin.outputs.inputs }}
+          KEPT: ${{ steps.keep.outputs.inputs }}
+          BYTES: ${{ steps.keep.outputs.bytes }}
+          OUTCOME: ${{ steps.fuzz.outcome }}
+        run: |
+          log="fuzz/$TARGET.log"
+          runs=$(grep -oE 'stat::number_of_executed_units: [0-9]+' "$log" 2>/dev/null | tail -n 1 | grep -oE '[0-9]+$' || true)
+          mapfile -t found < <(find "fuzz/artifacts/$TARGET" -type f -printf '%f\n' 2>/dev/null | sort)
+          if [ -n "$KEPT" ]; then
+            kept="$KEPT after cmin, uploaded ($BYTES bytes compressed)"
+          else
+            kept="not uploaded"
+          fi
+          {
+            echo "### fuzz $TARGET ($MAJOR): $OUTCOME"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| minutes | $MINUTES |"
+            echo "| inputs run | ${runs:-not reported} |"
+            echo "| corpus | ${FETCHED:-?} inputs fetched, ${FUZZED:-?} after the run, $kept |"
+            echo "| findings | ${#found[@]} file(s) in fuzz/artifacts/$TARGET |"
+            if [ "${#found[@]}" -gt 0 ]; then
+              echo
+              echo "The workflow artifact findings-$TARGET-$MAJOR holds them and the log:"
+              echo
+              for f in "${found[@]}"; do echo "- \`$f\`"; done
+            fi
+            echo
+            echo '```text'
+            grep -E '^(==[0-9]+==|thread .* panicked|SUMMARY:|INPUT|Done [0-9]+ runs)' "$log" 2>/dev/null | head -n 40 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  walks:
+    name: walks of the day (${{ matrix.major }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            oracle: --features oracle
+          - major: pg19
+            oracle: --no-default-features --features pg19,oracle
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y bison flex
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      - run: cargo build --release -p pg-difftest ${{ matrix.oracle }}
+      # The seed is the day's date as a number, so each day checks other
+      # walks and a failing one can be written again from its label
+      # alone: `walk N:I` is walk I of seed N, which `--seed N --count
+      # I+1` writes again, as the last of its records.
+      - name: The walks of the day
+        shell: bash
+        env:
+          MAJOR: ${{ matrix.major }}
+          ORACLE: ${{ matrix.oracle }}
+        run: |
+          seed=$(date -u +%Y%m%d)
+          status=0
+          target/release/pg-difftest sentences --set walks --seed "$seed" --count 65536 --check 2>&1 | tee walks.txt || status=$?
+          {
+            echo "### walks of $seed ($MAJOR): $([ "$status" = 0 ] && echo passed || echo "failed ($status)")"
+            echo
+            echo '```text'
+            grep -E '^(sentences|checked|  lexed|  the oracle|  rejected|  on pg_lexer|  [a-z].*: [0-9]+$)' walks.txt | head -n 20 || true
+            echo '```'
+            mapfile -t walks < <(grep -oE '\[walk [0-9]+:[0-9]+\]' walks.txt | grep -oE '[0-9]+:[0-9]+' | sort -t: -k2,2n -u)
+            if [ "$status" != 0 ] && [ "${#walks[@]}" -gt 0 ]; then
+              echo
+              echo "Each walk listed in the log, written again (the last record is the walk):"
+              echo
+              echo '```bash'
+              for w in "${walks[@]}"; do
+                echo "cargo run --release -p pg-difftest $ORACLE -- sentences --set walks --seed ${w%%:*} --count $(( ${w##*:} + 1 )) --out - | tail -n 1"
+              done
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: walks-${{ matrix.major }}
+          path: walks.txt

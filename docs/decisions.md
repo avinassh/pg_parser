@@ -5939,3 +5939,82 @@ faults and 226 MB with copies.
 - A difference in what a client sent is a finding like any other:
   `pg-difftest reduce` makes it small, and it becomes a golden case
   whose expected result comes from the oracle.
+
+## D105. The nightly fuzzing: each target for an hour a day for both majors, with its corpus kept as an asset of the pre-release `fuzz-corpora`
+
+D101 is main's deparser, and D102 to D104 are taken by open branches
+(TODO-PROMPTS.md prompts 11, 3 and 1a), so this decision is D105.
+
+**Decision.**
+
+- `.github/workflows/fuzz.yml` runs on a schedule, every day at 03:17
+  UTC, and by hand (`workflow_dispatch`), with an input for the
+  minutes per target (60 by default). It has twelve jobs:
+  - ten that fuzz, one for each of the five targets (`lex`, `parse`,
+    `diff`, `walk` and `cost`) and each major. Each builds what it
+    needs as CI's fuzz job does (nightly, `cargo-fuzz`, the targets'
+    default sanitizer, and for `diff`, `walk` and `cost` the worker in
+    release, from the PostgreSQL build cached under the oracle job's
+    key), with the same arguments;
+  - two, one per major, that check the walks of the day (D93):
+    `sentences --set walks --seed N --count 65536 --check`, where N is
+    the day's UTC date as a number, such as 20261222.
+- Each target and major keeps its corpus as one archive,
+  `<target>-<major>.tar.gz`, among the assets of a GitHub release
+  `fuzz-corpora` that holds nothing else. It is a pre-release, made by
+  the first run that finds it missing, on the default branch. A job
+  downloads its archive, fuzzes from it, keeps only the inputs that add
+  coverage (`cargo fuzz cmin`), and uploads the archive again (`gh
+  release upload --clobber`). The jobs that fuzz get `contents:
+  write`, and one concurrency group per target and major, so that two
+  runs never write one archive at once.
+- A finding fails its job: a crash, a panic of the target (a
+  difference from PostgreSQL, a walker error, too few walks accepted,
+  a slow input) or a sanitizer's report. The job uploads
+  `fuzz/artifacts/<target>/` and the fuzzer's log as the run's
+  artifact `findings-<target>-<major>`, and keeps its corpus all the
+  same: the finding is in the artifacts, not in the corpus. A walks
+  job that fails uploads its log as `walks-<major>`.
+- Each job writes a step summary. A fuzz job gives the inputs run, the
+  corpus's size when fetched, after the run and after `cmin`, and the
+  files it found. A walks job gives the counts, and for a failure the
+  command that writes each failing walk again (`--seed N --count I+1`,
+  whose last record is walk I).
+
+**Why.**
+
+- TODO.md item 5 asks for the corpora "in a branch or an artifact
+  store, not only in `actions/cache`, which can evict them". A
+  release's assets keep each corpus as long as the release exists, and
+  a job replaces its own archive in place. A branch would add a commit
+  of archives a day to the history that every clone fetches. A cache
+  entry unused for seven days is evicted, so is the oldest once a
+  repository's caches pass 10 GB, and one saved on another branch is
+  not seen from the default branch.
+  Workflow artifacts expire, and a run's id is needed to find one. A
+  pre-release is never shown as the repository's latest release.
+- `cmin` keeps an archive about as large as the coverage it holds, not
+  as the inputs a run tried.
+- Without the concurrency group, a run by hand during the scheduled
+  one would start from the same archive, and whichever uploaded last
+  would drop what the other added. With it, the second waits, then
+  starts from the first's corpus.
+- D75 keeps CI's minute per target to PostgreSQL 18, because a minute
+  more per push adds little. A scheduled hour costs runner time but
+  delays no push, and the gated lines of 19 then get fuzzed too.
+- The date as the seed gives each day other walks, and the label
+  `walk N:I` alone is enough to write a failing walk again. 65,536
+  walks are 32 times the default count, in about 45 s on 4 CPUs
+  (PostgreSQL 19: 64,794 statements of the 65,536 walks of seed
+  20261223, checked against the oracle, with no failure).
+
+**Consequences.**
+
+- GitHub sends the notice of a failed scheduled run to whoever last
+  changed the workflow's schedule.
+- A change to a target's input format leaves its kept corpus valid as
+  bytes but not as the inputs it was (D93 says so of the walks). To
+  start afresh, delete the archive: `gh release delete-asset
+  fuzz-corpora walk-pg18.tar.gz`.
+- TODO.md item 25 seeds these corpora and replays them in `cargo
+  test`.
