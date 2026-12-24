@@ -1759,6 +1759,8 @@ impl<'a> Psql<'a> {
         if start < buf.len() {
             stmts.push(buf[start..].to_vec());
         }
+        // the server makes nothing of an empty one (gram.y L961-L985)
+        stmts.retain(|stmt| words(stmt).iter().any(|(w, quoted)| *quoted || w != b";"));
         let count = if r == ScanResult::Eol {
             sc.count_copy_from_stdin()
         } else {

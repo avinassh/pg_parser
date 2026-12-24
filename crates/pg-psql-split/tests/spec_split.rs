@@ -37,6 +37,34 @@ fn backslash_semicolon_joins_statements() {
 }
 
 #[test]
+fn an_empty_statement_does_not_count() {
+    // `\\bind` sends its query with the extended protocol, in which the
+    // server refuses two statements (exec_parse_message, postgres.c), but an
+    // empty one is none (gram.y L961-L985). So this SET is carried out.
+    let script = "\\bind \\; SET client_encoding = latin1;\nSELECT :'ENCODING';\n";
+    assert_eq!(
+        sql(script),
+        ["; SET client_encoding = latin1;", "SELECT 'LATIN1';"]
+    );
+    let script = "SELECT 1 \\; SET client_encoding = latin1 \\bind \\g\nSELECT :'ENCODING';\n";
+    let options = SplitOptions {
+        variables: vec![("ENCODING".into(), "UTF8".into())],
+        ..SplitOptions::default()
+    };
+    let sent: Vec<String> = split(script, &options)
+        .into_iter()
+        .filter_map(|s| match s {
+            Submission::Sql { text, .. } => Some(text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sent,
+        ["SELECT 1 ; SET client_encoding = latin1 ", "SELECT 'UTF8';"]
+    );
+}
+
+#[test]
 fn begin_atomic_bodies_are_not_split() {
     let script =
         "CREATE FUNCTION f() RETURNS int LANGUAGE sql BEGIN ATOMIC SELECT 1; SELECT 2; END;\n";
