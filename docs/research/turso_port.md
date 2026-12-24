@@ -280,9 +280,10 @@ four levels of tree here (`SubLink`, `SelectStmt`, the target list,
 (97), 24 do not (101). pg_query fails from 16 levels on, where its
 protobuf has more than 100 nested messages. PostgreSQL's answers are the
 tests' default blocks, which turso's CI job `run-postgres` checks
-against a server; that job did not run here, so the answers are
-UNVERIFIED beyond the parse. The oracle (vanilla PostgreSQL 18.7's
-`raw_parser`) accepts both statements, and the 23- and 24-level ones.
+against a server: run against PostgreSQL 18.7 at the pin, it passes
+both tests (section 2.1), so PostgreSQL gives `1` for each. The oracle
+(vanilla PostgreSQL 18.7's `raw_parser`) accepts both statements, and
+the 23- and 24-level ones.
 
 The tests are left failing with the feature. A gap test records one
 tursopg answer and the runner cannot tell the two parsers apart, so the
@@ -520,8 +521,9 @@ about the same on both paths.
   against (section 2); a release needs published versions.
 - **CI.** `--all-features` builds and tests the new path in turso's
   nextest and clippy jobs, while the conformance jobs, without
-  `FEATURES`, test pg_query's. To test both in each, turso would add
-  jobs.
+  `FEATURES`, test pg_query's. The jobs that need a server (section
+  2.1) are built without the feature too. To test both in each, turso
+  would add jobs.
 - **The two gap tests** of section 3.1 fail with the feature until
   turso switches.
 - **pg_query in turso's test tools.** `testing/sqltest`'s PostgreSQL
