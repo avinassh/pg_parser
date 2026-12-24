@@ -1,15 +1,21 @@
-//! Maintenance: VACUUM and ANALYZE.
+//! Maintenance: VACUUM and ANALYZE, CLUSTER (PostgreSQL 19's CLUSTER and
+//! REPACK) and REINDEX.
 //!
 //! Where a statement takes its options both as words and in parentheses,
 //! the words give the options that the same words in parentheses give,
 //! so the options print in parentheses.
 
+#[cfg(feature = "pg18")]
+use pg_ast::ClusterStmt;
 use pg_ast::view::{ListRef, NodeRef, View};
-use pg_ast::{NodeTag, VacuumStmt};
+use pg_ast::{NodeTag, ReindexObjectType, ReindexStmt, VacuumStmt};
+#[cfg(not(feature = "pg18"))]
+use pg_ast::{RepackCommand, RepackStmt};
 
 use crate::machine::{Printer, R, invalid};
 use crate::out::{Class, Punct};
 use crate::parts::{relation_expr, utility_option_list};
+use crate::select;
 
 /// `VACUUM` or `ANALYZE` (gram.y L11908-L11961):
 ///
@@ -66,5 +72,155 @@ pub(crate) fn vacuum_stmt<'a>(p: &mut Printer<'a>, s: View<'a, VacuumStmt>) -> R
 fn columns<'a>(p: &mut Printer<'a>, cols: ListRef<'a>) {
     if !cols.is_empty() {
         p.name_list(cols, Class::ColId);
+    }
+}
+
+/// PostgreSQL 18's `CLUSTER` (gram.y L11837-L11897):
+///
+/// ```text
+/// CLUSTER [(option, ...)] [table [USING index]]
+/// ```
+///
+/// `VERBOSE` before the table gives the option that `(VERBOSE)` gives,
+/// and `CLUSTER index ON table`, the form before 8.3, the tree of
+/// `CLUSTER table USING index`.
+#[cfg(feature = "pg18")]
+pub(crate) fn cluster_stmt<'a>(p: &mut Printer<'a>, s: View<'a, ClusterStmt>) -> R {
+    let tag = NodeTag::ClusterStmt;
+    p.kw("CLUSTER");
+    if !s.params().is_empty() {
+        utility_option_list(p, s.params(), tag)?;
+    }
+    match (s.relation(), s.indexname()) {
+        (Some(rel), index) => {
+            select::plain_rel(p, NodeRef::RangeVar(rel))?;
+            if let Some(index) = index {
+                p.kw("USING");
+                p.name(index, Class::ColId)?;
+            }
+            Ok(())
+        }
+        (None, None) => Ok(()),
+        (None, Some(_)) => Err(invalid(Some(tag), "an index without a table")),
+    }
+}
+
+/// PostgreSQL 19's `REPACK` and `CLUSTER` (gram.y L12080-L12182 at
+/// REL_19_0):
+///
+/// ```text
+/// REPACK [(option, ...)] [table [(column, ...)]] [USING INDEX [index]]
+/// CLUSTER [(option, ...)] [table [USING index]]
+/// ```
+///
+/// REPACK names an index only after a table, and only with `USING
+/// INDEX`, which sets `usingindex` (`opt_usingindex`, L1148-L1151 at
+/// REL_19_0). CLUSTER always sets it and names no columns; its
+/// `VERBOSE` before the table and its `CLUSTER index ON table` give the
+/// trees that they give in PostgreSQL 18.
+#[cfg(not(feature = "pg18"))]
+pub(crate) fn repack_stmt<'a>(p: &mut Printer<'a>, s: View<'a, RepackStmt>) -> R {
+    let tag = NodeTag::RepackStmt;
+    let cluster = match s.command() {
+        RepackCommand::Repack => false,
+        RepackCommand::Cluster => true,
+        RepackCommand::Undefined | RepackCommand::Vacuumfull => {
+            return Err(invalid(Some(tag), "a command that gram.y does not set"));
+        }
+    };
+    if cluster && !s.usingindex() {
+        return Err(invalid(Some(tag), "a CLUSTER without an index"));
+    }
+    p.kw(if cluster { "CLUSTER" } else { "REPACK" });
+    if !s.params().is_empty() {
+        utility_option_list(p, s.params(), tag)?;
+    }
+    match s.relation() {
+        Some(v) => {
+            // `makeVacuumRelation($3, InvalidOid, $4)`, or for CLUSTER a
+            // `makeNode(VacuumRelation)` with the table alone.
+            if v.oid() != 0 || (cluster && !v.va_cols().is_empty()) {
+                return Err(invalid(
+                    Some(NodeTag::VacuumRelation),
+                    "a table with an OID, or CLUSTER's with columns",
+                ));
+            }
+            let rel = v.relation().ok_or_else(|| {
+                invalid(
+                    Some(NodeTag::VacuumRelation),
+                    "a VacuumRelation without a table",
+                )
+            })?;
+            select::plain_rel(p, NodeRef::RangeVar(rel))?;
+            columns(p, v.va_cols());
+        }
+        None if s.indexname().is_some() => {
+            return Err(invalid(Some(tag), "an index without a table"));
+        }
+        None => {}
+    }
+    if cluster {
+        if let Some(index) = s.indexname() {
+            p.kw("USING");
+            p.name(index, Class::ColId)?;
+        }
+    } else if s.usingindex() {
+        p.kw("USING INDEX");
+        if let Some(index) = s.indexname() {
+            p.name(index, Class::ColId)?;
+        }
+    } else if s.indexname().is_some() {
+        return Err(invalid(Some(tag), "an index without USING INDEX"));
+    }
+    Ok(())
+}
+
+/// `REINDEX` (gram.y L9297-L9345):
+///
+/// ```text
+/// REINDEX [(option, ...)] {INDEX | TABLE} table
+/// REINDEX [(option, ...)] SCHEMA name
+/// REINDEX [(option, ...)] {SYSTEM | DATABASE} [name]
+/// ```
+///
+/// `CONCURRENTLY` after the kind adds the option `concurrently` after
+/// those in parentheses, as `(..., CONCURRENTLY)` does, so it prints in
+/// the parentheses.
+pub(crate) fn reindex_stmt<'a>(p: &mut Printer<'a>, s: View<'a, ReindexStmt>) -> R {
+    use ReindexObjectType as K;
+    let tag = NodeTag::ReindexStmt;
+    p.kw("REINDEX");
+    if !s.params().is_empty() {
+        utility_option_list(p, s.params(), tag)?;
+    }
+    match (s.kind(), s.relation(), s.name()) {
+        (K::ReindexObjectIndex | K::ReindexObjectTable, Some(rel), None) => {
+            p.kw(if s.kind() == K::ReindexObjectIndex {
+                "INDEX"
+            } else {
+                "TABLE"
+            });
+            select::plain_rel(p, NodeRef::RangeVar(rel))
+        }
+        (K::ReindexObjectSchema, None, Some(name)) => {
+            p.kw("SCHEMA");
+            p.name(name, Class::ColId)
+        }
+        // `opt_single_name` (L1123-L1126).
+        (K::ReindexObjectSystem | K::ReindexObjectDatabase, None, name) => {
+            p.kw(if s.kind() == K::ReindexObjectSystem {
+                "SYSTEM"
+            } else {
+                "DATABASE"
+            });
+            match name {
+                Some(name) => p.name(name, Class::ColId),
+                None => Ok(()),
+            }
+        }
+        _ => Err(invalid(
+            Some(tag),
+            "a REINDEX whose kind, table and name disagree",
+        )),
     }
 }
