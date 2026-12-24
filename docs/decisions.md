@@ -958,7 +958,7 @@ detail, hint and cursor.
 
 **Unreachable sites.** Two error sites cannot be reached from SQL, and the
 coverage gate (M4) should count them as unreachable, not as missed:
-gram.y L19479 (`processCASbits`, INITIALLY DEFERRED without
+gram.y L19479, in `processCASbits` (INITIALLY DEFERRED without
 `initdeferred`: every caller passes both), and `defGetInt32`'s error
 (define.c, called at gram.y L3166 and L3175: `hash_partbound_elem` takes
 only an `Iconst`).
@@ -1432,7 +1432,7 @@ seed and the count.
 
 **Why.** The automaton-derived sentences put each keyword only where a
 rule names it. A keyword's category decides where it may stand for a
-name (gram.y L17632-L17660), so swapping keywords across categories
+name, gram.y L17632-L17660, so swapping keywords across categories
 tests exactly the positions where reserved-ness matters, in realistic
 statements: `select left from t` fails at `from` (oracle: cursor 13)
 because a type_func_name keyword may not be a column. Accepted sources
@@ -3183,7 +3183,7 @@ trying the SQLite parser.
   Every failure asks for exactly 2^30 bytes, since no list is longer than
   2^26 cells, and mcxt.c checks the size of all three allocators in one
   function, so PostgreSQL reports each failure from the same `elog`:
-  `MemoryContextSizeFailure`, mcxt.c L1180 at 18's pin and L1224 at 19's.
+  `MemoryContextSizeFailure`, mcxt.c L1180, and mcxt.c L1224 at REL_19_0.
 - pg-ast's API: `ListPool::lappend`, `lcons`, `list_concat`, `list_copy`
   and `list_copy_tail` return `Result<ListId, ListTooLong>`;
   `ListPool::new_list(&[..])` makes a list of any length and can fail;
@@ -3287,7 +3287,7 @@ section 2).
 
   Neither error has a cursor: it is raised inside `errmsg` (or
   `errdetail`, `errhint`), before the `errposition` that follows. And
-  `errstart` (elog.c L423-L443) drops the report it interrupts, so a
+  In `errstart`, elog.c L423-L443 drops the report it interrupts, so a
   NOTICE whose text fails ends the parse with that error, and the NOTICE
   is never sent.
 - It is applied wherever a text can get that long, which takes a text
@@ -5939,3 +5939,58 @@ faults and 226 MB with copies.
 - A difference in what a client sent is a finding like any other:
   `pg-difftest reduce` makes it small, and it becomes a golden case
   whose expected result comes from the oracle.
+
+## D102. Citations name their major and their lines; a record names its major by its pin
+
+**Context.** Rule 9 cites PostgreSQL's source by file and line
+(`scan.l L1140-L1152`), and a pin bump moves the lines. About 780 citations
+in the code and docs name a line. Nothing checked them, so a bump could
+leave them pointing at other code (TODO.md item 11).
+
+**Decision.** `cargo xtask check-cites` (`xtask/src/cites.rs`) checks every
+citation of `crates/`, `xtask/`, `fuzz/fuzz_targets/` (not `generated/`)
+and the docs it lists, in CI's check-fresh job:
+
+- A citation with no tag, or with the pin of PostgreSQL 18, names 18's
+  copy. `at REL_19_0` names 19's (D68). Any other tag is counted, not
+  checked.
+- A record that states its pin on a `pin` line, as the coverage and C
+  coverage records do (`pin<TAB>REL_19_0<TAB>...`), cites that pin's
+  files: its citations with no tag name the major whose pin has the same
+  version. A record not yet rewritten after a bump of its major is then
+  checked against the files that replaced the old pin's.
+- A citation is read whole where a comment wraps it: a name, or a list's
+  comma, `and` or `or`, at the end of a line goes on with the `L` that
+  starts the next line. A note in parentheses between two ranges of a
+  list (`L328-L330 (definitions), L443-L485`) does not end the list.
+- A name matches a vendored file by its basename, or by a path that ends
+  with it. Two matches fail, and naming both.
+- A name that is not vendored is skipped only when `NOT_VENDORED` lists
+  it with its reason. Any other name fails.
+- A C function named beside a citation (`f (file L1-L2)` or
+  `file L1-L2 (`f`)`) must appear in the cited lines when the file
+  defines or calls it, that is, `f(` in code. The name can be written as
+  a call (`` `equal(a, b)` (equalfuncs.c L223-L234) ``), and other text
+  can follow it in the parentheses after a citation (`` (`f`, which
+  ... ``). Comments and `#define` lines do not count as code. Words that
+  are not functions are not checked.
+
+**Why.** A citation without its tag is read as PostgreSQL 18's, so a
+pg19 line that happens to exist in 18's file passes silently. The tags
+are what make the check mean something for both majors. A record already
+names its pin once, and every key and reason in it cites that pin's
+lines, so the pin line is the record's tag. A tag on each key instead
+would change every key of a pg19 record at each bump of 19's pin, and
+`coverage` would report every listed site as lost.
+
+**Consequences.**
+
+- Citations of a name that is in `NOT_VENDORED` are not checked. Vendoring
+  those files would check them; that is a follow-up, since each one
+  changes `vendor/postgres/FILES` and the pins. The list also holds what
+  cannot be vendored: the gram.c and scan.c that a build of PostgreSQL
+  generates, and this repository's own `csrc/oracle.c`.
+- A citation whose wording puts a function's name right before its
+  parenthesis is checked as a function. Where the cited lines are the
+  function's body, the name goes outside the parenthesis instead
+  (`` `errstart`, elog.c L423-L443 ``).

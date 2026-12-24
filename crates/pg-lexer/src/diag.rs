@@ -249,7 +249,7 @@ pub fn literal_too_long() -> PgError {
 ///
 /// Neither error has a cursor: it is raised inside `errmsg` (or
 /// `errdetail`, `errhint`), and every `ereport` of the parser names its
-/// position after its texts. `errstart` (elog.c L423-L443) drops the
+/// position after its texts. In `errstart`, elog.c L423-L443 drops the
 /// report the error interrupts, so a NOTICE whose text is too long fails
 /// the statement with this error and is never sent.
 ///
