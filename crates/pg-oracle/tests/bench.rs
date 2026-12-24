@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use pg_oracle::{
     BenchBatch, BenchError, BenchTarget, Gucs, LexLevel, ParseVerdict, RawParseMode, bench,
-    bench_memory, lex, on_oracle_thread, parse, time_parse,
+    bench_memory, lex, memory_parse, on_oracle_thread, parse, time_parse,
 };
 
 const STATEMENTS: &[&str] = &[
@@ -181,6 +181,39 @@ fn bench_memory_counts_what_each_statement_asks_of_its_context() {
     let err = bench_memory(&batch(&["SELECT 1", "SELECT 1 +"], Gucs::default())).unwrap_err();
     assert_eq!(err.statement, 1);
     assert_eq!(err.error.message, "syntax error at end of input");
+}
+
+#[test]
+fn memory_parse_counts_one_call_in_any_mode_through_an_error() {
+    let pg = Gucs::default();
+    let long = format!("SELECT 1 IN ({})", vec!["1"; 5000].join(", "));
+    // What bench_memory counts for the same statements.
+    let texts = ["SELECT 1", long.as_str()];
+    let expected = bench_memory(&batch(&texts, pg)).expect("both accepted");
+    for (sql, expected) in texts.iter().zip(expected) {
+        let m = memory_parse(sql, RawParseMode::Default, pg);
+        assert!(m.accepted, "{sql:?}");
+        assert_eq!(m.memory, expected, "{sql:?}");
+    }
+    // An ERROR is counted up to where it was raised, not raised: a syntax
+    // error after 5,000 constants asks for about as much as their list.
+    let failed = format!("{long} +");
+    let m = memory_parse(&failed, RawParseMode::Default, pg);
+    assert!(!m.accepted);
+    assert!(m.memory.palloc_calls > 5000, "{m:?}");
+    let ParseVerdict::Reject { error, .. } = parse(&failed, RawParseMode::Default, pg) else {
+        panic!("a syntax error");
+    };
+    assert_eq!(error.message, "syntax error at end of input");
+    // Any parse mode, and the text ends at its first NUL (decision D6).
+    assert!(memory_parse("int[]", RawParseMode::TypeName, pg).accepted);
+    assert!(!memory_parse("int[]", RawParseMode::Default, pg).accepted);
+    let cut = memory_parse("SELECT 1\0 +", RawParseMode::Default, pg);
+    assert!(cut.accepted);
+    assert_eq!(
+        cut.memory,
+        memory_parse("SELECT 1", RawParseMode::Default, pg).memory
+    );
 }
 
 #[test]

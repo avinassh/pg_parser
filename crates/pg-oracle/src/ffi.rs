@@ -4,7 +4,8 @@
 //! This is the only module in the workspace, besides `alloc-count`, that may
 //! use `unsafe`. Its safe wrappers ([`init`], [`parse`],
 //! [`parse_error_bytes`], [`lex`], [`recognize`], [`bench`](fn@bench),
-//! [`bench_memory`], [`time_parse`], [`pin`], [`max_stack_depth`]) copy
+//! [`bench_memory`], [`time_parse`], [`memory_parse`], [`pin`],
+//! [`max_stack_depth`]) copy
 //! everything the C side returns into owned Rust values and free the C
 //! memory before returning, so no raw pointer escapes this module.
 //!
@@ -92,6 +93,12 @@ struct PgoStmtMemory {
     block_bytes: u64,
 }
 
+#[repr(C)]
+struct PgoMemoryResult {
+    memory: PgoStmtMemory,
+    accepted: c_int,
+}
+
 const PGO_VALUE_NONE: c_int = 0;
 const PGO_VALUE_INT: c_int = 1;
 const PGO_VALUE_STR: c_int = 2;
@@ -132,6 +139,12 @@ unsafe extern "C" {
         mode: c_int,
         gucs: *const PgoGucs,
         out: *mut PgoTimeResult,
+    );
+    fn pgo_memory_parse(
+        sql: *const c_char,
+        mode: c_int,
+        gucs: *const PgoGucs,
+        out: *mut PgoMemoryResult,
     );
     fn pgo_pin() -> *const c_char;
     fn pgo_max_stack_depth() -> c_int;
@@ -498,6 +511,28 @@ pub(crate) fn time_parse(sql: &str, mode: i32, gucs: Gucs) -> (i64, bool) {
     // SAFETY: initialized by pgo_time_parse.
     let res = unsafe { res.assume_init() };
     (res.elapsed_ns, res.accepted != 0)
+}
+
+/// `pgo_memory_parse`: what one `raw_parser` call asked of its memory
+/// context, up to its return or its ERROR, and whether it returned.
+pub(crate) fn memory_parse(sql: &str, mode: i32, gucs: Gucs) -> (crate::StmtMemory, bool) {
+    let sql = c_sql(sql);
+    let gucs = c_gucs(gucs);
+    let mut res = std::mem::MaybeUninit::<PgoMemoryResult>::zeroed();
+    // SAFETY: `sql` and `gucs` outlive the call; pgo_memory_parse
+    // initializes every field of `*res` (it starts with a memset) and keeps
+    // no pointer.
+    unsafe { pgo_memory_parse(sql.as_ptr(), mode, &gucs, res.as_mut_ptr()) };
+    // SAFETY: initialized by pgo_memory_parse.
+    let res = unsafe { res.assume_init() };
+    let m = res.memory;
+    let memory = crate::StmtMemory {
+        palloc_calls: m.palloc_calls,
+        palloc_bytes: m.palloc_bytes,
+        blocks: m.blocks,
+        block_bytes: m.block_bytes,
+    };
+    (memory, res.accepted != 0)
 }
 
 pub(crate) fn pin() -> &'static str {

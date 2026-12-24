@@ -1,16 +1,18 @@
 # Speed and allocations: what M5's report measured
 
 Written for M5 in December 2026, when the bench's report was finished.
-It holds the evidence behind four decisions:
+It holds the evidence behind five decisions:
 
 - D82: ratios by statement class, by size and on deep expressions;
 - D83: allocation counts, ours and PostgreSQL's;
 - D84: instruction counts;
-- D85: a cheaper new `Parser`.
+- D85: a cheaper new `Parser`;
+- D107: how both parsers grow with the input's size (section 7).
 
 It gives the numbers before and after for both majors, where a new
-parser's cost went, what M4's limits cost and why, and the checks the
-work passed.
+parser's cost went, what M4's limits cost and why, the checks the
+work passed, and how each side's time and memory grow on inputs of up to
+268 MB.
 
 The work is the ten commits from "alloc-count: count each kind of call,
 and the bytes" (`393d90f`) to `e4d575d`, on main after `a30b14c`. Two
@@ -399,7 +401,249 @@ build steps, and agree with it.
 `tests/limits.rs` was run by hand even though nothing changed for M4's
 limits, because `parse()` and `Cx::reset` changed.
 
-## 7. What is left
+## 7. Growth with the input's size
+
+TODO.md item 15 asks that our time and memory grow as PostgreSQL's do,
+on inputs far larger than the corpus's. `pg-difftest scale` (decision
+D107) measures it on 15 shapes of input. Each is a statement in which
+one part repeats n times, and n doubles from a small size until a side
+takes 2 s (10 s under callgrind) or until the shape's last size. Before
+anything is measured, both sides must agree on each input at every level
+that `check` compares. They did on every input of every run.
+
+These numbers are from 2026-12-23, on main's parser at `9ef6415`. The
+branch adds only the command and `pg_oracle::memory_parse`. They were
+taken on the 4-CPU machine of the rest of this note. The timing build
+ran pinned to one CPU with nothing else running. The counting build and
+callgrind ran two at a time on two other CPUs, which their counts do not
+feel. Growth is per doubling of n, ours / PostgreSQL's: the geometric
+mean over the last four doublings, where ×2.00 is linear and ×4.00
+quadratic.
+
+### 7.1 The shapes
+
+| Shape | The statement, for n | n from | Outcome |
+|---|---|---|---|
+| `in-list` | `SELECT 1 IN (1,1,...,1)`, n items | 64 | accepted |
+| `values` | `VALUES (1),(1),...,(1)`, n rows | 64 | accepted |
+| `union` | `SELECT 1 UNION SELECT 1 ...`, n SELECTs | 64 | accepted |
+| `literal` | `SELECT 'xx...x'`, a literal of n bytes | 2^10 | accepted |
+| `statements` | `SELECT 1;` n times in one string | 64 | accepted |
+| `set-name` | `SET a.a.....a = 1`, n dots | 64 | accepted |
+| `column-name` | `SELECT a.a.....a`, n dots | 64 | accepted |
+| `decimals` | `SELECT 1.,1.,...,1.`, n times `1.` | 64 | accepted |
+| `exponent` | `SELECT 11...1e`, n digits | 2^10 | 42601, trailing junk |
+| `params` | `SELECT $1,$1,...,$1`, n times `$1` | 64 | accepted |
+| `dollar-tags` | `SELECT $$$a$a...$a$$`, n times `$a` | 2^10 | accepted |
+| `u-amp` | `SELECT U&U&...U&1`, n times `U&` | 64 | accepted |
+| `unterminated` | `SELECT U&'xx...x`, n bytes and no end | 2^10 | 42601 |
+| `comments` | `/*` n times, `*/` n times, ` SELECT 1` | 64 | accepted |
+| `plus-signs` | `SELECT 1++...+1`, n signs | 64 | accepted, then 42601 at Bison's stack limit from 2^14 |
+
+The last seven shapes are lexer inputs that nearly match a longer
+token:
+
+- `1.` is a number that `1.5` would extend (scan.l L395).
+- The digits before `e` are a real that lacks its exponent, which flex
+  reads to the end before it backs up to the rule that raises the error
+  (L398, L1054-L1069).
+- `$1` is a parameter that `$1a` would make junk (L402, L424).
+- Each `$a$` inside the string is a delimiter, but not the one that
+  opened it: scan.l keeps the `$a` and rescans the last `$` (L757-L776).
+- `U&` with no quote after it gives back the `&` (L827-L835).
+- A `U&'` string with no end runs to the end of the input.
+- Each `/*` inside a comment also matches the operator characters after
+  it, and all but two are given back (L328, L447-L460).
+- In a run of `+`, the operator rule matches the rest of the run and
+  then keeps one sign (L886-L943).
+
+`1e` and `1e+` alone are errors at their first occurrence on both sides
+(L1054-L1069), so n of them cost what one does: there is nothing that
+grows, and the `exponent` shape makes the near-match long instead.
+
+### 7.2 What grows as what
+
+No shape grows faster on our side, in any measure, in either major: each
+of the six runs, three builds for each of two majors, gives "no faster
+growth on our side" for all 15 shapes. On 12 shapes both sides grow
+linearly in every measure. On two, PostgreSQL's cost grows with the
+square of n and ours linearly:
+
+- `set-name`: `var_name '.' ColId` formats the name so far again at each
+  dot (`psprintf`, gram.y L1807-L1809). At 2^16 dots, PostgreSQL asks
+  for 4.3 GB and takes 0.70 s, and ours 2.8 MB and 6 ms (D96).
+- `comments`: the rescans of the operator characters after each `/*`.
+  At 2^14 levels, `raw_parser` takes 2.8 s and ours 41 µs.
+
+On one, `plus-signs`, both are quadratic, as D97 says: the rule for
+operators costs each sign the rest of the run, until Bison's stack limit
+ends a chain of unary `+` (TODO-TASKS.md item 12 asks for a lexer that
+does it in linear time).
+
+### 7.3 Allocations
+
+The `count-allocations` build, at each shape's largest size. Our calls
+are allocations and reallocations at the global allocator by
+`pg_parser::parse` and the drop of its output, and our bytes are those
+asked for, as `bench` counts a new parser (section 3). PostgreSQL's are
+the calls that reach `raw_parser`'s memory context's alloc method, and
+their bytes, through an ERROR too (`pg_oracle::memory_parse`). The two
+are not the same measure (D83): AllocSet serves pallocs from blocks.
+The growth is that of the bytes.
+
+| Shape | n | Our calls | pallocs | Our bytes | palloc bytes | Ratio | Growth of bytes |
+|---|---|---|---|---|---|---|---|
+| `in-list` | 2^25 | 38 | 33.6 M | 3.24 G | 1.14 G | 2.84 | ×2.00 / ×2.00 |
+| `values` | 2^24 | 52 | 33.6 M | 4.05 G | 1.68 G | 2.41 | ×2.00 / ×2.00 |
+| `union` | 2^22 | 87 | 25.2 M | 3.03 G | 2.04 G | 1.48 | ×2.00 / ×2.00 |
+| `literal` | 2^27 | 7 | 13 | 134.3 M | 268.4 M | 0.50 | ×2.00 / ×2.00 |
+| `statements` | 2^21 | 83 | 12.6 M | 1.23 G | 723.5 M | 1.70 | ×2.00 / ×2.00 |
+| `set-name` | 2^16 | 30 | 197 K | 2.8 M | 4.30 G | 0.0007 | ×1.88 / ×3.97 |
+| `column-name` | 2^25 | 54 | 67.1 M | 4.05 G | 671.1 M | 6.04 | ×2.00 / ×2.00 |
+| `decimals` | 2^23 | 48 | 25.2 M | 1.68 G | 654.3 M | 2.57 | ×2.00 / ×2.00 |
+| `exponent` | 2^26 | 10 | 5 | 268.5 M | 67.1 M | 4.00 | ×2.00 / ×2.00 |
+| `params` | 2^23 | 34 | 16.8 M | 1.55 G | 461.4 M | 3.35 | ×2.00 / ×2.00 |
+| `dollar-tags` | 2^27 | 7 | 14 | 268.5 M | 536.9 M | 0.50 | ×2.00 / ×2.00 |
+| `u-amp` | 2^23 | 67 | 67.1 M | 3.90 G | 2.00 G | 1.95 | ×2.00 / ×2.00 |
+| `unterminated` | 2^28 | 10 | 5 | 1.07 G | 268.4 M | 4.00 | ×2.00 / ×2.00 |
+| `comments` | 2^14 | 7 | 12 | 128 K | 67 K | 1.90 | ×1.18 / ×1.85 |
+| `plus-signs` | 2^16 | 35 | 12 | 585 K | 381 K | 1.54 | ×0.86 / ×0.86 |
+
+- Our calls grow with the logarithm of n, ×1.06-1.08 per doubling,
+  since our vectors double. PostgreSQL makes about one palloc per node
+  or list cell, ×2.00.
+- Our bytes are 1.5 to 3.4 times PostgreSQL's on the lists and chains,
+  and 6.04 times on `column-name`: 4.05 GB for a text of 67 MB, where
+  PostgreSQL asks for 671 MB. The count includes each reallocation's new size, so
+  a vector that doubles to its final size counts about twice that
+  size. On one long token, a literal or a `$$` string, ours asks for
+  half of PostgreSQL's bytes; on the two errors, four times. Where
+  those bytes go is not traced here. It is a constant, not a growth.
+- `comments` and `plus-signs` are below the floors of the rule that marks
+  a row (1,000 calls, 1 MB). From 2^14 signs, both sides stop
+  `plus-signs` at the stack limit, so their counts stop growing.
+
+### 7.4 Instructions
+
+Under callgrind (`--callgrind`), in two runs, one for each side, so that
+each dump is one parse. Ours collects inside a function that runs
+`pg_parser::parse` and the drop of its output. PostgreSQL's collects
+inside C's `pgo_time_parse`, which makes the memory context, runs
+`raw_parser` and resets the context, as `time_parse` times it. The copy
+of the text into a C string, before that call, is left out. It costs
+about six instructions a byte, which would add three quarters to
+PostgreSQL's count on a long literal, whose parse takes about eight a
+byte. callgrind 3.22 cannot
+collect both sides in one run (D107).
+
+| Shape | n | Ours | `raw_parser` | Ratio | Growth |
+|---|---|---|---|---|---|
+| `in-list` | 2^21 | 2.71 G | 1.97 G | 1.38 | ×2.00 / ×2.00 |
+| `values` | 2^20 | 2.01 G | 1.48 G | 1.36 | ×1.99 / ×2.00 |
+| `union` | 2^19 | 2.17 G | 1.82 G | 1.20 | ×1.99 / ×2.00 |
+| `literal` | 2^27 | 1.45 G | 1.12 G | 1.29 | ×2.00 / ×2.00 |
+| `statements` | 2^19 | 2.10 G | 1.69 G | 1.25 | ×1.99 / ×2.00 |
+| `set-name` | 2^15 | 32.9 M | 1.30 G | 0.03 | ×2.00 / ×4.17 |
+| `column-name` | 2^21 | 2.38 G | 2.07 G | 1.15 | ×1.99 / ×2.00 |
+| `decimals` | 2^21 | 2.70 G | 2.27 G | 1.19 | ×1.99 / ×2.00 |
+| `exponent` | 2^26 | 1.11 G | 1.25 G | 0.89 | ×2.00 / ×2.00 |
+| `params` | 2^21 | 2.70 G | 2.17 G | 1.24 | ×2.00 / ×2.00 |
+| `dollar-tags` | 2^23 | 536.9 M | 1.21 G | 0.44 | ×2.00 / ×2.00 |
+| `u-amp` | 2^20 | 1.69 G | 1.88 G | 0.90 | ×1.98 / ×2.00 |
+| `unterminated` | 2^26 | 1.17 G | 1.25 G | 0.93 | ×2.00 / ×2.00 |
+| `comments` | 2^14 | 825 K | 6.44 G | 0.0001 | ×1.96 / ×4.00 |
+| `plus-signs` | 2^13 | 3.26 G | 1.01 G | 3.22 | ×3.98 / ×3.91 |
+
+- Ours runs 1.15-1.38 times PostgreSQL's instructions on the lists, the
+  chains, the dotted column name, `1.`, `$1` and the literal. That is
+  near the corpus's 1.17 for `pg_parser::parse`, a new parser per
+  statement, against `raw_parser` with a new context (14,348 / 12,276,
+  section 4.3). On the other long tokens and near-matches (`exponent`,
+  `dollar-tags`, `u-amp` and `unterminated`) it runs 0.44-0.93 times.
+- On `plus-signs`, the ratio climbs from 2.28 at 64 signs to 3.22 at
+  2^13, as the quadratic part takes over: per sign of the run, ours
+  does about three times C's work.
+
+### 7.5 Times
+
+The timing build: each side's fastest of three runs, alternating, on
+the oracle's thread, with `raw_parser` timed inside C (`fuzz::time`, as
+the `cost` target times). "Stopped by" says what ended the shape: the
+side that took 2 s or more, or the shape's last size.
+
+| Shape | n | Bytes | Ours | `raw_parser` | Ratio | Growth | Stopped by |
+|---|---|---|---|---|---|---|---|
+| `in-list` | 2^25 | 67.1 M | 3.49 s | 2.79 s | 1.25 | ×2.00 / ×2.02 | ours |
+| `values` | 2^24 | 67.1 M | 2.88 s | 2.20 s | 1.31 | ×1.99 / ×2.03 | ours |
+| `union` | 2^22 | 62.9 M | 1.62 s | 2.18 s | 0.74 | ×1.93 / ×2.05 | `raw_parser` |
+| `literal` | 2^27 | 134.2 M | 204 ms | 593 ms | 0.34 | ×2.16 / ×2.07 | its last size |
+| `statements` | 2^21 | 18.9 M | 778 ms | 987 ms | 0.79 | ×2.04 / ×2.22 | its last size |
+| `set-name` | 2^16 | 131 K | 6 ms | 700 ms | 0.0086 | ×2.03 / ×3.91 | its last size |
+| `column-name` | 2^24 | 33.6 M | 2.01 s | 1.41 s | 1.43 | ×2.00 / ×2.00 | ours |
+| `decimals` | 2^23 | 25.2 M | 953 ms | 857 ms | 1.11 | ×2.02 / ×2.02 | its last size |
+| `exponent` | 2^26 | 67.1 M | 172 ms | 516 ms | 0.33 | ×2.38 / ×2.05 | its last size |
+| `params` | 2^23 | 25.2 M | 883 ms | 689 ms | 1.28 | ×2.02 / ×2.00 | its last size |
+| `dollar-tags` | 2^27 | 268.4 M | 599 ms | 2.99 s | 0.20 | ×2.08 / ×2.06 | `raw_parser` |
+| `u-amp` | 2^23 | 16.8 M | 1.34 s | 1.52 s | 0.88 | ×1.89 / ×1.97 | its last size |
+| `unterminated` | 2^28 | 268.4 M | 761 ms | 2.29 s | 0.33 | ×2.13 / ×2.09 | `raw_parser` |
+| `comments` | 2^14 | 66 K | 41 µs | 2.79 s | 1e-05 | ×1.85 / ×4.10 | `raw_parser` |
+| `plus-signs` | 2^15 | 33 K | 2.54 s | 1.23 s | 2.07 | ×3.45 / ×3.36 | ours |
+
+- At the largest sizes, the lists and the dotted column name run at
+  1.11-1.43 times `raw_parser`'s time, the chains (`union`,
+  `statements`, `u-amp`) at 0.74-0.88, and the long tokens and the
+  errors at 0.20-0.35.
+- A few middle rows grew more than 2.5 times in wall time and were
+  marked. In PostgreSQL 18's run they were `exponent` at 2^24, `u-amp`
+  at 2^19 and `unterminated` at 2^23; 19's run had the same three and
+  three others. Each was one jump that the next doubling gave back, and
+  the counts and instructions at the same sizes grow ×2.00. Only a
+  shape's last row counts as a finding, and none was marked.
+- `plus-signs` runs at about twice `raw_parser`'s time here, 1.9-2.1 in
+  three runs of PostgreSQL 18's binary and 2.8-3.2 in PostgreSQL 19's.
+  The same code built with cargo's default release profile, no LTO and
+  16 codegen units, runs it at 1.14-1.37 from 2^12 to 2^14 signs, in a
+  scratch program that calls `pg_difftest::fuzz::time`. Built in that
+  program with the workspace's profile, fat LTO and one codegen unit,
+  it runs at 1.90-2.01 again. So the profile lays out the operator
+  rule's loop worse; where in the code is not traced.
+- D97's "one run of 9,000 signs takes 78 ms on ours and 143 ms in
+  `raw_parser`" does not reproduce. In the default profile, five
+  spellings of such a run took ours 0.23-0.26 s and `raw_parser`
+  0.18-0.22 s: with a number before it or not, with spaces around it,
+  with a `-` before it, or as `+-` repeated. A run with no operand after
+  it took ours 0.70 of `raw_parser`'s time. D97 does not record its
+  input, so which run it timed is UNVERIFIED.
+
+### 7.6 PostgreSQL 19, limits and run times
+
+PostgreSQL 19's runs give the same allocation counts as 18's at every
+size, on both sides, and instructions within 1.3%. Its times are within
+the noise of 18's, but for `plus-signs` (section 7.5). Each of its runs
+stops each shape at the same size as 18's. Nothing grows faster on our
+side there either.
+
+- **L2.** The writer of the oracle cannot print every tree, so L2 is
+  left out there and every other level is compared.
+  - `union` and `u-amp` are too deep for it from 2^14 (54001, as in
+    `check`, D35).
+  - `in-list` is over 1 GB of text at 2^25 items (54000, stringinfo.c).
+- **Memory.** The largest sizes take up to 6.3 GB in one process, most of
+  it the two trees' texts that the comparison prints: `column-name` at
+  2^25, `decimals` and `params` at 2^23.
+- **Run times.** The timing build takes 7 to 7.5 minutes for all
+  shapes, the counting build 4.5 and `--callgrind` 13.5, for either
+  major.
+
+## 8. What is left
+
+- **Runs of `+` signs** (section 7). They are quadratic on both sides,
+  and TODO-TASKS.md item 12 asks for a lexer that is linear on them. In
+  the workspace's release profile ours takes about twice `raw_parser`'s
+  time on them, against 1.14-1.37 times in cargo's default profile. The
+  loop that the profile lays out worse is not found.
+- **Our bytes on long lists**, 1.5 to 6 times PostgreSQL's palloc bytes
+  (section 7.3). They grow linearly, and where they go is not traced.
 
 - **Reused parser's work lists** (optional). 12 corpus statements still
   allocate in a reused parser, through `copy_subtree`'s and `equal`'s

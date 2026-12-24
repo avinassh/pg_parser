@@ -50,7 +50,9 @@
 //! (`pg-difftest bench`). [`bench_memory`] runs `raw_parser` the same way,
 //! untimed, and counts what each statement asks of its memory context.
 //! [`time_parse`] times one call of `raw_parser`, in any parse mode and
-//! through an ERROR, for the `cost` fuzz target (TODO.md item 24).
+//! through an ERROR, for the `cost` fuzz target (TODO.md item 24) and
+//! `pg-difftest scale` (TODO.md item 15), and [`memory_parse`] counts
+//! what one such call asks of its memory context, for `scale`.
 //!
 //! ## One thread, a known stack, and subprocesses (decision D22)
 //!
@@ -85,7 +87,8 @@
 //! | [`parse_error_bytes`]: an error's texts before [`Message`] decodes them, for the one that is not UTF-8 | M4 | done |
 //! | [`bench`](fn@bench) (`raw_parser`, `core_yylex`, `base_yylex` and the action-free automaton timed inside C), [`on_oracle_thread`] | M5 | done; `pg-difftest bench` uses them (`tests/bench.rs`) |
 //! | [`bench_memory`]: what each statement asks of `raw_parser`'s memory context, untimed | M5 | done; `pg-difftest bench` built with `count-allocations` reports it (`tests/bench.rs`) |
-//! | [`time_parse`]: one call of `raw_parser`, in any parse mode, an ERROR included, timed inside C | TODO.md item 24 | done; the `cost` fuzz target's worker uses it (`tests/bench.rs`) |
+//! | [`time_parse`]: one call of `raw_parser`, in any parse mode, an ERROR included, timed inside C | TODO.md items 24 and 15 | done; the `cost` fuzz target's worker and `pg-difftest scale` use it (`tests/bench.rs`) |
+//! | [`memory_parse`]: what one call of `raw_parser`, in any parse mode, an ERROR included, asks of its memory context | TODO.md item 15 | done; `pg-difftest scale` built with `count-allocations` reports it (`tests/bench.rs`) |
 //! | `tests/` | M1 | done: soft errors; the thread and stack contract (`contract.rs`); depth limits (`depth.rs`); messages and their order (`messages.rs`); both scanner entry points and the scanner behaviours that `pg-lexer`'s golden files now hold, notices and settings included (`lex.rs`) |
 //!
 //! `pg-difftest golden` checks the golden files of `pg-lexer` and
@@ -492,7 +495,8 @@ pub struct ParseTime {
 ///
 /// The `cost` fuzz target's worker compares it with our parser's time on
 /// the same input, on the same thread ([`on_oracle_thread`]; TODO.md item
-/// 24).
+/// 24), and so does `pg-difftest scale`, on inputs of growing size
+/// (TODO.md item 15).
 pub fn time_parse(sql: &str, mode: RawParseMode, gucs: Gucs) -> ParseTime {
     #[cfg(feature = "oracle")]
     {
@@ -502,6 +506,38 @@ pub fn time_parse(sql: &str, mode: RawParseMode, gucs: Gucs) -> ParseTime {
             elapsed: std::time::Duration::from_nanos(u64::try_from(ns).unwrap_or(0)),
             accepted,
         }
+    }
+    #[cfg(not(feature = "oracle"))]
+    no_oracle(sql, mode, gucs)
+}
+
+/// What one call of `raw_parser`, from [`memory_parse`], asked of its
+/// memory context.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParseMemory {
+    /// Counted as [`bench_memory`] counts a statement, up to the call's
+    /// return or its ERROR.
+    pub memory: StmtMemory,
+    /// `raw_parser` returned; false if it raised an ERROR.
+    pub accepted: bool,
+}
+
+/// Runs one call of `raw_parser(sql, mode)` under `gucs`, as
+/// [`time_parse`] runs it but untimed, in [`bench_memory`]'s counting
+/// context, and reports what it asked of the context ([`StmtMemory`]).
+/// Unlike [`bench_memory`], it takes any parse mode, and an ERROR is
+/// counted too: what the parse asked for up to it. elog.c's own work is in
+/// its `ErrorContext`, which is not counted. Nothing is kept, and notices
+/// are not captured. The text ends at its first NUL (decision D6).
+///
+/// `pg-difftest scale` built with `count-allocations` reports it, for
+/// inputs of growing size (TODO.md item 15).
+pub fn memory_parse(sql: &str, mode: RawParseMode, gucs: Gucs) -> ParseMemory {
+    #[cfg(feature = "oracle")]
+    {
+        let sql = sql.to_owned();
+        let (memory, accepted) = worker::run(move || ffi::memory_parse(&sql, mode as i32, gucs));
+        ParseMemory { memory, accepted }
     }
     #[cfg(not(feature = "oracle"))]
     no_oracle(sql, mode, gucs)

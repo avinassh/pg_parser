@@ -859,6 +859,61 @@ cargo build --release -p pg-difftest --features count-allocations
 target/release/pg-difftest bench
 ```
 
+Measure how both parsers grow with the input (TODO.md item 15,
+decision D107). `pg-difftest scale` runs `pg_parser::parse` and
+`raw_parser` on 15 shapes of input, each with one part repeated n
+times:
+
+- an IN list, a VALUES, a UNION chain;
+- a literal of up to 128 MB, up to 2 million statements in one string;
+- dotted names in SET and in a column reference;
+- near-matches of longer tokens: `1.`, a number with an `e` and no
+  exponent, `$1`, `$a` inside a `$$` string, `U&` with no quote, a `U&'`
+  string with no end, comments nested n deep and runs of `+`.
+
+n doubles from a small size until a side takes `--seconds` (2 s), or
+until the shape's last size, which keeps one process within about 6.5
+GB. Before anything is measured, both sides must agree on each input at
+every level that `check` compares; L2 is left out where PostgreSQL's
+writer cannot print the tree. For each n it gives each measure for both
+sides, their ratio and how each grew from n / 2 (`x2.00` is linear). It
+fails when ours grows faster than PostgreSQL's at a shape's last size.
+`--shape a,b`, `--max N` and `--runs N` narrow the run, and `--list`
+prints the shapes. Nothing runs it in CI. The timing build times both
+sides, the fastest of three runs each, in about seven minutes for
+either major (pin it to one CPU, as for `bench`):
+
+```bash
+cargo build --release -p pg-difftest --features oracle
+```
+
+```bash
+taskset -c 1 target/release/pg-difftest scale
+```
+
+`--callgrind`, in the timing build, counts each side's instructions
+instead: it runs itself twice under callgrind, once a side, collecting
+only inside our parse and inside C's `pgo_time_parse`, with 10 s a parse
+as the limit, in about 13 and a half minutes, and keeps the dumps in
+`target/pg-difftest/scale/<major>/`. It needs valgrind
+([Environment](#environment)):
+
+```bash
+target/release/pg-difftest scale --callgrind
+```
+
+Built with `count-allocations`, the same command counts our allocations
+and bytes and PostgreSQL's pallocs and their bytes instead, in about four
+and a half minutes:
+
+```bash
+cargo build --release -p pg-difftest --features count-allocations
+```
+
+```bash
+target/release/pg-difftest scale
+```
+
 ## PostgreSQL majors and releases
 
 `pins.tsv` pins one release per major: `pg18` (`REL_18_7`, the default
@@ -1109,7 +1164,12 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   compute, which a string heap of their own now keeps unchecked, and
   which a dotted name or a chain of negations now makes on the bytes
   of the one before (D96). An hour of it on the fixed parser found
-  nothing more.
+  nothing more. `pg-difftest scale` doubles 15 shapes of input, up to
+  268 MB, and compares how each side's time, allocations and
+  instructions grow (TODO.md item 15, D107): none grows faster on ours,
+  in either major, and on two, a dotted name in `SET` and nested
+  comments, PostgreSQL's cost grows with the square of n and ours
+  linearly.
 - **M6's port is written, behind a feature of turso's** (decisions D51-D55,
   D61, D76-D78). The view (`pg_ast::view`): `NodeRef`, `View` and
   `ListRef`, with an accessor per field named as pg_query.rs names it.
@@ -1162,8 +1222,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 [TODO.md](TODO.md) lists verification work to build: 34 numbered items,
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
-ranked by value for cost, highest first. Items 2, 9, 10, 29, 31, 32
-and 34 are done. So are the first half of item 23, the first bullet of
+ranked by value for cost, highest first. Items 2, 9, 10, 15, 29, 31,
+32 and 34 are done. So are the first half of item 23, the first bullet of
 item 24 (the `cost` target), the third bullet of item 28 (the `walk`
 target's guards), item 12's coverage of PostgreSQL's C (`cargo xtask
 c-coverage`, decision D99) and item 4's queries of ORMs, collected
@@ -1411,8 +1471,10 @@ crates/
                             (server_check/: protocol.rs, a protocol 3.0 client; server.rs, the
                             throwaway server), bench (same-run ratios against the C parser and
                             scanners, by class, by size and on deep expressions; allocation
-                            counts with `count-allocations`), stack (the most native stack each
-                            entry point uses, by bisection in worker processes; D89), reduce
+                            counts with `count-allocations`), scale (both parsers on inputs of
+                            growing size, in times, allocations and instructions; D107), stack
+                            (the most native stack each entry point uses, by bisection in
+                            worker processes; D89), reduce
                             (a finding made small along gram.y's derivation, keeping what
                             differs; reduce/: tree.rs, passes.rs, marks.rs; D91), the
                             oracle pool, fuzz.rs, the comparison of the `diff` and `walk` fuzz
@@ -1561,8 +1623,9 @@ sources were copied to `spike/bisonrust2/`.
   `diff`, `walk` and `cost` targets also need `pg-difftest` built with
   the oracle, its path in `PG_DIFFTEST_WORKER` ([Commands](#commands)),
   and the `cost` target needs it built in release.
-- **Instruction counts** (by hand, [Commands](#commands)) need valgrind
-  (`sudo apt-get install -y valgrind` on Ubuntu). Nothing else does.
+- **Instruction counts** (by hand, and `pg-difftest scale --callgrind`;
+  [Commands](#commands)) need valgrind (`sudo apt-get install -y
+  valgrind` on Ubuntu). Nothing else does.
 - **The C's coverage** (`cargo xtask c-coverage`, decision D99) needs
   what the oracle needs, with gcc as its C compiler, and lcov 2.0 or
   later, with its genhtml (`sudo apt-get install -y lcov` on Ubuntu
