@@ -1571,6 +1571,11 @@ impl<'a> Psql<'a> {
         }
         if success {
             self.copy_previous_query();
+            // \watch cannot be used with an empty query (do_watch,
+            // command.c L5903-L5907)
+            success = !self.query_buf.is_empty();
+        }
+        if success {
             let query = self.query_buf.clone();
             let notes = self.notes.iter().map(|(_, n)| n.clone()).collect();
             let line = if self.recalled {
@@ -1578,6 +1583,9 @@ impl<'a> Psql<'a> {
             } else {
                 self.query_line
             };
+            // PSQLexecWatch (common.c L711-L739) is not SendQuery: \bind's
+            // state stays, for the next query
+            let send_mode = self.send_mode;
             self.send_query(
                 &query,
                 line,
@@ -1586,6 +1594,7 @@ impl<'a> Psql<'a> {
                 Some("watch".to_string()),
                 CopyStream::Script,
             );
+            self.send_mode = send_mode;
             self.unmodeled(b"watch", Unmodeled::Watch);
         }
         self.query_buf.clear();

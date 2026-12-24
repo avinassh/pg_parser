@@ -9,7 +9,7 @@
 //! of the ERROR for text the server could not parse. The crate docs
 //! describe the same check over the whole regression suite.
 
-use pg_psql_split::{Note, SplitOptions, Submission, split};
+use pg_psql_split::{Note, Protocol, SplitOptions, Submission, split};
 
 fn sql(script: &str) -> Vec<String> {
     split(script, &SplitOptions::default())
@@ -92,6 +92,37 @@ fn backslash_g_sends_the_buffer_or_the_previous_query() {
             "SELECT 2 ",
             "SELECT 3 ; SELECT 4 ",
             "SELECT 6;"
+        ]
+    );
+}
+
+#[test]
+fn watch_needs_a_query_and_leaves_binds_state() {
+    // `do_watch` refuses an empty buffer (command.c L5903-L5907).
+    assert_eq!(
+        sql("\\watch c=1 \\\\ SELECT 1;\nSELECT 2;\n"),
+        ["SELECT 2;"]
+    );
+    assert!(sql("\\set ON_ERROR_STOP on\n\\watch c=1\nSELECT 1;\n").is_empty());
+    // SendQuery ends what \bind began (common.c L1325-L1326). \watch sends
+    // its query with PSQLexecWatch, which does not (L711-L739), so the next
+    // query is in the extended protocol as well.
+    let sent: Vec<_> = split(
+        "SELECT 1 \\bind \\watch c=1\nSELECT 2;\nSELECT 3;\n",
+        &SplitOptions::default(),
+    )
+    .into_iter()
+    .filter_map(|s| match s {
+        Submission::Sql { text, protocol, .. } => Some((text, protocol)),
+        _ => None,
+    })
+    .collect();
+    assert_eq!(
+        sent,
+        [
+            ("SELECT 1 ".to_string(), Protocol::Extended),
+            ("SELECT 2;".to_string(), Protocol::Extended),
+            ("SELECT 3;".to_string(), Protocol::Simple),
         ]
     );
 }
