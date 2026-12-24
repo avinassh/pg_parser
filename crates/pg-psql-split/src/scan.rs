@@ -259,12 +259,12 @@ fn is_self(c: u8) -> bool {
 }
 
 /// `{ident_start}` and `{dolq_start}`: `[A-Za-z\200-\377_]`.
-fn is_ident_start(c: u8) -> bool {
+pub(crate) fn is_ident_start(c: u8) -> bool {
     c.is_ascii_alphabetic() || c >= 0x80 || c == b'_'
 }
 
 /// `{ident_cont}`: `[A-Za-z\200-\377_0-9\$]`.
-fn is_ident_cont(c: u8) -> bool {
+pub(crate) fn is_ident_cont(c: u8) -> bool {
     is_ident_start(c) || c.is_ascii_digit() || c == b'$'
 }
 
@@ -414,7 +414,7 @@ fn junk(s: &[u8], m: NumMatch) -> usize {
 }
 
 /// `{dolqdelim}`: `\$({dolq_start}{dolq_cont}*)?\$`.
-fn dolqdelim(s: &[u8]) -> usize {
+pub(crate) fn dolqdelim(s: &[u8]) -> usize {
     if at(s, 0) != Some(b'$') {
         return 0;
     }

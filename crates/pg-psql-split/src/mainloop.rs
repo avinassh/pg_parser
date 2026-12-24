@@ -20,7 +20,9 @@
 use std::collections::BTreeMap;
 
 use crate::copy::parse_slash_copy;
-use crate::scan::{LexStateSave, Quote, ScanResult, Scanner, Variables};
+use crate::scan::{
+    LexStateSave, Quote, ScanResult, Scanner, Variables, dolqdelim, is_ident_cont, is_ident_start,
+};
 use crate::slash::{
     OptionType, SlashContext, SlashOption, scan_slash_command, scan_slash_command_end,
     scan_slash_option,
@@ -296,18 +298,38 @@ fn to_server_text(bytes: &[u8], encoding: &str, notes: &mut Vec<Note>) -> String
     }
 }
 
-/// The words of one statement, for recognizing `SET`, `RESET` and
-/// `DISCARD`: unquoted words lowercased, string and identifier contents
-/// without their quotes (flagged), and single punctuation characters.
-fn words(stmt: &[u8]) -> Vec<(Vec<u8>, bool)> {
+/// What a word of a statement is to the server.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Word {
+    /// A keyword, a name, digits or one character of punctuation.
+    Bare,
+    /// `"name"` or `U&"name"`.
+    Name,
+    /// A string constant, in quotes or dollar quotes.
+    Constant,
+}
+
+/// The words of one statement, split as the server's scanner splits it
+/// (scan.l), for recognizing `SET`, `RESET` and `DISCARD` and the columns of
+/// a query: bare words lowercased, names and constants without their quotes.
+/// Escapes in them stay as they are written, and a constant that continues
+/// on another line is two.
+fn typed_words(stmt: &[u8]) -> Vec<(Vec<u8>, Word)> {
     let mut out = Vec::new();
     let mut i = 0;
-    while i < stmt.len() {
-        let c = stmt[i];
-        if c.is_ascii_whitespace() {
+    while let Some(&c) = stmt.get(i) {
+        // where the quote is, after E or U&
+        let quote = match &stmt[i..] {
+            [b'\'' | b'"', ..] => Some(0),
+            [b'e' | b'E', b'\'', ..] => Some(1),
+            [b'u' | b'U', b'&', b'\'' | b'"', ..] => Some(2),
+            _ => None,
+        };
+        let dolqdelim = dolqdelim(&stmt[i..]);
+        if crate::vars::is_c_space(c) {
             i += 1;
         } else if stmt[i..].starts_with(b"--") {
-            while i < stmt.len() && stmt[i] != b'\n' {
+            while i < stmt.len() && !matches!(stmt[i], b'\n' | b'\r') {
                 i += 1;
             }
         } else if stmt[i..].starts_with(b"/*") {
@@ -326,94 +348,111 @@ fn words(stmt: &[u8]) -> Vec<(Vec<u8>, bool)> {
                     i += 1;
                 }
             }
-        } else if c == b'\'' || c == b'"' {
+        } else if let Some(prefix) = quote {
+            i += prefix;
+            let quote = stmt[i];
             let mut w = Vec::new();
             i += 1;
             while i < stmt.len() {
-                if stmt[i] == c && stmt.get(i + 1) == Some(&c) {
-                    w.push(c);
+                if stmt[i] == quote && stmt.get(i + 1) == Some(&quote) {
+                    w.push(quote);
                     i += 2;
-                } else if stmt[i] == c {
+                } else if stmt[i] == quote {
                     i += 1;
                     break;
                 } else {
-                    w.push(stmt[i]);
-                    i += 1;
+                    // a backslash in E'' keeps a quote from ending it
+                    let n = if prefix == 1 && stmt[i] == b'\\' {
+                        2
+                    } else {
+                        1
+                    };
+                    let end = stmt.len().min(i + n);
+                    w.extend_from_slice(&stmt[i..end]);
+                    i = end;
                 }
             }
-            out.push((w, true));
-        } else if c.is_ascii_alphanumeric() || c == b'_' || c >= 0x80 {
+            let word = if quote == b'"' {
+                Word::Name
+            } else {
+                Word::Constant
+            };
+            out.push((w, word));
+        } else if dolqdelim > 0 {
+            let (delim, rest) = stmt[i..].split_at(dolqdelim);
+            let end = rest.windows(dolqdelim).position(|w| w == delim);
+            let end = end.unwrap_or(rest.len());
+            out.push((rest[..end].to_vec(), Word::Constant));
+            i = stmt.len().min(i + end + 2 * dolqdelim);
+        } else if is_ident_start(c) || c.is_ascii_digit() {
             let start = i;
-            while i < stmt.len()
-                && (stmt[i].is_ascii_alphanumeric()
-                    || matches!(stmt[i], b'_' | b'$' | b'.' | b'-')
-                    || stmt[i] >= 0x80)
-            {
+            while i < stmt.len() && is_ident_cont(stmt[i]) {
                 i += 1;
             }
-            out.push((stmt[start..i].to_ascii_lowercase(), false));
+            out.push((stmt[start..i].to_ascii_lowercase(), Word::Bare));
         } else {
-            out.push((vec![c], false));
+            out.push((vec![c], Word::Bare));
             i += 1;
         }
     }
     out
 }
 
+/// [`typed_words`], with whether each was in quotes.
+fn words(stmt: &[u8]) -> Vec<(Vec<u8>, bool)> {
+    let words = typed_words(stmt).into_iter();
+    words
+        .map(|(text, word)| (text, word != Word::Bare))
+        .collect()
+}
+
 /// The server settings the parser reads, as statements change them on a
-/// server of version `server_version_num`.
+/// server of version `server_version_num` (gram.y's `VariableSetStmt`,
+/// `VariableResetStmt` and `DiscardStmt`, L1606-L1951 and L2046-L2083). `SET
+/// LOCAL` ends with the transaction, which is not modelled.
 fn apply_setting_change(
     settings: &mut Settings,
     stmt: &[u8],
     initial: &Settings,
     server_version_num: u32,
 ) {
-    let w = words(stmt);
-    let word = |i: usize| {
-        w.get(i)
-            .filter(|(_, quoted)| !quoted)
-            .map(|(s, _)| s.as_slice())
+    use Word::{Bare, Constant, Name};
+    let words = typed_words(stmt);
+    let words: Vec<(&[u8], Word)> = words.iter().map(|(w, k)| (w.as_slice(), *k)).collect();
+    let words = match words.as_slice() {
+        [words @ .., (b";", Bare)] => words,
+        words => words,
     };
-    match word(0) {
-        Some(b"set") => {
-            let mut i = 1;
-            match word(1) {
-                // ends with the transaction, which is not modelled
-                Some(b"local") => return,
-                Some(b"session")
-                    if !matches!(word(2), Some(b"authorization" | b"characteristics")) =>
-                {
-                    i = 2
-                }
-                _ => {}
+    match words {
+        [(b"set", Bare), (b"session", Bare), set @ ..] | [(b"set", Bare), set @ ..] => match set {
+            [(b"names", Bare)] | [(b"names", Bare), (b"default", Bare)] => {
+                reset_setting(settings, b"client_encoding", initial);
             }
-            let Some(name) = word(i) else {
-                return;
-            };
-            if name == b"names" {
-                set_setting(
-                    settings,
-                    b"client_encoding",
-                    w.get(i + 1),
-                    initial,
-                    server_version_num,
-                );
-            } else if matches!(word(i + 1), Some(b"to" | b"=")) {
-                set_setting(settings, name, w.get(i + 2), initial, server_version_num);
+            [(b"names", Bare), (value, Constant)] => {
+                set_setting(settings, b"client_encoding", value, server_version_num);
             }
-        }
-        Some(b"reset") => match word(1) {
-            Some(b"all") => *settings = initial.clone(),
-            Some(name) => reset_setting(settings, name, initial),
-            None => {}
+            [
+                (name, Bare | Name),
+                (b"to" | b"=", Bare),
+                (b"default", Bare),
+            ] => {
+                reset_setting(settings, name, initial);
+            }
+            [(name, Bare | Name), (b"to" | b"=", Bare), (value, _)] => {
+                set_setting(settings, name, value, server_version_num);
+            }
+            _ => {}
         },
-        Some(b"discard") if word(1) == Some(b"all") => *settings = initial.clone(),
+        [(b"reset" | b"discard", Bare), (b"all", Bare)] => *settings = initial.clone(),
+        [(b"reset", Bare), (name, Bare | Name)] => reset_setting(settings, name, initial),
         _ => {}
     }
 }
 
+/// The settings by name, whose case does not matter even in quotes
+/// (`guc_name_compare`, guc.c).
 fn reset_setting(settings: &mut Settings, name: &[u8], initial: &Settings) {
-    match name {
+    match name.to_ascii_lowercase().as_slice() {
         b"standard_conforming_strings" => {
             settings.standard_conforming_strings = initial.standard_conforming_strings
         }
@@ -424,26 +463,13 @@ fn reset_setting(settings: &mut Settings, name: &[u8], initial: &Settings) {
     }
 }
 
-fn set_setting(
-    settings: &mut Settings,
-    name: &[u8],
-    value: Option<&(Vec<u8>, bool)>,
-    initial: &Settings,
-    server_version_num: u32,
-) {
-    let Some((value, quoted)) = value else {
-        return;
-    };
-    if !quoted && value == b"default" {
-        reset_setting(settings, name, initial);
-        return;
-    }
+fn set_setting(settings: &mut Settings, name: &[u8], value: &[u8], server_version_num: u32) {
     // PostgreSQL 19 refuses `standard_conforming_strings = off` with 0A000
     // "non-standard string literals are not supported" (variable.c,
     // check_standard_conforming_strings at REL_19_0) and has no
     // `escape_string_warning`: such a SET fails and changes nothing.
     let pg19 = server_version_num >= 190_000;
-    match name {
+    match name.to_ascii_lowercase().as_slice() {
         b"standard_conforming_strings" => {
             if let Some(b) = parse_variable_bool(value).filter(|&b| b || !pg19) {
                 settings.standard_conforming_strings = b;
@@ -455,16 +481,13 @@ fn set_setting(
             }
         }
         b"backslash_quote" => {
-            let v = if value.eq_ignore_ascii_case(b"safe_encoding") {
-                Some(BackslashQuote::SafeEncoding)
-            } else {
-                parse_variable_bool(value).map(|b| {
-                    if b {
-                        BackslashQuote::On
-                    } else {
-                        BackslashQuote::Off
-                    }
-                })
+            // an enum, whose words are not abbreviated
+            // (backslash_quote_options, guc_tables.c)
+            let v = match value.to_ascii_lowercase().as_slice() {
+                b"safe_encoding" => Some(BackslashQuote::SafeEncoding),
+                b"on" | b"true" | b"yes" | b"1" => Some(BackslashQuote::On),
+                b"off" | b"false" | b"no" | b"0" => Some(BackslashQuote::Off),
+                _ => None,
             };
             if let Some(v) = v {
                 settings.backslash_quote = v;
@@ -488,14 +511,16 @@ fn recognized_connection_string(s: &[u8]) -> bool {
 /// A `\gset`, which sets a variable for each column of the one row its
 /// query returns, named by the prefix and the column. Which columns the
 /// query has is the server's to say; the splitter takes them to be words
-/// of the query (`AS name`, `SELECT name`, `SELECT f(...)`), unless it
-/// selects `*`.
+/// of the query (`AS name`, `SELECT t.name`, `SELECT f(...)`), unless it
+/// selects `*` or is of a kind that does not name its columns. It misses a
+/// name that the server makes up, such as `int4` for `1::integer`
+/// (`FigureColname`, parse_target.c).
 #[derive(Clone, Debug)]
 struct Gset {
     /// The variable change count when it ran.
     at: u64,
     prefix: Vec<u8>,
-    /// The query's words; `None` if it selects `*`.
+    /// The query's words; `None` if they do not name its columns.
     words: Option<Vec<Vec<u8>>>,
 }
 
@@ -506,7 +531,11 @@ impl Gset {
             .iter()
             .enumerate()
             .any(|(i, (t, quoted))| !quoted && t == b"*" && (i == 0 || w[i - 1].0 != b"("));
-        let words = (!star).then(|| w.into_iter().map(|(t, _)| t).collect());
+        let unnamed = matches!(
+            w.first().map(|(t, _)| t.as_slice()),
+            Some(b"call" | b"execute" | b"fetch" | b"table" | b"values")
+        );
+        let words = (!star && !unnamed).then(|| w.into_iter().map(|(t, _)| t).collect());
         Gset { at, prefix, words }
     }
 
@@ -1970,7 +1999,9 @@ mod tests {
         assert_eq!(s.backslash_quote, BackslashQuote::On);
         apply(&mut s, b"SET client_encoding TO 'LATIN1'");
         assert_eq!(s.client_encoding, "LATIN1");
-        apply(&mut s, b"SET NAMES utf8");
+        apply(&mut s, b"SET NAMES utf8"); // a syntax error
+        assert_eq!(s.client_encoding, "LATIN1");
+        apply(&mut s, b"SET NAMES 'utf8'");
         assert_eq!(s.client_encoding, "UTF8");
         apply(&mut s, b"SET LOCAL standard_conforming_strings = off");
         assert!(s.standard_conforming_strings);
@@ -1978,6 +2009,78 @@ mod tests {
         assert!(!s.escape_string_warning);
         apply(&mut s, b"DISCARD ALL");
         assert_eq!(s, initial);
+    }
+
+    #[test]
+    fn settings_are_read_as_the_server_reads_them() {
+        // each confirmed on servers of 18.7 and 19.0
+        let after = |before: &[u8], stmt: &[u8]| {
+            let initial = Settings::default();
+            let mut s = initial.clone();
+            apply_setting_change(&mut s, before, &initial, 0);
+            apply_setting_change(&mut s, stmt, &initial, 0);
+            s
+        };
+        for stmt in [
+            &b"SET \"Client_Encoding\" = latin1;"[..],
+            b"SET U&\"client_encoding\" = latin1",
+            b"SET SESSION client_encoding TO E'latin1'",
+            b"SET client_encoding = $$latin1$$",
+            b"SET client_encoding = $a$latin1;$a$;",
+            b"SET client_encoding = U&'latin1'",
+            b"SET client_encoding = \"latin1\"",
+            b"SET client_encoding = 'ISO 8859-1'",
+            b"SET--c\nclient_encoding--c\r=latin1--c",
+            b"SET\x0bclient_encoding/**/=/* /*;*/ */latin1/**/",
+            b"SET NAMES E'latin1';",
+            b"SET SESSION NAMES $$latin1$$",
+        ] {
+            let text = String::from_utf8_lossy(stmt);
+            assert_eq!(after(b"", stmt).client_encoding, "LATIN1", "{text}");
+        }
+        for stmt in [
+            &b"SET NAMES;"[..],
+            b"SET SESSION NAMES",
+            b"SET NAMES DEFAULT",
+            b"SET \"client_encoding\" TO DEFAULT",
+            b"RESET \"Client_Encoding\";",
+            b"RESET--c\nclient_encoding",
+            b"DISCARD--c\nALL",
+        ] {
+            let text = String::from_utf8_lossy(stmt);
+            let after = after(b"SET NAMES 'latin1'", stmt);
+            assert_eq!(after.client_encoding, "UTF8", "{text}");
+        }
+        // errors, and settings of another name
+        for stmt in [
+            &b"SET NAMES \"utf8\""[..],
+            b"SET NAMES 'utf8' foo",
+            b"SET NAMES 'default'",
+            b"SET NAMES TO 'utf8'",
+            b"SET client_encoding = N'utf8'",
+            b"SET client_encoding = utf-8",
+            b"SET client_encoding = utf8, utf8",
+            b"SET client_encoding = utf8 utf8",
+            b"SET client_encoding = 'utf8'::text",
+            b"SET client_encoding := utf8",
+            b"SET client_encoding = \"default\"",
+            b"SET client_encoding TO DEFAULT foo",
+            b"SET 'client_encoding' = utf8",
+            b"SET a.client_encoding = utf8",
+            b"\"set\" client_encoding = utf8",
+            b"RESET client_encoding, a",
+            b"RESET \"all\"",
+            b"RESET ALL foo",
+            b"DISCARD ALL foo",
+        ] {
+            let text = String::from_utf8_lossy(stmt);
+            let after = after(b"SET NAMES 'latin1'", stmt);
+            assert_eq!(after.client_encoding, "LATIN1", "{text}");
+        }
+        let quote = |stmt| after(b"SET backslash_quote = on", stmt).backslash_quote;
+        assert_eq!(quote(b"SET backslash_quote = No"), BackslashQuote::Off);
+        assert_eq!(quote(b"SET backslash_quote = 0"), BackslashQuote::Off);
+        assert_eq!(quote(b"SET backslash_quote = n"), BackslashQuote::On);
     }
 
     #[test]

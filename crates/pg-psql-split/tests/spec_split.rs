@@ -153,6 +153,51 @@ fn standard_conforming_strings_decides_where_a_string_ends() {
 }
 
 #[test]
+fn set_is_read_as_the_server_reads_it() {
+    // A setting's name may be in quotes (gram.y L1807, var_name), its value
+    // is any string constant (L1816, var_value), and `SET NAMES` alone
+    // resets (L1887, opt_encoding). psql then has another ENCODING
+    // (common.c L1292-L1300).
+    let set = "SET \"client_encoding\" = $$latin1$$;";
+    let script = format!("{set}\nSELECT :'ENCODING';\nSET NAMES;\nSELECT :'ENCODING';\n");
+    assert_eq!(
+        sql(&script),
+        [set, "SELECT 'LATIN1';", "SET NAMES;", "SELECT 'UTF8';"]
+    );
+    // A comment may touch a word.
+    let script = "SET--\nstandard_conforming_strings = off;\nSELECT 'a\\';b';\n";
+    assert_eq!(
+        sql(script),
+        [
+            "SET--\nstandard_conforming_strings = off;",
+            "SELECT 'a\\';b';"
+        ]
+    );
+}
+
+#[test]
+fn gset_sets_a_column_named_with_its_table() {
+    // `SELECT w.a` names its column `a`, and `TABLE w` names none.
+    for query in [
+        "SELECT w.a FROM w",
+        "SELECT E'\\'' AS quote, w.a FROM w",
+        "SELECT (w).a FROM w",
+        "SELECT w.* FROM w",
+        "TABLE w",
+    ] {
+        let script = format!("{query} \\gset\nSELECT :a;\n");
+        let out = split(&script, &SplitOptions::default());
+        match out.last() {
+            Some(Submission::Sql { text, notes, .. }) => {
+                assert_eq!(text, "SELECT :a;", "{query}");
+                assert_eq!(notes, &[Note::UnknownValue("a".into())], "{query}");
+            }
+            other => panic!("{query}: {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn comments_hide_semicolons() {
     // A comment on an empty buffer is not sent (psqlscan.l L406-L416).
     let script = "SELECT 1 /* ; /* nested ; */ still ; */ + 1;\nSELECT 2 -- ; comment\n;\n-- only a comment;\nSELECT 3;\n";

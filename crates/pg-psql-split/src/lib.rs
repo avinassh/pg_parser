@@ -50,8 +50,10 @@
 //!   after each statement that executes ([`Settings`]), as the server's
 //!   version allows ([`SplitOptions::server_version_num`]: PostgreSQL 19
 //!   refuses to turn the first off and has no second). Not modelled: the
-//!   rollback of a `SET` by `ROLLBACK`, `SET LOCAL`, and settings from
-//!   `ALTER ROLE`/`ALTER DATABASE`;
+//!   rollback of a `SET` by `ROLLBACK`, `SET LOCAL`, a value written with
+//!   escapes or over two lines, and settings changed by `set_config`, by a
+//!   function, by a `SET` that `\parse` prepared, or by `ALTER
+//!   ROLE`/`ALTER DATABASE`;
 //! * values only a real run knows (`\gset` results, `ROW_COUNT`,
 //!   `LAST_ERROR_MESSAGE`, `LASTOID`, `\prompt`, backticks) are not
 //!   invented: a reference to one stays as written (or keeps the value set
