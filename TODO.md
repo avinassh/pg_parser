@@ -1036,8 +1036,11 @@ The port is the branch `pg-parser-experiment` of
   ALTER DEFAULT PRIVILEGES, SET, RESET and SHOW, ALTER SYSTEM, SET
   CONSTRAINTS, DISCARD, the statements that control transactions
   (BEGIN, START TRANSACTION, COMMIT, ROLLBACK, SAVEPOINT and the like),
-  cursors (DECLARE, FETCH, MOVE and CLOSE) and prepared statements
-  (PREPARE, EXECUTE and DEALLOCATE).
+  cursors (DECLARE, FETCH, MOVE and CLOSE), prepared statements
+  (PREPARE, EXECUTE and DEALLOCATE), and the statements that maintain
+  a database's data: VACUUM and ANALYZE, CLUSTER, REINDEX, LOCK,
+  TRUNCATE, REFRESH MATERIALIZED VIEW, CHECKPOINT, LOAD, DROP OWNED and
+  REASSIGN OWNED, and PostgreSQL 19's REPACK and WAIT FOR LSN.
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the
