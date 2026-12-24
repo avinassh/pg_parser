@@ -116,6 +116,11 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::ExecuteStmt(e) => table::execute(p, e),
         NodeRef::DeallocateStmt(s) => cursor::deallocate_stmt(p, s),
         NodeRef::VacuumStmt(s) => maint::vacuum_stmt(p, s),
+        #[cfg(feature = "pg18")]
+        NodeRef::ClusterStmt(s) => maint::cluster_stmt(p, s),
+        #[cfg(not(feature = "pg18"))]
+        NodeRef::RepackStmt(s) => maint::repack_stmt(p, s),
+        NodeRef::ReindexStmt(s) => maint::reindex_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
