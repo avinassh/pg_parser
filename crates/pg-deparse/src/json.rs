@@ -1,23 +1,25 @@
-//! SQL/JSON's expressions: the predicate `IS JSON` (gram.y
-//! L15394-L15418), the constructors and functions of
-//! `func_expr_common_subexpr` (L16107-L16207, L16216-L16271) and the
-//! aggregates (`json_aggregate_func`, L17193-L17229), with the clauses
-//! they share (L16987-L17234).
+//! SQL/JSON: the predicate `IS JSON` (gram.y L15394-L15418), the
+//! constructors and functions of `func_expr_common_subexpr`
+//! (L16107-L16207, L16216-L16271), the aggregates (`json_aggregate_func`,
+//! L17193-L17229) and JSON_TABLE in FROM (`json_table`, L14303-L14447),
+//! with the clauses they share (L16987-L17234).
 //!
 //! Each prints in one spelling: a pair as `key : value`, never `key VALUE
 //! value`; `IS JSON` for `IS JSON VALUE`; `WITH UNIQUE KEYS` with its
 //! noise word; `WITH WRAPPER` for `WITH UNCONDITIONAL [ARRAY] WRAPPER`, and
 //! neither wrapper nor quotes with `ARRAY` or `ON SCALAR STRING`; `EMPTY
-//! ARRAY` for `EMPTY`; the default of an optional clause not at all, so
-//! that `JSON_ARRAY` prints `NULL ON NULL` and `JSON_OBJECT` `ABSENT ON
-//! NULL`, each the one that is not its default.
+//! ARRAY` for `EMPTY`; `NESTED PATH` with its noise word; the default of
+//! an optional clause not at all, so that `JSON_ARRAY` prints `NULL ON
+//! NULL` and `JSON_OBJECT` `ABSENT ON NULL`, each the one that is not its
+//! default.
 
-use pg_ast::view::{ListRef, NodeRef, View};
+use pg_ast::view::{ListRef, NodeRef, View, a_const};
 use pg_ast::{
     JsonAggConstructor, JsonArrayAgg, JsonArrayConstructor, JsonArrayQueryConstructor,
     JsonBehavior, JsonBehaviorType, JsonEncoding, JsonExprOp, JsonFormat, JsonFormatType,
     JsonFuncExpr, JsonIsPredicate, JsonObjectAgg, JsonObjectConstructor, JsonOutput, JsonParseExpr,
-    JsonQuotes, JsonScalarExpr, JsonSerializeExpr, JsonValueType, JsonWrapper, NodeTag,
+    JsonQuotes, JsonScalarExpr, JsonSerializeExpr, JsonTable, JsonTableColumnType,
+    JsonTablePathSpec, JsonValueType, JsonWrapper, NodeTag,
 };
 
 use crate::DeparseError;
@@ -25,6 +27,7 @@ use crate::expr::{over, parens, wrap};
 use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
 use crate::out::{Class, Punct};
 use crate::prec::{Cat, Ex, Form, IS, WITH};
+use crate::select::alias;
 
 /// Prints the expressions that [`crate::expr::expr`] leaves.
 pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
@@ -395,6 +398,183 @@ fn func<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, JsonFuncExpr>, e
     behavior(p, f.on_empty(), "ON EMPTY")?;
     behavior(p, f.on_error(), "ON ERROR")?;
     p.p(Punct::Close);
+    Ok(())
+}
+
+/// `[LATERAL] JSON_TABLE(context, 'path' [AS name] [PASSING ...] COLUMNS
+/// (columns) [behavior ON ERROR]) [alias]` (`table_ref`, gram.y
+/// L13684-L13698, and `json_table`, L14303-L14334). The action takes
+/// only a string constant for the path, and keeps its text.
+pub(crate) fn json_table<'a>(p: &mut Printer<'a>, t: View<'a, JsonTable>) -> R {
+    let tag = NodeTag::JsonTable;
+    if t.columns().is_empty() {
+        return Err(invalid(Some(tag), "JSON_TABLE without columns"));
+    }
+    let context = t
+        .context_item()
+        .ok_or_else(|| invalid(Some(tag), "JSON_TABLE without its context item"))?;
+    let spec = t
+        .pathspec()
+        .ok_or_else(|| invalid(Some(tag), "JSON_TABLE without its path"))?;
+    if t.lateral() {
+        p.kw("LATERAL");
+    }
+    p.kw("JSON_TABLE");
+    p.p(Punct::Call);
+    p.node(NodeRef::JsonValueExpr(context), Role::JsonValue(Ex::TOP));
+    p.p(Punct::Comma);
+    path_spec(p, spec)?;
+    passing(p, t.passing());
+    p.kw("COLUMNS");
+    p.paren_list(t.columns(), Role::JsonTableColumn);
+    behavior(p, t.on_error(), "ON ERROR")?;
+    p.p(Punct::Close);
+    if let Some(a) = t.alias() {
+        alias(p, a)?;
+    }
+    Ok(())
+}
+
+/// A column of JSON_TABLE, a `JsonTableColumn`
+/// (`json_table_column_definition`, gram.y L14343-L14447): `name FOR
+/// ORDINALITY`; `name type [FORMAT JSON ...] [PATH 'path']` and the
+/// clauses of JSON_QUERY, a wrapper, quotes and behaviors; `name type
+/// EXISTS [PATH 'path']` and a behavior on error; or `NESTED PATH 'path'
+/// [AS name] COLUMNS (columns)`.
+pub(crate) fn table_column<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let tag = NodeTag::JsonTableColumn;
+    let NodeRef::JsonTableColumn(c) = node else {
+        return Err(invalid(
+            Some(node.tag()),
+            "a column of JSON_TABLE that is not a JsonTableColumn",
+        ));
+    };
+    let clauses = c.wrapper() != JsonWrapper::JswUnspec
+        || c.quotes() != JsonQuotes::JsQuotesUnspec
+        || c.on_empty().is_some()
+        || c.on_error().is_some();
+    if c.coltype() == JsonTableColumnType::JtcNested {
+        if c.name().is_some() || c.type_name().is_some() || c.format().is_some() || clauses {
+            return Err(invalid(
+                Some(tag),
+                "NESTED with a name, a type, a format or a clause of another column",
+            ));
+        }
+        if c.columns().is_empty() {
+            return Err(invalid(Some(tag), "NESTED without columns"));
+        }
+        let spec = c
+            .pathspec()
+            .ok_or_else(|| invalid(Some(tag), "NESTED without its path"))?;
+        p.kw("NESTED PATH");
+        path_spec(p, spec)?;
+        p.kw("COLUMNS");
+        p.paren_list(c.columns(), Role::JsonTableColumn);
+        return Ok(());
+    }
+    if !c.columns().is_empty() {
+        return Err(invalid(Some(tag), "columns in a column that is not NESTED"));
+    }
+    let name = c
+        .name()
+        .ok_or_else(|| invalid(Some(tag), "a column without a name"))?;
+    // `NESTED` before `PATH` is the start of a NESTED column, which
+    // shifts the `PATH` (L878-L883), so a column named "nested" of the
+    // type `path` needs the quotes. This gives them every column named
+    // so.
+    p.name(
+        name,
+        if name == "nested" {
+            Class::Ident
+        } else {
+            Class::ColId
+        },
+    )?;
+    if c.coltype() == JsonTableColumnType::JtcForOrdinality {
+        if c.type_name().is_some() || c.pathspec().is_some() || c.format().is_some() || clauses {
+            return Err(invalid(
+                Some(tag),
+                "FOR ORDINALITY with a type, a path, a format or a clause",
+            ));
+        }
+        p.kw("FOR ORDINALITY");
+        return Ok(());
+    }
+    let ty = c
+        .type_name()
+        .ok_or_else(|| invalid(Some(tag), "a column without a type"))?;
+    // Each of the three actions sets a format (L14364, L14384, L14402).
+    let f = c
+        .format()
+        .ok_or_else(|| invalid(Some(tag), "a column without its format"))?;
+    p.node(NodeRef::TypeName(ty), Role::Type);
+    match c.coltype() {
+        JsonTableColumnType::JtcExists => {
+            if !is_default(f)
+                || c.wrapper() != JsonWrapper::JswNone
+                || c.quotes() != JsonQuotes::JsQuotesUnspec
+                || c.on_empty().is_some()
+            {
+                return Err(invalid(
+                    Some(tag),
+                    "EXISTS with a format, quotes or a behavior on empty, or without WITHOUT WRAPPER",
+                ));
+            }
+            p.kw("EXISTS");
+            column_path(p, c.pathspec())?;
+            return behavior(p, c.on_error(), "ON ERROR");
+        }
+        JsonTableColumnType::JtcFormatted if f.format_type() == JsonFormatType::JsFormatJson => {
+            format(p, Some(f), tag)?;
+        }
+        JsonTableColumnType::JtcRegular if is_default(f) => {}
+        _ => {
+            return Err(invalid(
+                Some(tag),
+                "a column's type that does not match its format",
+            ));
+        }
+    }
+    column_path(p, c.pathspec())?;
+    wrapper(p, c.wrapper());
+    quotes(p, c.quotes());
+    behavior(p, c.on_empty(), "ON EMPTY")?;
+    behavior(p, c.on_error(), "ON ERROR")
+}
+
+/// A column's `PATH 'path'` (`json_table_column_path_clause_opt`, gram.y
+/// L14442-L14447), whose action gives the path no name.
+fn column_path<'a>(p: &mut Printer<'a>, spec: Option<View<'a, JsonTablePathSpec>>) -> R {
+    let Some(spec) = spec else {
+        return Ok(());
+    };
+    if spec.name().is_some() {
+        return Err(invalid(
+            Some(NodeTag::JsonTablePathSpec),
+            "a column's path with a name",
+        ));
+    }
+    p.kw("PATH");
+    path_spec(p, spec)
+}
+
+/// A `JsonTablePathSpec` (`makeJsonTablePathSpec`, makefuncs.c
+/// L1006-L1021): the path, a string constant, and `AS name` if it has one
+/// (`json_table_path_name_opt`, gram.y L14331-L14334).
+fn path_spec<'a>(p: &mut Printer<'a>, spec: View<'a, JsonTablePathSpec>) -> R {
+    let tag = NodeTag::JsonTablePathSpec;
+    let path = match spec.string() {
+        Some(NodeRef::AConst(c)) => match c.val() {
+            Some(a_const::Val::Sval(s)) => s,
+            _ => return Err(invalid(Some(tag), "a path that is not a string")),
+        },
+        _ => return Err(invalid(Some(tag), "a path that is not a constant")),
+    };
+    p.string(path);
+    if let Some(name) = spec.name() {
+        p.kw("AS");
+        p.name(name, Class::ColId)?;
+    }
     Ok(())
 }
 
