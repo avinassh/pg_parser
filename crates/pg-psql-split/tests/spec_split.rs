@@ -285,6 +285,24 @@ fn in_a_pipeline_psql_learns_of_a_setting_late() {
 }
 
 #[test]
+fn a_variable_is_put_into_a_query_once() {
+    // x is not set when psql reads the query, so the server gets `:x`, and
+    // psql puts it in later only to count (common.c L1792-L1827).
+    let opts = SplitOptions {
+        variables: vec![("ENCODING".to_string(), "UTF8".to_string())],
+        ..SplitOptions::default()
+    };
+    assert_eq!(
+        sql_with(
+            "SELECT a[1:x] FROM t\\set x '];SET client_encoding = latin1;SELECT a[1' \\g\n\
+             SELECT :'ENCODING';\n",
+            &opts
+        ),
+        ["SELECT a[1:x] FROM t", "SELECT 'UTF8';"]
+    );
+}
+
+#[test]
 fn a_copy_in_a_pipeline_ends_psql() {
     // psql exits when it reads the COPY's result (common.c L1940-L1967).
     assert_eq!(

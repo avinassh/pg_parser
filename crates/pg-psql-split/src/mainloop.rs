@@ -1775,14 +1775,14 @@ impl<'a> Psql<'a> {
     /// Rescan a query as `ExecQueryAndProcessResults` does to count its
     /// `COPY ... FROM STDIN` commands (common.c L1792-L1827), keeping the
     /// statements it ends at semicolons.
-    fn rescan(&self, query: &[u8]) -> (Vec<Vec<u8>>, i32) {
+    fn rescan(&self, query: &[u8], vars: &VarSpace) -> (Vec<Vec<u8>>, i32) {
         let mut sc = Scanner::new();
         sc.setup(query, self.known.standard_conforming_strings);
         let mut buf = Vec::new();
         let mut stmts = Vec::new();
         let mut start = 0;
         let mut cx = Cx {
-            vars: &self.vars,
+            vars,
             gsets: &self.gsets,
             active: true,
             utf8: self.client_is_utf8(),
@@ -1860,7 +1860,10 @@ impl<'a> Psql<'a> {
             success = !self.pipeline;
         } else {
             // ExecQueryAndProcessResults
-            let (stmts, rescanned) = self.rescan(query);
+            // The server reads the text as psql sent it. psql puts variables
+            // into it once more, but only to count.
+            let (stmts, _) = self.rescan(query, &VarSpace::default());
+            let n = count.unwrap_or_else(|| self.rescan(query, &self.vars).1);
             if matches!(protocol, Some(Protocol::Simple))
                 || (matches!(protocol, Some(Protocol::Extended)) && stmts.len() == 1)
             {
@@ -1895,7 +1898,6 @@ impl<'a> Psql<'a> {
                 if !self.pipeline {
                     self.known = self.settings.clone();
                 }
-                let n = count.unwrap_or(rescanned);
                 // Each COPY FROM STDIN reads its data, and one the server
                 // refused has it discarded (common.c L2321-L2330), from the
                 // script unless \copy named another source.
