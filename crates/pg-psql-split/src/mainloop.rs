@@ -86,6 +86,18 @@ enum CopyStream {
     Elsewhere,
 }
 
+/// The variables besides `ENCODING` that `SyncVariables` (command.c
+/// L4583-L4625) sets from each new connection.
+const CONNECTION_VARIABLES: [&str; 7] = [
+    "DBNAME",
+    "USER",
+    "HOST",
+    "PORT",
+    "SERVICE",
+    "SERVER_VERSION_NAME",
+    "SERVER_VERSION_NUM",
+];
+
 /// The variables psql sets from each query's outcome (`SetResultVariables`,
 /// common.c L477-L506; `SetPipelineVariables`, L535-L546).
 const RESULT_VARIABLES: &[&str] = &[
@@ -539,6 +551,9 @@ pub(crate) struct Psql<'a> {
     previous_buf: Vec<u8>,
     previous_notes: Vec<(usize, Note)>,
     vars: VarSpace,
+    /// What the connection gives [`CONNECTION_VARIABLES`], whatever the
+    /// script has set them to since.
+    connection: BTreeMap<&'static str, Value>,
     /// Each `\gset` so far.
     gsets: Vec<Gset>,
     env: BTreeMap<Vec<u8>, Vec<u8>>,
@@ -571,6 +586,10 @@ impl<'a> Psql<'a> {
                 Some(Value::Known(value.as_bytes().to_vec())),
             );
         }
+        let connection = CONNECTION_VARIABLES
+            .iter()
+            .filter_map(|&name| Some((name, vars.get(name.as_bytes())?.clone())))
+            .collect();
         Psql {
             script,
             pos: 0,
@@ -584,6 +603,7 @@ impl<'a> Psql<'a> {
             previous_buf: Vec::new(),
             previous_notes: Vec::new(),
             vars,
+            connection,
             gsets: Vec::new(),
             env: opts
                 .environment
@@ -1296,8 +1316,10 @@ impl<'a> Psql<'a> {
             return Status::SkipLine;
         }
         let mut opt1 = self.read_connect_arg();
+        let mut reuse_previous = None;
         if let Some(o) = opt1.as_ref().filter(|o| o.starts_with(b"-reuse-previous=")) {
-            if parse_variable_bool(&o[b"-reuse-previous=".len()..]).is_none() {
+            reuse_previous = parse_variable_bool(&o[b"-reuse-previous=".len()..]);
+            if reuse_previous.is_none() {
                 return Status::Error;
             }
             opt1 = self.read_connect_arg();
@@ -1305,6 +1327,12 @@ impl<'a> Psql<'a> {
         let user = self.read_connect_arg();
         let host = self.read_connect_arg();
         let port = self.read_connect_arg();
+        let conninfo = opt1.as_deref().is_some_and(recognized_connection_string);
+        if conninfo && (user.is_some() || host.is_some() || port.is_some()) {
+            // they are not taken beside a connection string (do_connect,
+            // L3948-L3953)
+            return Status::Error;
+        }
         // a new session: its settings, no pipeline; SyncVariables updates
         // the connection's variables
         self.settings = self.opts.settings.clone();
@@ -1312,18 +1340,28 @@ impl<'a> Psql<'a> {
         let encoding = self.settings.client_encoding.clone();
         self.vars
             .set(b"ENCODING", Some(Value::Known(encoding.into_bytes())));
-        let conninfo = opt1.as_deref().is_some_and(recognized_connection_string);
+        let service = |s: &[u8]| s.windows(8).any(|w| w == b"service=");
+        if conninfo && opt1.as_deref().is_some_and(service) {
+            self.connection.insert("SERVICE", Value::Unknown);
+        }
         for (name, value) in [
-            (&b"DBNAME"[..], opt1),
-            (b"USER", user),
-            (b"HOST", host),
-            (b"PORT", port),
+            ("DBNAME", opt1),
+            ("USER", user),
+            ("HOST", host),
+            ("PORT", port),
         ] {
-            if conninfo {
-                self.vars.set(name, Some(Value::Unknown));
-            } else if let Some(v) = value {
-                self.vars.set(name, Some(Value::Known(v)));
-            }
+            let value = match value {
+                Some(v) if !conninfo && !v.is_empty() => Value::Known(v),
+                // the old connection's
+                None if !conninfo && reuse_previous != Some(false) => continue,
+                // the connection string's, or libpq's default
+                _ => Value::Unknown,
+            };
+            self.connection.insert(name, value);
+        }
+        for name in CONNECTION_VARIABLES {
+            let value = self.connection.get(name).cloned();
+            self.vars.set(name.as_bytes(), value);
         }
         Status::SkipLine
     }

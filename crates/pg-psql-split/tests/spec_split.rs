@@ -44,6 +44,47 @@ fn begin_atomic_bodies_are_not_split() {
 }
 
 #[test]
+fn connect_sets_the_connections_variables_again() {
+    // `SyncVariables` (command.c L4583-L4625) sets them for each new
+    // connection, whatever the script did to them before.
+    let variable = |name: &str, value: &str| (name.to_string(), value.to_string());
+    let options = SplitOptions {
+        variables: vec![variable("DBNAME", "regression"), variable("USER", "me")],
+        ..SplitOptions::default()
+    };
+    let sent = |script: &str| -> Vec<String> {
+        let sql = |s| match s {
+            Submission::Sql { text, .. } => Some(text),
+            _ => None,
+        };
+        split(script, &options)
+            .into_iter()
+            .filter_map(sql)
+            .collect()
+    };
+    let show = "SELECT :'DBNAME', :'USER', :{?SERVICE};\n";
+    assert_eq!(
+        sent(&format!(
+            "\\set DBNAME foo\n\\unset USER\n\\set SERVICE bar\n{show}\\c\n{show}\
+             \\c other you\n\\set DBNAME foo\n\\c -\n{show}"
+        )),
+        [
+            "SELECT 'foo', :'USER', TRUE;",
+            "SELECT 'regression', 'me', FALSE;",
+            "SELECT 'other', 'you', FALSE;",
+        ]
+    );
+    // an empty name asks for libpq's default, which depends on the
+    // environment, and stays as written
+    assert_eq!(sent("\\c \"\"\nSELECT :'DBNAME';\n"), ["SELECT :'DBNAME';"]);
+    // a connection string takes no user, host or port beside it (L3948-L3953)
+    assert_eq!(
+        sent("\\c 'dbname=other' me \\\\ SELECT 1;\nSELECT 2;\n"),
+        ["SELECT 2;"]
+    );
+}
+
+#[test]
 fn case_inside_begin_atomic_does_not_end_the_body() {
     // psqlscan.l L1077-L1097: CASE ... END nests inside BEGIN ... END.
     let script = "CREATE FUNCTION g(x int) RETURNS int LANGUAGE sql\n\
