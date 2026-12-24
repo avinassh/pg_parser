@@ -1,11 +1,12 @@
-//! Privileges: GRANT and REVOKE on objects.
+//! Privileges: GRANT and REVOKE on objects, and GRANT and REVOKE of
+//! roles.
 
 use pg_ast::view::{ListRef, NodeRef, View};
-use pg_ast::{DropBehavior, GrantStmt, GrantTargetType, NodeTag, ObjectType};
+use pg_ast::{DropBehavior, GrantRoleStmt, GrantStmt, GrantTargetType, NodeTag, ObjectType};
 
 use crate::machine::{Printer, R, Role, Sep, invalid};
 use crate::out::{Class, Punct};
-use crate::parts::{drop_behavior, numeric_only, role_list, role_spec, var_name};
+use crate::parts::{drop_behavior, numeric_only, plain_def_elem, role_list, role_spec, var_name};
 use crate::{object, select};
 
 /// `GRANT` or `REVOKE` on objects (`GrantStmt` and `RevokeStmt`, gram.y
@@ -236,9 +237,142 @@ fn target<'a>(p: &mut Printer<'a>, s: View<'a, GrantStmt>) -> R {
     Ok(())
 }
 
+/// `GRANT` or `REVOKE` of roles (`GrantRoleStmt` and `RevokeRoleStmt`,
+/// gram.y L8011-L8064):
+///
+/// ```text
+/// GRANT role [, ...] TO role [, ...] [WITH option value [, ...]]
+///   [GRANTED BY role]
+/// REVOKE [option OPTION FOR] role [, ...] FROM role [, ...]
+///   [GRANTED BY role] [CASCADE]
+/// ```
+///
+/// The roles granted are a `privilege_list` (L7726-L7728), whose
+/// `AccessPriv`s each name a role; a role's columns, which gram.y takes,
+/// are refused when the statement runs. REVOKE's option is a `DefElem`
+/// whose value is false (L8049-L8063).
+pub(crate) fn grant_role_stmt<'a>(p: &mut Printer<'a>, s: View<'a, GrantRoleStmt>) -> R {
+    let tag = NodeTag::GrantRoleStmt;
+    let opt = s.opt();
+    if s.is_grant() {
+        if s.behavior() != DropBehavior::DropRestrict {
+            return Err(invalid(Some(tag), "GRANT with CASCADE"));
+        }
+        p.kw("GRANT");
+    } else {
+        p.kw("REVOKE");
+        match (opt.len(), opt.first()) {
+            (0, _) => {}
+            (1, Some(Some(node))) => {
+                let d = plain_def_elem(node, "an option of REVOKE that is not a DefElem")?;
+                if !matches!(d.arg(), Some(NodeRef::Boolean(b)) if !b.boolval()) {
+                    return Err(invalid(
+                        Some(tag),
+                        "an option of REVOKE whose value is not false",
+                    ));
+                }
+                let name = d
+                    .defname()
+                    .ok_or_else(|| invalid(Some(tag), "an option without a name"))?;
+                role_option_name(p, name, Class::ColId)?;
+                p.kw("OPTION FOR");
+            }
+            _ => {
+                return Err(invalid(
+                    Some(tag),
+                    "REVOKE of more than one option, or of a NULL one",
+                ));
+            }
+        }
+    }
+    let granted = s.granted_roles();
+    if granted.is_empty() {
+        return Err(invalid(Some(tag), "GRANT or REVOKE of no role"));
+    }
+    for (i, node) in granted.iter().enumerate() {
+        let Some(NodeRef::AccessPriv(a)) = node else {
+            return Err(invalid(
+                Some(tag),
+                "a role granted that is not an AccessPriv",
+            ));
+        };
+        if i > 0 {
+            p.p(Punct::Comma);
+        }
+        // `privilege` gives `SELECT`, `REFERENCES`, `CREATE` and `ALTER
+        // SYSTEM` the trees of the names quoted.
+        p.req_name(a.priv_name(), NodeTag::AccessPriv, Class::ColId)?;
+        if !a.cols().is_empty() {
+            p.name_list(a.cols(), Class::ColId);
+        }
+    }
+    p.kw(if s.is_grant() { "TO" } else { "FROM" });
+    role_list(p, s.grantee_roles(), tag)?;
+    if s.is_grant() && !opt.is_empty() {
+        p.kw("WITH");
+        for (i, node) in opt.iter().enumerate() {
+            let node = node.ok_or_else(|| invalid(Some(tag), "a NULL option"))?;
+            if i > 0 {
+                p.p(Punct::Comma);
+            }
+            role_option(p, node)?;
+        }
+    }
+    if let Some(grantor) = s.grantor() {
+        p.kw("GRANTED BY");
+        role_spec(p, NodeRef::RoleSpec(grantor))?;
+    }
+    if !s.is_grant() {
+        drop_behavior(p, s.behavior());
+    }
+    Ok(())
+}
+
+/// The options of GRANT of roles that print as their keywords: those
+/// that `GrantRole` knows (user.c L1491-L1525 at the pin, not vendored),
+/// in upper case, which every position of an option's name takes.
+const ROLE_OPTIONS: [(&str, &str); 3] =
+    [("admin", "ADMIN"), ("inherit", "INHERIT"), ("set", "SET")];
+
+/// The name of a role's option: a `ColLabel` after GRANT's `WITH`
+/// (`grant_role_opt`, L8071-L8076), and a `ColId` before REVOKE's
+/// `OPTION FOR` (L8049).
+fn role_option_name<'a>(p: &mut Printer<'a>, name: &'a str, class: Class) -> R {
+    match ROLE_OPTIONS.iter().find(|(n, _)| *n == name) {
+        Some(&(_, word)) => {
+            p.kw(word);
+            Ok(())
+        }
+        None => p.name(name, class),
+    }
+}
+
+/// An option of GRANT of roles (`grant_role_opt`, L8071-L8082): its name
+/// and `TRUE` or `FALSE`, or `OPTION`, which is true too, after `ADMIN`.
+fn role_option<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let tag = NodeTag::DefElem;
+    let d = plain_def_elem(node, "an option of GRANT that is not a DefElem")?;
+    let name = d
+        .defname()
+        .ok_or_else(|| invalid(Some(tag), "an option without a name"))?;
+    let Some(NodeRef::Boolean(value)) = d.arg() else {
+        return Err(invalid(
+            Some(tag),
+            "an option of GRANT whose value is not a Boolean",
+        ));
+    };
+    role_option_name(p, name, Class::ColLabel)?;
+    p.kw(match (value.boolval(), name) {
+        (true, "admin") => "OPTION",
+        (true, _) => "TRUE",
+        (false, _) => "FALSE",
+    });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::PRIVILEGES;
+    use super::{PRIVILEGES, ROLE_OPTIONS};
     use crate::out::{Class, is_bare};
 
     /// Each keyword reads back as its name: the name in upper case, and
@@ -249,6 +383,10 @@ mod tests {
             assert_eq!(name.to_ascii_uppercase(), word);
             let own_rule = ["select", "references", "create"].contains(&name);
             assert!(own_rule || is_bare(name, Class::ColId), "{name}");
+        }
+        for (name, word) in ROLE_OPTIONS {
+            assert_eq!(name.to_ascii_uppercase(), word);
+            assert!(is_bare(name, Class::ColId), "{name}");
         }
     }
 }

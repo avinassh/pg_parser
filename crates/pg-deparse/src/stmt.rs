@@ -100,6 +100,7 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::AlterSubscriptionStmt(s) => subscription::alter_subscription_stmt(p, s),
         NodeRef::DropSubscriptionStmt(s) => subscription::drop_subscription_stmt(p, s),
         NodeRef::GrantStmt(s) => grant::grant_stmt(p, s),
+        NodeRef::GrantRoleStmt(s) => grant::grant_role_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
