@@ -127,35 +127,50 @@ fn minus_exhausts_at_9996() {
 /// exhaustion thresholds but not measured exactly; the `min_depth` column is
 /// a lower bound on `max_depth()` (it counts nodes and lists on the way
 /// down, so it is at least the nesting depth).
+/// Runs `f` with a 256 KiB native stack (decision D21), on a thread of that
+/// size, joined, so that a panic in `f` fails the test. Where there are no
+/// threads (wasm32-wasip1), `f` runs on the test's own thread, whose stack
+/// `.cargo/config.toml` sets to the same 256 KiB at link time: the same bound.
+#[cfg(not(target_family = "wasm"))]
+fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
+    std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(f)
+        .expect("spawn")
+        .join()
+        .expect("a deep tree overflowed the stack");
+}
+
+#[cfg(target_family = "wasm")]
+fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
+    f();
+}
+
 #[test]
 fn deep_trees_do_not_use_the_native_stack() {
-    let handle = std::thread::Builder::new()
-        .stack_size(256 * 1024)
-        .spawn(|| {
-            let cases = [
-                (plus_chain(1_000_000), 1_000_000),
-                (cast_chain(100_000), 100_000),
-                (union_chain(20_000), 20_000),
-                (minus_column(9_000), 9_000),
-                (nots(9_995), 9_995),
-                (nested_calls(1_000), 1_000),
-                (nested_subselects(500), 500),
-            ];
-            for (sql, min_depth) in cases {
-                let mut out = parse(&sql, &ParseOptions::default()).expect("accepted");
-                assert!(out.max_depth() >= min_depth, "{} bytes", sql.len());
-                for i in 0..out.ast.lists().len(out.stmts) {
-                    let stmt = out.ast.lists().nth(out.stmts, i).expect("a RawStmt");
-                    let copy = out.ast.copy_subtree(stmt).expect("short lists");
-                    assert!(walk::equal_exact(&out.ast, stmt, &out.ast, copy));
-                    assert_eq!(walk::count(&out.ast, stmt), walk::count(&out.ast, copy));
-                }
-                // The node-text writer keeps its own stack too (D35).
-                let text = pg_node_text::list_to_string(&out.ast, out.stmts);
-                assert!(text.starts_with("({RAWSTMT :stmt {") && text.len() > min_depth);
-                drop(out);
+    on_small_stack(|| {
+        let cases = [
+            (plus_chain(1_000_000), 1_000_000),
+            (cast_chain(100_000), 100_000),
+            (union_chain(20_000), 20_000),
+            (minus_column(9_000), 9_000),
+            (nots(9_995), 9_995),
+            (nested_calls(1_000), 1_000),
+            (nested_subselects(500), 500),
+        ];
+        for (sql, min_depth) in cases {
+            let mut out = parse(&sql, &ParseOptions::default()).expect("accepted");
+            assert!(out.max_depth() >= min_depth, "{} bytes", sql.len());
+            for i in 0..out.ast.lists().len(out.stmts) {
+                let stmt = out.ast.lists().nth(out.stmts, i).expect("a RawStmt");
+                let copy = out.ast.copy_subtree(stmt).expect("short lists");
+                assert!(walk::equal_exact(&out.ast, stmt, &out.ast, copy));
+                assert_eq!(walk::count(&out.ast, stmt), walk::count(&out.ast, copy));
             }
-        })
-        .expect("spawn");
-    handle.join().expect("deep tree overflowed the stack");
+            // The node-text writer keeps its own stack too (D35).
+            let text = pg_node_text::list_to_string(&out.ast, out.stmts);
+            assert!(text.starts_with("({RAWSTMT :stmt {") && text.len() > min_depth);
+            drop(out);
+        }
+    });
 }

@@ -129,6 +129,66 @@ jobs:
       # against itself (decision D94)
       - run: cargo test -p xtask automaton
 
+  platforms:
+    # The parser crates' tests, without the oracle, on platforms that are not
+    # x86-64 Linux (TODO.md item 16): 32-bit x86, WebAssembly (run by wasmtime),
+    # big-endian s390x (under a pinned `cross`, which runs the tests in QEMU),
+    # macOS and Windows. The five crates are the four parser crates and
+    # pg-node-text, whose depth test checks the same stack bound. Tests that need
+    # Bison, cc or the oracle print a note and pass here, as on any machine
+    # without them (TURSO_PG_PARSER_REQUIRE_BISON and _ORACLE are not set).
+    # Each row stays under about 15 minutes.
+    name: platform (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: i686
+            os: ubuntu-24.04
+            target: i686-unknown-linux-gnu
+          - name: wasm32-wasip1
+            os: ubuntu-24.04
+            target: wasm32-wasip1
+          - name: s390x
+            os: ubuntu-24.04
+            target: s390x-unknown-linux-gnu
+          - name: macos
+            os: macos-latest
+            target: ""
+          - name: windows
+            os: windows-2022
+            target: ""
+    env:
+      CRATES: -p pg-grammar-tables -p pg-lexer -p pg-ast -p pg-parser -p pg-node-text
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      # 32-bit libc and its headers, for linking i686 test binaries.
+      - if: matrix.name == 'i686'
+        run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+      # wasm32-wasip1 has no threads: the tests run on the test's own thread,
+      # and wasmtime runs the binaries with the repository mapped at its own path,
+      # so the golden files resolve. The version is pinned.
+      - if: matrix.name == 'wasm32-wasip1'
+        uses: bytecodealliance/actions/wasmtime/setup@v1
+        with:
+          version: "36.0.2"
+      - if: matrix.name == 'wasm32-wasip1'
+        shell: bash
+        run: echo "CARGO_TARGET_WASM32_WASIP1_RUNNER=wasmtime run --dir $GITHUB_WORKSPACE --" >> "$GITHUB_ENV"
+      # `cross` (pinned) builds and runs the s390x tests in a container, under
+      # QEMU; the container needs Docker, which the runner has.
+      - if: matrix.name == 's390x'
+        run: cargo install cross --version 0.2.5 --locked
+      - if: matrix.name == 's390x'
+        run: cross test ${{ env.CRATES }} --target s390x-unknown-linux-gnu --no-fail-fast
+      - if: matrix.name != 's390x'
+        shell: bash
+        run: cargo test ${{ env.CRATES }} ${{ matrix.target != '' && format('--target {0}', matrix.target) || '' }} --no-fail-fast
+
   panics:
     # Every call in the four parser crates' compiled code that can panic must
     # match a reason in xtask/panics.tsv, and every entry a call (TODO.md item

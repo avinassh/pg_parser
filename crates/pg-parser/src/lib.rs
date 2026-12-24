@@ -488,6 +488,27 @@ pub fn parse(sql: &str, opts: &ParseOptions) -> Result<ParseOutput, ParseFailure
     }
 }
 
+/// Runs `f` with a 256 KiB native stack (decision D21), on a thread of that
+/// size, joined, so that a panic in `f` fails the test. Where there are no
+/// threads (wasm32-wasip1), `f` runs on the test's own thread, whose stack
+/// `.cargo/config.toml` sets to the same 256 KiB at link time: the same bound.
+#[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
+    std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(f)
+        .expect("spawn")
+        .join()
+        .expect("a deep tree overflowed the stack");
+}
+
+#[cfg(test)]
+#[cfg(target_family = "wasm")]
+pub(crate) fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
+    f();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -646,33 +667,28 @@ mod tests {
 
     #[test]
     fn max_depth_does_not_recurse() {
-        std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(|| {
-                let mut ast = Ast::new("");
-                let mut top = ast.alloc(Integer { ival: 1 }).node();
-                for _ in 1..100_000 {
-                    top = ast
-                        .alloc(AExpr {
-                            lexpr: Some(top),
-                            ..AExpr::default()
-                        })
-                        .node();
-                }
-                let raw = ast.alloc(RawStmt {
-                    stmt: Some(top),
-                    ..RawStmt::default()
-                });
-                let stmts = ast.lists_mut().list_make(&[Some(raw.node())]);
-                let out = ParseOutput {
-                    ast,
-                    stmts,
-                    notices: Vec::new(),
-                };
-                assert_eq!(out.max_depth(), 100_001);
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+        on_small_stack(|| {
+            let mut ast = Ast::new("");
+            let mut top = ast.alloc(Integer { ival: 1 }).node();
+            for _ in 1..100_000 {
+                top = ast
+                    .alloc(AExpr {
+                        lexpr: Some(top),
+                        ..AExpr::default()
+                    })
+                    .node();
+            }
+            let raw = ast.alloc(RawStmt {
+                stmt: Some(top),
+                ..RawStmt::default()
+            });
+            let stmts = ast.lists_mut().list_make(&[Some(raw.node())]);
+            let out = ParseOutput {
+                ast,
+                stmts,
+                notices: Vec::new(),
+            };
+            assert_eq!(out.max_depth(), 100_001);
+        });
     }
 }
