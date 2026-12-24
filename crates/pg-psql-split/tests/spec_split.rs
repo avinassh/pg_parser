@@ -161,6 +161,40 @@ fn a_command_without_the_argument_it_needs_fails() {
 }
 
 #[test]
+fn a_command_that_refuses_its_value_fails() {
+    // So psql drops the rest of its line. `do_pset` (command.c L5084-L5467)
+    // checks the values of `\pset`, `\t` and `\x`, and `\timing` its own.
+    for refused in [
+        "\\pset format foo",
+        "\\pset foo",
+        "\\t foo",
+        "\\x foo",
+        "\\timing foo",
+        "\\timing on;",
+    ] {
+        let script = format!("{refused} \\\\ SELECT 1;\nSELECT 2;\n");
+        assert_eq!(sql(&script), ["SELECT 2;"], "{refused}");
+    }
+    for taken in [
+        "\\pset format csv",
+        "\\pset format",
+        "\\pset",
+        "\\t on;",
+        "\\x auto",
+        "\\timing off",
+    ] {
+        let script = format!("{taken} \\\\ SELECT 1;\nSELECT 2;\n");
+        assert_eq!(sql(&script), ["SELECT 1;", "SELECT 2;"], "{taken}");
+    }
+    // `\g` with such an option sends nothing, and keeps the query
+    // (`process_command_g_options`, L1801-L1871)
+    assert_eq!(
+        sql("SELECT 1 \\g (format=csv x=foo)\nSELECT 2;\nSELECT 3 \\g (format=csv x)\n"),
+        ["SELECT 1 \nSELECT 2;", "SELECT 3 "]
+    );
+}
+
+#[test]
 fn standard_conforming_strings_decides_where_a_string_ends() {
     // psql reads the setting from the server at each line (mainloop.c
     // L382, common.c L2641-L2655) and lexes quotes by it (psqlscan.l

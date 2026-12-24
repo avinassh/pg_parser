@@ -15,7 +15,9 @@
 //! modelled only where it changes what is sent: the query buffer, the
 //! send mode, the pipeline, variables, `\if`, `\copy`, `\connect` and
 //! `\encoding`. Commands whose success depends on the server or the file
-//! system (`\d`, `\pset`, `\lo_*`, `\o`, ...) are taken to succeed.
+//! system (`\d`, `\lo_*`, `\o`, `\cd`, ...) are taken to succeed; one that
+//! fails would drop the rest of its line, and stop psql under
+//! `ON_ERROR_STOP`.
 
 use std::collections::BTreeMap;
 
@@ -980,7 +982,21 @@ impl<'a> Psql<'a> {
                 }
                 Status::SkipLine
             }
-            b"f" | b"T" | b"timing" | b"?" => {
+            b"t" | b"timing" | b"x" => {
+                if active {
+                    let value = self.opt_value(Normal, cmd != b"timing");
+                    let name: &[u8] = match cmd {
+                        b"x" => b"expanded",
+                        // \timing takes a Boolean too
+                        _ => b"tuples_only",
+                    };
+                    self.do_pset(name, value.as_deref())
+                } else {
+                    self.ignore_slash_options();
+                    Status::SkipLine
+                }
+            }
+            b"f" | b"T" | b"?" => {
                 if active {
                     self.opt(Normal, false);
                 } else {
@@ -988,7 +1004,7 @@ impl<'a> Psql<'a> {
                 }
                 Status::SkipLine
             }
-            b"C" | b"cd" | b"t" | b"x" | b"z" | b"zS" | b"zx" | b"zSx" | b"zxS" => {
+            b"C" | b"cd" | b"z" | b"zS" | b"zx" | b"zSx" | b"zxS" => {
                 if active {
                     self.opt(Normal, true);
                 } else {
@@ -1178,12 +1194,14 @@ impl<'a> Psql<'a> {
             }
             b"pset" => {
                 if active {
-                    self.opt(Normal, false);
-                    self.opt(Normal, false);
+                    let name = self.opt_value(Normal, false);
+                    let value = self.opt_value(Normal, false);
+                    // without a name, it lists the options
+                    name.map_or(Status::SkipLine, |n| self.do_pset(&n, value.as_deref()))
                 } else {
                     self.ignore_slash_options();
+                    Status::SkipLine
                 }
-                Status::SkipLine
             }
             b"q" | b"quit" => {
                 if active {
@@ -1456,9 +1474,20 @@ impl<'a> Psql<'a> {
         }
     }
 
+    /// `do_pset` (command.c L5084-L5467), which fails for an option that it
+    /// does not know and for a value that the option does not take. One that
+    /// only a real run knows is taken to be valid.
+    fn do_pset(&self, name: &[u8], value: Option<&[u8]>) -> Status {
+        let pg19 = self.opts.server_version_num >= 190_000;
+        if self.arg_unknown || pset_takes(name, value, pg19) {
+            Status::SkipLine
+        } else {
+            Status::Error
+        }
+    }
+
     /// `exec_command_g` (command.c L1740-L1794) and
-    /// `process_command_g_options` (L1801-L1871), with the `\pset` options
-    /// taken to be valid.
+    /// `process_command_g_options` (L1801-L1871).
     fn exec_command_g(&mut self, active: bool) -> Status {
         let mut status = Status::SkipLine;
         let fname = self.opt_value(OptionType::FilePipe, false);
@@ -1479,7 +1508,17 @@ impl<'a> Psql<'a> {
                         }
                     },
                 };
-                if o.last() == Some(&b')') {
+                let last = o.last() == Some(&b')');
+                let o = &o[..o.len() - usize::from(last)];
+                if active && !o.is_empty() {
+                    // "name" or "name=value"
+                    let mut parts = o.splitn(2, |&c| c == b'=');
+                    let name = parts.next().unwrap_or_default();
+                    if self.do_pset(name, parts.next()) == Status::Error {
+                        status = Status::Error;
+                    }
+                }
+                if last {
                     break;
                 }
             }
@@ -1931,6 +1970,49 @@ fn is_active(cond: &[IfFrame]) -> bool {
     )
 }
 
+/// Whether `do_pset` (command.c L5084-L5467) knows an option and takes its
+/// value.
+fn pset_takes(name: &[u8], value: Option<&[u8]>, pg19: bool) -> bool {
+    const FORMATS: [&str; 8] = [
+        "aligned",
+        "asciidoc",
+        "csv",
+        "html",
+        "latex",
+        "troff-ms",
+        "unaligned",
+        "wrapped",
+    ];
+    // without a value, every option that exists is fine
+    let v = value.unwrap_or_default();
+    let is = |word: &str| word.as_bytes().eq_ignore_ascii_case(v);
+    // pg_strncasecmp(word, value, strlen(value)) == 0
+    let begins = |word: &&str| word.len() >= v.len() && is(&word[..v.len()]);
+    let is_bool = || parse_variable_bool(v).is_some();
+    let takes = match name {
+        b"format" => match FORMATS.iter().filter(|f| begins(f)).count() {
+            0 => begins(&"latex-longtable"),
+            // more is an ambiguous abbreviation
+            n => n == 1,
+        },
+        b"linestyle" => ["ascii", "old-ascii", "unicode"].iter().any(begins),
+        b"unicode_border_linestyle" | b"unicode_column_linestyle" | b"unicode_header_linestyle" => {
+            begins(&"single") || begins(&"double")
+        }
+        b"x" | b"expanded" | b"vertical" => is("auto") || is_bool(),
+        b"xheader_width" => is("full") || is("column") || is("page") || atoi(v) != 0,
+        b"csv_fieldsep" => v.len() == 1 && !matches!(v, b"\"" | b"\n" | b"\r"),
+        b"numericlocale" | b"t" | b"tuples_only" | b"footer" => is_bool(),
+        b"pager" => is("always") || is_bool(),
+        b"pager_min_lines" => parse_c_int(v, 0).is_some(),
+        b"border" | b"columns" | b"null" | b"fieldsep" | b"fieldsep_zero" | b"recordsep"
+        | b"recordsep_zero" | b"C" | b"title" | b"T" | b"tableattr" => true,
+        b"display_false" | b"display_true" if pg19 => true,
+        _ => return false,
+    };
+    value.is_none() || takes
+}
+
 /// `atoi`: leading space, a sign and digits; 0 if none.
 fn atoi(s: &[u8]) -> i32 {
     let start = s
@@ -2010,6 +2092,55 @@ mod tests {
         apply(&mut s, b"set session backslash_quote = off");
         assert_eq!(s.backslash_quote, BackslashQuote::Off);
         assert!(s.standard_conforming_strings && s.escape_string_warning);
+    }
+
+    #[test]
+    fn values_that_pset_takes() {
+        let takes = |name: &str, value: &str, pg19| {
+            pset_takes(name.as_bytes(), Some(value.as_bytes()), pg19)
+        };
+        for (name, value) in [
+            ("format", "al"),
+            ("format", "LaTeX"),
+            ("format", "latex-l"),
+            ("linestyle", "a"),
+            ("unicode_border_linestyle", "s"),
+            ("expanded", "auto"),
+            ("expanded", "t"),
+            ("xheader_width", "page"),
+            ("xheader_width", "10 columns"),
+            ("csv_fieldsep", ";"),
+            ("pager", "Always"),
+            ("pager_min_lines", "0x10"),
+            ("footer", "off"),
+            ("null", "anything"),
+        ] {
+            assert!(takes(name, value, false), "{name} {value}");
+        }
+        for (name, value) in [
+            ("format", "foo"),
+            // aligned or asciidoc
+            ("format", "a"),
+            ("format", ""),
+            ("format", "latexx"),
+            ("Format", "csv"),
+            ("linestyle", "uni-code"),
+            ("unicode_border_linestyle", "triple"),
+            ("expanded", "aut"),
+            ("tuples_only", "o"),
+            ("xheader_width", "0"),
+            ("csv_fieldsep", "\""),
+            ("csv_fieldsep", ";;"),
+            ("pager_min_lines", "10 lines"),
+            ("foo", "on"),
+        ] {
+            assert!(!takes(name, value, false), "{name} {value}");
+        }
+        assert!(pset_takes(b"format", None, false));
+        assert!(!pset_takes(b"foo", None, false));
+        // new in PostgreSQL 19
+        assert!(!takes("display_true", "yes", false) && takes("display_true", "yes", true));
+        assert!(!pset_takes(b"display_true", None, false));
     }
 
     #[test]

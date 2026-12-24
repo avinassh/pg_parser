@@ -266,7 +266,8 @@ pub struct SplitOptions {
     /// each `\connect`.
     pub settings: Settings,
     /// The server's `server_version_num`, which decides which settings it
-    /// has. From 190000 (PostgreSQL 19) it refuses
+    /// has, and which `\pset` options psql, of the same version, has. From
+    /// 190000 (PostgreSQL 19) it refuses
     /// `standard_conforming_strings = off` (variable.c,
     /// `check_standard_conforming_strings`) and has no
     /// `escape_string_warning`, so a `SET` that turns either off fails and
