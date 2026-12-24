@@ -754,7 +754,7 @@ fn set_rest_more<'a>(p: &mut Printer<'a>, v: View<'a, VariableSetStmt>) -> R {
 /// name, or `ALL`. `TIME ZONE`, `TRANSACTION ISOLATION LEVEL` and
 /// `SESSION AUTHORIZATION` build the trees of `timezone`,
 /// `transaction_isolation` and `session_authorization`.
-fn reset_rest<'a>(p: &mut Printer<'a>, v: View<'a, VariableSetStmt>) -> R {
+pub(crate) fn reset_rest<'a>(p: &mut Printer<'a>, v: View<'a, VariableSetStmt>) -> R {
     let tag = NodeTag::VariableSetStmt;
     if !v.args().is_empty() || v.jumble_args() {
         return Err(invalid(Some(tag), "a RESET with values"));
@@ -810,7 +810,7 @@ fn set_or_reset<'a>(
 /// `set_rest` (gram.y L1630-L1654): `set_rest_more`, or `TRANSACTION`
 /// or `SESSION CHARACTERISTICS AS TRANSACTION` and a list of
 /// transaction modes, which set `jumble_args`.
-fn set_rest<'a>(p: &mut Printer<'a>, v: View<'a, VariableSetStmt>) -> R {
+pub(crate) fn set_rest<'a>(p: &mut Printer<'a>, v: View<'a, VariableSetStmt>) -> R {
     if v.kind() != Kind::VarSetMulti || !v.jumble_args() {
         return set_rest_more(p, v);
     }

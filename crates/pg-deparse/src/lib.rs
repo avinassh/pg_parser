@@ -96,6 +96,7 @@ mod relation;
 mod role;
 mod schema;
 mod select;
+mod session;
 mod stats;
 mod stmt;
 mod subscription;

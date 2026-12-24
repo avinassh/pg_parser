@@ -11,7 +11,8 @@ use pg_ast::view::NodeRef;
 use crate::machine::{Printer, R, Sel, invalid, unsupported};
 use crate::{
     database, define, dml, extension, foreign, func, grant, merge, object, opclass, policy,
-    publication, relation, role, schema, select, stats, subscription, table, tablespace, trigger,
+    publication, relation, role, schema, select, session, stats, subscription, table, tablespace,
+    trigger,
 };
 
 /// Prints the statement `node`.
@@ -102,6 +103,8 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         NodeRef::GrantStmt(s) => grant::grant_stmt(p, s),
         NodeRef::GrantRoleStmt(s) => grant::grant_role_stmt(p, s),
         NodeRef::AlterDefaultPrivilegesStmt(s) => grant::alter_default_privileges_stmt(p, s),
+        NodeRef::VariableSetStmt(s) => session::variable_set_stmt(p, s),
+        NodeRef::VariableShowStmt(s) => session::variable_show_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
