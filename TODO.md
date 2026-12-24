@@ -1003,49 +1003,16 @@ The port is the branch `pg-parser-experiment` of
 - **Status:** `pg-difftest deparse` runs the round trip on every set
   (decision D101). The oracle decides which statements to leave out,
   and also parses each printed text, which `check`'s comparison then
-  compares with ours; printing must be stable. It passes for
-  expressions and SELECT, PL/pgSQL's expressions and type names,
-  INSERT, UPDATE, DELETE and MERGE, and table DDL (`deparse --class
-  select,dml,merge_with,table_ddl`, in CI), and fails on none of the
-  other classes' statements, some of which the deparser cannot print
-  yet. Of the other DDL it prints the statements on an object of any
-  type: DROP, COMMENT ON, SECURITY LABEL, ALTER EXTENSION's ADD and
-  DROP, and ALTER's RENAME, SET SCHEMA, OWNER TO and DEPENDS ON
-  EXTENSION; functions and their kin: CREATE and ALTER FUNCTION,
-  PROCEDURE and ROUTINE, with their SET and RESET, CREATE CAST, CREATE
-  CONVERSION, CREATE TRANSFORM and CREATE LANGUAGE; types and their
-  kin: CREATE TYPE and DOMAIN, CREATE AGGREGATE, OPERATOR and
-  COLLATION, CREATE TEXT SEARCH PARSER, DICTIONARY, TEMPLATE and
-  CONFIGURATION, ALTER TYPE, DOMAIN and OPERATOR, ALTER TEXT SEARCH
-  DICTIONARY and CONFIGURATION, and ALTER COLLATION; operator classes
-  and families: CREATE OPERATOR CLASS and FAMILY, and ALTER OPERATOR
-  FAMILY; sequences, views and rules: CREATE and ALTER SEQUENCE,
-  CREATE VIEW and CREATE RULE; schemas and triggers: CREATE SCHEMA,
-  CREATE TRIGGER, and CREATE and ALTER EVENT TRIGGER; roles, policies
-  and statistics: CREATE, ALTER and DROP ROLE, USER and GROUP, with
-  ALTER ROLE's SET and RESET, CREATE and ALTER POLICY, and CREATE and
-  ALTER STATISTICS; extensions and foreign data: CREATE EXTENSION,
-  ALTER EXTENSION's UPDATE, CREATE ACCESS METHOD, CREATE and ALTER
-  FOREIGN DATA WRAPPER and SERVER, CREATE, ALTER and DROP USER
-  MAPPING, and IMPORT FOREIGN SCHEMA; databases and tablespaces:
-  CREATE, ALTER and DROP DATABASE, with ALTER DATABASE's SET and RESET
-  and REFRESH COLLATION VERSION, and CREATE, ALTER and DROP
-  TABLESPACE; and publications and subscriptions: CREATE and ALTER
-  PUBLICATION, and CREATE, ALTER and DROP SUBSCRIPTION. Of the utility
-  statements it prints GRANT and REVOKE, of privileges and of roles,
-  ALTER DEFAULT PRIVILEGES, SET, RESET and SHOW, ALTER SYSTEM, SET
-  CONSTRAINTS, DISCARD, the statements that control transactions
-  (BEGIN, START TRANSACTION, COMMIT, ROLLBACK, SAVEPOINT and the like),
-  cursors (DECLARE, FETCH, MOVE and CLOSE), prepared statements
-  (PREPARE, EXECUTE and DEALLOCATE), and the statements that maintain
-  a database's data: VACUUM and ANALYZE, CLUSTER, REINDEX, LOCK,
-  TRUNCATE, REFRESH MATERIALIZED VIEW, CHECKPOINT, LOAD, DROP OWNED and
-  REASSIGN OWNED, and PostgreSQL 19's REPACK and WAIT FOR LSN.
+  compares with ours; printing must be stable. It passes for every
+  class but JSON and XML (`deparse --class
+  select,dml,merge_with,table_ddl,other_ddl,utility`, in CI), and fails
+  on none of that class's statements, of which the deparser cannot
+  print yet those that hold SQL/JSON, XMLTABLE or JSON_TABLE.
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the
-  printers of the other classes (TODO-TASKS.md item 10), and the round
-  trip in the `parse` and `diff` targets.
+  printers of SQL/JSON, XMLTABLE and JSON_TABLE (TODO-TASKS.md item
+  10), and the round trip in the `parse` and `diff` targets.
 
 ### 34. The automaton's changes at a pin bump (S/M)
 
