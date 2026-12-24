@@ -1077,12 +1077,51 @@ pub(crate) fn func_name<'a>(p: &mut Printer<'a>, names: ListRef<'a>, tag: NodeTa
 /// `func_application` and `func_expr` (gram.y L15658-L15795).
 fn call<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, FuncCall>, ex: Ex) -> R {
     let tag = NodeTag::FuncCall;
-    let args = f.args();
-    let order = f.agg_order();
     let windowed = f.over().is_some()
         || f.agg_filter().is_some()
         || f.agg_within_group()
         || null_treatment(f) != 0;
+    check_call(f)?;
+    if wrap(p, node, ex, if windowed { Form::ATOM } else { Form::FUNC })? {
+        return Ok(());
+    }
+    match keyword_call(f) {
+        Some(kw) => p.kw(kw),
+        None => func_name(p, f.funcname(), tag)?,
+    }
+    arguments(p, f);
+    if f.agg_within_group() {
+        p.kw("WITHIN GROUP");
+        p.p(Punct::Open);
+        p.kw("ORDER BY");
+        p.list(f.agg_order(), Sep::Comma, Role::Sort);
+        p.p(Punct::Close);
+    }
+    if let Some(filter) = f.agg_filter() {
+        p.kw("FILTER");
+        p.p(Punct::Open);
+        p.kw("WHERE");
+        p.node(filter, Role::Expr(Ex::TOP));
+        p.p(Punct::Close);
+    }
+    match null_treatment(f) {
+        0 => {}
+        1 => p.kw("IGNORE NULLS"),
+        2 => p.kw("RESPECT NULLS"),
+        _ => return Err(invalid(Some(tag), "a null treatment gram.y does not set")),
+    }
+    if let Some(w) = f.over() {
+        over(p, w)?;
+    }
+    Ok(())
+}
+
+/// Refuses what `func_application` and `func_expr` never build
+/// (gram.y L15658-L15795).
+fn check_call(f: View<'_, FuncCall>) -> R {
+    let tag = NodeTag::FuncCall;
+    let args = f.args();
+    let order = f.agg_order();
     if f.agg_star()
         && (!args.is_empty()
             || f.agg_distinct()
@@ -1111,13 +1150,16 @@ fn call<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, FuncCall>, ex: E
     if f.agg_distinct() && f.func_variadic() {
         return Err(invalid(Some(tag), "DISTINCT and VARIADIC together"));
     }
-    if wrap(p, node, ex, if windowed { Form::ATOM } else { Form::FUNC })? {
-        return Ok(());
-    }
-    match keyword_call(f) {
-        Some(kw) => p.kw(kw),
-        None => func_name(p, f.funcname(), tag)?,
-    }
+    Ok(())
+}
+
+/// The parentheses of `func_application` (gram.y L15658-L15735) and
+/// what they hold: `*`, or the arguments, after `DISTINCT` and with
+/// `VARIADIC` before the last, then `ORDER BY` unless the order is
+/// WITHIN GROUP's.
+fn arguments<'a>(p: &mut Printer<'a>, f: View<'a, FuncCall>) {
+    let args = f.args();
+    let order = f.agg_order();
     p.p(Punct::Call);
     if f.agg_star() {
         p.p(Punct::Star);
@@ -1142,30 +1184,6 @@ fn call<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, FuncCall>, ex: E
         }
     }
     p.p(Punct::Close);
-    if f.agg_within_group() {
-        p.kw("WITHIN GROUP");
-        p.p(Punct::Open);
-        p.kw("ORDER BY");
-        p.list(order, Sep::Comma, Role::Sort);
-        p.p(Punct::Close);
-    }
-    if let Some(filter) = f.agg_filter() {
-        p.kw("FILTER");
-        p.p(Punct::Open);
-        p.kw("WHERE");
-        p.node(filter, Role::Expr(Ex::TOP));
-        p.p(Punct::Close);
-    }
-    match null_treatment(f) {
-        0 => {}
-        1 => p.kw("IGNORE NULLS"),
-        2 => p.kw("RESPECT NULLS"),
-        _ => return Err(invalid(Some(tag), "a null treatment gram.y does not set")),
-    }
-    if let Some(w) = f.over() {
-        over(p, w)?;
-    }
-    Ok(())
 }
 
 /// `over_clause` (gram.y L16397-L16415).
