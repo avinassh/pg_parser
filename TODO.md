@@ -10,7 +10,9 @@ table in [README.md](README.md) describe the checks that exist:
 - the lexer compared with PostgreSQL's, token by token;
 - a real server that confirms the errors;
 - coverage of every rule, error site and keyword position;
-- five fuzz targets.
+- five fuzz targets;
+- a proof, in Lean, that the scanner and the filter do what PostgreSQL's
+  C does on every input (decision D101).
 
 Each item says what to build, why, where it goes, and what shows that it
 is done. The sizes are relative:
@@ -49,6 +51,8 @@ value for cost, highest first. Items 23, 29 and 32 work on the
 automaton, which, as far as the survey found, nobody has done for a
 Bison grammar of this size: run each once by hand first, and keep it
 in CI only if what it finds is worth the minutes.
+
+Item 35 was added on 2026-12-24, once the scanner was proved.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of these items, whole or in
 part, to agent sessions, with a prompt for each session.
@@ -89,6 +93,7 @@ part, to agent sessions, with a prompt for each session.
 | 32 | A safety check of the tables | S/M | – | done |
 | 33 | A reducer for findings | S/M | – | open; the reducer is built (D91) and waits for a finding |
 | 34 | The automaton's changes at a pin bump | S/M | – | done |
+| 35 | Proofs of the rest of the parser | L | large | open; the scanner and the filter done (D101) |
 
 ## More SQL to compare with PostgreSQL
 
@@ -1039,6 +1044,37 @@ The port is the branch `pg-parser-experiment` of
   actions changed, `sentences` makes 6,559 statements, and the oracle
   and our driver agree on every one.
 
+## Proofs
+
+### 35. Proofs of the rest of the parser (L)
+
+- **What:** what `verification/` has for the scanner and the filter, for
+  the other parts of the parser, one slice at a time, each a session's
+  work or more:
+  1. the LR driver, `driver.rs`, against yacc.c's `yyparse`, for any
+     lexer and any actions, with the facts about the tables that item 32
+     checks as theorems;
+  2. the arena: `list.rs` against list.c, `strs.rs` and `ast.rs`;
+  3. the runtime helpers against makefuncs.c, gram.y's epilogue and
+     nodeFuncs.c;
+  4. the actions, against the C in gram.y, which Lean reads as it reads
+     scan.l;
+  5. the texts of errors, `diag.rs` and `errors.rs`, against elog.c;
+  6. `Parser::parse` as a whole, from the theorems of 1 to 5.
+- **Why:** a comparison with PostgreSQL covers the inputs that somebody
+  tried, and a proof covers all of them. After the scanner, the driver
+  gives the most for its size: which texts are accepted, where a syntax
+  error is reported, and that parsing ends.
+- **Where:** `verification/`, one unit per slice (its README says how to
+  add one). `docs/research/formal_verification.md`, section 6, has a
+  pilot of Aeneas on each part, what the part has to change first, and
+  the risks.
+- **Done when:** one theorem says that `Parser::parse` returns the tree,
+  the statement spans, the error and the notices of the specification,
+  for every text, parse mode and setting, and the specification gives
+  the oracle's answers on the regression corpus.
+- **Done, the scanner and the filter:** decision D101.
+
 ## Ideas that rank lower
 
 The survey found evidence for these too, but ranks them below items
@@ -1070,18 +1106,22 @@ The survey found evidence for these too, but ranks them below items
 
 - **Kani proofs** of small functions, such as the encoding checks and
   the numeric literals: `lexcheck` already compares these with
-  PostgreSQL on every string of up to 4 of 43 symbols.
+  PostgreSQL on every string of up to 4 of 43 symbols, and decision D101
+  proves them for strings of every length.
 - **Miri for undefined behaviour:** the parser crates have no `unsafe`
   (rule 7). Item 16 uses Miri only to run on a big-endian target.
 - **cargo-deny here:** the workspace has no dependencies from outside
   it.
 - **Fuzzing the test-only crates** (`pg-psql-split`, and the reader of
   `pg-node-text`): only the tests use them, and the corpus and the L2
-  comparisons exercise them.
-- **Full formal verification of the parser:** the verified parsers in
-  the literature are for other kinds of grammar (SLR, LL(1), ALL(*),
-  PEG) and for far smaller grammars. Item 32 takes the part that is
-  cheap: a check of the tables.
+  comparisons exercise them. Generated scripts through psql's own code and
+  through `pg-psql-split` found 19 bugs there (the branches `aeneas-bug-2`
+  to `aeneas-bug-20`), and none of them changes the corpus.
+- **A parser proved against its grammar:** the verified parsers in the
+  literature are for other kinds of grammar (SLR, LL(1), ALL(*), PEG)
+  and for far smaller grammars. Item 32 takes the part that is cheap, a
+  check of the tables, and item 35 proves another thing: that the port
+  runs Bison's tables as PostgreSQL's C does, whatever they accept.
 - **A completeness validator:** the one of Jourdan, Pottier and Leroy
   needs a grammar with no conflicts, and gram.y resolves many by
   precedence. It would mostly check Bison again.

@@ -6,7 +6,8 @@
 #   Charon and Aeneas make of crates/pg-lexer.
 #
 # It runs when something that they depend on changes, and on demand, not on
-# every push. Only PostgreSQL 18's build is proved, so there is no matrix.
+# every push. The first job takes about 6.5 minutes and the second 4. Only
+# PostgreSQL 18's build is proved, so there is no matrix.
 name: proofs
 
 on:

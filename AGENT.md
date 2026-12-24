@@ -59,6 +59,7 @@ working around it.
    | `crates/pg-ast/generated/` | `cargo xtask gen-ast --pg NN` (M3, done) |
    | `crates/pg-node-text/generated/` | `cargo xtask gen-node-text --pg NN` (M3, done) |
    | `crates/pg-parser/src/actions/generated/` | `cargo xtask gen-actions --pg NN` (M3, done) |
+   | `verification/*/Code/`: `Types.lean`, `Funs.lean`, `FunsExternal_Template.lean` | `verification/scripts/translate.sh PgLexer PgKeywords`, from pg-lexer's code (PostgreSQL 18 only; decision D101) |
    | `vendor/postgres/` | `cargo xtask vendor --pg NN`, after editing `vendor/postgres/FILES` or `pins.tsv` (needs network) |
    | `pins.tsv`, `vendor/postgres/pgNN/` and every generated folder of one major | `cargo xtask bump-pin --pg NN <tag>` (another release of that major) or `cargo xtask add-major --pg NN <tag>` (a new major), which run all of the above (M7, done); see [PostgreSQL majors and releases](#postgresql-majors-and-releases) |
 
@@ -250,6 +251,28 @@ cargo xtask c-coverage
 
 ```bash
 cargo xtask c-coverage --pg 19
+```
+
+The proofs that the scanner and the filter do what PostgreSQL's C does,
+on every input (decision D101), are in `verification/`, a Lean project
+of its own, and CI checks them (`.github/workflows/proofs.yml`) when a
+file that they depend on changes. Lean checks every theorem, and fails
+on one that rests on an axiom of ours; `verification/README.md` says
+what the theorems say, what they trust and how to repair them. It needs
+Lean ([Environment](#environment)), and takes about five minutes on 4
+CPUs the first time, once mathlib is downloaded:
+
+```bash
+(cd verification && lake exe cache get && lake build)
+```
+
+A change in `crates/pg-lexer/src` changes the Lean code that the
+theorems are about. Aeneas writes it again, in 15 seconds, and `--check`
+compares it with what is checked in. Aeneas refuses some shapes of
+loops and closures; the README has the table of what to write instead:
+
+```bash
+verification/scripts/translate.sh --check
 ```
 
 CI also fuzzes the lexer, the parser and the comparison with PostgreSQL,
@@ -1027,7 +1050,9 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   dictionary, found nothing in 65.9 million inputs. M5's `bench`
   compared them with flex: in the same process, over the regression
   corpus, the lexer takes 0.62-0.68 of `core_yylex`'s time and the
-  filter 0.66-0.71 of `base_yylex`'s (decision D59).
+  filter 0.66-0.71 of `base_yylex`'s (decision D59). Both are proved to
+  do what scan.l and parser.c say on every input, for PostgreSQL 18
+  (`verification/`, decision D101).
 - **M3 is done** (`cargo xtask gen-actions`, `Parser::parse`, decision D42):
   the translator handles 2,273 of the 2,279 actions and 6 are ported by
   hand. `tests/parse_oracle.rs` finds no difference from PostgreSQL at L0-L3
@@ -1159,7 +1184,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 
 ### Tasks that can start now
 
-[TODO.md](TODO.md) lists verification work to build: 34 numbered items,
+[TODO.md](TODO.md) lists verification work to build: 35 numbered items,
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 2, 9, 10, 29, 31, 32
@@ -1168,7 +1193,8 @@ item 24 (the `cost` target), the third bullet of item 28 (the `walk`
 target's guards), item 12's coverage of PostgreSQL's C (`cargo xtask
 c-coverage`, decision D99) and item 4's queries of ORMs, collected
 from the test suites of client drivers and ORMs (`clients-pg.sh`,
-decision D100). Item 33's reducer is built
+decision D100). Item 35, proofs in Lean, has the scanner and the filter
+done (decision D101). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
 nightly workflow. Item 22 waits for a deparser; the others need nothing
@@ -1456,6 +1482,11 @@ fuzz/                       cargo-fuzz targets: lex, parse, diff (with a mutator
                             splices, D92), walk (walks of the tables, D93) and cost (our
                             parse timed against raw_parser's, D97), for either major
                             (done; D75); dict/sql.dict
+verification/               a Lean project (D101): pg-lexer's scanner, filter and keyword lookup
+                            as Charon and Aeneas translate them, a specification that reads
+                            scan.l, kwlist.h and gram.y's tokens, and the proofs that the two
+                            agree on every input; README.md says what is proved and what is
+                            trusted, TOOLCHAIN pins the tools, scripts/ install and run them
 spike/                      frozen prototype; README.md maps each file to where it goes
 docs/                       design.md, decisions.md, research/, reviews/
 ```
@@ -1474,6 +1505,7 @@ docs/                       design.md, decisions.md, research/, reviews/
 | What other work is planned? | `TODO-TASKS.md` |
 | Which TODO.md items can a session take alone, and with what prompt? | `TODO-PROMPTS.md` |
 | Where did a golden file come from? | the `README.md` next to it |
+| What is proved, and what does the proof trust? | `verification/README.md` |
 | What did reviewers find? | `docs/reviews/`; reviews are inputs, and only decisions bind |
 
 The research notes contain absolute paths such as
@@ -1585,9 +1617,18 @@ sources were copied to `spike/bisonrust2/`.
   install nightly-2026-12-20 --profile minimal`, or `--toolchain NAME`
   for another) and LLVM's `llvm-readobj` (Ubuntu's `llvm` package, a
   versioned `llvm-readobj-NN`, or `LLVM_READOBJ`).
+- **The proofs** (`verification/`, decision D101) need Lean, which
+  [elan](https://lean-lang.org/install) installs at the version that
+  `verification/lean-toolchain` names, and the network once, for mathlib
+  (`lake exe cache get`). A check of one file takes up to 3 GB of memory.
+  Translating pg-lexer again needs Charon and Aeneas, and the Rust
+  nightly that Charon runs, at the versions in `verification/TOOLCHAIN`:
+  `verification/scripts/setup.sh` installs them, in the oracle's cache
+  and with rustup (2 GB).
 - **Generated files:** to see whether they are stale, run
   `cargo xtask check-fresh`. It regenerates into a temporary directory and
-  compares byte for byte, so it needs Bison but no git history.
+  compares byte for byte, so it needs Bison but no git history. The Lean
+  code in `verification/` has its own check, `translate.sh --check`.
 
 ## Skeleton lint allowances
 

@@ -164,6 +164,7 @@ Some later steps need more tools:
 | `crates/pg-difftest` | The differential test runner: corpus, baselines, L0-L3 checks, coverage, benchmark, a reducer for findings |
 | `xtask` | `cargo xtask ...`: code generators, freshness check, vendoring, `bump-pin` and `add-major`, `automaton-diff`, what a move changes in gram.y's automaton, and checks of the compiled parser (`panics`, `stack-sizes`) and of which lines of PostgreSQL's C the tests run (`c-coverage`) |
 | `fuzz` | cargo-fuzz targets (nightly; outside the workspace) |
+| `verification` | A Lean project that proves, with [Aeneas](https://github.com/AeneasVerif/aeneas), that `pg-lexer`'s scanner and filter do what `scan.l` and `parser.c` do on every input (decision D101) |
 | `vendor/postgres` | The subset of PostgreSQL sources the generators and ports read, at the pinned commit |
 | `LICENSE`, `NOTICE.md` | The MIT License, and which parts come from PostgreSQL, under its license (decision D86) |
 | `TODO.md` | The verification work that is still to build, numbered, with what shows that each item is done |
@@ -205,6 +206,8 @@ sources, golden files) is done.
   including where the code departs from the design.
 - [docs/research/README.md](docs/research/README.md): the research notes and
   which one to read for which crate.
+- [verification/README.md](verification/README.md): what is proved about
+  the scanner, what the proofs trust, and how to check them.
 - [spike/README.md](spike/README.md): the prototype code and its known limits.
 - Each crate's `lib.rs` (or `main.rs`) starts with documentation: what the
   crate does, a status table, and what is left.

@@ -7,7 +7,7 @@
 # It rewrites {Types,Funs}.lean in the Code folder of each unit named, or of
 # PgLexer, the scanner, which takes about 15 seconds. PgKeywords is
 # keywords::lookup_entry with the table of all the keywords, which takes
-# Aeneas 5 to 10 minutes and 11 GB of memory, so it is a unit of its own.
+# Aeneas 3 to 10 minutes and 11 GB of memory, so it is a unit of its own.
 # With --check nothing is written, and the script fails if a file is not
 # what the crate gives.
 #

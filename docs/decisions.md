@@ -5939,3 +5939,59 @@ faults and 226 MB with copies.
 - A difference in what a client sent is a finding like any other:
   `pg-difftest reduce` makes it small, and it becomes a golden case
   whose expected result comes from the oracle.
+
+## D101. The scanner and the filter are proved to be PostgreSQL's, in Lean, from a translation by Aeneas
+
+**Decision.**
+
+- `verification/` holds a Lean project with three things: pg-lexer's
+  scanner, filter, `scan` and `lookup_entry` as Charon and Aeneas
+  translate them from the crate's Rust; a specification of `core_yylex`
+  and `base_yylex`; and proofs that the first does what the second says,
+  for every text and every setting, without a panic. Its README gives the
+  theorems, what they trust, and how to check them.
+- The specification reads what it can from the vendored files while Lean
+  compiles it: scan.l's patterns and the order of its rules, kwlist.h, and
+  gram.y's token codes. The C of the actions is transcribed by hand, each
+  under its line. `Golden.lean` runs it on golden files, so a mistake in it
+  can be found by comparing it with PostgreSQL, as one in the Rust code is.
+- A main theorem may rest on Lean's own three axioms and nothing else.
+  `PgLexer.lean` and `PgKeywords.lean` make `lake build` fail otherwise: no
+  `sorry`, no axiom of ours, no `native_decide`. What has no body in the
+  translation is a definition in `Code/FunsExternal.lean`, or an `opaque`
+  function of which nothing is known but that it returns.
+- `Funs.lean`, `Types.lean` and `FunsExternal_Template.lean` are generated
+  (rule 4): `scripts/translate.sh` writes them, and `--check` compares them
+  with the crate. The tools are pinned in `verification/TOOLCHAIN`,
+  `lean-toolchain` and `lakefile.toml`.
+- pg-lexer's code is written in shapes that Aeneas can translate: one loop
+  per function, indices in place of iterators, no closure that captures a
+  borrow (the README has the table). This is a rule for new code in the files
+  that are proved, and nowhere else.
+- The proofs are for PostgreSQL 18, the default major. PostgreSQL 19's build
+  shares the code but for its gates, which nothing proves.
+- CI checks the proofs in a workflow of its own
+  (`.github/workflows/proofs.yml`), which runs when a file that they depend on
+  changes: `lake build` and `Golden.lean` in one job (6.5 minutes), and
+  `translate.sh --check` for both units in another (4 minutes).
+- The comparisons with the oracle stay as they are. A proof compares the port
+  with a reading of PostgreSQL's source; they compare it with PostgreSQL.
+
+**Why.**
+
+- The scanner touches every byte of the input and everything after it relies
+  on what it returns, and its specification exists as text that a machine can
+  read. It was the part where a proof could say the most for the least
+  that has to be trusted.
+- Aeneas needs no annotations in the Rust code, unlike tools that check
+  contracts written next to it, so the crate that turso ships has no trace of
+  the proofs beyond the shape of its loops. It fits the code: the parser
+  crates have no `unsafe`, and keep trees in arenas with indices (D19).
+- The proofs found no difference between the port and PostgreSQL. What they
+  add to `lexcheck` is the inputs that nobody tried, and two contracts that
+  only comments stated: the lexer's share of the string heap (`strs.rs`), and
+  that no offset passes a `u32`.
+- It is not free. The proofs are seven times as long as the code, and a
+  change in the scanner has a proof to repair. The other parts of the parser
+  are TODO.md item 35, whose plan and pilots are in
+  `docs/research/formal_verification.md`.

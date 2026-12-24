@@ -10,7 +10,7 @@ The 28 prompts cover 16 items of TODO.md whole and part of 8 more. What
 they leave needs judgement about gram.y's automaton, PostgreSQL's C or a
 budget, or waits for other work:
 
-- items 2, 6, 9, 10, 29, 31, 32, 33 and 34;
+- items 2, 6, 9, 10, 29, 31, 32, 33, 34 and 35;
 - item 22, which waits for the deparser;
 - the rest of the items that the prompts split:
   - item 4: SQLite's sqllogictest, which sqlite.org serves rather than
