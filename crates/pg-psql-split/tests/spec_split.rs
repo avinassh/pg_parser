@@ -120,6 +120,35 @@ fn copy_data_is_not_sql() {
 }
 
 #[test]
+fn a_nul_in_copy_data_joins_its_line_with_the_next() {
+    // `handleCopyIn` measures what each fgets read with strlen (copy.c
+    // L620-L660): a NUL hides the rest of its line and the newline, so a \.
+    // on the next line does not end the data.
+    assert_eq!(
+        sql("COPY t FROM STDIN;\nab\0c\n\\.\nSELECT 1;\n\\.\nSELECT 2;\n"),
+        ["COPY t FROM STDIN;", "SELECT 2;"]
+    );
+    // the line after it has a newline of its own
+    assert_eq!(
+        sql("COPY t FROM STDIN;\nab\0c\nd\n\\.\nSELECT 1;\n"),
+        ["COPY t FROM STDIN;", "SELECT 1;"]
+    );
+    // a NUL first in its line leaves the buffer as it was, with the newline
+    // of the line before at its end
+    assert_eq!(
+        sql("COPY t FROM STDIN;\nab\n\0c\n\\.\nSELECT 1;\n"),
+        ["COPY t FROM STDIN;", "SELECT 1;"]
+    );
+    // An fgets reads what its buffer of 8 KB has room for: of a longer line,
+    // the NUL hides only the rest of its piece.
+    let x = "x".repeat(9000);
+    assert_eq!(
+        sql(&format!("COPY t FROM STDIN;\na\0{x}\n\\.\nSELECT 1;\n")),
+        ["COPY t FROM STDIN;", "SELECT 1;"]
+    );
+}
+
+#[test]
 fn inactive_branches_send_nothing_and_drop_their_text() {
     // Text read inside an inactive branch is discarded at its end
     // (command.c L3834-L3848, `discard_query_text`).

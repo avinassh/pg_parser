@@ -1882,26 +1882,47 @@ impl<'a> Psql<'a> {
     }
 
     /// `handleCopyIn` (copy.c L512-L744) in text mode, reading from the
-    /// script: lines up to one that is exactly `\.`, or the end.
+    /// script: lines up to one that is exactly `\.`, or the end. psql reads
+    /// with `fgets` into a buffer of 8 KB and measures each piece with
+    /// `strlen`, so a NUL hides the rest of its piece, the newline included,
+    /// and the next line then continues this one.
     fn read_copy_data(&mut self) {
+        const COPYBUFSIZ: usize = 8192;
         let first = self.lineno + 1;
-        let mut lines = 0;
+        let mut at_line_begin = true;
+        // how much of the buffer is full, and the last byte in it
+        let mut buflen = 0;
+        let mut last = None;
         while self.pos < self.script.len() {
             let rest = &self.script[self.pos..];
-            let n = rest
+            let max = rest.len().min(COPYBUFSIZ - buflen - 1);
+            let n = rest[..max]
                 .iter()
                 .position(|&c| c == b'\n')
-                .map_or(rest.len(), |i| i + 1);
-            let line = &rest[..n];
+                .map_or(max, |i| i + 1);
+            let piece = &rest[..n];
+            let line = &piece[..piece.iter().position(|&c| c == 0).unwrap_or(n)];
             self.pos += n;
-            lines += 1;
-            if line.ends_with(b"\n") {
+            buflen += line.len();
+            last = line.last().or(last);
+            // current line is done?
+            if last == Some(&b'\n') {
                 self.lineno += 1;
+                if at_line_begin && (line == b"\\.\n" || line == b"\\.\r\n") {
+                    break;
+                }
+                at_line_begin = true;
+            } else {
+                at_line_begin = false;
             }
-            if line == b"\\.\n" || line == b"\\.\r\n" {
-                break;
+            // the buffer is full: flush it
+            if buflen >= COPYBUFSIZ - 5 {
+                buflen = 0;
+                last = None;
             }
         }
+        // the lines that ended, and one that the end of the script cut
+        let lines = self.lineno + 1 - first + u32::from(!at_line_begin);
         self.out.push(Submission::CopyData { line: first, lines });
     }
 }
