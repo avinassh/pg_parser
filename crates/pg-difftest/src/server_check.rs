@@ -4,7 +4,8 @@
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- server-check
 //!     [--user NAME] [--golden] [--inputs] [--keywords] [--depth] [--multibyte]
-//!     [--corpus] [--corpus-file FILE] [--collected DIR]
+//!     [--corpus] [--corpus-file FILE] [--corpus-set contrib|pl|modules]
+//!     [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all]
 //!     [--count N] [--seed N] [--timeout SECONDS] [--jobs N] [SCRIPT...]
 //! ```
@@ -108,6 +109,10 @@
 //!   `--count N` sends every statement that the oracle rejects, reports
 //!   a notice for or cannot answer, and a sample of the others, `N` in
 //!   all, drawn with `--seed` (0);
+//! * `--corpus-set contrib|pl|modules`: the corpus of contrib's, the
+//!   procedural languages' or `src/test/modules`' scripts, every
+//!   statement, whatever `--count` says (TODO.md item 1); not in the
+//!   default run;
 //! * `--collected DIR`: the inputs that PostgreSQL's own tests gave
 //!   `raw_parser`, which `crates/pg-oracle/scripts/collect-pg.sh` wrote
 //!   down (TODO.md item 2, decision D95);

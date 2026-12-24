@@ -1,0 +1,81 @@
+# The oracle's outcome for every statement of the pg18-modules corpus, as
+# crates/pg-difftest/src/check.rs computes it. Written by `cargo run
+# -p pg-difftest --features oracle -- baseline --set modules --write`; do not edit.
+# The outcomes are in target/pg-difftest/baselines/pg18-modules.jsonl, whose
+# SHA-256 is `jsonl_sha256`. Then the count of each SQLSTATE among the
+# rejected, and per script: its blob id, statements, accepted, rejected
+# and not comparable.
+pin	REL_18_7	f5c41f6681c910b3f69951bf6fb97c6d74605d25
+corpus_sha256	be6b3501820a75d3df5f9c9ce580431f8b112122524c6d0e3d88285a4e6b9b8c
+statements	2579
+accept	2531
+reject	48
+not_comparable	0
+node_text_error	0
+with_notices	0
+jsonl_sha256	9d15b99a33dcb20ff4c760638fc77e3801e7fbcf9407783f6faed372745993f1
+sqlstate	42601	30
+sqlstate	42939	18
+src/test/modules/commit_ts/sql/commit_timestamp.sql	3bb7bb27a74ca56ab2021d33722e7a258f1d8276	25	23	2	0
+src/test/modules/dummy_index_am/sql/reloptions.sql	6749d763e6aa4e43573a8e361029788753f6c97e	53	53	0	0
+src/test/modules/dummy_seclabel/sql/dummy_seclabel.sql	649409757e812d77f63e0ea7c5d6a94c56b81653	68	68	0	0
+src/test/modules/gin/sql/gin_incomplete_splits.sql	1a0c0055fe93ada9fd334ad4ba9d85b2fb7a6b99	47	35	12	0
+src/test/modules/hash/sql/hash_incomplete_splits.sql	f82da7f369eebe536884dc6080878a5348acea88	29	29	0	0
+src/test/modules/injection_points/sql/hashagg.sql	51d814623fcb38bca186e897e7bb74e12a6d4fe6	15	15	0	0
+src/test/modules/injection_points/sql/injection_points.sql	d9748331c77155c3be03d03295907b888216a468	54	53	1	0
+src/test/modules/injection_points/sql/portal_bind.sql	bbddcc6b7053bd49efeffe9dce20e0ef8c55b484	43	43	0	0
+src/test/modules/injection_points/sql/reindex_conc.sql	6cf211e6d5dd0cf1d099a8821a7d1cd429c55095	19	19	0	0
+src/test/modules/injection_points/sql/vacuum.sql	23760dd0f380ad296da51f71d7d19fde058938d8	27	27	0	0
+src/test/modules/plsample/sql/plsample.sql	cf652ad56fe16ec7afaf24ca2a5fe757c9aeec9e	11	11	0	0
+src/test/modules/spgist_name_ops/sql/spgist_name_ops.sql	982f221a8b2d87c9573a63afb2dc9fa44dea9a6e	15	15	0	0
+src/test/modules/test_bloomfilter/sql/test_bloomfilter.sql	9ec159ce404e760c1e366a73cfbee2f04b964766	2	2	0	0
+src/test/modules/test_copy_callbacks/sql/test_copy_callbacks.sql	2deffba635ca363f7d9ab13b3e3f2a52752d8580	4	4	0	0
+src/test/modules/test_custom_types/sql/test_custom_types.sql	d0f4ba99e3c5634c20037d1ded17eea96a61fe37	45	45	0	0
+src/test/modules/test_ddl_deparse/sql/alter_function.sql	45c8d1eae89d5c9d35eae29ccf83f5cff2c4ae71	6	6	0	0
+src/test/modules/test_ddl_deparse/sql/alter_sequence.sql	9b2799f1a1ce4f6b85bb3cddc010c1832064bf22	3	3	0	0
+src/test/modules/test_ddl_deparse/sql/alter_table.sql	9ad1cf908d42814f8b4eb8a63172d4c49dedfb07	43	43	0	0
+src/test/modules/test_ddl_deparse/sql/alter_ts_config.sql	ac13e21ddad90a450e2e339b010ed73c5eec4446	2	2	0	0
+src/test/modules/test_ddl_deparse/sql/alter_type_enum.sql	8999b38bfde16c6e7971e9b87fa2ed45095d7fe7	2	2	0	0
+src/test/modules/test_ddl_deparse/sql/comment_on.sql	fc29a736150e8d2c7653f44c565664cd3d77749a	10	10	0	0
+src/test/modules/test_ddl_deparse/sql/create_conversion.sql	813c66d696608a28620dbe18d75df6b7d46f9f66	1	1	0	0
+src/test/modules/test_ddl_deparse/sql/create_domain.sql	6ab552587033c84e003a19b3242e9bc0d5624819	2	2	0	0
+src/test/modules/test_ddl_deparse/sql/create_extension.sql	d23e7fd9cea9eecffbe4b140a80a1396a7e22596	1	1	0	0
+src/test/modules/test_ddl_deparse/sql/create_rule.sql	7d03859a172fc6223d4852e846e8583167889bb2	4	4	0	0
+src/test/modules/test_ddl_deparse/sql/create_schema.sql	f314dc2b840b81a953f76a0a43d63fa66254bf4c	5	5	0	0
+src/test/modules/test_ddl_deparse/sql/create_sequence_1.sql	9e6743f983037372a19176a708c94ec0d6bff231	1	1	0	0
+src/test/modules/test_ddl_deparse/sql/create_table.sql	39cdb9df03cee22a3f57590ae9e2399f8e2866b4	14	14	0	0
+src/test/modules/test_ddl_deparse/sql/create_transform.sql	970d89e03dc40831c026cdb697f016c2ee0c889d	2	2	0	0
+src/test/modules/test_ddl_deparse/sql/create_trigger.sql	fc0aef75935fec9d5cfa73c83333a5f2bfb3ea5d	2	2	0	0
+src/test/modules/test_ddl_deparse/sql/create_type.sql	a387cfd7929938ea2a1c68fd823f3faf19fdede6	5	5	0	0
+src/test/modules/test_ddl_deparse/sql/create_view.sql	030b76f86fa64f080edc67155f73c661f4e3833b	4	4	0	0
+src/test/modules/test_ddl_deparse/sql/defprivs.sql	a0fb4c2f026e891296efb61edca45ae32dbc7dd2	1	1	0	0
+src/test/modules/test_ddl_deparse/sql/matviews.sql	6e22c52a4da34c4f50fdf725f79b995c4274ed12	2	2	0	0
+src/test/modules/test_ddl_deparse/sql/opfamily.sql	b2bacbbcbd314fa968d5c954ce7e5acfd4331a61	19	19	0	0
+src/test/modules/test_ddl_deparse/sql/test_ddl_deparse.sql	a4716153dfac06b7f202829a9e408a068acc7276	3	3	0	0
+src/test/modules/test_ddl_deparse/sql/textsearch.sql	633899a31cb325d346a974b283fe372733108a4c	2	2	0	0
+src/test/modules/test_dsa/sql/test_dsa.sql	99b4a60dd14cac29820e4a8969385dcc84584edc	5	5	0	0
+src/test/modules/test_dsm_registry/sql/test_dsm_registry.sql	b3351be0a16bcbf819b69ae2baa0cbe0104765a4	3	3	0	0
+src/test/modules/test_extensions/sql/test_extdepend.sql	63240a1af5dfda5311d972d222710ebc10f92ed5	37	37	0	0
+src/test/modules/test_extensions/sql/test_extensions.sql	4d2178a4d836bbef201fe34102af19960802f44e	159	158	1	0
+src/test/modules/test_ginpostinglist/sql/test_ginpostinglist.sql	107baf8f275c39b8437b7f455be0c885385a867b	2	2	0	0
+src/test/modules/test_integerset/sql/test_integerset.sql	9d970dd1f9e1cb2d9ea265c9e8ab7d91f0f3b070	2	2	0	0
+src/test/modules/test_lfind/sql/test_lfind.sql	766c640831f49905810db38fca6626bbe8656ee2	4	4	0	0
+src/test/modules/test_oat_hooks/sql/alter_table.sql	3d308a47c1127746d1a907732cf068ae0fd95fd5	17	17	0	0
+src/test/modules/test_oat_hooks/sql/test_oat_hooks.sql	6b1e5008497f8488f6ab84352e6b47ce03347167	63	63	0	0
+src/test/modules/test_parser/sql/test_parser.sql	1f21504602b375f521aec9e7b1e0f03ac9c1b461	7	7	0	0
+src/test/modules/test_pg_dump/sql/test_pg_dump.sql	87e66cae6e3c1f2a880ad56d8e3e1a9539c1b3dd	84	84	0	0
+src/test/modules/test_predtest/sql/test_predtest.sql	072eb5b0d50222094554b3b99aa1853b7261bf8c	79	79	0	0
+src/test/modules/test_radixtree/sql/test_radixtree.sql	41ece5e9f570af71babc61ff05108227e1239119	2	2	0	0
+src/test/modules/test_rbtree/sql/test_rbtree.sql	d8dc88e057e34cf3ceec7a1dbaf3b0dcd6a4b243	2	2	0	0
+src/test/modules/test_regex/sql/test_regex.sql	b2a847577e80591b31caf14e76dc729078029b45	673	673	0	0
+src/test/modules/test_regex/sql/test_regex_utf8.sql	a208cf608d7f1f0b693e73a44d4f0d2aa99b6e17	30	30	0	0
+src/test/modules/test_resowner/sql/test_resowner.sql	23284b7c8b91cf2e635f45cd495b3e5e4be1d04d	9	9	0	0
+src/test/modules/test_rls_hooks/sql/test_rls_hooks.sql	746f6dd8b09802c413d8e153f7babfc9cb5b4c0b	71	71	0	0
+src/test/modules/test_shm_mq/sql/test_shm_mq.sql	9de19d304a2104b5dc2dc166cb0dfc680aee6a4c	6	6	0	0
+src/test/modules/test_slru/sql/test_slru.sql	b1b376581ab74d4ee1e7e914793ef671d6d13b6d	42	42	0	0
+src/test/modules/test_tidstore/sql/test_tidstore.sql	a29e4ec1c55aa880426103d65cf79417ff0bbff2	40	40	0	0
+src/test/modules/typcache/sql/typcache_rel_type_cache.sql	f004a31c32a85e991be24a65d6f6ce8361c7420c	9	9	0	0
+src/test/modules/unsafe_tests/sql/alter_system_table.sql	c1515100845cd64d2e2b12eb813601a30225516f	97	97	0	0
+src/test/modules/unsafe_tests/sql/guc_privs.sql	ccbff5a53583d43510e0dbec6eff4e52d539db7e	179	179	0	0
+src/test/modules/unsafe_tests/sql/rolenames.sql	adac36536db4db137bd84f0f470db2c12ccdf182	340	308	32	0
+src/test/modules/unsafe_tests/sql/setconfig.sql	81296d1091b474ec91f9913e61ef66d8e66c2489	26	26	0	0

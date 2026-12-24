@@ -154,7 +154,7 @@ jobs:
   oracle:
     # Vanilla PostgreSQL at each major's pin, one row per major, built and
     # linked by pg-oracle's build.rs (decision D27): the oracle's own
-    # tests, then every golden file, the corpus, the baseline, the
+    # tests, then every golden file, the corpora and their baselines, the
     # recognizer, the sentences, `check` (M3's and M4's gate) and
     # `coverage` against it (`pg-difftest`), the oracle against a server
     # built from the same tree (`server-check`), and the tests of the
@@ -238,8 +238,9 @@ jobs:
       # recognizer on the golden inputs, inputs/recognizer.txt, the stack
       # limits of eleven kinds of nesting and the regression corpus, in
       # about two seconds (decision D39). The `cargo test` step above has already run it
-      # (tests/recognizer.rs), along with `corpus` and `baseline` against
-      # their checked-in summaries and the pool's crash test; this step
+      # (tests/recognizer.rs), along with `corpus --set` and `baseline --set`
+      # for each corpus against its checked-in summaries (the regression
+      # corpus, contrib, pl and modules) and the pool's crash test; this step
       # prints the table for each set.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} --
@@ -283,6 +284,14 @@ jobs:
       # known-differences/<major>.tsv explains what it lists (decision
       # D69), and an entry that explains nothing fails.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
+      # The corpora of contrib's, the procedural languages' and
+      # src/test/modules' scripts, which `check` leaves out by default
+      # (TODO.md item 1), each held to its baseline as the regression
+      # corpus is: 15,552 statements for PostgreSQL 18 and 17,197 for 19,
+      # in about a second.
+      - run: >-
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
+          --corpus-set contrib --corpus-set pl --corpus-set modules
       # The rules of gram.y that Parser::parse reduces, the error sites of
       # the parser's C that it hits with PostgreSQL's message and site, the
       # keywords it sees in each position of their category, and the
@@ -304,6 +313,11 @@ jobs:
       # `cargo test` step above has already run it on the golden, depth and
       # multibyte inputs (tests/server_check.rs).
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
+      # The same three corpora against the server: 15,552 inputs for
+      # PostgreSQL 18 and 17,197 for 19, in about two seconds.
+      - run: >-
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
+          --corpus-set contrib --corpus-set pl --corpus-set modules
 
   collected:
     # Every input that PostgreSQL's own tests give raw_parser, in each
