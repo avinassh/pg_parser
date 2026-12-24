@@ -1,8 +1,11 @@
-//! Privileges: GRANT and REVOKE on objects, and GRANT and REVOKE of
-//! roles.
+//! Privileges: GRANT and REVOKE on objects, GRANT and REVOKE of roles,
+//! and ALTER DEFAULT PRIVILEGES.
 
 use pg_ast::view::{ListRef, NodeRef, View};
-use pg_ast::{DropBehavior, GrantRoleStmt, GrantStmt, GrantTargetType, NodeTag, ObjectType};
+use pg_ast::{
+    AlterDefaultPrivilegesStmt, DropBehavior, GrantRoleStmt, GrantStmt, GrantTargetType, NodeTag,
+    ObjectType,
+};
 
 use crate::machine::{Printer, R, Role, Sep, invalid};
 use crate::out::{Class, Punct};
@@ -20,7 +23,7 @@ use crate::{object, select};
 /// ```
 ///
 /// A tree of default privileges (`ACL_TARGET_DEFAULTS`) is only ever
-/// ALTER DEFAULT PRIVILEGES's action.
+/// ALTER DEFAULT PRIVILEGES's action, which prints it.
 pub(crate) fn grant_stmt<'a>(p: &mut Printer<'a>, s: View<'a, GrantStmt>) -> R {
     if s.targtype() == GrantTargetType::AclTargetDefaults {
         return Err(invalid(
@@ -31,9 +34,10 @@ pub(crate) fn grant_stmt<'a>(p: &mut Printer<'a>, s: View<'a, GrantStmt>) -> R {
     grant(p, s)
 }
 
-/// GRANT or REVOKE on objects. `GRANT` leaves the drop behavior unset,
-/// and `GROUP` before a grantee (`grantee`, L7994-L7997) leaves nothing
-/// in the tree.
+/// What GRANT and REVOKE on objects share with ALTER DEFAULT
+/// PRIVILEGES's (`DefACLAction`, L8129-L8174), which take no `GRANTED
+/// BY`. `GRANT` leaves the drop behavior unset, and `GROUP` before a
+/// grantee (`grantee`, L7994-L7997) leaves nothing in the tree.
 fn grant<'a>(p: &mut Printer<'a>, s: View<'a, GrantStmt>) -> R {
     let tag = NodeTag::GrantStmt;
     if s.is_grant() {
@@ -49,7 +53,11 @@ fn grant<'a>(p: &mut Printer<'a>, s: View<'a, GrantStmt>) -> R {
     }
     privileges(p, s.privileges())?;
     p.kw("ON");
-    target(p, s)?;
+    if s.targtype() == GrantTargetType::AclTargetDefaults {
+        default_target(p, s)?;
+    } else {
+        target(p, s)?;
+    }
     p.kw(if s.is_grant() { "TO" } else { "FROM" });
     role_list(p, s.grantees(), tag)?;
     if s.is_grant() && s.grant_option() {
@@ -237,6 +245,26 @@ fn target<'a>(p: &mut Printer<'a>, s: View<'a, GrantStmt>) -> R {
     Ok(())
 }
 
+/// `defacl_privilege_target` (gram.y L8176-L8184). `ROUTINES` gives the
+/// tree of `FUNCTIONS`.
+fn default_target(p: &mut Printer<'_>, s: View<'_, GrantStmt>) -> R {
+    p.kw(match s.objtype() {
+        ObjectType::ObjectTable => "TABLES",
+        ObjectType::ObjectFunction => "FUNCTIONS",
+        ObjectType::ObjectSequence => "SEQUENCES",
+        ObjectType::ObjectType => "TYPES",
+        ObjectType::ObjectSchema => "SCHEMAS",
+        ObjectType::ObjectLargeobject => "LARGE OBJECTS",
+        _ => {
+            return Err(invalid(
+                Some(NodeTag::GrantStmt),
+                "default privileges on a type of object that gram.y does not name",
+            ));
+        }
+    });
+    Ok(())
+}
+
 /// `GRANT` or `REVOKE` of roles (`GrantRoleStmt` and `RevokeRoleStmt`,
 /// gram.y L8011-L8064):
 ///
@@ -368,6 +396,69 @@ fn role_option<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         (false, _) => "FALSE",
     });
     Ok(())
+}
+
+/// `ALTER DEFAULT PRIVILEGES` (gram.y L8094-L8123):
+///
+/// ```text
+/// ALTER DEFAULT PRIVILEGES [IN SCHEMA name [, ...] | FOR ROLE role [, ...]] ...
+///   {GRANT ... | REVOKE ...}
+/// ```
+///
+/// Each option is a `DefElem` whose value is the list itself:
+/// `schemas`, or `roles`, which `FOR USER` gives too. The action is a
+/// `GrantStmt` of default privileges, on no objects and with no
+/// grantor (`DefACLAction`, L8129-L8174).
+pub(crate) fn alter_default_privileges_stmt<'a>(
+    p: &mut Printer<'a>,
+    s: View<'a, AlterDefaultPrivilegesStmt>,
+) -> R {
+    let tag = NodeTag::AlterDefaultPrivilegesStmt;
+    let action = s
+        .action()
+        .ok_or_else(|| invalid(Some(tag), "ALTER DEFAULT PRIVILEGES without an action"))?;
+    if action.targtype() != GrantTargetType::AclTargetDefaults
+        || !action.objects().is_empty()
+        || action.grantor().is_some()
+    {
+        return Err(invalid(
+            Some(NodeTag::GrantStmt),
+            "an action of ALTER DEFAULT PRIVILEGES that DefACLAction does not build",
+        ));
+    }
+    p.kw("ALTER DEFAULT PRIVILEGES");
+    for node in s.options().iter() {
+        let node = node.ok_or_else(|| invalid(Some(tag), "a NULL option"))?;
+        let d = plain_def_elem(
+            node,
+            "an option of ALTER DEFAULT PRIVILEGES that is not a DefElem",
+        )?;
+        let Some(NodeRef::List(list)) = d.arg() else {
+            return Err(invalid(Some(tag), "an option whose value is not a List"));
+        };
+        let list = list.items();
+        match d.defname() {
+            Some("schemas") => {
+                // `name_list` (L17320-L17324) is never empty.
+                if list.is_empty() {
+                    return Err(invalid(Some(tag), "IN SCHEMA without schemas"));
+                }
+                p.kw("IN SCHEMA");
+                p.list(list, Sep::Comma, Role::Name(Class::ColId));
+            }
+            Some("roles") => {
+                p.kw("FOR ROLE");
+                role_list(p, list, tag)?;
+            }
+            _ => {
+                return Err(invalid(
+                    Some(tag),
+                    "an option that is neither IN SCHEMA nor FOR ROLE",
+                ));
+            }
+        }
+    }
+    grant(p, action)
 }
 
 #[cfg(test)]
