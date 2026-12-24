@@ -2385,6 +2385,233 @@ fn subscriptions_to_a_server() {
 }
 
 #[test]
+fn granting_privileges() {
+    expect(&[
+        // A table's names print after TABLE, which gives the same tree
+        // as names alone, and GROUP before a grantee leaves nothing.
+        ("grant select on t to u", "GRANT SELECT ON TABLE t TO u"),
+        (
+            "grant all privileges on table s.t, c.s.u to public, current_user, group g with grant option granted by session_user",
+            "GRANT ALL ON TABLE s.t, c.s.u TO PUBLIC, CURRENT_USER, g WITH GRANT OPTION GRANTED BY SESSION_USER",
+        ),
+        // ALL and ALL PRIVILEGES leave no list; with columns, one
+        // AccessPriv without a name.
+        (
+            "grant all (a, b) on t to u",
+            "GRANT ALL (a, b) ON TABLE t TO u",
+        ),
+        // SELECT, REFERENCES and CREATE are reserved and have rules of
+        // their own; the others are ColIds, which print as keywords
+        // when string_to_privilege knows them.
+        (
+            "grant select (a, \"B\"), insert (c), update, delete, truncate, references (d), trigger, maintain on t to u",
+            "GRANT SELECT (a, \"B\"), INSERT (c), UPDATE, DELETE, TRUNCATE, REFERENCES (d), TRIGGER, MAINTAIN ON TABLE t TO u",
+        ),
+        (
+            "grant usage, \"UsAgE\", foo, \"all\" on sequence s to u",
+            "GRANT USAGE, \"UsAgE\", foo, \"all\" ON SEQUENCE s TO u",
+        ),
+        (
+            "grant create, connect, temporary, temp on database d, \"D\" to u",
+            "GRANT CREATE, CONNECT, TEMPORARY, TEMP ON DATABASE d, \"D\" TO u",
+        ),
+        // "alter system" with columns is no ALTER SYSTEM.
+        (
+            "grant set, alter system, \"alter system\" (a) on parameter work_mem, a.b, \"x.y\".z, \"a..b\" to u",
+            "GRANT SET, ALTER SYSTEM, \"alter system\" (a) ON PARAMETER work_mem, a.b, x.y.z, a.\".b\" TO u",
+        ),
+        (
+            "grant usage on foreign data wrapper w to u",
+            "GRANT USAGE ON FOREIGN DATA WRAPPER w TO u",
+        ),
+        (
+            "grant usage on foreign server s1, s2 to u",
+            "GRANT USAGE ON FOREIGN SERVER s1, s2 TO u",
+        ),
+        (
+            "grant execute on function f(int, text), g, h.i(), overlaps to u",
+            "GRANT EXECUTE ON FUNCTION f(pg_catalog.int4, text), g, h.i(), overlaps TO u",
+        ),
+        (
+            "grant execute on procedure p(out int, int, variadic text[]) to u",
+            "GRANT EXECUTE ON PROCEDURE p(OUT pg_catalog.int4, pg_catalog.int4, VARIADIC text[]) TO u",
+        ),
+        (
+            "grant execute on routine r(int), s to u",
+            "GRANT EXECUTE ON ROUTINE r(pg_catalog.int4), s TO u",
+        ),
+        (
+            "grant usage on domain a.b, c to u",
+            "GRANT USAGE ON DOMAIN a.b, c TO u",
+        ),
+        (
+            "grant usage on language plpgsql to u",
+            "GRANT USAGE ON LANGUAGE plpgsql TO u",
+        ),
+        (
+            "grant select, update on large object 1, -2, +3.5, -2147483648 to u",
+            "GRANT SELECT, UPDATE ON LARGE OBJECT 1, -2, 3.5, -2147483648 TO u",
+        ),
+        (
+            "grant create, usage on schema s, t to u",
+            "GRANT CREATE, USAGE ON SCHEMA s, t TO u",
+        ),
+        (
+            "grant create on tablespace ts to u",
+            "GRANT CREATE ON TABLESPACE ts TO u",
+        ),
+        (
+            "grant usage on type a.b, c to u",
+            "GRANT USAGE ON TYPE a.b, c TO u",
+        ),
+        (
+            "grant select on all tables in schema a, b to u",
+            "GRANT SELECT ON ALL TABLES IN SCHEMA a, b TO u",
+        ),
+        (
+            "grant usage on all sequences in schema a to u",
+            "GRANT USAGE ON ALL SEQUENCES IN SCHEMA a TO u",
+        ),
+        (
+            "grant execute on all functions in schema a to u",
+            "GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA a TO u",
+        ),
+        (
+            "grant execute on all procedures in schema a to u",
+            "GRANT EXECUTE ON ALL PROCEDURES IN SCHEMA a TO u",
+        ),
+        (
+            "grant execute on all routines in schema a to u",
+            "GRANT EXECUTE ON ALL ROUTINES IN SCHEMA a TO u",
+        ),
+    ]);
+}
+
+#[test]
+fn revoking_privileges() {
+    expect(&[
+        (
+            "revoke select on t from u",
+            "REVOKE SELECT ON TABLE t FROM u",
+        ),
+        (
+            "revoke grant option for all on t from u, group v granted by w cascade",
+            "REVOKE GRANT OPTION FOR ALL ON TABLE t FROM u, v GRANTED BY w CASCADE",
+        ),
+        // RESTRICT is the default.
+        (
+            "revoke insert on t from u restrict",
+            "REVOKE INSERT ON TABLE t FROM u",
+        ),
+        (
+            "revoke all on all tables in schema s from public cascade",
+            "REVOKE ALL ON ALL TABLES IN SCHEMA s FROM PUBLIC CASCADE",
+        ),
+    ]);
+}
+
+#[test]
+fn granting_roles() {
+    expect(&[
+        // Each role granted is an AccessPriv: SELECT, REFERENCES,
+        // CREATE and ALTER SYSTEM give the trees of the names quoted,
+        // and columns, which the statement refuses when it runs, parse.
+        (
+            "grant admin, \"Admin\", select, alter system, r (a, b) to joe, current_role granted by current_user",
+            "GRANT admin, \"Admin\", \"select\", \"alter system\", r (a, b) TO joe, CURRENT_ROLE GRANTED BY CURRENT_USER",
+        ),
+        // ADMIN, INHERIT and SET print as keywords; true prints as
+        // OPTION after ADMIN, and as TRUE after the others.
+        (
+            "grant r to u with admin true, inherit false, set option, foo false",
+            "GRANT r TO u WITH ADMIN OPTION, INHERIT FALSE, SET TRUE, foo FALSE",
+        ),
+        // A name after WITH that would make one of the lookahead
+        // filter's pairs with it takes quotes.
+        (
+            "grant r to u with \"time\" true, \"ordinality\" false",
+            "GRANT r TO u WITH \"time\" TRUE, ordinality FALSE",
+        ),
+        (
+            "grant r to u with \"Admin\" option, all true",
+            "GRANT r TO u WITH \"Admin\" TRUE, all TRUE",
+        ),
+    ]);
+}
+
+#[test]
+fn revoking_roles() {
+    expect(&[
+        (
+            "revoke r, s from u granted by v cascade",
+            "REVOKE r, s FROM u GRANTED BY v CASCADE",
+        ),
+        (
+            "revoke admin option for r from u",
+            "REVOKE ADMIN OPTION FOR r FROM u",
+        ),
+        (
+            "revoke inherit option for r, s from u restrict",
+            "REVOKE INHERIT OPTION FOR r, s FROM u",
+        ),
+        (
+            "revoke set option for r from u",
+            "REVOKE SET OPTION FOR r FROM u",
+        ),
+        (
+            "revoke \"select\" option for r from u",
+            "REVOKE \"select\" OPTION FOR r FROM u",
+        ),
+        (
+            "revoke \"time\" option for r from u",
+            "REVOKE time OPTION FOR r FROM u",
+        ),
+    ]);
+}
+
+#[test]
+fn default_privileges() {
+    expect(&[
+        (
+            "alter default privileges grant select on tables to u",
+            "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO u",
+        ),
+        // IN SCHEMA and FOR ROLE take any order and repeat; FOR USER
+        // gives FOR ROLE's tree.
+        (
+            "alter default privileges in schema a, \"B\" for role r, s for user current_user in schema c grant all on functions to group u with grant option",
+            "ALTER DEFAULT PRIVILEGES IN SCHEMA a, \"B\" FOR ROLE r, s FOR ROLE CURRENT_USER IN SCHEMA c GRANT ALL ON FUNCTIONS TO u WITH GRANT OPTION",
+        ),
+        // ROUTINES gives the tree of FUNCTIONS.
+        (
+            "alter default privileges grant execute on routines to u",
+            "ALTER DEFAULT PRIVILEGES GRANT EXECUTE ON FUNCTIONS TO u",
+        ),
+        (
+            "alter default privileges revoke usage on sequences from u",
+            "ALTER DEFAULT PRIVILEGES REVOKE USAGE ON SEQUENCES FROM u",
+        ),
+        (
+            "alter default privileges revoke grant option for usage on types from u cascade",
+            "ALTER DEFAULT PRIVILEGES REVOKE GRANT OPTION FOR USAGE ON TYPES FROM u CASCADE",
+        ),
+        (
+            "alter default privileges for role r revoke create on schemas from public restrict",
+            "ALTER DEFAULT PRIVILEGES FOR ROLE r REVOKE CREATE ON SCHEMAS FROM PUBLIC",
+        ),
+        (
+            "alter default privileges grant select, update on large objects to u",
+            "ALTER DEFAULT PRIVILEGES GRANT SELECT, UPDATE ON LARGE OBJECTS TO u",
+        ),
+        // CREATE SCHEMA's GRANT is a GrantStmt of its own.
+        (
+            "create schema s authorization r grant all on all tables in schema s to public create table t (a int)",
+            "CREATE SCHEMA s AUTHORIZATION r GRANT ALL ON ALL TABLES IN SCHEMA s TO PUBLIC CREATE TABLE t (a pg_catalog.int4)",
+        ),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
