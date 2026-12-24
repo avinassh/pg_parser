@@ -2612,6 +2612,243 @@ fn default_privileges() {
 }
 
 #[test]
+fn setting_variables() {
+    expect(&[
+        // SET SESSION builds SET's tree and = that of TO. A setting's
+        // name is ColIds with dots between them, and its values are
+        // strings and numbers, so a word prints as a string.
+        ("set x to 1", "SET x TO 1"),
+        (
+            "set session x = 'a', 2, -3.5, on, \"Mixed\", foo, 1e10, -2147483648, +4",
+            "SET x TO 'a', 2, -3.5, 'on', 'Mixed', 'foo', 1e10, -2147483648, 4",
+        ),
+        ("set local x to default", "SET LOCAL x TO DEFAULT"),
+        ("set x.y.z to 1", "SET x.y.z TO 1"),
+        ("set \"a.b\".c to 1", "SET a.b.c TO 1"),
+        ("set \"a.\".\"b\" to 1", "SET a.\".b\" TO 1"),
+        ("set local x from current", "SET LOCAL x FROM CURRENT"),
+        // Words that begin SET's other forms are names before TO or a
+        // dot.
+        ("set time to 1", "SET time TO 1"),
+        ("set session to 1", "SET session TO 1"),
+        ("set local to 1", "SET local TO 1"),
+        ("set local local to 1", "SET LOCAL local TO 1"),
+        ("set session.x to 1", "SET session.x TO 1"),
+        ("set transaction to 1", "SET transaction TO 1"),
+        ("set names to 'x'", "SET names TO 'x'"),
+        ("set role to 'x'", "SET role TO 'x'"),
+        ("set schema to 'x'", "SET schema TO 'x'"),
+        ("set \"all\" to 1", "SET \"all\" TO 1"),
+    ]);
+}
+
+#[test]
+fn setting_with_keywords() {
+    expect(&[
+        // TIME ZONE and XML OPTION print as written, and TIME ZONE
+        // LOCAL builds the tree of TIME ZONE DEFAULT; SCHEMA, NAMES,
+        // ROLE and SESSION AUTHORIZATION build the trees of
+        // search_path, client_encoding, role and session_authorization,
+        // and a word after them prints as a string.
+        ("set time zone 'UTC'", "SET TIME ZONE 'UTC'"),
+        ("set time zone utc", "SET TIME ZONE 'utc'"),
+        ("set time zone local", "SET TIME ZONE DEFAULT"),
+        ("set local time zone default", "SET LOCAL TIME ZONE DEFAULT"),
+        (
+            "set time zone interval '1:30' hour to minute",
+            "SET TIME ZONE INTERVAL '1:30' HOUR TO MINUTE",
+        ),
+        (
+            "set time zone interval(3) '1:00'",
+            "SET TIME ZONE INTERVAL(3) '1:00'",
+        ),
+        ("set time zone -7", "SET TIME ZONE -7"),
+        ("set time zone 5.5", "SET TIME ZONE 5.5"),
+        ("set timezone to 'UTC'", "SET timezone TO 'UTC'"),
+        ("set schema 'x'", "SET search_path TO 'x'"),
+        ("set names 'utf8'", "SET client_encoding TO 'utf8'"),
+        ("set names", "SET client_encoding TO DEFAULT"),
+        ("set role r", "SET role TO 'r'"),
+        ("set role none", "SET role TO 'none'"),
+        (
+            "set session authorization r",
+            "SET session_authorization TO 'r'",
+        ),
+        (
+            "set session authorization default",
+            "SET session_authorization TO DEFAULT",
+        ),
+        ("set xml option document", "SET XML OPTION DOCUMENT"),
+        ("set xml option content", "SET XML OPTION CONTENT"),
+        (
+            "set transaction snapshot '00000003-0000001B-1'",
+            "SET TRANSACTION SNAPSHOT '00000003-0000001B-1'",
+        ),
+    ]);
+}
+
+#[test]
+fn setting_transaction_modes() {
+    expect(&[
+        // Commas between the modes are optional; they print.
+        (
+            "set transaction isolation level serializable, read only, deferrable",
+            "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE",
+        ),
+        (
+            "set transaction read write not deferrable",
+            "SET TRANSACTION READ WRITE, NOT DEFERRABLE",
+        ),
+        (
+            "set local transaction isolation level repeatable read",
+            "SET LOCAL TRANSACTION ISOLATION LEVEL REPEATABLE READ",
+        ),
+        (
+            "set session characteristics as transaction isolation level read uncommitted, read only",
+            "SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ UNCOMMITTED, READ ONLY",
+        ),
+        (
+            "set local session characteristics as transaction read only",
+            "SET LOCAL SESSION CHARACTERISTICS AS TRANSACTION READ ONLY",
+        ),
+    ]);
+}
+
+#[test]
+fn resetting_and_showing() {
+    expect(&[
+        // RESET's and SHOW's own forms build the trees of the settings'
+        // names, and SHOW "all" builds that of ALL.
+        ("reset x", "RESET x"),
+        ("reset x.y", "RESET x.y"),
+        ("reset all", "RESET ALL"),
+        ("reset \"all\"", "RESET \"all\""),
+        ("reset time zone", "RESET timezone"),
+        (
+            "reset transaction isolation level",
+            "RESET transaction_isolation",
+        ),
+        ("reset session authorization", "RESET session_authorization"),
+        ("reset session", "RESET session"),
+        ("show x", "SHOW x"),
+        ("show x.y", "SHOW x.y"),
+        ("show all", "SHOW ALL"),
+        ("show \"all\"", "SHOW ALL"),
+        ("show \"ALL\"", "SHOW \"ALL\""),
+        ("show time zone", "SHOW timezone"),
+        (
+            "show transaction isolation level",
+            "SHOW transaction_isolation",
+        ),
+        ("show session authorization", "SHOW session_authorization"),
+        ("show time", "SHOW time"),
+    ]);
+}
+
+#[test]
+fn altering_the_system() {
+    expect(&[
+        // ALTER SYSTEM takes generic_set and generic_reset alone.
+        ("alter system set x to 1", "ALTER SYSTEM SET x TO 1"),
+        (
+            "alter system set x = 'a', 2",
+            "ALTER SYSTEM SET x TO 'a', 2",
+        ),
+        (
+            "alter system set x to default",
+            "ALTER SYSTEM SET x TO DEFAULT",
+        ),
+        ("alter system set x.y to 1", "ALTER SYSTEM SET x.y TO 1"),
+        ("alter system reset x", "ALTER SYSTEM RESET x"),
+        ("alter system reset all", "ALTER SYSTEM RESET ALL"),
+    ]);
+}
+
+#[test]
+fn setting_constraints_and_discarding() {
+    expect(&[
+        // ALL leaves no list, the constraints' names are relations',
+        // and TEMPORARY builds TEMP's tree.
+        (
+            "set constraints all deferred",
+            "SET CONSTRAINTS ALL DEFERRED",
+        ),
+        (
+            "set constraints all immediate",
+            "SET CONSTRAINTS ALL IMMEDIATE",
+        ),
+        (
+            "set constraints a, s.b, c.s.d deferred",
+            "SET CONSTRAINTS a, s.b, c.s.d DEFERRED",
+        ),
+        (
+            "set constraints \"all\", deferred immediate",
+            "SET CONSTRAINTS \"all\", deferred IMMEDIATE",
+        ),
+        ("discard all", "DISCARD ALL"),
+        ("discard temp", "DISCARD TEMP"),
+        ("discard temporary", "DISCARD TEMP"),
+        ("discard plans", "DISCARD PLANS"),
+        ("discard sequences", "DISCARD SEQUENCES"),
+    ]);
+}
+
+#[test]
+fn transactions() {
+    expect(&[
+        // END builds COMMIT's tree and ABORT ROLLBACK's; WORK,
+        // TRANSACTION, AND NO CHAIN, and SAVEPOINT after RELEASE and
+        // ROLLBACK TO leave nothing in it.
+        ("begin", "BEGIN"),
+        ("begin work", "BEGIN"),
+        (
+            "begin transaction isolation level serializable",
+            "BEGIN ISOLATION LEVEL SERIALIZABLE",
+        ),
+        (
+            "begin read write not deferrable isolation level read uncommitted",
+            "BEGIN READ WRITE, NOT DEFERRABLE, ISOLATION LEVEL READ UNCOMMITTED",
+        ),
+        ("start transaction", "START TRANSACTION"),
+        (
+            "start transaction isolation level repeatable read read only",
+            "START TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY",
+        ),
+        ("commit", "COMMIT"),
+        ("end transaction and chain", "COMMIT AND CHAIN"),
+        ("commit work and no chain", "COMMIT"),
+        ("rollback and chain", "ROLLBACK AND CHAIN"),
+        ("abort", "ROLLBACK"),
+        ("savepoint s", "SAVEPOINT s"),
+        ("savepoint \"S\"", "SAVEPOINT \"S\""),
+        ("release s", "RELEASE SAVEPOINT s"),
+        ("release savepoint savepoint", "RELEASE SAVEPOINT savepoint"),
+        ("rollback to s", "ROLLBACK TO SAVEPOINT s"),
+        ("rollback work to savepoint s", "ROLLBACK TO SAVEPOINT s"),
+        ("prepare transaction 'foo'", "PREPARE TRANSACTION 'foo'"),
+        ("commit prepared ''", "COMMIT PREPARED ''"),
+        ("rollback prepared 'foo'", "ROLLBACK PREPARED 'foo'"),
+        // A function's body takes every statement but BEGIN.
+        (
+            "create function f() returns int begin atomic start transaction; commit and chain; savepoint s; rollback to s; set local x to 1; show x; end",
+            "CREATE FUNCTION f() RETURNS pg_catalog.int4 BEGIN ATOMIC START TRANSACTION; COMMIT AND CHAIN; SAVEPOINT s; ROLLBACK TO SAVEPOINT s; SET LOCAL x TO 1; SHOW x; END",
+        ),
+    ]);
+}
+
+/// PostgreSQL 19's NULL as a setting's value (`generic_set`, gram.y
+/// L1727-L1746 at REL_19_0).
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn setting_to_null() {
+    expect(&[
+        ("set x to null", "SET x TO NULL"),
+        ("set local x = null", "SET LOCAL x TO NULL"),
+        ("alter system set x to null", "ALTER SYSTEM SET x TO NULL"),
+    ]);
+}
+
+#[test]
 fn names_are_quoted_where_they_must_be() {
     expect(&[
         (
