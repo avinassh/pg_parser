@@ -1007,7 +1007,7 @@ The port is the branch `pg-parser-experiment` of
   expressions and SELECT, PL/pgSQL's expressions and type names,
   INSERT, UPDATE, DELETE and MERGE, and table DDL (`deparse --class
   select,dml,merge_with,table_ddl`, in CI), and fails on none of the
-  other classes' statements, most of which the deparser cannot print
+  other classes' statements, some of which the deparser cannot print
   yet. Of the other DDL it prints the statements on an object of any
   type: DROP, COMMENT ON, SECURITY LABEL, ALTER EXTENSION's ADD and
   DROP, and ALTER's RENAME, SET SCHEMA, OWNER TO and DEPENDS ON
@@ -1031,7 +1031,9 @@ The port is the branch `pg-parser-experiment` of
   CREATE, ALTER and DROP DATABASE, with ALTER DATABASE's SET and RESET
   and REFRESH COLLATION VERSION, and CREATE, ALTER and DROP
   TABLESPACE; and publications and subscriptions: CREATE and ALTER
-  PUBLICATION, and CREATE, ALTER and DROP SUBSCRIPTION.
+  PUBLICATION, and CREATE, ALTER and DROP SUBSCRIPTION. Of the utility
+  statements it prints GRANT and REVOKE, of privileges and of roles,
+  and ALTER DEFAULT PRIVILEGES.
   The tests of `pg-deparse` quote keywords and names in each position.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place. Left: the
