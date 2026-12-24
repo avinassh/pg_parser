@@ -1,26 +1,29 @@
 //! SQL/JSON's expressions: the predicate `IS JSON` (gram.y
 //! L15394-L15418), the constructors and functions of
-//! `func_expr_common_subexpr` (L16107-L16207) and the aggregates
-//! (`json_aggregate_func`, L17193-L17229), with the clauses they share
-//! (L17058-L17234).
+//! `func_expr_common_subexpr` (L16107-L16207, L16216-L16271) and the
+//! aggregates (`json_aggregate_func`, L17193-L17229), with the clauses
+//! they share (L16987-L17234).
 //!
 //! Each prints in one spelling: a pair as `key : value`, never `key VALUE
 //! value`; `IS JSON` for `IS JSON VALUE`; `WITH UNIQUE KEYS` with its
-//! noise word; the default of an optional clause not at all, so that
-//! `JSON_ARRAY` prints `NULL ON NULL` and `JSON_OBJECT` `ABSENT ON NULL`,
-//! each the one that is not its default.
+//! noise word; `WITH WRAPPER` for `WITH UNCONDITIONAL [ARRAY] WRAPPER`, and
+//! neither wrapper nor quotes with `ARRAY` or `ON SCALAR STRING`; `EMPTY
+//! ARRAY` for `EMPTY`; the default of an optional clause not at all, so
+//! that `JSON_ARRAY` prints `NULL ON NULL` and `JSON_OBJECT` `ABSENT ON
+//! NULL`, each the one that is not its default.
 
 use pg_ast::view::{ListRef, NodeRef, View};
 use pg_ast::{
     JsonAggConstructor, JsonArrayAgg, JsonArrayConstructor, JsonArrayQueryConstructor,
-    JsonEncoding, JsonFormat, JsonFormatType, JsonIsPredicate, JsonObjectAgg,
-    JsonObjectConstructor, JsonOutput, JsonParseExpr, JsonScalarExpr, JsonSerializeExpr,
-    JsonValueType, NodeTag,
+    JsonBehavior, JsonBehaviorType, JsonEncoding, JsonExprOp, JsonFormat, JsonFormatType,
+    JsonFuncExpr, JsonIsPredicate, JsonObjectAgg, JsonObjectConstructor, JsonOutput, JsonParseExpr,
+    JsonQuotes, JsonScalarExpr, JsonSerializeExpr, JsonValueType, JsonWrapper, NodeTag,
 };
 
+use crate::DeparseError;
 use crate::expr::{over, parens, wrap};
-use crate::machine::{Printer, R, Role, Sel, Sep, invalid, unsupported};
-use crate::out::Punct;
+use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
+use crate::out::{Class, Punct};
 use crate::prec::{Cat, Ex, Form, IS, WITH};
 
 /// Prints the expressions that [`crate::expr::expr`] leaves.
@@ -35,8 +38,7 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
         NodeRef::JsonSerializeExpr(s) => serialize(p, node, s, ex),
         NodeRef::JsonObjectAgg(a) => object_agg(p, node, a, ex),
         NodeRef::JsonArrayAgg(a) => array_agg(p, node, a, ex),
-        // TODO(TODO-TASKS 10): JSON_QUERY, JSON_VALUE and JSON_EXISTS.
-        NodeRef::JsonFuncExpr(_) => Err(unsupported(node.tag())),
+        NodeRef::JsonFuncExpr(f) => func(p, node, f, ex),
         _ => Err(invalid(
             Some(node.tag()),
             "a node that is not an expression where gram.y puts one",
@@ -334,10 +336,168 @@ fn array_agg<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, a: View<'a, JsonArrayAg
     filter_and_over(p, c)
 }
 
+/// `JSON_QUERY`, `JSON_VALUE` and `JSON_EXISTS` (gram.y L16216-L16271):
+/// the context item, the path and the clauses that each takes, in
+/// gram.y's order. The path is an `a_expr`, which a wrapper's `WITH` or
+/// `WITHOUT` follows when there is no PASSING and no RETURNING.
+fn func<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, JsonFuncExpr>, ex: Ex) -> R {
+    let tag = NodeTag::JsonFuncExpr;
+    // gram.y's three actions (L16224, L16243, L16260) give no function
+    // the name of a column of JSON_TABLE (parsenodes.h L1857-L1858), and
+    // none JSON_TABLE_OP.
+    if f.column_name().is_some() {
+        return Err(invalid(
+            Some(tag),
+            "a column's name, which gram.y never sets",
+        ));
+    }
+    let (name, takes_output, takes_on_empty, takes_wrapper) = match f.op() {
+        JsonExprOp::JsonQueryOp => ("JSON_QUERY", true, true, true),
+        JsonExprOp::JsonValueOp => ("JSON_VALUE", true, true, false),
+        JsonExprOp::JsonExistsOp => ("JSON_EXISTS", false, false, false),
+        JsonExprOp::JsonTableOp => {
+            return Err(invalid(Some(tag), "JSON_TABLE_OP, which gram.y never sets"));
+        }
+    };
+    if (!takes_output && f.output().is_some())
+        || (!takes_on_empty && f.on_empty().is_some())
+        || (!takes_wrapper
+            && (f.wrapper() != JsonWrapper::JswUnspec || f.quotes() != JsonQuotes::JsQuotesUnspec))
+    {
+        return Err(invalid(
+            Some(tag),
+            "a clause that the function does not take",
+        ));
+    }
+    let context = f
+        .context_item()
+        .ok_or_else(|| invalid(Some(tag), "a function without its context item"))?;
+    if wrap(p, node, ex, Form::FUNC)? {
+        return Ok(());
+    }
+    p.kw(name);
+    p.p(Punct::Call);
+    p.node(NodeRef::JsonValueExpr(context), Role::JsonValue(Ex::TOP));
+    p.p(Punct::Comma);
+    let path = if f.passing().is_empty()
+        && f.output().is_none()
+        && f.wrapper() != JsonWrapper::JswUnspec
+    {
+        Ex::TOP.at(0, WITH)
+    } else {
+        Ex::TOP
+    };
+    p.req(f.pathspec(), tag, Role::Expr(path))?;
+    passing(p, f.passing());
+    returning(p, f.output())?;
+    wrapper(p, f.wrapper());
+    quotes(p, f.quotes());
+    behavior(p, f.on_empty(), "ON EMPTY")?;
+    behavior(p, f.on_error(), "ON ERROR")?;
+    p.p(Punct::Close);
+    Ok(())
+}
+
+/// `PASSING value AS name, ...` (`json_passing_clause_opt`, gram.y
+/// L16987-L16995), if there are any.
+fn passing<'a>(p: &mut Printer<'a>, args: ListRef<'a>) {
+    if !args.is_empty() {
+        p.kw("PASSING");
+        p.list(args, Sep::Comma, Role::JsonArgument);
+    }
+}
+
+/// A `JsonArgument` (`json_argument`, gram.y L16997-L17006): `value AS
+/// ColLabel`.
+pub(crate) fn argument<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    let tag = NodeTag::JsonArgument;
+    let NodeRef::JsonArgument(a) = node else {
+        return Err(invalid(
+            Some(node.tag()),
+            "an argument of PASSING that is not a JsonArgument",
+        ));
+    };
+    let value = a
+        .val()
+        .ok_or_else(|| invalid(Some(tag), "an argument without a value"))?;
+    let name = a
+        .name()
+        .ok_or_else(|| invalid(Some(tag), "an argument without a name"))?;
+    p.node(NodeRef::JsonValueExpr(value), Role::JsonValue(Ex::TOP));
+    p.kw("AS");
+    p.name(name, Class::ColLabel)
+}
+
+/// `json_wrapper_behavior` (gram.y L17008-L17019), whose `ARRAY` is a
+/// noise word.
+fn wrapper(p: &mut Printer<'_>, w: JsonWrapper) {
+    match w {
+        JsonWrapper::JswUnspec => {}
+        JsonWrapper::JswNone => p.kw("WITHOUT WRAPPER"),
+        JsonWrapper::JswConditional => p.kw("WITH CONDITIONAL WRAPPER"),
+        JsonWrapper::JswUnconditional => p.kw("WITH WRAPPER"),
+    }
+}
+
+/// `json_quotes_clause_opt` (gram.y L17103-L17109), whose `ON SCALAR
+/// STRING` sets nothing.
+fn quotes(p: &mut Printer<'_>, q: JsonQuotes) {
+    match q {
+        JsonQuotes::JsQuotesUnspec => {}
+        JsonQuotes::JsQuotesKeep => p.kw("KEEP QUOTES"),
+        JsonQuotes::JsQuotesOmit => p.kw("OMIT QUOTES"),
+    }
+}
+
+/// `behavior ON EMPTY` or `behavior ON ERROR` (`json_behavior` and
+/// `json_behavior_type`, gram.y L17021-L17038; `makeJsonBehavior`,
+/// makefuncs.c L954-L964, leaves `coerce` false), if there is one. `EMPTY`
+/// alone is `EMPTY ARRAY`'s spelling, and gram.y never builds
+/// JSON_BEHAVIOR_EMPTY.
+fn behavior<'a>(p: &mut Printer<'a>, b: Option<View<'a, JsonBehavior>>, on: &'static str) -> R {
+    let Some(b) = b else {
+        return Ok(());
+    };
+    let tag = NodeTag::JsonBehavior;
+    if b.coerce() {
+        return Err(invalid(Some(tag), "coerce, which analysis sets"));
+    }
+    let word = match b.btype() {
+        JsonBehaviorType::JsonBehaviorDefault => {
+            let e = b
+                .expr()
+                .ok_or_else(|| invalid(Some(tag), "DEFAULT without an expression"))?;
+            p.kw("DEFAULT");
+            p.node(e, Role::Expr(Ex::TOP));
+            p.kw(on);
+            return Ok(());
+        }
+        JsonBehaviorType::JsonBehaviorNull => "NULL",
+        JsonBehaviorType::JsonBehaviorError => "ERROR",
+        JsonBehaviorType::JsonBehaviorTrue => "TRUE",
+        JsonBehaviorType::JsonBehaviorFalse => "FALSE",
+        JsonBehaviorType::JsonBehaviorUnknown => "UNKNOWN",
+        JsonBehaviorType::JsonBehaviorEmptyArray => "EMPTY ARRAY",
+        JsonBehaviorType::JsonBehaviorEmptyObject => "EMPTY OBJECT",
+        JsonBehaviorType::JsonBehaviorEmpty => {
+            return Err(invalid(
+                Some(tag),
+                "JSON_BEHAVIOR_EMPTY, which gram.y never builds",
+            ));
+        }
+    };
+    if b.expr().is_some() {
+        return Err(invalid(Some(tag), "an expression without DEFAULT"));
+    }
+    p.kw(word);
+    p.kw(on);
+    Ok(())
+}
+
 fn constructor<'a>(
     c: Option<View<'a, JsonAggConstructor>>,
     tag: NodeTag,
-) -> Result<View<'a, JsonAggConstructor>, crate::DeparseError> {
+) -> Result<View<'a, JsonAggConstructor>, DeparseError> {
     c.ok_or_else(|| invalid(Some(tag), "an aggregate without its JsonAggConstructor"))
 }
 

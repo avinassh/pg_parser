@@ -92,6 +92,8 @@ pub(crate) enum Role {
     JsonValue(Ex),
     /// A `JsonKeyValue`: `key : value`, the value in the context given.
     JsonKeyValue(Ex),
+    /// An argument of PASSING, a `JsonArgument`: `value AS name`.
+    JsonArgument,
     /// A column of INSERT: a `ResTarget` without a value.
     InsertColumn,
     /// A target of SET, in a list that `dml::set_clause_list` checked.
@@ -376,6 +378,7 @@ impl<'a> Printer<'a> {
             Role::XmlTableColumn => xmltable::column(self, node),
             Role::JsonValue(ex) => json::value(self, node, ex),
             Role::JsonKeyValue(ex) => json::key_value(self, node, ex),
+            Role::JsonArgument => json::argument(self, node),
             Role::InsertColumn => dml::insert_column(self, node),
             Role::SetTarget => dml::set_target(self, node),
             Role::ReturningOption => dml::returning_option(self, node),
