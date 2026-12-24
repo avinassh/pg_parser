@@ -97,7 +97,11 @@ pub(crate) fn view_stmt<'a>(p: &mut Printer<'a>, s: View<'a, ViewStmt>) -> R {
     }
     with_reloptions(p, s.options());
     p.kw("AS");
-    p.node(query, Role::Select(Sel::Plain));
+    let sel = match s.with_check_option() {
+        ViewCheckOption::NoCheckOption => Sel::Plain,
+        _ => crate::json::query_before_with(query),
+    };
+    p.node(query, Role::Select(sel));
     match s.with_check_option() {
         ViewCheckOption::NoCheckOption => {}
         ViewCheckOption::LocalCheckOption => p.kw("WITH LOCAL CHECK OPTION"),
