@@ -389,7 +389,7 @@ pub(crate) fn plain_rel<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
 /// `alias_clause` (gram.y L13810-L13833), always with `AS`: `AS` keeps an
 /// alias named like a keyword that may follow apart from it (`SET` in
 /// UPDATE, gram.y L13976).
-fn alias<'a>(p: &mut Printer<'a>, a: View<'a, Alias>) -> R {
+pub(crate) fn alias<'a>(p: &mut Printer<'a>, a: View<'a, Alias>) -> R {
     p.kw("AS");
     p.req_name(a.aliasname(), NodeTag::Alias, Class::ColId)?;
     if !a.colnames().is_empty() {
@@ -503,9 +503,8 @@ pub(crate) fn from_item<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
             }
             None => join(p, j),
         },
-        NodeRef::RangeTableFunc(_) | NodeRef::JsonTable(_) => {
-            Err(crate::machine::unsupported(node.tag()))
-        }
+        NodeRef::RangeTableFunc(t) => crate::xmltable::range_table_func(p, t),
+        NodeRef::JsonTable(_) => Err(crate::machine::unsupported(node.tag())),
         _ => Err(invalid(
             Some(node.tag()),
             "an item of FROM that gram.y does not build",
