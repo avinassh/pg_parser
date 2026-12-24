@@ -1,7 +1,8 @@
 //! Positional parameters `$1` (scan.l L402, L424 definitions; L994-L1008 rules).
 
-use crate::classes::{is_ident_cont, is_ident_start};
+use crate::classes::{byte_at, is_ident_start};
 use crate::diag::PgResult;
+use crate::idents::ident_cont_end;
 use crate::lexer::Lexer;
 use crate::numbers::integer_value;
 use crate::site::scan_l;
@@ -24,18 +25,13 @@ impl Lexer<'_> {
     ///   vanilla results are in `tests/golden/pg18/base_yylex_core_cases.txt`,
     ///   from `pg-oracle`. Never "fix" this toward libpg_query.
     pub(crate) fn lex_param(&mut self, start: usize) -> PgResult<Token> {
-        let mut digits_end = start + 1;
-        while self.byte(digits_end).is_ascii_digit() {
-            digits_end += 1;
-        }
-        if is_ident_start(self.byte(digits_end)) {
-            let mut end = digits_end + 1;
-            while is_ident_cont(self.byte(end)) {
-                end += 1;
-            }
+        let s = self.bytes();
+        let digits_end = decdigits_end(s, start + 1);
+        if is_ident_start(byte_at(s, digits_end)) {
+            let end = ident_cont_end(s, digits_end + 1);
             return Err(self.yyerror(scan_l::L1007, "trailing junk after parameter", start, end));
         }
-        let digits = self.bytes().get(start + 1..digits_end).unwrap_or_default();
+        let digits = s.get(start + 1..digits_end).unwrap_or_default();
         match integer_value(digits) {
             Some(val) => Ok(self.token(tok::PARAM, start, digits_end, TokenValue::Int(val))),
             None => Err(self.yyerror(
@@ -46,4 +42,12 @@ impl Lexer<'_> {
             )),
         }
     }
+}
+
+/// The end of the `{decdigit}*` at `pos`.
+fn decdigits_end(s: &[u8], mut pos: usize) -> usize {
+    while byte_at(s, pos).is_ascii_digit() {
+        pos += 1;
+    }
+    pos
 }

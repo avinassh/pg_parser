@@ -13,6 +13,7 @@
 
 use std::fmt::Write as _;
 
+use crate::classes::byte_at;
 use crate::diag::errcodes::ERRCODE_CHARACTER_NOT_IN_REPERTOIRE;
 use crate::diag::{PgError, PgResult};
 
@@ -67,28 +68,38 @@ pub(crate) fn utf8_verifystr(s: &[u8]) -> usize {
 /// `length = source.len()`, which the caller took from `pg_utf_mblen`
 /// (RFC 3629: no overlong forms, no surrogates, nothing above U+10FFFF).
 pub(crate) fn utf8_islegal(source: &[u8]) -> bool {
-    let cont = |a: u8| (0x80..=0xBF).contains(&a);
-    let (lead, second) = match *source {
-        [lead] => (lead, None),
-        [lead, b1] => (lead, Some(b1)),
-        [lead, b1, b2] if cont(b2) => (lead, Some(b1)),
-        [lead, b1, b2, b3] if cont(b2) && cont(b3) => (lead, Some(b1)),
-        // Lengths 5 and 6 are rejected, as are bad trailing bytes.
-        _ => return false,
-    };
-    if let Some(a) = second {
+    let len = source.len();
+    // C's `default`: "reject lengths 5 and 6 for now".
+    if len == 0 || len > 4 {
+        return false;
+    }
+    // C's cases 4, 3, 2 and 1, each falling through to the next.
+    if len == 4 && !is_continuation(byte_at(source, 3)) {
+        return false;
+    }
+    if len >= 3 && !is_continuation(byte_at(source, 2)) {
+        return false;
+    }
+    let lead = byte_at(source, 0);
+    if len >= 2 {
+        let a = byte_at(source, 1);
         let ok = match lead {
-            0xE0 => (0xA0..=0xBF).contains(&a),
-            0xED => (0x80..=0x9F).contains(&a),
-            0xF0 => (0x90..=0xBF).contains(&a),
-            0xF4 => (0x80..=0x8F).contains(&a),
-            _ => cont(a),
+            0xE0 => matches!(a, 0xA0..=0xBF),
+            0xED => matches!(a, 0x80..=0x9F),
+            0xF0 => matches!(a, 0x90..=0xBF),
+            0xF4 => matches!(a, 0x80..=0x8F),
+            _ => is_continuation(a),
         };
         if !ok {
             return false;
         }
     }
-    !((0x80..0xC2).contains(&lead) || lead > 0xF4)
+    !matches!(lead, 0x80..=0xC1 | 0xF5..=0xFF)
+}
+
+/// Whether `b` is a continuation byte, `0b10xx_xxxx`.
+fn is_continuation(b: u8) -> bool {
+    matches!(b, 0x80..=0xBF)
 }
 
 /// `report_invalid_encoding(PG_UTF8, mbstr, len)`: SQLSTATE 22021,
@@ -158,7 +169,10 @@ pub fn utf8_mblen(lead: u8) -> usize {
 pub fn char_count(s: &[u8]) -> usize {
     let mut count = 0;
     let mut i = 0;
-    while let Some(&lead) = s.get(i).filter(|&&b| b != 0) {
+    while let Some(&lead) = s.get(i) {
+        if lead == 0 {
+            break;
+        }
         i += utf8_mblen(lead);
         count += 1;
     }
@@ -201,12 +215,12 @@ pub fn is_valid_codepoint(c: u32) -> bool {
 
 /// `is_utf16_surrogate_first` (pg_wchar.h): U+D800..U+DBFF.
 pub(crate) fn is_utf16_surrogate_first(c: u32) -> bool {
-    (0xD800..=0xDBFF).contains(&c)
+    matches!(c, 0xD800..=0xDBFF)
 }
 
 /// `is_utf16_surrogate_second` (pg_wchar.h): U+DC00..U+DFFF.
 pub(crate) fn is_utf16_surrogate_second(c: u32) -> bool {
-    (0xDC00..=0xDFFF).contains(&c)
+    matches!(c, 0xDC00..=0xDFFF)
 }
 
 /// `surrogate_pair_to_codepoint` (pg_wchar.h).

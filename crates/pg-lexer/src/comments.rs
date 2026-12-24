@@ -3,9 +3,9 @@
 //!
 //! scan.l L208-L215 and L328-L330 (definitions), L443-L485 (rules).
 
-use crate::classes::{is_newline, is_space};
+use crate::classes::{byte_at, is_newline, is_space};
 use crate::diag::PgResult;
-use crate::lexer::Lexer;
+use crate::lexer::{Lexer, yyerror};
 use crate::site::scan_l;
 
 impl Lexer<'_> {
@@ -30,72 +30,85 @@ impl Lexer<'_> {
     ///   of the input, the "at or near" text is everything from there
     ///   (`/* a /* b */ c` reports `at or near "/* a /* b */ c"`, cursor 1).
     pub(crate) fn skip_whitespace_and_comments(&mut self) -> PgResult<()> {
-        let s = self.bytes();
-        let mut pos = self.pos;
-        loop {
-            match s.get(pos) {
-                Some(&b) if is_space(b) => pos += 1,
-                Some(b'-') if s.get(pos + 1) == Some(&b'-') => {
-                    pos += 2;
-                    while s.get(pos).is_some_and(|&b| !is_newline(b)) {
-                        pos += 1;
-                    }
-                }
-                Some(b'/') if s.get(pos + 1) == Some(&b'*') => {
-                    pos = self.skip_c_comment(pos)?;
-                }
-                _ => break,
-            }
-        }
-        self.pos = pos;
+        self.pos = whitespace_and_comments_end(self.bytes(), self.pos)?;
         Ok(())
     }
+}
 
-    /// The `xc` start condition, entered at the `/*` at `start`: the offset
-    /// just past the comment's final `*/`.
-    fn skip_c_comment(&self, start: usize) -> PgResult<usize> {
-        let s = self.bytes();
-        let mut depth: u32 = 0;
-        // {xcstart}'s yyless(2)
-        let mut pos = start + 2;
-        loop {
-            match s.get(pos) {
+/// The end of the whitespace and comments at `pos`.
+fn whitespace_and_comments_end(s: &[u8], mut pos: usize) -> PgResult<usize> {
+    loop {
+        let b = byte_at(s, pos);
+        if is_space(b) {
+            pos += 1;
+        } else if b == b'-' && byte_at(s, pos + 1) == b'-' {
+            pos = line_end(s, pos + 2);
+        } else if b == b'/' && byte_at(s, pos + 1) == b'*' {
+            match c_comment_end(s, pos) {
+                Some(end) => pos = end,
                 None => {
-                    return Err(self.yyerror(
+                    return Err(yyerror(
+                        s,
                         scan_l::L483,
                         "unterminated /* comment",
-                        start,
+                        pos,
                         s.len(),
                     ));
                 }
-                // {xcstart}: `/*` plus op_chars beats `{op_chars}` (one
-                // byte); yyless(2) keeps only the `/*`.
-                Some(b'/') if s.get(pos + 1) == Some(&b'*') => {
-                    depth += 1;
-                    pos += 2;
-                }
-                // `\*+` or {xcstop} `\*+\/`, whichever is longer.
-                Some(b'*') => {
-                    while s.get(pos) == Some(&b'*') {
-                        pos += 1;
-                    }
-                    if s.get(pos) == Some(&b'/') {
-                        pos += 1;
-                        if depth == 0 {
-                            return Ok(pos);
-                        }
-                        depth -= 1;
-                    }
-                }
-                // {op_chars}: a `/` that starts no comment.
-                Some(b'/') => pos += 1,
-                // {xcinside} = [^*/]+
-                Some(_) => {
-                    while s.get(pos).is_some_and(|&b| b != b'*' && b != b'/') {
-                        pos += 1;
-                    }
-                }
             }
+        } else {
+            return Ok(pos);
         }
     }
+}
+
+/// The first newline at or after `pos`, or the end of `s`: the end of a
+/// `--` comment (`{non_newline}*`).
+pub(crate) fn line_end(s: &[u8], mut pos: usize) -> usize {
+    while let Some(&b) = s.get(pos) {
+        if is_newline(b) {
+            break;
+        }
+        pos += 1;
+    }
+    pos
+}
+
+/// The `xc` start condition, entered at the `/*` at `start`: the offset
+/// just past the comment's final `*/`, or `None` when the input ends first.
+fn c_comment_end(s: &[u8], start: usize) -> Option<usize> {
+    let mut depth: u32 = 0;
+    // {xcstart}'s yyless(2)
+    let mut pos = start + 2;
+    loop {
+        let b = *s.get(pos)?;
+        if b == b'/' && byte_at(s, pos + 1) == b'*' {
+            // {xcstart}: `/*` plus op_chars beats `{op_chars}` (one
+            // byte); yyless(2) keeps only the `/*`.
+            depth += 1;
+            pos += 2;
+        } else if b == b'*' {
+            // `\*+` or {xcstop} `\*+\/`, whichever is longer.
+            pos = stars_end(s, pos);
+            if byte_at(s, pos) == b'/' {
+                pos += 1;
+                if depth == 0 {
+                    return Some(pos);
+                }
+                depth -= 1;
+            }
+        } else {
+            // {op_chars}, a `/` that starts no comment, or a byte of
+            // {xcinside} = [^*/]+.
+            pos += 1;
+        }
+    }
+}
+
+/// The end of the run of `*` at `pos`.
+fn stars_end(s: &[u8], mut pos: usize) -> usize {
+    while byte_at(s, pos) == b'*' {
+        pos += 1;
+    }
+    pos
 }

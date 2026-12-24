@@ -19,6 +19,7 @@
 //! outputs are in `tests/golden/pg18/base_yylex_filter_cases.txt`.
 
 use crate::TokenSource;
+use crate::classes::byte_at;
 use crate::diag::PgResult;
 use crate::idents::truncate_identifier;
 use crate::lexer::Lexer;
@@ -99,10 +100,7 @@ impl<'src> Filter<'src> {
     /// an `Option` and a `Result` on every call, cost 40%.
     #[inline]
     pub fn next_token(&mut self, sink: &mut Sink<'_>) -> PgResult<Token> {
-        let result = match self.lookahead.take() {
-            Some(token) => Ok(token),
-            None => self.core.next_token(sink),
-        };
+        let result = self.lookahead_or_next(sink);
         match result {
             Ok(cur)
                 if matches!(
@@ -120,6 +118,15 @@ impl<'src> Filter<'src> {
             }
             // The lexer's result as it is, error or token.
             result => result,
+        }
+    }
+
+    /// Step 1 of [`Filter::next_token`].
+    #[inline(always)]
+    fn lookahead_or_next(&mut self, sink: &mut Sink<'_>) -> PgResult<Token> {
+        match self.lookahead.take() {
+            Some(token) => Ok(token),
+            None => self.core.next_token(sink),
         }
     }
 
@@ -183,16 +190,14 @@ impl<'src> Filter<'src> {
                     ));
                 }
             };
-            match *escstr {
-                [c] if check_uescapechar(c) => escape = c,
-                _ => {
-                    return Err(self.core.yyerror(
-                        parser_c::L278,
-                        "invalid Unicode escape character",
-                        start,
-                        end,
-                    ));
-                }
+            escape = byte_at(escstr, 0);
+            if escstr.len() != 1 || !check_uescapechar(escape) {
+                return Err(self.core.yyerror(
+                    parser_c::L278,
+                    "invalid Unicode escape character",
+                    start,
+                    end,
+                ));
             }
             cur.end = third.end;
             self.lookahead = None;

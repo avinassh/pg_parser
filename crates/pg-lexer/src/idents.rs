@@ -4,13 +4,12 @@
 //! (`{identifier}`); scansup.c L46-L128.
 
 use crate::NAMEDATALEN;
-use crate::classes::is_ident_cont;
-use crate::diag::errcodes::ERRCODE_NAME_TOO_LONG;
-use crate::diag::{Notice, PgResult, Severity, evaluate_message};
+use crate::classes::{byte_at, is_ident_cont};
+use crate::diag::{Notice, PgResult, truncation_notice};
 use crate::encoding::mbcliplen;
 use crate::keywords;
-use crate::lexer::{Lexer, Literal};
-use crate::site::{scan_l, scansup_c};
+use crate::lexer::{Lexer, Literal, yyerror};
+use crate::site::{Site, scan_l};
 use crate::token::{Sink, StrSpan, Token, TokenValue};
 use pg_grammar_tables::active::tok;
 
@@ -25,10 +24,7 @@ impl Lexer<'_> {
     /// long, so most identifiers cost no copy.
     pub(crate) fn lex_identifier(&mut self, start: usize, sink: &mut Sink<'_>) -> PgResult<Token> {
         let s = self.bytes();
-        let mut end = start + 1;
-        while s.get(end).is_some_and(|&b| is_ident_cont(b)) {
-            end += 1;
-        }
+        let end = ident_cont_end(s, start + 1);
         // `start` is the identifier's first byte and `end` stops at the
         // first byte that cannot continue it, at most the input's length.
         let text = s.get(start..end).unwrap_or_default();
@@ -44,7 +40,7 @@ impl Lexer<'_> {
     #[inline]
     fn identifier_value(&self, start: usize, end: usize, sink: &mut Sink<'_>) -> PgResult<StrSpan> {
         let text = self.bytes().get(start..end).unwrap_or_default();
-        if text.len() < NAMEDATALEN && !text.iter().any(u8::is_ascii_uppercase) {
+        if text.len() < NAMEDATALEN && !has_upper(text) {
             return Ok(StrSpan::Source {
                 start: start as u32,
                 len: text.len() as u32,
@@ -73,49 +69,23 @@ impl Lexer<'_> {
     ) -> PgResult<Token> {
         let s = self.bytes();
         let mut lit = Literal::new(body_start);
-        let mut pos = body_start;
-        loop {
-            match s.get(pos) {
-                None => {
-                    return Err(self.yyerror(
-                        scan_l::L825,
-                        "unterminated quoted identifier",
-                        start,
-                        s.len(),
-                    ));
-                }
-                // {xddouble} is longer than {xdstop}.
-                Some(b'"') if s.get(pos + 1) == Some(&b'"') => {
-                    lit.add_byte(s, b'"', sink.buf)?;
-                    pos += 2;
-                }
-                Some(b'"') => {
-                    pos += 1;
-                    break;
-                }
-                Some(_) => {
-                    let mut end = pos + 1;
-                    while s.get(end).is_some_and(|&b| b != b'"') {
-                        end += 1;
-                    }
-                    lit.add_src(s, pos, end, sink.buf)?;
-                    pos = end;
-                }
-            }
-        }
+        let end = delimited_body(s, start, body_start, &mut lit, sink.buf)?;
         if lit.len() == 0 {
-            // `<xd>{xdstop}` or, for `U&""`, `<xui>{dquote}`.
-            let site = if unicode { scan_l::L814 } else { scan_l::L804 };
-            return Err(self.yyerror(site, "zero-length delimited identifier", start, pos));
+            return Err(self.yyerror(
+                zero_length_site(unicode),
+                "zero-length delimited identifier",
+                start,
+                end,
+            ));
         }
         if unicode {
-            return Ok(self.token(tok::UIDENT, start, pos, TokenValue::Str(lit.span())));
+            return Ok(self.token(tok::UIDENT, start, end, TokenValue::Str(lit.span())));
         }
         if lit.len() >= NAMEDATALEN {
             let keep = truncate_identifier(lit.bytes(s, sink.buf), true, sink.notices)?;
             lit.truncate(keep);
         }
-        Ok(self.token(tok::IDENT, start, pos, TokenValue::Str(lit.span())))
+        Ok(self.token(tok::IDENT, start, end, TokenValue::Str(lit.span())))
     }
 
     /// `{xufailed}` (`[uU]&` not followed by a quote, scan.l L827-L837):
@@ -124,6 +94,79 @@ impl Lexer<'_> {
         let value = self.identifier_value(start, start + 1, sink)?;
         Ok(self.token(tok::IDENT, start, start + 1, TokenValue::Str(value)))
     }
+}
+
+/// The end of the `{ident_cont}*` at `pos`.
+pub(crate) fn ident_cont_end(s: &[u8], mut pos: usize) -> usize {
+    while is_ident_cont(byte_at(s, pos)) {
+        pos += 1;
+    }
+    pos
+}
+
+/// Where a zero-length name is an error: `<xd>{xdstop}` or, for `U&""`,
+/// `<xui>{dquote}`.
+fn zero_length_site(unicode: bool) -> Site {
+    if unicode { scan_l::L814 } else { scan_l::L804 }
+}
+
+/// The rules of `xd` and `xui` from `body_start` to just past the closing
+/// quote of the delimited identifier at `start`, whose name they add to
+/// `lit`.
+fn delimited_body(
+    s: &[u8],
+    start: usize,
+    body_start: usize,
+    lit: &mut Literal,
+    buf: &mut Vec<u8>,
+) -> PgResult<usize> {
+    let mut pos = body_start;
+    loop {
+        let Some(&b) = s.get(pos) else {
+            return Err(yyerror(
+                s,
+                scan_l::L825,
+                "unterminated quoted identifier",
+                start,
+                s.len(),
+            ));
+        };
+        if b != b'"' {
+            // {xdinside} [^"]+
+            let end = dquote_at(s, pos + 1);
+            lit.add_src(s, pos, end, buf)?;
+            pos = end;
+        } else if byte_at(s, pos + 1) == b'"' {
+            // {xddouble} is longer than {xdstop}.
+            lit.add_byte(s, b'"', buf)?;
+            pos += 2;
+        } else {
+            return Ok(pos + 1);
+        }
+    }
+}
+
+/// The first `"` at or after `pos`, or the end of `s`.
+fn dquote_at(s: &[u8], mut pos: usize) -> usize {
+    while let Some(&b) = s.get(pos) {
+        if b == b'"' {
+            break;
+        }
+        pos += 1;
+    }
+    pos
+}
+
+/// Whether `text` has an upper-case ASCII letter.
+fn has_upper(text: &[u8]) -> bool {
+    let mut i = 0;
+    while let Some(&b) = text.get(i) {
+        if b.is_ascii_uppercase() {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 /// [`Lexer::identifier_value`] of an identifier that folding or
@@ -157,11 +200,12 @@ pub(crate) fn downcase_truncate_identifier(
     notices: &mut Vec<Notice>,
 ) -> PgResult<std::ops::Range<u32>> {
     let start = buf.len();
-    buf.extend(text.iter().map(u8::to_ascii_lowercase));
-    let len = match buf.get(start..) {
-        Some(folded) if folded.len() >= NAMEDATALEN => truncate_identifier(folded, warn, notices)?,
-        _ => text.len(),
-    };
+    buf.extend_from_slice(text);
+    let mut len = text.len();
+    if let Some(folded) = buf.get_mut(start..) {
+        folded.make_ascii_lowercase();
+        len = truncate_identifier(folded, warn, notices)?;
+    }
     buf.truncate(start + len);
     Ok(start as u32..(start + len) as u32)
 }
@@ -179,7 +223,7 @@ pub(crate) fn downcase_truncate_identifier(
 /// A NOTICE of more than [`crate::MAX_MESSAGE_LEN`] bytes, from an
 /// unquoted identifier of more than 1 GiB - 103 bytes, cannot be built:
 /// the error elog.c raises instead fails the statement
-/// ([`evaluate_message`], decision D80). A delimited identifier is a
+/// ([`truncation_notice`], decision D80). A delimited identifier is a
 /// literal, too short for that ([`crate::MAX_LITERAL_LEN`]).
 pub(crate) fn truncate_identifier(
     text: &[u8],
@@ -191,20 +235,7 @@ pub(crate) fn truncate_identifier(
     }
     let len = mbcliplen(text, NAMEDATALEN - 1);
     if warn {
-        evaluate_message("identifier \"\" will be truncated to \"\"".len() + text.len() + len)?;
-        notices.push(Notice {
-            severity: Severity::Notice,
-            sqlstate: ERRCODE_NAME_TOO_LONG,
-            message: format!(
-                "identifier \"{}\" will be truncated to \"{}\"",
-                String::from_utf8_lossy(text),
-                String::from_utf8_lossy(text.get(..len).unwrap_or(text))
-            ),
-            detail: None,
-            hint: None,
-            position: None,
-            site: scansup_c::L99,
-        });
+        notices.push(truncation_notice(text, len)?);
     }
     Ok(len)
 }
@@ -212,6 +243,9 @@ pub(crate) fn truncate_identifier(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diag::Severity;
+    use crate::diag::errcodes::ERRCODE_NAME_TOO_LONG;
+    use crate::site::scansup_c;
 
     fn fold(text: &str) -> (String, Vec<Notice>) {
         let mut buf = b"prefix".to_vec();
@@ -277,7 +311,7 @@ mod tests {
     /// The NOTICE quotes the identifier and the 63 bytes it keeps: 100
     /// bytes more than the identifier. elog.c builds it up to 2^30 - 3
     /// bytes, and raises its own error for a longer one, in place of the
-    /// NOTICE ([`evaluate_message`], decision D80); without `warn` there is
+    /// NOTICE ([`crate::diag::evaluate_message`], decision D80); without `warn` there is
     /// no text to build. pg-parser's `tests/limits.rs` shows the oracle's
     /// thresholds.
     #[test]

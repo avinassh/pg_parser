@@ -18,8 +18,9 @@
 //! Rule order matters where lengths tie: `integer_junk` must lose to
 //! `hexinteger` on `0x1F` (scan.l comments, L404-L436).
 
-use crate::classes::{is_ident_cont, is_ident_start};
+use crate::classes::{byte_at, is_ident_start};
 use crate::diag::PgResult;
+use crate::idents::ident_cont_end;
 use crate::lexer::Lexer;
 use crate::site::scan_l;
 use crate::token::{StrSpan, Token, TokenValue};
@@ -108,66 +109,7 @@ impl Lexer<'_> {
     /// Errors are `scanner_yyerror` at the token start with the whole match as
     /// "at or near" text (`123abc` reports `at or near "123abc"`).
     pub(crate) fn lex_number(&mut self, start: usize) -> PgResult<Token> {
-        let at = |i: usize| self.byte(i);
-        let mut best = Longest {
-            end: start,
-            rule: Rule::RealJunk,
-        };
-        // Where `[Ee]` would have to be for {real}, and the stretch of
-        // {decinteger} digits before it whose separators can start junk.
-        let exponent_base;
-        if at(start).is_ascii_digit() {
-            let d = self.decinteger_end(start);
-            best.offer(d, Rule::Decinteger);
-            if at(start) == b'0' {
-                self.offer_radix_integer(start, &mut best);
-            }
-            if let Some(e) = self.junk_end(start, d) {
-                best.offer(e, Rule::IntegerJunk);
-            }
-            if at(d) == b'.' {
-                // {numeric}: `{decinteger}\.{decinteger}?`
-                let f = if at(d + 1).is_ascii_digit() {
-                    self.decinteger_end(d + 1)
-                } else {
-                    d + 1
-                };
-                best.offer(f, Rule::Numeric);
-                if at(d + 1) == b'.' {
-                    best.offer(d + 2, Rule::Numericfail);
-                }
-                if let Some(e) = self.junk_end(d + 1, f) {
-                    best.offer(e, Rule::NumericJunk);
-                }
-                exponent_base = f;
-            } else {
-                exponent_base = d;
-            }
-        } else {
-            // {numeric}: `\.{decinteger}`; the caller saw the digit.
-            let f = self.decinteger_end(start + 1);
-            best.offer(f, Rule::Numeric);
-            if let Some(e) = self.junk_end(start + 1, f) {
-                best.offer(e, Rule::NumericJunk);
-            }
-            exponent_base = f;
-        }
-        let b = exponent_base;
-        if matches!(at(b), b'e' | b'E') {
-            let signed = matches!(at(b + 1), b'+' | b'-');
-            let x = b + 1 + usize::from(signed);
-            if at(x).is_ascii_digit() {
-                let g = self.decinteger_end(x);
-                best.offer(g, Rule::Real);
-                if let Some(e) = self.junk_end(x, g) {
-                    best.offer(e, Rule::RealJunk);
-                }
-            }
-            if signed {
-                best.offer(b + 2, Rule::Realfail);
-            }
-        }
-
+        let best = longest_number(self.bytes(), start);
         let end = best.end;
         match best.rule {
             Rule::Decinteger | Rule::Hexinteger | Rule::Octinteger | Rule::Bininteger => {
@@ -199,82 +141,6 @@ impl Lexer<'_> {
         }
     }
 
-    /// `{hexinteger}`, `{octinteger}`, `{bininteger}` and their `fail`
-    /// rules at a `0` (scan.l L386-L393).
-    fn offer_radix_integer(&self, start: usize, best: &mut Longest) {
-        let (digit, integer, fail): (fn(u8) -> bool, Rule, Rule) = match self.byte(start + 1) {
-            b'x' | b'X' => (
-                |b: u8| b.is_ascii_hexdigit(),
-                Rule::Hexinteger,
-                Rule::Hexfail,
-            ),
-            b'o' | b'O' => (
-                |b: u8| matches!(b, b'0'..=b'7'),
-                Rule::Octinteger,
-                Rule::Octfail,
-            ),
-            b'b' | b'B' => (
-                |b: u8| matches!(b, b'0' | b'1'),
-                Rule::Bininteger,
-                Rule::Binfail,
-            ),
-            _ => return,
-        };
-        // `0[xX](_?{hexdigit})+`
-        let mut end = start + 2;
-        loop {
-            if digit(self.byte(end)) {
-                end += 1;
-            } else if self.byte(end) == b'_' && digit(self.byte(end + 1)) {
-                end += 2;
-            } else {
-                break;
-            }
-        }
-        if end > start + 2 {
-            best.offer(end, integer);
-        }
-        // `0[xX]_?`
-        let fail_end = start + 2 + usize::from(self.byte(start + 2) == b'_');
-        best.offer(fail_end, fail);
-    }
-
-    /// End of the longest `{decinteger}` (`{decdigit}(_?{decdigit})*`) at
-    /// `start`, which holds a digit.
-    fn decinteger_end(&self, start: usize) -> usize {
-        let mut end = start + 1;
-        loop {
-            if self.byte(end).is_ascii_digit() {
-                end += 1;
-            } else if self.byte(end) == b'_' && self.byte(end + 1).is_ascii_digit() {
-                end += 2;
-            } else {
-                return end;
-            }
-        }
-    }
-
-    /// End of `X{identifier}`, where `src[from..to]` is the greedy match of
-    /// `X`'s last `{decinteger}` (empty for `{numeric}`'s missing
-    /// fraction), or `None` if no identifier can follow.
-    ///
-    /// An identifier can start at `to` (an `{ident_start}` byte), or at any
-    /// `_` separator inside, since the digits before it are a match of
-    /// `{decinteger}` too. Either way it extends to the end of the
-    /// `{ident_cont}` run.
-    fn junk_end(&self, from: usize, to: usize) -> Option<usize> {
-        let s = self.bytes();
-        let separated = s.get(from..to).is_some_and(|run| run.contains(&b'_'));
-        if !separated && !is_ident_start(self.byte(to)) {
-            return None;
-        }
-        let mut end = to;
-        while is_ident_cont(self.byte(end)) {
-            end += 1;
-        }
-        Some(end)
-    }
-
     /// `process_integer_literal` (scan.l L1362-L1376) for `src[start..end]`:
     /// ICONST, or FCONST holding the original text where
     /// `pg_strtoint32_safe` reports a soft error.
@@ -290,6 +156,152 @@ impl Lexer<'_> {
             ),
         }
     }
+}
+
+/// The rule that flex picks for the number at `start` (a digit, or `.`
+/// followed by a digit), and where its match ends: the longest match of
+/// the number rules, the earliest of them on a tie. [`Lexer::lex_number`]
+/// says why one pass over the digits finds it.
+fn longest_number(s: &[u8], start: usize) -> Longest {
+    let first = byte_at(s, start);
+    let mut best = Longest {
+        end: start,
+        rule: Rule::RealJunk,
+    };
+    // Where `[Ee]` would have to be for {real}: after the {decinteger}, or
+    // after the {numeric} if there is one.
+    let exponent;
+    if first.is_ascii_digit() {
+        let d = decinteger_end(s, start);
+        best.offer(d, Rule::Decinteger);
+        if first == b'0' {
+            offer_radix_integer(s, start, &mut best);
+        }
+        if let Some(e) = junk_end(s, start, d) {
+            best.offer(e, Rule::IntegerJunk);
+        }
+        if byte_at(s, d) == b'.' {
+            // {numeric}: `{decinteger}\.{decinteger}?`
+            let f = if byte_at(s, d + 1).is_ascii_digit() {
+                decinteger_end(s, d + 1)
+            } else {
+                d + 1
+            };
+            best.offer(f, Rule::Numeric);
+            if byte_at(s, d + 1) == b'.' {
+                best.offer(d + 2, Rule::Numericfail);
+            }
+            if let Some(e) = junk_end(s, d + 1, f) {
+                best.offer(e, Rule::NumericJunk);
+            }
+            exponent = f;
+        } else {
+            exponent = d;
+        }
+    } else {
+        // {numeric}: `\.{decinteger}`; the caller saw the digit.
+        let f = decinteger_end(s, start + 1);
+        best.offer(f, Rule::Numeric);
+        if let Some(e) = junk_end(s, start + 1, f) {
+            best.offer(e, Rule::NumericJunk);
+        }
+        exponent = f;
+    }
+    if matches!(byte_at(s, exponent), b'e' | b'E') {
+        let signed = matches!(byte_at(s, exponent + 1), b'+' | b'-');
+        let x = if signed { exponent + 2 } else { exponent + 1 };
+        if byte_at(s, x).is_ascii_digit() {
+            let g = decinteger_end(s, x);
+            best.offer(g, Rule::Real);
+            if let Some(e) = junk_end(s, x, g) {
+                best.offer(e, Rule::RealJunk);
+            }
+        }
+        if signed {
+            best.offer(exponent + 2, Rule::Realfail);
+        }
+    }
+    best
+}
+
+/// `{hexinteger}`, `{octinteger}`, `{bininteger}` and their `fail`
+/// rules at a `0` (scan.l L386-L393).
+fn offer_radix_integer(s: &[u8], start: usize, best: &mut Longest) {
+    let (base, integer, fail) = match byte_at(s, start + 1) {
+        b'x' | b'X' => (16, Rule::Hexinteger, Rule::Hexfail),
+        b'o' | b'O' => (8, Rule::Octinteger, Rule::Octfail),
+        b'b' | b'B' => (2, Rule::Bininteger, Rule::Binfail),
+        _ => return,
+    };
+    // `0[xX](_?{hexdigit})+`
+    let end = radix_digits_end(s, start + 2, base);
+    if end > start + 2 {
+        best.offer(end, integer);
+    }
+    // `0[xX]_?`
+    let fail_end = if byte_at(s, start + 2) == b'_' {
+        start + 3
+    } else {
+        start + 2
+    };
+    best.offer(fail_end, fail);
+}
+
+/// End of the longest `(_?{hexdigit})*` at `start`, or of its like with
+/// the digits of another `base`.
+fn radix_digits_end(s: &[u8], start: usize, base: u32) -> usize {
+    let mut end = start;
+    loop {
+        if digit_value(byte_at(s, end), base).is_some() {
+            end += 1;
+        } else if byte_at(s, end) == b'_' && digit_value(byte_at(s, end + 1), base).is_some() {
+            end += 2;
+        } else {
+            return end;
+        }
+    }
+}
+
+/// End of the longest `{decinteger}` (`{decdigit}(_?{decdigit})*`) at
+/// `start`, which holds a digit.
+fn decinteger_end(s: &[u8], start: usize) -> usize {
+    let mut end = start + 1;
+    loop {
+        if byte_at(s, end).is_ascii_digit() {
+            end += 1;
+        } else if byte_at(s, end) == b'_' && byte_at(s, end + 1).is_ascii_digit() {
+            end += 2;
+        } else {
+            return end;
+        }
+    }
+}
+
+/// End of `X{identifier}`, where `s[from..to]` is the greedy match of
+/// `X`'s last `{decinteger}` (empty for `{numeric}`'s missing
+/// fraction), or `None` if no identifier can follow.
+///
+/// An identifier can start at `to` (an `{ident_start}` byte), or at any
+/// `_` separator inside, since the digits before it are a match of
+/// `{decinteger}` too. Either way it extends to the end of the
+/// `{ident_cont}` run.
+fn junk_end(s: &[u8], from: usize, to: usize) -> Option<usize> {
+    if !is_ident_start(byte_at(s, to)) && !has_separator(s, from, to) {
+        return None;
+    }
+    Some(ident_cont_end(s, to))
+}
+
+/// Whether `s[from..to]` has a `_`.
+fn has_separator(s: &[u8], from: usize, to: usize) -> bool {
+    let mut i = from;
+    while i < to {
+        if byte_at(s, i) == b'_' {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 /// The token value `pstrdup(yytext)` for the match `src[start..end]`.
@@ -316,71 +328,46 @@ fn source_span(start: usize, end: usize) -> StrSpan {
 /// rejected 131 regression statements (`SELECT 2147483648`); the golden
 /// files hold `2147483648` and `0x100000000` as FCONST.
 pub(crate) fn integer_value(text: &[u8]) -> Option<i32> {
-    const MIN_DIV: [u32; 4] = [
-        // -(PG_INT32_MIN / base) for base 10, 16, 8, 2
-        214_748_364,
-        134_217_728,
-        268_435_456,
-        1_073_741_824,
-    ];
-    let at = |i: usize| text.get(i).copied().unwrap_or(0);
-    // C isspace() in the C locale, which scanner input never reaches.
-    let isspace = |b: u8| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
-
+    let mut ptr = 0;
     // The fast path (L404-L451) accepts plain decimal digits and agrees with
     // the slow path on everything it accepts, so only the slow path
     // (L453-L601) is ported.
-    let mut ptr = 0;
-    while isspace(at(ptr)) {
+    while c_isspace(byte_at(text, ptr)) {
         ptr += 1;
     }
     let mut neg = false;
-    if at(ptr) == b'-' {
+    if byte_at(text, ptr) == b'-' {
         ptr += 1;
         neg = true;
-    } else if at(ptr) == b'+' {
+    } else if byte_at(text, ptr) == b'+' {
         ptr += 1;
     }
 
-    let (base, limit, digit): (u32, u32, fn(u8) -> Option<u32>) = match (at(ptr), at(ptr + 1)) {
-        (b'0', b'x' | b'X') => (16, MIN_DIV[1], |b| (b as char).to_digit(16)),
-        (b'0', b'o' | b'O') => (8, MIN_DIV[2], |b| (b as char).to_digit(8)),
-        (b'0', b'b' | b'B') => (2, MIN_DIV[3], |b| (b as char).to_digit(2)),
-        _ => (10, MIN_DIV[0], |b| (b as char).to_digit(10)),
+    // The base, and `-(PG_INT32_MIN / base)`.
+    let (base, limit) = if byte_at(text, ptr) == b'0' {
+        match byte_at(text, ptr + 1) {
+            b'x' | b'X' => (16, 134_217_728),
+            b'o' | b'O' => (8, 268_435_456),
+            b'b' | b'B' => (2, 1_073_741_824),
+            _ => (10, 214_748_364),
+        }
+    } else {
+        (10, 214_748_364)
     };
     if base != 10 {
         ptr += 2;
     }
     let firstdigit = ptr;
-    let mut tmp: u32 = 0;
-    loop {
-        if let Some(d) = digit(at(ptr)) {
-            if tmp > limit {
-                return None; // out_of_range
-            }
-            tmp = tmp.wrapping_mul(base).wrapping_add(d);
-            ptr += 1;
-        } else if at(ptr) == b'_' {
-            // Decimal: "underscore may not be first".
-            if base == 10 && ptr == firstdigit {
-                return None; // invalid_syntax
-            }
-            // "and it must be followed by more digits"
-            ptr += 1;
-            digit(at(ptr))?;
-        } else {
-            break;
-        }
-    }
+    let (tmp, mut ptr) = accumulate(text, firstdigit, base, limit)?;
     // "require at least one digit"
     if ptr == firstdigit {
         return None;
     }
     // "allow trailing whitespace, but not other trailing chars"
-    while isspace(at(ptr)) {
+    while c_isspace(byte_at(text, ptr)) {
         ptr += 1;
     }
-    if at(ptr) != 0 {
+    if byte_at(text, ptr) != 0 {
         return None;
     }
     if neg {
@@ -390,7 +377,56 @@ pub(crate) fn integer_value(text: &[u8]) -> Option<i32> {
         }
         return Some((-i64::from(tmp)) as i32);
     }
-    i32::try_from(tmp).ok()
+    if tmp > i32::MAX as u32 {
+        return None; // out_of_range
+    }
+    Some(tmp as i32)
+}
+
+/// The digit loop of `pg_strtoint32_safe` (numutils.c L479-L578, one copy
+/// per base) from `firstdigit`: the value, which may be past `i32::MAX`,
+/// and where the digits end; `None` for its soft errors. `limit` is
+/// `-(PG_INT32_MIN / base)`: a value past it overflows on the next digit.
+fn accumulate(text: &[u8], firstdigit: usize, base: u32, limit: u32) -> Option<(u32, usize)> {
+    let mut tmp: u32 = 0;
+    let mut ptr = firstdigit;
+    loop {
+        if let Some(d) = digit_value(byte_at(text, ptr), base) {
+            if tmp > limit {
+                return None; // out_of_range
+            }
+            tmp = tmp.wrapping_mul(base).wrapping_add(d);
+            ptr += 1;
+        } else if byte_at(text, ptr) == b'_' {
+            // Decimal: "underscore may not be first".
+            if base == 10 && ptr == firstdigit {
+                return None; // invalid_syntax
+            }
+            // "and it must be followed by more digits"; else
+            // invalid_syntax
+            ptr += 1;
+            digit_value(byte_at(text, ptr), base)?;
+        } else {
+            return Some((tmp, ptr));
+        }
+    }
+}
+
+/// C's `isspace()` in the C locale, which scanner input never reaches.
+fn c_isspace(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+}
+
+/// The value of `b` as a digit of `base`, which is 2, 8, 10 or 16, if it
+/// is one.
+pub(crate) fn digit_value(b: u8, base: u32) -> Option<u32> {
+    let value = match b {
+        b'0'..=b'9' => u32::from(b - b'0'),
+        b'a'..=b'f' => u32::from(b - b'a') + 10,
+        b'A'..=b'F' => u32::from(b - b'A') + 10,
+        _ => return None,
+    };
+    if value < base { Some(value) } else { None }
 }
 
 #[cfg(test)]

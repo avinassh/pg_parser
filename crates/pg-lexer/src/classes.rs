@@ -33,69 +33,81 @@ const fn build() -> [u8; 256] {
     let mut t = [0u8; 256];
     let mut b = 0;
     while b < 256 {
-        let c = b as u8;
-        let mut f = 0;
-        if matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c | 0x0b) {
-            f |= SPACE;
-        }
-        if matches!(c, b'\n' | b'\r') {
-            f |= NEWLINE;
-        }
-        if c.is_ascii_alphabetic() || c >= 0x80 || c == b'_' {
-            f |= IDENT_START | IDENT_CONT | DOLQ_CONT;
-        }
-        if c.is_ascii_digit() {
-            f |= IDENT_CONT | DOLQ_CONT;
-        }
-        if c == b'$' {
-            f |= IDENT_CONT;
-        }
-        if matches!(
-            c,
-            b',' | b'('
-                | b')'
-                | b'['
-                | b']'
-                | b'.'
-                | b';'
-                | b':'
-                | b'+'
-                | b'-'
-                | b'*'
-                | b'/'
-                | b'%'
-                | b'^'
-                | b'<'
-                | b'>'
-                | b'='
-        ) {
-            f |= SELF;
-        }
-        if matches!(
-            c,
-            b'~' | b'!'
-                | b'@'
-                | b'#'
-                | b'^'
-                | b'&'
-                | b'|'
-                | b'`'
-                | b'?'
-                | b'+'
-                | b'-'
-                | b'*'
-                | b'/'
-                | b'%'
-                | b'<'
-                | b'>'
-                | b'='
-        ) {
-            f |= OP_CHAR;
-        }
-        t[b] = f;
+        t[b] = flags(b as u8);
         b += 1;
     }
     t
+}
+
+/// The classes that `c` is in.
+const fn flags(c: u8) -> u8 {
+    let mut f = 0;
+    if matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c | 0x0b) {
+        f |= SPACE;
+    }
+    if matches!(c, b'\n' | b'\r') {
+        f |= NEWLINE;
+    }
+    if c.is_ascii_alphabetic() || c >= 0x80 || c == b'_' {
+        f |= IDENT_START | IDENT_CONT | DOLQ_CONT;
+    }
+    if c.is_ascii_digit() {
+        f |= IDENT_CONT | DOLQ_CONT;
+    }
+    if c == b'$' {
+        f |= IDENT_CONT;
+    }
+    if matches!(
+        c,
+        b',' | b'('
+            | b')'
+            | b'['
+            | b']'
+            | b'.'
+            | b';'
+            | b':'
+            | b'+'
+            | b'-'
+            | b'*'
+            | b'/'
+            | b'%'
+            | b'^'
+            | b'<'
+            | b'>'
+            | b'='
+    ) {
+        f |= SELF;
+    }
+    if matches!(
+        c,
+        b'~' | b'!'
+            | b'@'
+            | b'#'
+            | b'^'
+            | b'&'
+            | b'|'
+            | b'`'
+            | b'?'
+            | b'+'
+            | b'-'
+            | b'*'
+            | b'/'
+            | b'%'
+            | b'<'
+            | b'>'
+            | b'='
+    ) {
+        f |= OP_CHAR;
+    }
+    f
+}
+
+/// Byte `i` of `s`, or 0 past its end. The scanner's input has no NUL after
+/// truncation (decision D6), so there 0 marks the end and nothing else, as
+/// it does for flex.
+#[inline(always)]
+pub(crate) fn byte_at(s: &[u8], i: usize) -> u8 {
+    s.get(i).copied().unwrap_or(0)
 }
 
 #[inline(always)]

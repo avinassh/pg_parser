@@ -6,7 +6,7 @@
 //! already collapsed by the scanner), and the filter de-escapes them once it
 //! knows the escape character.
 
-use crate::classes::is_space;
+use crate::classes::{byte_at, is_space};
 use crate::diag::errcodes::ERRCODE_SYNTAX_ERROR;
 use crate::diag::{PgError, PgResult, errposition};
 use crate::encoding::{
@@ -14,6 +14,7 @@ use crate::encoding::{
     surrogate_pair_to_codepoint,
 };
 use crate::site::{Site, parser_c};
+use crate::strings::hex_value;
 
 /// `check_uescapechar` (parser.c L351-L362): may `c` be used as a
 /// `UESCAPE` character? Not a hex digit (`isxdigit`, ASCII only), `+`,
@@ -61,60 +62,55 @@ pub(crate) fn str_udeescape(
     token_start: u32,
     out: &mut Vec<u8>,
 ) -> PgResult<()> {
-    let hex = |i: usize| body.get(i).and_then(|&b| (b as char).to_digit(16));
-    let hex_run = |from: usize, n: usize| -> Option<u32> {
-        (from..from + n).try_fold(0, |acc, i| Some((acc << 4) | hex(i)?))
-    };
-    let position = |offset: usize| (offset as i64 + i64::from(token_start) + 3) as i32;
     let mut pair_first: u32 = 0;
     let mut i = 0;
-    while let Some(&b) = body.get(i) {
-        if b != escape {
-            if pair_first != 0 {
-                return Err(invalid_pair(source, position(i)));
-            }
-            out.push(b);
-            i += 1;
-            continue;
-        }
-        // L404-L410: errors here carry the escape's position.
-        let at = position(i);
-        let (unicode, len) = if body.get(i + 1) == Some(&escape) {
+    loop {
+        // L404-L410: errors carry the escape's position.
+        let at = position(token_start, i);
+        let Some(&b) = body.get(i) else {
+            // L508-L510: "unfinished surrogate pair?"
             if pair_first != 0 {
                 return Err(invalid_pair(source, at));
             }
-            out.push(escape);
-            i += 2;
+            return Ok(());
+        };
+        if b != escape || byte_at(body, i + 1) == escape {
+            // A plain byte, or the escape character twice.
+            if pair_first != 0 {
+                return Err(invalid_pair(source, at));
+            }
+            out.push(b);
+            i += if b != escape { 1 } else { 2 };
             continue;
-        } else if let Some(c) = hex_run(i + 1, 4) {
+        }
+        let (unicode, len) = if let Some(c) = hex_value(body, i + 1, 4) {
             (c, 5)
-        } else if let (Some(b'+'), Some(c)) = (body.get(i + 1), hex_run(i + 2, 6)) {
+        } else if byte_at(body, i + 1) != b'+' {
+            return Err(invalid_escape(source, at));
+        } else if let Some(c) = hex_value(body, i + 2, 6) {
             (c, 8)
         } else {
-            let mut err = located(parser_c::L492, source, "invalid Unicode escape", at)?;
-            err.hint = Some("Unicode escapes must be \\XXXX or \\+XXXXXX.".into());
-            return Err(Box::new(err));
+            return Err(invalid_escape(source, at));
         };
         // check_unicode_value
         if !is_valid_codepoint(unicode) {
-            return Err(Box::new(located(
+            return Err(located(
                 parser_c::L345,
                 source,
                 "invalid Unicode escape value",
+                None,
                 at,
-            )?));
+            ));
         }
-        let mut unicode = unicode;
         if pair_first != 0 {
             if !is_utf16_surrogate_second(unicode) {
                 return Err(invalid_pair(source, at));
             }
-            unicode = surrogate_pair_to_codepoint(pair_first, unicode);
+            push_utf8(surrogate_pair_to_codepoint(pair_first, unicode), out);
             pair_first = 0;
         } else if is_utf16_surrogate_second(unicode) {
             return Err(invalid_pair(source, at));
-        }
-        if is_utf16_surrogate_first(unicode) {
+        } else if is_utf16_surrogate_first(unicode) {
             pair_first = unicode;
         } else {
             // pg_unicode_to_server cannot fail for a UTF-8 server.
@@ -122,46 +118,58 @@ pub(crate) fn str_udeescape(
         }
         i += len;
     }
-    // L508-L510: "unfinished surrogate pair?"
-    if pair_first != 0 {
-        return Err(invalid_pair(source, position(i)));
-    }
-    Ok(())
 }
 
-/// `ereport(ERROR, errcode(ERRCODE_SYNTAX_ERROR), errmsg(message))` with
-/// `scanner_errposition(location)` attached, or the encoding error that
-/// computing the cursor raises instead.
+/// Where the C puts an error's cursor: `in - str + position + 3`, "3 for
+/// U&\"" (parser.c L410, L524), in C's `int`.
+fn position(token_start: u32, offset: usize) -> i32 {
+    (offset as i64 + i64::from(token_start) + 3) as i32
+}
+
+/// `ereport(ERROR, errcode(ERRCODE_SYNTAX_ERROR), errmsg(message),
+/// errhint(hint))` with `scanner_errposition(location)` attached, or the
+/// encoding error that computing the cursor raises instead.
 fn located(
     site: Site,
     source: &str,
     message: &str,
+    hint: Option<&str>,
     location: i32,
-) -> Result<PgError, Box<PgError>> {
-    match errposition(source.as_bytes(), location) {
-        Ok(position) => Ok(PgError {
+) -> Box<PgError> {
+    Box::new(match errposition(source.as_bytes(), location) {
+        Ok(position) => PgError {
             sqlstate: ERRCODE_SYNTAX_ERROR,
             message: message.into(),
             detail: None,
-            hint: None,
+            hint: hint.map(|hint| hint.into()),
             position,
             site,
-        }),
-        Err(replacement) => Err(Box::new(replacement)),
-    }
+        },
+        Err(replacement) => replacement,
+    })
+}
+
+/// The escape is neither `escape` twice nor 4 hex digits nor `+` and 6
+/// (parser.c L491-L494).
+fn invalid_escape(source: &str, location: i32) -> Box<PgError> {
+    located(
+        parser_c::L492,
+        source,
+        "invalid Unicode escape",
+        Some("Unicode escapes must be \\XXXX or \\+XXXXXX."),
+        location,
+    )
 }
 
 /// The `invalid_pair` label (parser.c L520-L525).
 fn invalid_pair(source: &str, location: i32) -> Box<PgError> {
-    match located(
+    located(
         parser_c::L521,
         source,
         "invalid Unicode surrogate pair",
+        None,
         location,
-    ) {
-        Ok(err) => Box::new(err),
-        Err(replacement) => replacement,
-    }
+    )
 }
 
 #[cfg(test)]

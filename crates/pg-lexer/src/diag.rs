@@ -7,7 +7,7 @@
 use std::fmt;
 
 use crate::encoding::{char_count, report_invalid_encoding_int, utf8_mblen};
-use crate::site::{Site, mcxt_c, psprintf_c, stringinfo_c};
+use crate::site::{Site, mcxt_c, psprintf_c, scansup_c, stringinfo_c};
 use crate::{MAX_ALLOC_SIZE, MAX_MESSAGE_LEN};
 
 /// Every error code of errcodes.txt as a constant, named as the C macro
@@ -24,7 +24,10 @@ pub mod errcodes;
 #[path = "generated/pg19/errcodes.rs"]
 pub mod errcodes;
 
-use errcodes::{ERRCODE_INTERNAL_ERROR, ERRCODE_PROGRAM_LIMIT_EXCEEDED, ERRCODE_SYNTAX_ERROR};
+use errcodes::{
+    ERRCODE_INTERNAL_ERROR, ERRCODE_NAME_TOO_LONG, ERRCODE_PROGRAM_LIMIT_EXCEEDED,
+    ERRCODE_SYNTAX_ERROR,
+};
 
 /// The `Result` of everything on the per-token and per-reduction paths: the
 /// lexer, `TokenSource::next_token`, the driver's reducer and the actions
@@ -255,7 +258,7 @@ pub fn literal_too_long() -> PgError {
 ///
 /// Only a text that quotes the input can be that long, and a literal
 /// value stops at [`crate::MAX_LITERAL_LEN`]: [`scanner_yyerror`]'s "at or
-/// near" text, the identifier in `truncate_identifier`'s NOTICE, and
+/// near" text, the identifier in `truncation_notice`'s NOTICE, and
 /// gram.y's "improper qualified name (too many dotted names): %s"; each
 /// needs an input within about 100 bytes of [`crate::MAX_INPUT_LEN`].
 /// Those three apply this, and so does every text pg-parser's actions
@@ -296,6 +299,27 @@ pub fn evaluate_message(len: usize) -> Result<(), PgError> {
         });
     }
     Ok(())
+}
+
+/// The NOTICE of `truncate_identifier(ident, len, warn)` (scansup.c L99-L103)
+/// for the identifier `text`, of which `len` bytes are kept: 42622
+/// `identifier "%s" will be truncated to "%.*s"`, without a position. When
+/// it is too long to build, [`evaluate_message`]'s error.
+pub(crate) fn truncation_notice(text: &[u8], len: usize) -> PgResult<Notice> {
+    evaluate_message("identifier \"\" will be truncated to \"\"".len() + text.len() + len)?;
+    Ok(Notice {
+        severity: Severity::Notice,
+        sqlstate: ERRCODE_NAME_TOO_LONG,
+        message: format!(
+            "identifier \"{}\" will be truncated to \"{}\"",
+            String::from_utf8_lossy(text),
+            String::from_utf8_lossy(text.get(..len).unwrap_or(text))
+        ),
+        detail: None,
+        hint: None,
+        position: None,
+        site: scansup_c::L99,
+    })
 }
 
 impl fmt::Display for PgError {

@@ -3,7 +3,7 @@
 //! scan.l L841-L884 (fixed tokens), L886-L992 (`{operator}` action).
 
 use crate::NAMEDATALEN;
-use crate::classes::{is_op_char, is_self};
+use crate::classes::{byte_at, is_op_char, is_self};
 use crate::diag::PgResult;
 use crate::lexer::Lexer;
 use crate::site::scan_l;
@@ -38,64 +38,98 @@ impl Lexer<'_> {
     /// is Op "%-"; `+-` gives `'+'`, `'-'`; `*/` is Op "*/"; `-->` is a
     /// comment; `x *-- c` gives IDENT, `'*'`.
     pub(crate) fn lex_operator(&mut self, start: usize) -> PgResult<Token> {
-        let mut yyleng = 1;
-        while is_op_char(self.byte(start + yyleng)) {
-            yyleng += 1;
+        let s = self.bytes();
+        let end = operator_end(s, start);
+        if let Some(code) = fixed_or_self(s, start, end) {
+            return Ok(self.token(code, start, end, TokenValue::None));
         }
-        let text = self.bytes().get(start..start + yyleng).unwrap_or_default();
-        match *text {
-            [c] if is_self(c) => return Ok(self.simple(TokenCode::from(c), start, 1)),
-            [a, b] => {
-                if let Some(code) = fixed_operator(a, b) {
-                    return Ok(self.simple(code, start, 2));
-                }
-            }
-            _ => {}
-        }
-
-        // scan.l L894-L909: `strstr` for both, keeping the first.
-        let mut nchars = text
-            .windows(2)
-            .position(|w| w == b"/*" || w == b"--")
-            .unwrap_or(yyleng);
-        // scan.l L911-L940
-        // `nchars <= yyleng`, the length of `text`, throughout.
-        let ends_in_sign = |n: usize| n > 1 && matches!(text.get(n - 1), Some(b'+' | b'-'));
-        if ends_in_sign(nchars)
-            && !text
-                .get(..nchars - 1)
-                .unwrap_or_default()
-                .iter()
-                .any(|c| b"~!@#^&|`?%".contains(c))
-        {
-            loop {
-                nchars -= 1;
-                if !ends_in_sign(nchars) {
-                    break;
-                }
+        let cut = operator_cut(s, start, end);
+        if cut < end {
+            // scan.l L944-L975
+            if let Some(code) = fixed_or_self(s, start, cut) {
+                return Ok(self.token(code, start, cut, TokenValue::None));
             }
         }
-        // scan.l L944-L975
-        if nchars < yyleng {
-            match *text.get(..nchars).unwrap_or_default() {
-                [c] if is_self(c) => return Ok(self.simple(TokenCode::from(c), start, 1)),
-                [a, b] => {
-                    if let Some(code) = fixed_operator(a, b) {
-                        return Ok(self.simple(code, start, 2));
-                    }
-                }
-                _ => {}
-            }
-        }
-        if nchars >= NAMEDATALEN {
-            return Err(self.yyerror(scan_l::L988, "operator too long", start, start + nchars));
+        if cut - start >= NAMEDATALEN {
+            return Err(self.yyerror(scan_l::L988, "operator too long", start, cut));
         }
         let value = StrSpan::Source {
             start: start as u32,
-            len: nchars as u32,
+            len: (cut - start) as u32,
         };
-        Ok(self.token(tok::Op, start, start + nchars, TokenValue::Str(value)))
+        Ok(self.token(tok::Op, start, cut, TokenValue::Str(value)))
     }
+}
+
+/// End of `{operator}` = `{op_chars}+` at `start`, which holds an
+/// `{op_chars}` byte.
+fn operator_end(s: &[u8], start: usize) -> usize {
+    let mut end = start + 1;
+    while is_op_char(byte_at(s, end)) {
+        end += 1;
+    }
+    end
+}
+
+/// The token of `s[start..end]` when it is a single `{self}` byte or one of
+/// the fixed two-character operators.
+fn fixed_or_self(s: &[u8], start: usize, end: usize) -> Option<TokenCode> {
+    let first = byte_at(s, start);
+    if end == start + 1 {
+        if is_self(first) {
+            return Some(TokenCode::from(first));
+        }
+    } else if end == start + 2 {
+        return fixed_operator(first, byte_at(s, start + 1));
+    }
+    None
+}
+
+/// Where the `{operator}` action ends the operator `s[start..end]`
+/// (`nchars`, scan.l L894-L940).
+fn operator_cut(s: &[u8], start: usize, end: usize) -> usize {
+    let mut cut = comment_start(s, start, end);
+    if cut > start + 1
+        && matches!(byte_at(s, cut - 1), b'+' | b'-')
+        && !has_non_sql_char(s, start, cut - 1)
+    {
+        cut -= 1;
+        while cut > start + 1 && matches!(byte_at(s, cut - 1), b'+' | b'-') {
+            cut -= 1;
+        }
+    }
+    cut
+}
+
+/// The first `/*` or `--` in `s[start..end]`, or `end`: `strstr` for both,
+/// keeping the first (scan.l L894-L909).
+fn comment_start(s: &[u8], start: usize, end: usize) -> usize {
+    let mut i = start;
+    while i + 1 < end {
+        let (a, b) = (byte_at(s, i), byte_at(s, i + 1));
+        if (a == b'/' && b == b'*') || (a == b'-' && b == b'-') {
+            return i;
+        }
+        i += 1;
+    }
+    end
+}
+
+/// Whether `s[start..end]` has one of ``~ ! @ # ^ & | ` ? %``, which no SQL
+/// operator has: such an operator keeps its trailing `+` and `-` (scan.l
+/// L911-L940).
+fn has_non_sql_char(s: &[u8], start: usize, end: usize) -> bool {
+    let mut i = start;
+    while i < end {
+        if matches!(
+            byte_at(s, i),
+            b'~' | b'!' | b'@' | b'#' | b'^' | b'&' | b'|' | b'`' | b'?' | b'%'
+        ) {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 /// The two-character operators with their own tokens (scan.l L345-L351

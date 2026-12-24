@@ -189,13 +189,7 @@ impl<'src> Lexer<'src> {
         location: usize,
         match_end: usize,
     ) -> Box<PgError> {
-        Box::new(scanner_yyerror(
-            site,
-            self.src.as_bytes(),
-            message,
-            location as u32,
-            match_end as u32,
-        ))
+        yyerror(self.src.as_bytes(), site, message, location, match_end)
     }
 
     /// `{xnstart}` (scan.l L520-L544): `[nN]'` puts back the quote
@@ -229,6 +223,23 @@ impl TokenSource for Lexer<'_> {
     }
 }
 
+/// [`Lexer::yyerror`] for the input `s`.
+pub(crate) fn yyerror(
+    s: &[u8],
+    site: Site,
+    message: &str,
+    location: usize,
+    match_end: usize,
+) -> Box<PgError> {
+    Box::new(scanner_yyerror(
+        site,
+        s,
+        message,
+        location as u32,
+        match_end as u32,
+    ))
+}
+
 /// The position of the first NUL in `bytes`: `strlen`, which C's
 /// `scanner_init` runs over the whole input before it lexes a token.
 ///
@@ -241,15 +252,35 @@ impl TokenSource for Lexer<'_> {
 fn find_nul(bytes: &[u8]) -> Option<usize> {
     const CHUNK: usize = 64;
     let mut start = 0;
-    for chunk in bytes.chunks_exact(CHUNK) {
-        if chunk.iter().fold(false, |nul, &b| nul | (b == 0)) {
+    while let Some(chunk) = bytes.get(start..start + CHUNK) {
+        if has_nul(chunk) {
             break;
         }
         start += CHUNK;
     }
     // The chunk with the NUL, or the bytes after the last whole chunk.
-    let rest = bytes.get(start..)?;
-    rest.iter().position(|&b| b == 0).map(|i| start + i)
+    first_nul(bytes, start)
+}
+
+/// Whether `chunk` has a NUL, without an early exit.
+#[inline(always)]
+fn has_nul(chunk: &[u8]) -> bool {
+    let mut nul = false;
+    for &b in chunk {
+        nul |= b == 0;
+    }
+    nul
+}
+
+/// The first NUL of `bytes` at or after `pos`.
+fn first_nul(bytes: &[u8], mut pos: usize) -> Option<usize> {
+    while let Some(&b) = bytes.get(pos) {
+        if b == 0 {
+            return Some(pos);
+        }
+        pos += 1;
+    }
+    None
 }
 
 /// A literal's value as `addlit`/`addlitchar` build it (scan.l L1310-L1343):
