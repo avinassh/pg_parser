@@ -12,7 +12,11 @@
 use pg_psql_split::{Note, SplitOptions, Submission, split};
 
 fn sql(script: &str) -> Vec<String> {
-    split(script, &SplitOptions::default())
+    sql_with(script, &SplitOptions::default())
+}
+
+fn sql_with(script: &str, opts: &SplitOptions) -> Vec<String> {
+    split(script, opts)
         .into_iter()
         .filter_map(|s| match s {
             Submission::Sql { text, .. } => Some(text),
@@ -202,5 +206,97 @@ fn gset_values_are_not_invented() {
             ("SELECT 1 AS one ", &[][..]),
             ("SELECT :one;", &[Note::UnknownValue("one".into())][..]),
         ]
+    );
+}
+
+#[test]
+fn some_pipeline_commands_fail() {
+    // libpq refuses a Sync outside a pipeline, and \flush always fails: psql
+    // takes the 0 that PQflush gives when it works for a failure (common.c
+    // L1656-L1674, L1722-L1735).
+    for script in [
+        "\\set ON_ERROR_STOP on\n\\syncpipeline\nSELECT 1;\n",
+        "\\set ON_ERROR_STOP on\n\\startpipeline\n\\flush\nSELECT 1;\n",
+    ] {
+        assert!(sql(script).is_empty(), "{script}");
+    }
+    // so it reads no COPY data then
+    assert_eq!(
+        sql("COPY t FROM STDIN \\flush\nSELECT 1;\n\\.\nSELECT 2;\n"),
+        ["SELECT 1;", "SELECT 2;"]
+    );
+}
+
+#[test]
+fn in_a_pipeline_psql_learns_of_a_setting_late() {
+    // psql sets ENCODING when it connects (`SyncVariables`).
+    let opts = SplitOptions {
+        variables: vec![("ENCODING".to_string(), "UTF8".to_string())],
+        ..SplitOptions::default()
+    };
+    // The server reports a changed setting with the result of the next Sync,
+    // and psql goes by the old one until it reads that.
+    assert_eq!(
+        sql_with(
+            "\\startpipeline\nSET client_encoding = latin1;\nSELECT :'ENCODING';\n\
+             \\endpipeline\nSELECT :'ENCODING';\n",
+            &opts
+        ),
+        [
+            "SET client_encoding = latin1;",
+            "SELECT 'UTF8';",
+            "SELECT 'LATIN1';"
+        ]
+    );
+    // libpq has parsed it once psql has read the result before the Sync's
+    // (`PrintNotifications`, common.c L1302): the scanner goes by it at once,
+    // ENCODING from the next query on (L1292-L1300).
+    assert_eq!(
+        sql(
+            "\\startpipeline\nSET standard_conforming_strings = off;\n\\syncpipeline\n\
+             \\getresults 1\nSELECT 'a\\'b';\n\\endpipeline\nSELECT 2;\n"
+        ),
+        [
+            "SET standard_conforming_strings = off;",
+            "SELECT 'a\\'b';",
+            "SELECT 2;"
+        ]
+    );
+    assert_eq!(
+        sql_with(
+            "\\startpipeline\nSET client_encoding = latin1;\n\\syncpipeline\n\
+             \\getresults 1\nSELECT 1, :'ENCODING';\nSELECT 2, :'ENCODING';\n\\endpipeline\n",
+            &opts
+        ),
+        [
+            "SET client_encoding = latin1;",
+            "SELECT 1, 'UTF8';",
+            "SELECT 2, 'LATIN1';"
+        ]
+    );
+    // \encoding needs PQexec, which libpq refuses in a pipeline
+    assert_eq!(
+        sql_with(
+            "\\startpipeline\n\\encoding latin1\n\\endpipeline\nSELECT :'ENCODING';\n",
+            &opts
+        ),
+        ["SELECT 'UTF8';"]
+    );
+}
+
+#[test]
+fn a_copy_in_a_pipeline_ends_psql() {
+    // psql exits when it reads the COPY's result (common.c L1940-L1967).
+    assert_eq!(
+        sql("\\startpipeline\nCOPY t FROM STDIN;\n\\endpipeline\nSELECT 1;\n"),
+        ["COPY t FROM STDIN;"]
+    );
+    // one from or to a file has no such result
+    let copy = "COPY (SELECT a AS stdin FROM u) TO '/dev/null';";
+    assert_eq!(
+        sql(&format!(
+            "\\startpipeline\n{copy}\n\\endpipeline\nSELECT 1;\n"
+        )),
+        [copy, "SELECT 1;"]
     );
 }

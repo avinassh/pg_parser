@@ -64,6 +64,11 @@
 //!   `COPY ... FROM STDIN` psql counts, whether or not the server accepts
 //!   it (psql reads it either way; common.c L2321-L2330). A binary
 //!   `COPY FROM STDIN` the server accepts would take the rest of the script;
+//! * in a pipeline, libpq refuses the `BEGIN` and `SAVEPOINT` that psql
+//!   sends itself (`AUTOCOMMIT off`, `ON_ERROR_ROLLBACK`), and psql then
+//!   sends nothing more, not even the end of the pipeline. A `COPY` there
+//!   makes psql exit, which is modelled for one in the script's text and
+//!   not for one that `\parse` prepared;
 //! * `\i`, `\ir`, `\e`, `\ef`, `\ev`, `\prompt`, `\password`, `\watch`
 //!   repetitions and the statements `\gexec` generates are reported as
 //!   [`Submission::Unmodeled`].
@@ -245,7 +250,8 @@ pub enum Unmodeled {
     /// The script starts with `PGDMP`: psql refuses a custom-format dump
     /// and sends nothing.
     CustomDump,
-    /// `ON_ERROR_STOP` is on and a meta-command failed: psql stops here.
+    /// psql stops here: a meta-command failed with `ON_ERROR_STOP` on, or
+    /// psql read the result of a `COPY` in a pipeline, at which it exits.
     Stopped,
     /// An `\if` or `\elif` condition used a value only a real run knows
     /// (a `\gset` result, `ROW_COUNT`, a backtick, ...). The splitter took

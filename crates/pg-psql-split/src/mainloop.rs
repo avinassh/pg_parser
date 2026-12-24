@@ -17,7 +17,7 @@
 //! `\encoding`. Commands whose success depends on the server or the file
 //! system (`\d`, `\pset`, `\lo_*`, `\o`, ...) are taken to succeed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 use crate::copy::parse_slash_copy;
 use crate::scan::{LexStateSave, Quote, ScanResult, Scanner, Variables};
@@ -84,6 +84,17 @@ enum CopyStream {
     Script,
     /// A file or program named by `\copy`.
     Elsewhere,
+}
+
+/// What libpq has queued in a pipeline, until psql reads its result.
+#[derive(Clone, Debug)]
+enum Piped {
+    /// A command, and whether its result is a `COPY`'s, which ends psql.
+    Command { copy: bool },
+    /// A Sync, and the server's settings when it reaches it. The server
+    /// reports those that changed just before the Sync's result
+    /// (`ReportChangedGUCOptions` and `ReadyForQuery`, postgres.c).
+    Sync(Settings),
 }
 
 /// The variables psql sets from each query's outcome (`SetResultVariables`,
@@ -543,7 +554,21 @@ pub(crate) struct Psql<'a> {
     gsets: Vec<Gset>,
     env: BTreeMap<Vec<u8>, Vec<u8>>,
     settings: Settings,
+    /// The settings as the server has reported them to libpq
+    /// (`PQparameterStatus`, `PQclientEncoding`), which psql goes by:
+    /// inside a pipeline, behind the server's.
+    known: Settings,
+    /// `pset.encoding`.
+    encoding: String,
     pipeline: bool,
+    piped: VecDeque<Piped>,
+    /// `pset.piped_commands`: the last of `piped`, with no Sync or flush
+    /// request after them yet, so that their results cannot be read.
+    piped_commands: usize,
+    /// `pset.requested_results`, 0 for all.
+    requested_results: usize,
+    /// psql has called `exit`.
+    exited: bool,
     send_mode: SendMode,
     gdesc: bool,
     gexec: bool,
@@ -591,7 +616,13 @@ impl<'a> Psql<'a> {
                 .map(|(k, v)| (k.as_bytes().to_vec(), v.as_bytes().to_vec()))
                 .collect(),
             settings: opts.settings.clone(),
+            known: opts.settings.clone(),
+            encoding: opts.settings.client_encoding.clone(),
             pipeline: false,
+            piped: VecDeque::new(),
+            piped_commands: 0,
+            requested_results: 0,
+            exited: false,
             send_mode: SendMode::Query,
             gdesc: false,
             gexec: false,
@@ -606,7 +637,7 @@ impl<'a> Psql<'a> {
     }
 
     fn client_is_utf8(&self) -> bool {
-        self.settings.client_encoding == "UTF8"
+        self.known.client_encoding == "UTF8"
     }
 
     /// `conditional_active` (conditional.c L142-L148).
@@ -671,8 +702,7 @@ impl<'a> Psql<'a> {
             };
             // Setting this will not have effect until next line.
             let die_on_error = self.vars.bool_value("ON_ERROR_STOP") == Some(true);
-            self.sc
-                .setup(&line, self.settings.standard_conforming_strings);
+            self.sc.setup(&line, self.known.standard_conforming_strings);
             let mut success = true;
             while success || !die_on_error {
                 let r = self.scan();
@@ -713,6 +743,10 @@ impl<'a> Psql<'a> {
                         _ => {}
                     }
                 }
+                if self.exited {
+                    self.unmodeled(b"", Unmodeled::Stopped);
+                    return self.out;
+                }
                 // fall out of loop if lexer reached EOL
                 if r == ScanResult::Incomplete || r == ScanResult::Eol {
                     break;
@@ -744,7 +778,7 @@ impl<'a> Psql<'a> {
             vars: &self.vars,
             gsets: &self.gsets,
             active: is_active(&self.cond),
-            utf8: self.settings.client_encoding == "UTF8",
+            utf8: self.known.client_encoding == "UTF8",
             notes: Some(&mut self.notes),
             at: self.query_buf.len(),
             unknown: false,
@@ -784,7 +818,7 @@ impl<'a> Psql<'a> {
             vars: &self.vars,
             gsets: &self.gsets,
             active: is_active(&self.cond),
-            utf8: self.settings.client_encoding == "UTF8",
+            utf8: self.known.client_encoding == "UTF8",
             notes: None,
             at: 0,
             unknown: false,
@@ -969,8 +1003,12 @@ impl<'a> Psql<'a> {
                 if active {
                     if let Some(name) = self.opt_value(Normal, false) {
                         // PQsetClientEncoding sends SET client_encoding
-                        if let Some(e) = canonical_encoding(&name) {
+                        // with PQexec, which libpq refuses in a pipeline
+                        // (PQexecStart, fe-exec.c)
+                        if let Some(e) = canonical_encoding(&name).filter(|_| !self.pipeline) {
                             self.settings.client_encoding = e.to_string();
+                            self.known.client_encoding = e.to_string();
+                            self.encoding = e.to_string();
                             self.vars
                                 .set(b"ENCODING", Some(Value::Known(e.as_bytes().to_vec())));
                         }
@@ -1058,6 +1096,7 @@ impl<'a> Psql<'a> {
                     if n < 0 {
                         Status::Error
                     } else {
+                        self.requested_results = n as usize;
                         self.send_mode = SendMode::GetResults;
                         Status::Send
                     }
@@ -1308,8 +1347,12 @@ impl<'a> Psql<'a> {
         // a new session: its settings, no pipeline; SyncVariables updates
         // the connection's variables
         self.settings = self.opts.settings.clone();
+        self.known = self.settings.clone();
+        self.encoding = self.settings.client_encoding.clone();
         self.pipeline = false;
-        let encoding = self.settings.client_encoding.clone();
+        self.piped.clear();
+        self.piped_commands = 0;
+        let encoding = self.encoding.clone();
         self.vars
             .set(b"ENCODING", Some(Value::Known(encoding.into_bytes())));
         let conninfo = opt1.as_deref().is_some_and(recognized_connection_string);
@@ -1344,7 +1387,7 @@ impl<'a> Psql<'a> {
     /// assumed to open.
     fn do_copy(&mut self, args: Option<&[u8]>) -> Status {
         let utf8 = self.client_is_utf8();
-        let Some(copy) = parse_slash_copy(args, self.settings.standard_conforming_strings, utf8)
+        let Some(copy) = parse_slash_copy(args, self.known.standard_conforming_strings, utf8)
         else {
             return Status::Error;
         };
@@ -1734,7 +1777,7 @@ impl<'a> Psql<'a> {
     /// statements it ends at semicolons.
     fn rescan(&self, query: &[u8]) -> (Vec<Vec<u8>>, i32) {
         let mut sc = Scanner::new();
-        sc.setup(query, self.settings.standard_conforming_strings);
+        sc.setup(query, self.known.standard_conforming_strings);
         let mut buf = Vec::new();
         let mut stmts = Vec::new();
         let mut start = 0;
@@ -1780,7 +1823,8 @@ impl<'a> Psql<'a> {
         stream: CopyStream,
     ) -> bool {
         let settings = self.settings.clone();
-        let mut success = true;
+        let mut read = 0;
+        let success;
         let protocol = if self.gdesc {
             // DescribeQuery's PQprepare is refused in a pipeline
             (!self.pipeline).then_some(Protocol::Describe)
@@ -1816,23 +1860,6 @@ impl<'a> Psql<'a> {
             success = !self.pipeline;
         } else {
             // ExecQueryAndProcessResults
-            let mut reads_results = true;
-            match self.send_mode {
-                SendMode::StartPipeline => self.pipeline = true,
-                SendMode::EndPipeline if !self.pipeline => {
-                    // PQpipelineSync fails outside a pipeline
-                    success = false;
-                    reads_results = false;
-                }
-                _ => {}
-            }
-            if reads_results
-                && self.pipeline
-                && !matches!(self.send_mode, SendMode::EndPipeline | SendMode::GetResults)
-            {
-                // in a pipeline, results are read later
-                reads_results = false;
-            }
             let (stmts, rescanned) = self.rescan(query);
             if matches!(protocol, Some(Protocol::Simple))
                 || (matches!(protocol, Some(Protocol::Extended)) && stmts.len() == 1)
@@ -1846,7 +1873,28 @@ impl<'a> Psql<'a> {
                     );
                 }
             }
-            if reads_results {
+            // the extended protocol takes a single statement
+            let copy = matches!(protocol, Some(Protocol::Extended))
+                && matches!(stmts.as_slice(), [stmt] if is_client_copy(stmt));
+            let results;
+            (success, results) = self.send(copy);
+            if let Some(results) = results {
+                read = results;
+                for piped in self.piped.drain(..results) {
+                    match piped {
+                        Piped::Command { copy: true } => {
+                            // "COPY in a pipeline is not supported, aborting
+                            // connection" (common.c L1940-L1967)
+                            self.exited = true;
+                            return false;
+                        }
+                        Piped::Command { copy: false } => {}
+                        Piped::Sync(settings) => self.known = settings,
+                    }
+                }
+                if !self.pipeline {
+                    self.known = self.settings.clone();
+                }
                 let n = count.unwrap_or(rescanned);
                 // Each COPY FROM STDIN reads its data, and one the server
                 // refused has it discarded (common.c L2321-L2330), from the
@@ -1871,14 +1919,59 @@ impl<'a> Psql<'a> {
             self.vars.set(name.as_bytes(), Some(Value::Unknown));
         }
         // track effects of SET CLIENT_ENCODING
-        if self.settings.client_encoding != settings.client_encoding {
-            let e = self.settings.client_encoding.clone().into_bytes();
+        if self.encoding != self.known.client_encoding {
+            self.encoding = self.known.client_encoding.clone();
+            let e = self.encoding.clone().into_bytes();
             self.vars.set(b"ENCODING", Some(Value::Known(e)));
+        }
+        // PrintNotifications has libpq parse what the server sent after the
+        // last result that psql read, up to the next: where that is a
+        // Sync's, the settings before it
+        if let Some(Piped::Sync(settings)) = self.piped.front().filter(|_| read > 0) {
+            self.known = settings.clone();
         }
         self.gdesc = false;
         self.gexec = false;
         self.clean_extended_state();
         success
+    }
+
+    /// Send in `send_mode` (common.c L1602-L1750): whether that works, and
+    /// how many of the results queued in a pipeline psql then reads. `None`
+    /// where it returns without looking for a result.
+    fn send(&mut self, copy: bool) -> (bool, Option<usize>) {
+        match self.send_mode {
+            // PQflush gives 0 when it works, which psql takes for failure
+            SendMode::Flush => return (false, None),
+            // libpq refuses a Sync outside a pipeline
+            SendMode::PipelineSync | SendMode::EndPipeline if !self.pipeline => {
+                return (false, None);
+            }
+            SendMode::StartPipeline => self.pipeline = true,
+            SendMode::PipelineSync | SendMode::EndPipeline => {
+                self.piped.push_back(Piped::Sync(self.settings.clone()));
+                self.piped_commands = 0;
+                if self.send_mode == SendMode::EndPipeline {
+                    return (true, Some(self.piped.len()));
+                }
+            }
+            SendMode::FlushRequest => self.piped_commands = 0,
+            SendMode::GetResults => {
+                let ready = self.piped.len() - self.piped_commands;
+                return match self.requested_results {
+                    // "No pending results to get"
+                    _ if ready == 0 => (false, None),
+                    0 => (true, Some(ready)),
+                    n => (true, Some(n.min(ready))),
+                };
+            }
+            _ if self.pipeline => {
+                self.piped.push_back(Piped::Command { copy });
+                self.piped_commands += 1;
+            }
+            _ => {}
+        }
+        (true, (!self.pipeline).then_some(0))
     }
 
     /// `handleCopyIn` (copy.c L512-L744) in text mode, reading from the
@@ -1904,6 +1997,31 @@ impl<'a> Psql<'a> {
         }
         self.out.push(Submission::CopyData { line: first, lines });
     }
+}
+
+/// Whether a statement is a `COPY` whose data the server takes from the
+/// client or gives to it: the word after its first `FROM` or `TO` outside
+/// brackets is `STDIN` or `STDOUT` (gram.y's copy_file_name).
+fn is_client_copy(stmt: &[u8]) -> bool {
+    let words = words(stmt);
+    let mut words = words
+        .iter()
+        .map(|(word, quoted)| if *quoted { b"" } else { word.as_slice() });
+    if words.next() != Some(b"copy") {
+        return false;
+    }
+    let mut depth = 0i32;
+    while let Some(word) = words.next() {
+        match word {
+            b"(" => depth += 1,
+            b")" => depth -= 1,
+            b"from" | b"to" if depth == 0 => {
+                return matches!(words.next(), Some(b"stdin" | b"stdout"));
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// `conditional_active` (conditional.c L142-L148).
