@@ -1,5 +1,6 @@
-//! Maintenance: VACUUM and ANALYZE, CLUSTER (PostgreSQL 19's CLUSTER and
-//! REPACK) and REINDEX.
+//! Maintenance and the other statements on a database's data: VACUUM and
+//! ANALYZE, CLUSTER (PostgreSQL 19's CLUSTER and REPACK), REINDEX, LOCK,
+//! TRUNCATE and REFRESH MATERIALIZED VIEW.
 //!
 //! Where a statement takes its options both as words and in parentheses,
 //! the words give the options that the same words in parentheses give,
@@ -8,13 +9,19 @@
 #[cfg(feature = "pg18")]
 use pg_ast::ClusterStmt;
 use pg_ast::view::{ListRef, NodeRef, View};
-use pg_ast::{NodeTag, ReindexObjectType, ReindexStmt, VacuumStmt};
+use pg_ast::{
+    LockStmt, NodeTag, RefreshMatViewStmt, ReindexObjectType, ReindexStmt, TruncateStmt, VacuumStmt,
+};
 #[cfg(not(feature = "pg18"))]
 use pg_ast::{RepackCommand, RepackStmt};
+use pg_parser::actions::support::{
+    AccessExclusiveLock, AccessShareLock, ExclusiveLock, RowExclusiveLock, RowShareLock, ShareLock,
+    ShareRowExclusiveLock, ShareUpdateExclusiveLock,
+};
 
 use crate::machine::{Printer, R, invalid};
 use crate::out::{Class, Punct};
-use crate::parts::{relation_expr, utility_option_list};
+use crate::parts::{drop_behavior, relation_expr, utility_option_list};
 use crate::select;
 
 /// `VACUUM` or `ANALYZE` (gram.y L11908-L11961):
@@ -223,4 +230,103 @@ pub(crate) fn reindex_stmt<'a>(p: &mut Printer<'a>, s: View<'a, ReindexStmt>) ->
             "a REINDEX whose kind, table and name disagree",
         )),
     }
+}
+
+/// The lock modes of `lock_type` (gram.y L12469-L12477; lockdefs.h
+/// L36-L45, not vendored), in their words.
+const LOCK_MODES: [(i32, &str); 8] = [
+    (AccessShareLock, "ACCESS SHARE"),
+    (RowShareLock, "ROW SHARE"),
+    (RowExclusiveLock, "ROW EXCLUSIVE"),
+    (ShareUpdateExclusiveLock, "SHARE UPDATE EXCLUSIVE"),
+    (ShareLock, "SHARE"),
+    (ShareRowExclusiveLock, "SHARE ROW EXCLUSIVE"),
+    (ExclusiveLock, "EXCLUSIVE"),
+    (AccessExclusiveLock, "ACCESS EXCLUSIVE"),
+];
+
+/// `LOCK` (gram.y L12454-L12481):
+///
+/// ```text
+/// LOCK TABLE table, ... [IN mode MODE] [NOWAIT]
+/// ```
+///
+/// `TABLE` (`opt_table`, L13198-L13200) leaves nothing in the tree, and
+/// without `IN ... MODE` the mode is `ACCESS EXCLUSIVE`, which prints as
+/// nothing.
+pub(crate) fn lock_stmt<'a>(p: &mut Printer<'a>, s: View<'a, LockStmt>) -> R {
+    let tag = NodeTag::LockStmt;
+    let (_, words) = LOCK_MODES
+        .iter()
+        .find(|(mode, _)| *mode == s.mode())
+        .ok_or_else(|| invalid(Some(tag), "a lock mode that gram.y does not set"))?;
+    p.kw("LOCK TABLE");
+    relation_expr_list(p, s.relations(), tag)?;
+    if s.mode() != AccessExclusiveLock {
+        p.kw("IN");
+        p.kw(words);
+        p.kw("MODE");
+    }
+    if s.nowait() {
+        p.kw("NOWAIT");
+    }
+    Ok(())
+}
+
+/// `TRUNCATE` (gram.y L7126-L7142):
+///
+/// ```text
+/// TRUNCATE table, ... [RESTART IDENTITY] [CASCADE]
+/// ```
+///
+/// `TABLE` leaves nothing in the tree, and `CONTINUE IDENTITY` and
+/// `RESTRICT` are the defaults.
+pub(crate) fn truncate_stmt<'a>(p: &mut Printer<'a>, s: View<'a, TruncateStmt>) -> R {
+    p.kw("TRUNCATE");
+    relation_expr_list(p, s.relations(), NodeTag::TruncateStmt)?;
+    if s.restart_seqs() {
+        p.kw("RESTART IDENTITY");
+    }
+    drop_behavior(p, s.behavior());
+    Ok(())
+}
+
+/// `relation_expr_list` (gram.y L13961-L13964): one table or more.
+fn relation_expr_list<'a>(p: &mut Printer<'a>, list: ListRef<'a>, tag: NodeTag) -> R {
+    if list.is_empty() {
+        return Err(invalid(Some(tag), "an empty list of tables"));
+    }
+    for (i, node) in list.iter().enumerate() {
+        if i > 0 {
+            p.p(Punct::Comma);
+        }
+        let Some(NodeRef::RangeVar(rel)) = node else {
+            return Err(invalid(Some(tag), "a table that is not a RangeVar"));
+        };
+        relation_expr(p, rel)?;
+    }
+    Ok(())
+}
+
+/// `REFRESH MATERIALIZED VIEW` (gram.y L4925-L4935):
+///
+/// ```text
+/// REFRESH MATERIALIZED VIEW [CONCURRENTLY] name [WITH NO DATA]
+/// ```
+///
+/// `WITH DATA` is the default (`opt_with_data`, L4853-L4857).
+pub(crate) fn refresh_mat_view_stmt<'a>(p: &mut Printer<'a>, s: View<'a, RefreshMatViewStmt>) -> R {
+    let tag = NodeTag::RefreshMatViewStmt;
+    p.kw("REFRESH MATERIALIZED VIEW");
+    if s.concurrent() {
+        p.kw("CONCURRENTLY");
+    }
+    let rel = s
+        .relation()
+        .ok_or_else(|| invalid(Some(tag), "REFRESH without a view"))?;
+    select::plain_rel(p, NodeRef::RangeVar(rel))?;
+    if s.skip_data() {
+        p.kw("WITH NO DATA");
+    }
+    Ok(())
 }

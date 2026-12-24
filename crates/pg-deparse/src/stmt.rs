@@ -121,6 +121,9 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         #[cfg(not(feature = "pg18"))]
         NodeRef::RepackStmt(s) => maint::repack_stmt(p, s),
         NodeRef::ReindexStmt(s) => maint::reindex_stmt(p, s),
+        NodeRef::LockStmt(s) => maint::lock_stmt(p, s),
+        NodeRef::TruncateStmt(s) => maint::truncate_stmt(p, s),
+        NodeRef::RefreshMatViewStmt(s) => maint::refresh_mat_view_stmt(p, s),
         // A function's body prints its own (func.rs).
         NodeRef::ReturnStmt(_) => Err(invalid(
             Some(NodeTag::ReturnStmt),
