@@ -55,8 +55,10 @@ def defaults : config.LexConfig :=
 
 /-! ### Printing a run, as `pg_lexer::dump` does -/
 
+def hex (b : Nat) : String :=
+  "\\x" ++ (if b < 16 then "0" else "") ++ String.ofList (Nat.toDigits 16 b)
+
 def quoted (s : List U8) : String := Id.run do
-  let hex (b : Nat) : String := "\\x" ++ (if b < 16 then "0" else "") ++ String.ofList (Nat.toDigits 16 b)
   let mut out := "\""
   let mut rest := s
   while !rest.isEmpty do
@@ -75,7 +77,7 @@ def quoted (s : List U8) : String := Id.run do
 def tokenName (code : Nat) : String :=
   if code = 0 then "EOF"
   else if 0x20 < code ∧ code < 0x7f then s!"'{Char.ofNat code}'"
-  else if code < 256 then "'\\x" ++ String.ofList (Nat.toDigits 16 code) ++ "'"
+  else if code < 256 then s!"'{hex code}'"
   else (Kwlist.tokens[code - 258]?).getD "?"
 
 def token (t : Tok) : String :=
