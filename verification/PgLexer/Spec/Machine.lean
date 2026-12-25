@@ -317,11 +317,11 @@ def strtoul (base : Nat) (text : List U8) : Nat :=
 def is_utf16_surrogate_first (c : Nat) : Bool := 0xD800 ≤ c ∧ c ≤ 0xDBFF
 def is_utf16_surrogate_second (c : Nat) : Bool := 0xDC00 ≤ c ∧ c ≤ 0xDFFF
 
-/-- `surrogate_pair_to_codepoint` (pg_wchar.h) -/
+/-- `surrogate_pair_to_codepoint` (pg_wchar.h L552-L556) -/
 def surrogate_pair_to_codepoint (first second : Nat) : Nat :=
   first % 0x400 * 0x400 + 0x10000 + second % 0x400
 
-/-- `unicode_to_utf8` (pg_wchar.h), of a valid code point: its UTF-8. -/
+/-- `unicode_to_utf8` (pg_wchar.h L590-L617), of a valid code point: its UTF-8. -/
 def unicode_to_utf8 (c : Nat) : List U8 :=
   let b (n : Nat) : U8 := ⟨BitVec.ofNat 8 n⟩
   if c ≤ 0x7F then [b c]

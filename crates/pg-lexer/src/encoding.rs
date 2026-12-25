@@ -205,7 +205,7 @@ pub fn mbcliplen(s: &[u8], limit: usize) -> usize {
     clen.min(s.len())
 }
 
-/// `is_valid_unicode_codepoint` (pg_wchar.h): `0 < c <= 0x10FFFF`.
+/// `is_valid_unicode_codepoint` (pg_wchar.h L534-L538): `0 < c <= 0x10FFFF`.
 ///
 /// Note PostgreSQL accepts surrogate code points here; callers handle them
 /// separately (pairing in `strings` and `uescape`).
@@ -213,24 +213,24 @@ pub fn is_valid_codepoint(c: u32) -> bool {
     c > 0 && c <= 0x10FFFF
 }
 
-/// `is_utf16_surrogate_first` (pg_wchar.h): U+D800..U+DBFF.
+/// `is_utf16_surrogate_first` (pg_wchar.h L540-L544): U+D800..U+DBFF.
 pub(crate) fn is_utf16_surrogate_first(c: u32) -> bool {
     matches!(c, 0xD800..=0xDBFF)
 }
 
-/// `is_utf16_surrogate_second` (pg_wchar.h): U+DC00..U+DFFF.
+/// `is_utf16_surrogate_second` (pg_wchar.h L546-L550): U+DC00..U+DFFF.
 pub(crate) fn is_utf16_surrogate_second(c: u32) -> bool {
     matches!(c, 0xDC00..=0xDFFF)
 }
 
-/// `surrogate_pair_to_codepoint` (pg_wchar.h).
+/// `surrogate_pair_to_codepoint` (pg_wchar.h L552-L556).
 pub(crate) fn surrogate_pair_to_codepoint(first: u32, second: u32) -> u32 {
     ((first & 0x3FF) << 10) + 0x10000 + (second & 0x3FF)
 }
 
 /// `pg_unicode_to_server(c, out)` (mbutils.c L873-L926) for a UTF-8
 /// server: append the UTF-8 encoding of `c` to `out`, bit for bit as
-/// `unicode_to_utf8` (pg_wchar.h) lays it out.
+/// `unicode_to_utf8` (pg_wchar.h L590-L617) lays it out.
 ///
 /// With a UTF-8 server encoding no conversion error is possible; the
 /// "conversion between UTF8 and %s is not supported" branch is dead code for
