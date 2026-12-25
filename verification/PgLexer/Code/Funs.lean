@@ -6135,6 +6135,31 @@ def filter.Filter.next_token
   | core.result.Result.Err _ =>
     ok (result, self1, sink1, lookahead_or_next_back)
 
+/-- [pg_lexer::filter::{impl pg_lexer::TokenSource for pg_lexer::filter::Filter<'_0>}::source]:
+    Source: 'crates/pg-lexer/src/filter.rs', lines 257:4-259:5
+    Visibility: public -/
+def filter.Filter.Insts.Pg_lexerTokenSource.source
+  (self : filter.Filter) : Result Str := do
+  lexer.Lexer.source self.core
+
+/-- [pg_lexer::filter::{impl pg_lexer::TokenSource for pg_lexer::filter::Filter<'_0>}::next_token]:
+    Source: 'crates/pg-lexer/src/filter.rs', lines 254:4-256:5
+    Visibility: public -/
+def filter.Filter.Insts.Pg_lexerTokenSource.next_token
+  (self : filter.Filter) (sink : token.Sink) :
+  Result ((core.result.Result token.Token diag.PgError) × filter.Filter ×
+    token.Sink × (token.Sink → token.Sink))
+  := do
+  filter.Filter.next_token self sink
+
+/-- Trait implementation: [pg_lexer::filter::{impl pg_lexer::TokenSource for pg_lexer::filter::Filter<'_0>}]
+    Source: 'crates/pg-lexer/src/filter.rs', lines 252:0-260:1 -/
+@[reducible]
+def filter.Filter.Insts.Pg_lexerTokenSource : TokenSource filter.Filter := {
+  next_token := filter.Filter.Insts.Pg_lexerTokenSource.next_token
+  source := filter.Filter.Insts.Pg_lexerTokenSource.source
+}
+
 /-- [pg_lexer::lexer::first_nul]: loop 0:
     Source: 'crates/pg-lexer/src/lexer.rs', lines 277:4-284:1 -/
 @[rust_loop]

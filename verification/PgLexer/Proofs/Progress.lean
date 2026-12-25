@@ -1,7 +1,9 @@
 /-
 The scanner moves on: a call of `core_yylex` that returns a token other than the
 end of the input has read at least one byte (`core_yylex_moves`), so a loop over it
-ends.
+ends. The same walk through the actions shows two more things that the parser relies
+on (`core_yylex_lexed`): a token starts before it ends, and none has the code of
+Bison's token `error`.
 -/
 import PgLexer.Proofs.Comments
 import PgLexer.Proofs.FilterTokens
@@ -10,16 +12,41 @@ set_option linter.auxLemma false
 
 namespace ScanL
 
+/-- flex has read on past `p`, and past the start of the token. -/
+def Ahead (p : Nat) (st : St) : Prop := p < st.pos ∧ st.yylloc ≤ st.pos
+
 /-- Between two actions of a call that starts at `p`: a string or a comment has
 begun after `p`. -/
-def Past (p : Nat) (st : St) : Prop := p ≤ st.pos ∧ (st.start ≠ .initial → p < st.pos)
+def Past (p : Nat) (st : St) : Prop :=
+  p ≤ st.pos ∧ st.yylloc ≤ st.pos ∧ (st.start ≠ .initial → p < st.pos)
+
+/-- What is known of every token that a call from `p` on returns. -/
+structure Lexed (p : Nat) (t : Tok) : Prop where
+  /-- 256 is `YYerror`, with which a scanner can ask for error recovery. -/
+  code : t.code ≠ 256#u16
+  start : t.yylloc ≤ t.pos
+  le : p ≤ t.pos
+  moves : t.code = 0#u16 ∨ p < t.pos
 
 /-- What an action has to show. -/
 def Moves (p : Nat) : Step → Prop
   | .go st => Past p st
-  | .stop o => ∀ t, o.result = .Ok t → t.code = 0#u16 ∨ p < t.pos
+  | .stop o => ∀ t, o.result = .Ok t → Lexed p t
 
-theorem Past.of_lt {p : Nat} {st : St} (h : p < st.pos) : Past p st := ⟨h.le, fun _ => h⟩
+theorem Past.of_lt {p : Nat} {st : St} (h : Ahead p st) : Past p st :=
+  ⟨h.1.le, h.2, fun _ => h.1⟩
+
+theorem char_ne_error (b : U8) : (⟨BitVec.ofNat 16 b.val⟩ : U16) ≠ 256#u16 := by
+  revert b; apply forall_u8; decide +kernel
+
+theorem keyword_ne_error {w : List U8} {n : U16} {kw : keywords.Keyword}
+    (h : Keywords.lookup w = some (n, kw)) : kw.token ≠ 256#u16 := by
+  obtain ⟨e, he, -, rfl⟩ := lookup_mem h
+  have hall : ∀ e ∈ Kwlist.entries, e.2.1 < 2 ^ 16 ∧ e.2.1 ≠ 256 := by decide +kernel
+  obtain ⟨hlt, hne⟩ := hall e he
+  intro h
+  rw [← entry_token hlt, h] at hne
+  exact hne rfl
 
 section Actions
 
@@ -32,10 +59,11 @@ theorem moves_yyerror {l : Nat} {m : Str} : Moves p (yyerror c st l m) := moves_
 theorem moves_ereport {l : Nat} {s : diag.SqlState} {m : Str} {d h : Option Str} :
     Moves p (ereport st l s m d h) := moves_raise
 
-theorem moves_ret {code : U16} {val : Val} (h : p < st.pos) : Moves p (st.ret code val) := by
-  intro t ht; cases ht; exact .inr h
+theorem moves_ret {code : U16} {val : Val} (h : Ahead p st) (hc : code ≠ 256#u16 := by decide) :
+    Moves p (st.ret code val) := by
+  intro t ht; cases ht; exact ⟨hc, h.2, h.1.le, .inr h.1⟩
 
-theorem moves_go (h : p < st.pos) : Moves p (.go st) := Past.of_lt h
+theorem moves_go (h : Ahead p st) : Moves p (.go st) := Past.of_lt h
 
 theorem moves_addlit {text : List U8} {k : St → Step}
     (h : Moves p (k { st with literal := st.literal ++ text })) : Moves p (addlit st text k) := by
@@ -44,7 +72,7 @@ theorem moves_addlit {text : List U8} {k : St → Step}
   · exact h
   · exact moves_raise
 
-theorem moves_ident {ident : List U8} (h : p < st.pos) :
+theorem moves_ident {ident : List U8} (h : Ahead p st) :
     Moves p (truncate_identifier_and_return st ident) := by
   unfold truncate_identifier_and_return
   split
@@ -54,24 +82,26 @@ theorem moves_ident {ident : List U8} (h : p < st.pos) :
     · exact moves_ret h
     · exact moves_raise
 
-theorem moves_integer {text : List U8} (h : p < st.pos) :
+theorem moves_integer {text : List U8} (h : Ahead p st) :
     Moves p (process_integer_literal st text) := by
   unfold process_integer_literal
   split <;> exact moves_ret h
 
-theorem escapeWarning_pos {l : Nat} {m h : Str} : (escapeWarning c st l m h).pos = st.pos := by
-  unfold escapeWarning; split <;> rfl
+theorem ahead_escapeWarning {l : Nat} {m h : Str} (ha : Ahead p st) :
+    Ahead p (escapeWarning c st l m h) := by
+  unfold escapeWarning; split <;> exact ha
 
-theorem check_escape_warning_pos : (check_escape_warning c st).pos = st.pos := escapeWarning_pos
+theorem ahead_check_escape_warning (h : Ahead p st) : Ahead p (check_escape_warning c st) :=
+  ahead_escapeWarning h
 
-theorem check_string_escape_warning_pos {b : U8} :
-    (check_string_escape_warning c st b).pos = st.pos := by
+theorem ahead_check_string_escape_warning {b : U8} (h : Ahead p st) :
+    Ahead p (check_string_escape_warning c st b) := by
   unfold check_string_escape_warning
   split
-  · exact escapeWarning_pos
+  · exact ahead_escapeWarning h
   · split
-    · exact escapeWarning_pos
-    · exact check_escape_warning_pos
+    · exact ahead_escapeWarning h
+    · exact ahead_check_escape_warning h
 
 /-! An operator is not empty: `--` and `/*` start a comment, not an operator. -/
 
@@ -117,8 +147,8 @@ theorem operatorLen_pos (h0 : 0 < yytext.length) (h1 : strstr2 47 42 yytext ≠ 
 
 theorem moves_operator (hp : p ≤ start) (h : 0 < operatorLen yytext) :
     Moves p (operatorAction c st start yytext) := by
-  have hlt : p < start + operatorLen yytext := by omega
-  have hop : ∀ (st : St) (text : List U8) (m : Nat), p < st.pos →
+  have hlt : p < start + operatorLen yytext ∧ start ≤ start + operatorLen yytext := by omega
+  have hop : ∀ (st : St) (text : List U8) (m : Nat), Ahead p st →
       Moves p (if namedatalen ≤ m then yyerror c st 988 (toStr "operator too long")
         else st.ret 265#u16 (.str text)) := by
     intro st text m h
@@ -129,37 +159,48 @@ theorem moves_operator (hp : p ≤ start) (h : 0 < operatorLen yytext) :
   dsimp only
   split
   · split
-    · split
-      · exact moves_ret hlt
+    · next a h =>
+      split
+      · obtain ⟨b, -, rfl⟩ : ∃ b, b ∈ yytext.take (operatorLen yytext) ∧ b.val = a := by
+          have : a ∈ (yytext.take (operatorLen yytext)).map (·.val) := by rw [h]; simp
+          simpa using List.mem_map.mp this
+        exact moves_ret hlt (char_ne_error b)
       · exact hop _ _ _ hlt
     all_goals first | exact moves_ret hlt | exact hop _ _ _ hlt
   · exact hop _ _ _ hlt
 
-theorem moves_initial (hp : p ≤ start) (hs : st.start = .initial)
+theorem moves_initial (hp : p ≤ start) (hl : st.yylloc ≤ start) (hs : st.start = .initial)
     (hpos : st.pos = start + yytext.length) (hm : pat.re.Matches yytext)
     (hop : pat = .operator → 0 < operatorLen yytext)
     (h : initialAction c st start pat yytext = some a) : Moves p a := by
   have hlen := Filter.minLen_le hm
-  have h1 : ∀ n, 0 < n → n ≤ Filter.minLen pat.re → p < st.pos := by intro n h2 h3; omega
+  have h1 : ∀ n, 0 < n → n ≤ Filter.minLen pat.re → p < st.pos ∧ start ≤ st.pos := by
+    intro n h2 h3; omega
   cases pat <;> simp only [initialAction, Option.some.injEq, reduceCtorEq] at h <;> subst h
-  case whitespace => exact ⟨by omega, fun h => absurd hs h⟩
+  case whitespace => exact ⟨by omega, by omega, fun h => absurd hs h⟩
   case operator => exact moves_operator hp (hop rfl)
-  case xcstart => exact moves_go (by simp only [St.yyless]; omega)
+  case xcstart => exact moves_go ⟨show p < start + 2 by omega, show start ≤ start + 2 by omega⟩
   case xbstart | xhstart =>
     exact moves_addlit (moves_go (h1 2 (by omega) (by decide +kernel)))
   case xnstart =>
-    split <;> exact moves_ret (by simp only [St.yyless]; omega)
+    have h2 : p < start + 1 ∧ start ≤ start + 1 := by omega
+    split
+    · next h => exact moves_ret h2 (keyword_ne_error h)
+    · exact moves_ret h2
   case xqstart | xestart | xdstart | xuistart | dolqdelim =>
     exact moves_go (h1 1 (by omega) (by decide +kernel))
   case xusstart =>
     split
     · exact moves_ereport
     · exact moves_go (h1 1 (by omega) (by decide +kernel))
-  case dolqfailed => exact moves_ret (by simp only [St.yyless]; omega)
-  case xufailed => exact moves_ident (by simp only [St.yyless]; omega)
+  case dolqfailed =>
+    exact moves_ret ⟨show p < start + 1 by omega, show start ≤ start + 1 by omega⟩ (char_ne_error _)
+  case xufailed =>
+    exact moves_ident ⟨show p < start + 1 by omega, show start ≤ start + 1 by omega⟩
   case typecast | dot_dot | colon_equals | equals_greater | less_equals | greater_equals
-      | less_greater | not_equals | self | numeric | real | other =>
+      | less_greater | not_equals | numeric | real =>
     exact moves_ret (h1 1 (by omega) (by decide +kernel))
+  case self | other => exact moves_ret (h1 1 (by omega) (by decide +kernel)) (char_ne_error _)
   case param =>
     split
     · exact moves_yyerror
@@ -168,16 +209,17 @@ theorem moves_initial (hp : p ≤ start) (hs : st.start = .initial)
     exact moves_integer (h1 1 (by omega) (by decide +kernel))
   case numericfail =>
     have : 3 ≤ Filter.minLen Pat.numericfail.re := by decide +kernel
-    exact moves_integer (by simp only [St.yyless, St.set_yylloc]; omega)
+    exact moves_integer ⟨show p < start + (yytext.length - 2) by omega,
+      show start ≤ start + (yytext.length - 2) by omega⟩
   case identifier =>
     split
-    · exact moves_ret (h1 1 (by omega) (by decide +kernel))
+    · next h => exact moves_ret (h1 1 (by omega) (by decide +kernel)) (keyword_ne_error h)
     · exact moves_ident (h1 1 (by omega) (by decide +kernel))
   all_goals exact moves_yyerror
 
-theorem moves_quote (h : p < st.pos) : Moves p (quoteAction st) := moves_go h
+theorem moves_quote (h : Ahead p st) : Moves p (quoteAction st) := moves_go h
 
-theorem moves_end (h : p < st.pos) (ha : endOfString st = some a) : Moves p a := by
+theorem moves_end (h : Ahead p st) (ha : endOfString st = some a) : Moves p a := by
   unfold endOfString at ha
   split at ha <;> simp only [Option.some.injEq, reduceCtorEq] at ha <;> subst ha
   · exact moves_ret h
@@ -210,19 +252,20 @@ theorem moves_addunicode {ch : Nat} {k : St → Step}
 theorem moves_action (hp : Past p st) (hm : pat.re.Matches yytext)
     (hop : st.start = .initial → pat = .operator → 0 < operatorLen yytext)
     (h : action c st pat yytext = some a) : Moves p a := by
-  obtain ⟨h1, h2⟩ := hp
+  obtain ⟨h1, hl, h2⟩ := hp
   unfold action at h
   dsimp only at h
   split at h <;> rename_i hs
-  · exact moves_initial (st := { st with pos := st.pos + yytext.length }) h1 hs rfl hm (hop hs) h
+  · exact moves_initial (st := { st with pos := st.pos + yytext.length }) h1 hl hs rfl hm (hop hs) h
   all_goals
     replace h2 : p < st.pos := h2 (by rw [hs]; decide)
-    have h3 : p < st.pos + yytext.length := by omega
+    have h3 : p < st.pos + yytext.length ∧ st.yylloc ≤ st.pos + yytext.length := by omega
+    have h4 : ∀ n, p < st.pos + n ∧ st.yylloc ≤ st.pos + n := by intro n; omega
   · cases pat <;> simp only [xbAction, Option.some.injEq, reduceCtorEq] at h <;> subst h
     · exact moves_addlit (moves_go h3)
     · exact moves_quote h3
   · cases pat <;> simp only [xcAction, Option.some.injEq, reduceCtorEq] at h <;> subst h
-    · exact moves_go (by simp only [St.yyless]; omega)
+    · exact moves_go (h4 _)
     · split <;> exact moves_go h3
     all_goals exact moves_go h3
   · cases pat <;> simp only [xdAction, Option.some.injEq, reduceCtorEq] at h <;> subst h
@@ -243,32 +286,29 @@ theorem moves_action (hp : Past p st) (hm : pat.re.Matches yytext)
     all_goals exact moves_addlit (moves_go h3)
   · cases pat <;> simp only [xqsAction, Option.some.injEq, reduceCtorEq] at h
     · subst h; exact moves_go h3
-    all_goals exact moves_end (by simp only [St.yyless]; omega) h
+    all_goals exact moves_end (by exact h4 _) h
   · cases pat <;>
       simp only [xeAction, addlitchar, Option.some.injEq, reduceCtorEq] at h <;> subst h
     case quote => exact moves_quote h3
     case xqdouble | xeinside | dot => exact moves_addlit (moves_go h3)
     case xeunicode =>
       split
-      · exact moves_go (by simpa only [St.set_yylloc, check_escape_warning_pos] using h3)
+      · exact moves_go (ahead_check_escape_warning h3)
       · split
         · exact moves_yyerror
-        · exact moves_addunicode
-            (moves_go (by simpa only [St.set_yylloc, check_escape_warning_pos] using h3))
+        · exact moves_addunicode (moves_go (ahead_check_escape_warning h3))
     case xeunicodefail => exact moves_ereport
     case xeescape =>
       split
       · exact moves_ereport
-      · exact moves_addlit
-          (moves_go (by simpa only [check_string_escape_warning_pos] using h3))
-    case xeoctesc | xehexesc =>
-      exact moves_addlit (moves_go (by simpa only [check_escape_warning_pos] using h3))
+      · exact moves_addlit (moves_go (ahead_check_string_escape_warning h3))
+    case xeoctesc | xehexesc => exact moves_addlit (moves_go (ahead_check_escape_warning h3))
   · cases pat <;>
       simp only [xdolqAction, addlitchar, Option.some.injEq, reduceCtorEq] at h <;> subst h
     case dolqdelim =>
       split
       · exact moves_ret h3
-      · exact moves_addlit (moves_go (by simp only [St.yyless]; omega))
+      · exact moves_addlit (moves_go (h4 _))
     all_goals exact moves_addlit (moves_go h3)
   · cases pat <;>
       simp only [xuiAction, addlitchar, Option.some.injEq, reduceCtorEq] at h <;> subst h
@@ -286,13 +326,14 @@ theorem moves_action (hp : Past p st) (hm : pat.re.Matches yytext)
     all_goals exact moves_yyerror
 
 theorem moves_eof (hp : Past p st) (h : eofAction c st = some a) : Moves p a := by
-  obtain ⟨-, h2⟩ := hp
+  obtain ⟨h1, hl, h2⟩ := hp
   unfold eofAction at h
   split at h <;> rename_i hs
   case h_1 =>
     simp only [Option.some.injEq] at h; subst h
-    intro t ht; cases ht; exact .inl rfl
-  case h_8 => exact moves_end (h2 (by rw [hs]; decide)) h
+    intro t ht; cases ht
+    exact ⟨show 0#u16 ≠ 256#u16 by decide, le_refl _, h1, .inl rfl⟩
+  case h_8 => exact moves_end ⟨h2 (by rw [hs]; decide), hl⟩ h
   all_goals
     simp only [Option.some.injEq] at h; subst h; exact moves_yyerror
 
@@ -359,9 +400,8 @@ theorem moves_step {p : Nat} {c : Ctx} {st : St} {a : Step} (hp : Past p st)
 
 theorem run_moves {p : Nat} {c : Ctx} :
     ∀ (st : St) (o : Outcome), run c st = some o → Past p st →
-      ∀ t, o.result = .Ok t → t.code = 0#u16 ∨ p < t.pos := by
-  refine run.partial_correctness c
-    (fun st o => Past p st → ∀ t, o.result = .Ok t → t.code = 0#u16 ∨ p < t.pos) ?_
+      ∀ t, o.result = .Ok t → Lexed p t := by
+  refine run.partial_correctness c (fun st o => Past p st → ∀ t, o.result = .Ok t → Lexed p t) ?_
   intro run' ih st o h hi
   split at h
   · cases h
@@ -370,9 +410,13 @@ theorem run_moves {p : Nat} {c : Ctx} :
     exact h ▸ moves_step hi hs
   · next st' hs => exact ih st' o h (moves_step hi hs)
 
+theorem core_yylex_lexed {p : Nat} {c : Ctx} {o : Outcome} {t : Tok}
+    (h : core_yylex c p = some o) (ht : o.result = .Ok t) : Lexed p t :=
+  run_moves _ o h ⟨le_refl _, Nat.zero_le _, fun h => absurd rfl h⟩ t ht
+
 /-- A token other than the end of the input is not empty. -/
 theorem core_yylex_moves {p : Nat} {c : Ctx} {o : Outcome} {t : Tok}
     (h : core_yylex c p = some o) (ht : o.result = .Ok t) : t.code = 0#u16 ∨ p < t.pos :=
-  run_moves _ o h ⟨le_refl _, fun h => absurd rfl h⟩ t ht
+  (core_yylex_lexed h ht).moves
 
 end ScanL

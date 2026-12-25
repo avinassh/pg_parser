@@ -206,6 +206,14 @@ structure keywords.Keyword where
 @[reducible]
 def uescape.located.closure := Unit
 
+/-- Trait declaration: [pg_lexer::TokenSource]
+    Source: 'crates/pg-lexer/src/lib.rs', lines 193:0-198:1
+    Visibility: public -/
+structure TokenSource (Self : Type _) where
+  next_token : Self → token.Sink → Result ((core.result.Result token.Token
+    diag.PgError) × Self × token.Sink × (token.Sink → token.Sink))
+  source : Self → Result Str
+
 /-- [pg_lexer::scan::Scan]
     Source: 'crates/pg-lexer/src/scan.rs', lines 18:0-25:1
     Visibility: public -/
