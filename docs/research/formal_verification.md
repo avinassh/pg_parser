@@ -1,19 +1,27 @@
-# Formal verification with Aeneas: the scanner, and a plan for the rest
+# Formal verification with Aeneas: the scanner, the LR driver, and a plan for the rest
 
-Written on 2026-12-24, with the proofs in [`verification/`](../../verification/README.md)
-(decision D101). The question was whether
-[Aeneas](https://github.com/AeneasVerif/aeneas), which translates Rust to the
-proof assistant Lean, can prove this parser correct, a part at a time.
+Written on 2026-12-24 and 25, with the proofs in
+[`verification/`](../../verification/README.md) (decisions D101 and D102). The
+question was whether [Aeneas](https://github.com/AeneasVerif/aeneas), which
+translates Rust to the proof assistant Lean, can prove this parser correct, a
+part at a time.
 
-**Short answer.** Yes for the part that was tried. The scanner and the filter,
-the whole of what PostgreSQL has in scan.l and parser.c, are proved: for every
-text and every setting they return the tokens, values, positions, errors and
-notices that PostgreSQL's C returns, and they never panic. The proof found no
-bug in them. It is large, 7 lines of proof for each line of Rust code, and it
-rests on a specification that is written by hand from the C. The rest of the
-parser can be translated too: 2,271 of the 2,273 generated actions already go
-through Aeneas, and the LR driver does after a small rewrite. Section 6 says
-what is left, in what order.
+**Short answer.** Yes for the two parts that were tried, which together are
+PostgreSQL's parser without the actions of gram.y:
+
+- The scanner and the filter, the whole of what PostgreSQL has in scan.l and
+  parser.c: for every text and every setting they return the tokens, values,
+  positions, errors and notices that PostgreSQL's C returns.
+- The LR driver over them, with Bison's tables: it accepts the texts that
+  `yyparse` accepts, gives the same error for the others, and what it accepts is
+  a sentence of gram.y.
+
+Neither can panic, and both end, on any text. The proofs found no bug in
+either. They are large: 7 lines for each line of Rust code in the scanner, and 15
+in the driver, half of them about its tables. They rest on a specification that
+is partly written by hand from the C. The rest of the parser can be translated
+too: 2,271 of the 2,273 generated actions already go through Aeneas. Section 7
+says what is left, in what order.
 
 ## 1. The tools
 
@@ -34,7 +42,7 @@ Aeneas works because safe Rust's borrows are a tree. The parser crates forbid
 part of them is out of its reach in principle. What it refuses is particular
 shapes of loops, closures and trait objects ([the table](../../verification/README.md#shapes-that-aeneas-can-translate)).
 
-## 2. The slice
+## 2. The first slice: the scanner
 
 pg-lexer's scanner and filter: 16 files, 4,576 lines with their tests, 2,184
 lines of code. It was chosen because
@@ -197,25 +205,109 @@ and the stand-in took. The rest is known and left as it is:
 - two that these runs do not reach: `:'x'` where x holds bytes that are not valid
   EUC_JP, and `\encoding auto`.
 
-## 6. The rest of the parser
+## 6. The second slice: the LR driver
+
+`driver.rs` is a port of the `yyparse` in Bison's skeleton yacc.c. It has 297
+lines of code, and trusts its tables: it pops as many states as `yyr2` says, takes
+a state for a row number and a rule for an index, and goes on reducing for as
+long as the tables say so. So the proof has three parts, which meet in one
+theorem (`Driver.recognize_spec`).
+
+**The code is yacc.c's.** The specification, `Spec/Yyparse.lean`, transcribes
+`yyparse` by its labels: 225 lines with its types, over any tables, scanner and
+actions. A read outside of an array has no value there, as it has none in C, so a
+theorem that `yyparse` has a result says that it makes none. `Driver.parse_eq`
+says that the Rust function does the same as `yyparse` whenever its accessors,
+its source of tokens and its reducer do what the tables, the scanner and the
+actions do. The port starts with smaller stacks than Bison (64 entries, not 200)
+and tests for a full one before the push, not after it; the theorem covers that
+both say `memory exhausted` at the same token.
+
+**The tables are sound.** Nothing in yacc.c stops `yyparse` from reading outside
+of its tables if they are wrong. That they are right is a fact about 6,502
+states and two arrays of 123,832 entries, which neither Aeneas nor a plain
+`decide` can take. What works is a certificate:
+
+- Lean reads tables.rs, the file that rustc compiles, and makes one number of each
+  array, so that the kernel finds an entry with a shift and a mask.
+- A program, which nobody has to trust, computes for each state the facts about
+  the stack that hold whenever it is on top: for each place below it, which
+  symbol that state was entered on, and which nonterminals it has a transition
+  on. A set of facts is a number as well, with a bit for each.
+- It also computes a weight for each symbol and a number for each state, such that
+  each reduction makes the stack lighter. That is why a run of reductions ends.
+  A nonterminal that derives nothing needs a weight that depends on the state
+  below it.
+- The kernel runs three checks: every entry of `yytable`, every state, every
+  rule. The first two take it 15 to 20 seconds and 3 GB each. The first
+  attempts, which looked entries up one at a time or kept sets as lists, did
+  not finish.
+- `Yacc.yyparse_fine` says what follows for any tables that pass: `yyparse` reads
+  and pops only what is there, ends when the scanner does, and accepts only what
+  the grammar derives, with the actions of the derivation's rules run from left
+  to right, each after its children's.
+
+The same facts are what `pg-grammar-tables/tests/safety.rs` tests (TODO.md item
+32) for both majors. New is that a proof says what they are good for.
+
+**The grammar is gram.y.** The certificate numbers rules and symbols as Bison
+does. Lean reads gram.y's 3,434 rules from the vendored file, and
+`Pg18.Cert.named` says that the certificate's are the same ones, by name, and that
+each token code has the kind of its name. So "a sentence" means one of the file
+that PostgreSQL has, not of a table.
+
+What the theorem cannot say is that every sentence is accepted, because gram.y is
+ambiguous and precedence drops some sentences altogether (`1 < 2 < 3`). It says
+instead that ours rejects what Bison's tables reject.
+
+| Part | Lines |
+|---|---|
+| Rust code of the driver, without comments | 297 |
+| Its translation (`Funs.lean`, `Types.lean`) | 1,149 |
+| Specification, with the readers of tables.rs and gram.y | 670 |
+| Models of the tables and of functions without a body | 132 |
+| The checks, the program that computes the certificate, and what follows from the checks | 1,770 |
+| Proofs about the driver | 2,350 |
+| New proofs about the scanner: each token moves on, and has a code that `yyparse` can take | 260 |
+
+It took two hours in the same session. The driver's loop changed once more for it
+(`7dae40d`): the loop over stacks of one size is a function, `run`, and `parse`
+makes them larger and calls it again. That costs nothing. Over 6,000 statements
+the reused parser runs 0.4% fewer instructions and the recognizer 1.7% fewer, and
+`recognizer-check`, `check`, `stack` and `coverage` give what they gave, for both
+majors.
+
+**What it found: nothing in the driver.** Every wrong table that was tried and
+could do harm is refused ([the list](../../verification/README.md#how-the-proofs-go)). A
+remark in `driver.rs` is now a theorem: the port treats the code 256, with which
+a scanner tells Bison that it has reported an error, as any other code, "only on
+paths PostgreSQL's lexer cannot reach". It cannot (`ScanL.Lexed`).
+
+One mistake was ours, in the first slice. `lake build` did not know that Lean
+reads scan.l, gram.y and tables.rs, so after a change in one of them it found the
+old proofs up to date and said that all was well. CI was right, because it builds
+from nothing. The test with wrong tables showed it, all of which passed at first.
+The files are inputs in `lakefile.toml` now, and `scripts/pins.sh` fails on one that
+is missing there.
+
+## 7. The rest of the parser
 
 ### The theorem to reach
 
 For every text, parse mode and setting, `Parser::parse` returns the tree, the
 statement spans, the error or the notices of `raw_parser`. In Lean that is one
 statement about a specification with three parts: `base_yylex` (done), Bison's
-`yyparse` over gram.y's tables, and the C of gram.y's actions. The trees are
-compared as trees: the arena on our side, an inductive type on the other.
+`yyparse` over gram.y's tables (done), and the C of gram.y's actions. The trees
+are compared as trees: the arena on our side, an inductive type on the other.
 
 ### What each part needs
 
-Each part was given to Charon and Aeneas as it is, on this branch:
+Each part was given to Charon and Aeneas as it was after the first slice:
 
 | Part | Lines | Aeneas today | What it needs |
 |---|---|---|---|
 | Scanner, filter, keywords | 4,576 | proved | |
-| LR driver, `driver.rs` | 391 | refused: `continue` to an outer loop | One turn of the loop as a function. Tried in a scratch copy: it translates without an error, and passes `driver`, `driver_vs_yacc`, `spec_depth` and `golden`. Its cost: 5.7% more instructions per statement in `parse`, and none in the recognizer |
-| Grammar tables | generated | not tried | Leave them out of the translation: the driver takes them through the trait `Grammar`. The facts that the proof needs are the ones that `pg-grammar-tables/tests/safety.rs` checks |
+| LR driver, `driver.rs`, with the grammar's tables | 513 | proved ([above](#6-the-second-slice-the-lr-driver)) | |
 | Lists, `list.rs` | 768 | translates as it is, 62 definitions | nothing |
 | Strings, `strs.rs` | 1,008 | 3 functions of 79 refused | `bytes` without its closure, `widen` and `intern` reshaped; a model of `HashMap` |
 | Arena, `ast.rs`, `ids.rs`, `values.rs` | 685 | translates with the actions that use it | `PhantomData<T>` for `PhantomData<fn() -> T>` in the typed ids |
@@ -246,17 +338,7 @@ def actions.generated.g18.a_expr_2082 (cx : context.Cx) (rhs : actions.Rhs) := d
 
 ### The order
 
-1. **The LR driver and its tables.** The best theorem for its size: which
-   texts are accepted, where a syntax error is reported, which rules are
-   reduced and in what order, and that parsing ends. The specification is
-   yacc.c's `yyparse`, about 100 lines. The theorem is over any `TokenSource`
-   and `Reducer`, so it does not wait for the actions, and the filter's
-   theorem plugs into it as it stands. The facts about the tables (each lookup
-   in bounds, a goto for each reduction, no endless run of reductions) are the
-   work: 6,502 states and two tables of 123,832 entries are too much for Aeneas and
-   for a naive `decide`. The tables should be read by Lean from the generated file,
-   as scan.l is, packed into big numbers, and checked by a function that is
-   itself proved to mean what `safety.rs` says.
+1. **The LR driver and its tables.** Done.
 2. **The arena**: `list.rs`, `strs.rs`, `ast.rs`. The model is a heap that only
    grows. The theorems are the ones that the module docs state: what list.c's
    functions do to every holder of a list, and that the string heap's shares
@@ -276,11 +358,13 @@ def actions.generated.g18.a_expr_2082 (cx : context.Cx) (rhs : actions.Rhs) := d
 5. **The texts of errors**, `diag.rs` and `errors.rs`, against elog.c and
    mbutils.c: small, independent of the rest.
 6. **The whole**: `Parser::parse` is the driver over the filter with the
-   actions as its reducer. A reused `Parser` equals a new one because no
-   theorem mentions what the buffers held.
+   actions as its reducer. `Driver.parse_eq` takes any reducer that does what
+   `yyparse`'s actions do (`Implements`), so what is left is that the actions
+   are one, and `Yacc.yyparse_fine` already says that the whole ends. A reused
+   `Parser` equals a new one because no theorem mentions what the buffers held.
 
-1 and 2 do not depend on each other, nor do 4's language and 3. `cargo xtask
-panics` needs no reasons for a crate once its slice is done.
+3 and 4's language do not depend on each other. `cargo xtask panics` needs no
+reasons for a crate once its slice is done.
 
 The actions were translated with the helpers that they call, from a copy with
 the change to the typed ids and without `negate_float_text`. 19 helpers had no
@@ -303,11 +387,15 @@ theorem for each function that another slice calls. The rule that made the
 modules of the scanner independent works between slices: fix the statements
 first, prove them in any order, and use the statement, never the body. What a
 slice relies on is a hypothesis of its theorem (`Input`, `Room`, `Fits`), and
-the slice that calls it has to prove it. Two slices with the same Rust type
-cannot be imported together today, because Aeneas names some instances
-outside the namespace. The type then belongs in one unit that the others
-import, or the callers in the unit of the type, which costs translation time:
-an action drags in every node type, 5,900 lines of Lean for two actions.
+the slice that calls it has to prove it. The driver was proved this way: its
+proof uses the filter's theorem, and nothing of its proof.
+
+Aeneas writes a copy of each Rust type into each slice that uses it, and two
+copies cannot be imported together, because it names some instances outside the
+namespace. `translate.sh` takes pg-lexer's types out of the driver's translation
+and fails unless they are the ones that the first slice has. The actions need the
+same for pg-ast's: each of them drags in every node type, 5,900 lines of Lean for
+two actions.
 
 ### What could go wrong
 
@@ -326,11 +414,14 @@ an action drags in every node type, 5,900 lines of Lean for two actions.
   once.
 - **Two majors.** Only PostgreSQL 18 is proved. For 19 the specification reads
   another scan.l, and what 19 changed in the C (`pg19_port.md`) needs gates in
-  Lean as in Rust.
-- **Upkeep.** A change in pg-lexer now has a proof to repair. scan.l and parser.c
-  change in a few lines once a year, with a major release, and gram.y in 5 to 80
-  of its actions (design.md), so that is bearable. It would not be for code that
-  moves every week.
+  Lean as in Rust. The driver's part is the easy one: the program computes a
+  certificate for 19's tables as well, and the kernel accepts it (tried once, in
+  a copy, with three sizes changed).
+- **Upkeep.** A change in pg-lexer or in `driver.rs` now has a proof to repair.
+  scan.l and parser.c change in a few lines once a year, with a major release, and
+  gram.y in 5 to 80 of its actions (design.md), so that is bearable. It would not
+  be for code that moves every week. A change in gram.y's rules costs the driver
+  little: Lean computes the certificate for the new tables when it builds.
 
 ### What it does not replace
 

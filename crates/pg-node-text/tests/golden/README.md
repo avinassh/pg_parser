@@ -28,6 +28,8 @@ cannot be confused.
   `golden_file_is_what_the_oracle_prints` checks every expected line
   against the oracle, and the inputs join the round trip over the
   regression scripts.
+- `verification/Golden.lean`, for `pg18/`: the specification of the LR
+  driver has to accept each input that has a tree here (decision D102).
 
 Once the parser builds trees (M3), `pg-difftest` compares the text of our
 trees with the oracle's for these inputs and many more.

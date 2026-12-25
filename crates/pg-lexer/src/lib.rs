@@ -52,6 +52,13 @@
 //!    cursor; raised when PostgreSQL raises it (see "Error timing");
 //! 5. NOTICE and WARNING messages, in lex order.
 //!
+//! For PostgreSQL 18 this is proved, but for what [`diag`] writes into an error
+//! or a notice: `verification/` holds the code as Aeneas translates it to Lean,
+//! and the proofs about it (decision D101). So the code keeps to shapes that
+//! Aeneas can translate, such as one loop per function, with an index and no
+//! iterator (`verification/README.md` has the table), and a change here needs
+//! `verification/scripts/translate.sh` and a proof that still holds.
+//!
 //! ## Spans
 //!
 //! `Token::end` is where flex holds its temporary NUL when the token is handed

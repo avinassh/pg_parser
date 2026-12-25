@@ -188,7 +188,7 @@ axiom pg_lexer.diag.scanner_yyerror
 axiom pg_lexer.site.Site.at : Std.U16 → Result pg_lexer.site.Site
 
 /-- [pg_lexer::MAX_INPUT_LEN]
-    Source: 'crates/pg-lexer/src/lib.rs', lines 168:0-168:30
+    Source: 'crates/pg-lexer/src/lib.rs', lines 175:0-175:30
     Name pattern: [pg_lexer::MAX_INPUT_LEN]
     Visibility: public -/
 @[rust_const "pg_lexer::MAX_INPUT_LEN"]

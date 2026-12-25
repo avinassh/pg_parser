@@ -1303,7 +1303,7 @@ def params.Lexer.lex_param
       ok (core.result.Result.Ok t, self1)
 
 /-- [pg_lexer::MAX_LITERAL_LEN]
-    Source: 'crates/pg-lexer/src/lib.rs', lines 178:0-178:49
+    Source: 'crates/pg-lexer/src/lib.rs', lines 185:0-185:49
     Visibility: public -/
 @[global_simps, irreducible]
 def MAX_LITERAL_LEN : Result Std.Usize := do
@@ -3716,7 +3716,7 @@ def operators.operator_end
   operators.operator_end_loop s «end»
 
 /-- [pg_lexer::NAMEDATALEN]
-    Source: 'crates/pg-lexer/src/lib.rs', lines 157:0-157:34
+    Source: 'crates/pg-lexer/src/lib.rs', lines 164:0-164:34
     Visibility: public -/
 @[global_simps, irreducible] def NAMEDATALEN : Std.Usize := 64#usize
 
@@ -4297,12 +4297,12 @@ def numbers.Lexer.lex_number
     ok (core.result.Result.Err pe, self)
 
 /-- [pg_lexer::MAX_ALLOC_SIZE]
-    Source: 'crates/pg-lexer/src/lib.rs', lines 161:0-161:46
+    Source: 'crates/pg-lexer/src/lib.rs', lines 168:0-168:46
     Visibility: public -/
 @[global_simps, irreducible] def MAX_ALLOC_SIZE : Std.Usize := 1073741823#usize
 
 /-- [pg_lexer::MAX_INPUT_LEN]
-    Source: 'crates/pg-lexer/src/lib.rs', lines 168:0-168:52
+    Source: 'crates/pg-lexer/src/lib.rs', lines 175:0-175:52
     Visibility: public -/
 @[global_simps, irreducible]
 def MAX_INPUT_LEN : Result Std.Usize := MAX_ALLOC_SIZE - 2#usize

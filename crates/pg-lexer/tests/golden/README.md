@@ -23,6 +23,9 @@ cargo test -p pg-lexer --test golden
 cargo test -p pg-lexer --no-default-features --features pg19 --test golden
 ```
 
+`verification/Golden.lean` runs the specification that the lexer is proved
+against on `pg18/` (decision D101).
+
 ## File format
 
 ```text

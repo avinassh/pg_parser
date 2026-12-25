@@ -207,7 +207,7 @@ structure keywords.Keyword where
 def uescape.located.closure := Unit
 
 /-- Trait declaration: [pg_lexer::TokenSource]
-    Source: 'crates/pg-lexer/src/lib.rs', lines 193:0-198:1
+    Source: 'crates/pg-lexer/src/lib.rs', lines 200:0-205:1
     Visibility: public -/
 structure TokenSource (Self : Type _) where
   next_token : Self → token.Sink → Result ((core.result.Result token.Token

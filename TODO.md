@@ -11,8 +11,8 @@ table in [README.md](README.md) describe the checks that exist:
 - a real server that confirms the errors;
 - coverage of every rule, error site and keyword position;
 - five fuzz targets;
-- a proof, in Lean, that the scanner and the filter do what PostgreSQL's
-  C does on every input (decision D101).
+- a proof, in Lean, that the scanner, the filter and the LR driver do what
+  PostgreSQL's C does on every input (decisions D101 and D102).
 
 Each item says what to build, why, where it goes, and what shows that it
 is done. The sizes are relative:
@@ -93,7 +93,7 @@ part, to agent sessions, with a prompt for each session.
 | 32 | A safety check of the tables | S/M | – | done |
 | 33 | A reducer for findings | S/M | – | open; the reducer is built (D91) and waits for a finding |
 | 34 | The automaton's changes at a pin bump | S/M | – | done |
-| 35 | Proofs of the rest of the parser | L | large | open; the scanner and the filter done (D101) |
+| 35 | Proofs of the rest of the parser | L | large | open; the scanner, the filter and the LR driver done (D101, D102) |
 
 ## More SQL to compare with PostgreSQL
 
@@ -613,6 +613,8 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   states below them, each with the goto it needs; 207 of the 734
   nonterminals derive the empty string, and the 702 gotos on them form
   no cycle. In 19 the numbers are 4,279, 535,149, 212 of 744 and 716.
+  For PostgreSQL 18, Lean's kernel now checks such facts too, and a
+  theorem says what the driver does because of them (decision D102).
 
 ## How good the tests are
 
@@ -1048,12 +1050,12 @@ The port is the branch `pg-parser-experiment` of
 
 ### 35. Proofs of the rest of the parser (L)
 
-- **What:** what `verification/` has for the scanner and the filter, for
-  the other parts of the parser, one slice at a time, each a session's
-  work or more:
+- **What:** what `verification/` has for the scanner, the filter and the
+  LR driver, for the other parts of the parser, one slice at a time,
+  each a session's work or more:
   1. the LR driver, `driver.rs`, against yacc.c's `yyparse`, for any
      lexer and any actions, with the facts about the tables that item 32
-     checks as theorems;
+     checks as theorems (done);
   2. the arena: `list.rs` against list.c, `strs.rs` and `ast.rs`;
   3. the runtime helpers against makefuncs.c, gram.y's epilogue and
      nodeFuncs.c;
@@ -1062,18 +1064,19 @@ The port is the branch `pg-parser-experiment` of
   5. the texts of errors, `diag.rs` and `errors.rs`, against elog.c;
   6. `Parser::parse` as a whole, from the theorems of 1 to 5.
 - **Why:** a comparison with PostgreSQL covers the inputs that somebody
-  tried, and a proof covers all of them. After the scanner, the driver
-  gives the most for its size: which texts are accepted, where a syntax
-  error is reported, and that parsing ends.
+  tried, and a proof covers all of them. The scanner and the driver say
+  which texts are accepted, where a syntax error is reported, and that
+  parsing ends. The trees, which are what turso reads, are the rest.
 - **Where:** `verification/`, one unit per slice (its README says how to
-  add one). `docs/research/formal_verification.md`, section 6, has a
+  add one). `docs/research/formal_verification.md`, section 7, has a
   pilot of Aeneas on each part, what the part has to change first, and
   the risks.
 - **Done when:** one theorem says that `Parser::parse` returns the tree,
   the statement spans, the error and the notices of the specification,
   for every text, parse mode and setting, and the specification gives
   the oracle's answers on the regression corpus.
-- **Done, the scanner and the filter:** decision D101.
+- **Done:** the scanner and the filter, decision D101; the LR driver,
+  slice 1, decision D102.
 
 ## Ideas that rank lower
 

@@ -6002,3 +6002,55 @@ faults and 226 MB with copies.
   change in the scanner has a proof to repair. The other parts of the parser
   are TODO.md item 35, whose plan and pilots are in
   `docs/research/formal_verification.md`.
+
+## D102. The LR driver is proved to be Bison's `yyparse`, and what it accepts a sentence of gram.y
+
+**Decision.**
+
+- `verification/` has a third unit, `PgDriver`: `driver.rs` as Aeneas
+  translates it, and the proof that `driver::recognize`, over the filter and
+  the scanner of D101, is `yyparse` with Bison's tables for PostgreSQL 18's
+  gram.y. It accepts the same texts and gives the same error for the others,
+  ends, and does not panic. What it accepts is a sentence of gram.y.
+- `Spec/Yyparse.lean` is `yyparse` transcribed by hand from Bison 3.8.2's
+  skeleton yacc.c, label by label. A read outside of an array has no value in
+  it, so a proof that `yyparse` returns is one that it makes no such read.
+  `Golden.lean` runs it on the golden files of pg-parser and pg-node-text.
+- Lean reads the tables from `tables.rs`, the file that rustc compiles, and
+  gram.y's rules from the vendored gram.y. Aeneas cannot take arrays of that
+  size, and a copy of them could differ.
+- What is assumed of the tables is a theorem about them. A program computes, for
+  each state, facts about the stack that hold whenever that state is on top,
+  and weights by which each reduction makes the stack lighter. Lean's kernel then
+  checks them on every entry, state and rule (`Cert/`). Nobody has to trust the
+  program: if it is wrong, the check fails. A wrong entry that could lead the
+  parser astray makes `lake build` fail.
+- The theorems do not say that the tables are the ones that Bison makes, nor that
+  every sentence is accepted, which is false (precedence drops `1 < 2 < 3`). The
+  first is what `gen-grammar` and `check-fresh` compare (D23).
+- `driver.rs` keeps the shape that Aeneas translates to something one can prove:
+  a loop over stacks of one size (`run`), which `parse` calls again on larger
+  ones, and a function for each step of yacc.c.
+- A file that Lean reads while it compiles is an `input_file` in
+  `lakefile.toml`, or Lake keeps the old proofs when the file changes.
+  `pins.sh` fails on one that is missing there.
+- `SOURCES` records Bison's release and gram.y. The proofs are for PostgreSQL 18,
+  as D101's are.
+
+**Why.**
+
+- The driver takes 270,000 numbers from the tables as states, rules, lengths and
+  indices, and asks nothing about them. That it neither panics nor runs forever
+  is a fact about the tables and the loop together, which `safety.rs` (TODO.md
+  item 32) and the scan for panics (D88) each see one half of.
+- `Driver.parse_eq` holds for any tables, source of tokens and reducer, so the
+  proof of `Parser::parse` can start from it, with the actions as the reducer.
+- Every comparison of the driver with PostgreSQL is now a test of the
+  specification as well, because the two are proved equal: `recognizer-check` and
+  `sentences --check` compare verdicts on half a million statements. That is what
+  the transcription of `yyparse` rests on.
+- The proof found no bug in the driver. `safety.rs`, `driver_vs_yacc` and the
+  comparisons with the oracle stay: they run for both majors, without Lean, and
+  compare with Bison and PostgreSQL, not with a reading of them.
+- It took two hours, and changed `driver.rs` with no cost in speed. CI's job for
+  the proofs takes less than two minutes more.

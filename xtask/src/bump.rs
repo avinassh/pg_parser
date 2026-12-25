@@ -54,7 +54,8 @@ const GENERATORS: &[Generator] = &[
     ("gen-actions", crate::gen_actions::run),
 ];
 
-/// The major whose scanner is proved (`verification/SOURCES`, decision D101).
+/// The major whose scanner and LR driver are proved (`verification/SOURCES`,
+/// decisions D101 and D102).
 const PROVED: &str = "pg18";
 
 /// Where `git ls-remote` asks for tags: the repository the oracle fetches

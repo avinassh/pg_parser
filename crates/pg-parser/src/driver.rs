@@ -44,6 +44,15 @@
 //! `raw_parser` return an empty list. Here 256 translates like any other
 //! code, to a symbol no state accepts, so it ends in a syntax error. Codes
 //! above `YYMAXUTOK` become `YYUNDEF`, as in yacc.c.
+//!
+//! ## Proofs
+//!
+//! `verification/` proves in Lean that [`parse`] is `yyparse`, and for
+//! PostgreSQL 18 that [`recognize`] gives its answer on every input, ends, does
+//! not panic, and accepts only what gram.y's rules derive (decision D102). So the
+//! code keeps to shapes that Aeneas can translate
+//! (`verification/README.md` has the table), and a change here needs
+//! `verification/scripts/translate.sh` and a proof that still holds.
 
 use pg_grammar_tables::{Grammar, RuleId, StateId, SymbolKind};
 use pg_lexer::diag::input_too_long;
@@ -470,7 +479,8 @@ fn run<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
 /// and reads a state or a rule where the driver expects one, a reduction
 /// never pops more than the states its right-hand side pushed, the state
 /// below them has a goto on the rule's left-hand side, and no run of
-/// reductions goes on without a shift.
+/// reductions goes on without a shift. For PostgreSQL 18, decision D102
+/// proves this of the tables and the loop together.
 pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
     stacks: &mut Stacks,
     tokens: &mut T,

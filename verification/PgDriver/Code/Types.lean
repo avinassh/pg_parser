@@ -125,14 +125,14 @@ structure slot.Slot where
   tag : actions.generated.slots.SlotTag
 
 /-- [pg_parser::driver::FirstStacks]
-    Source: 'crates/pg-parser/src/driver.rs', lines 101:0-105:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 110:0-114:1 -/
 structure driver.FirstStacks where
   states : Array Std.U16 64#usize
   values : Array slot.Slot 64#usize
   locs : Array Std.I32 64#usize
 
 /-- [pg_parser::driver::Stacks]
-    Source: 'crates/pg-parser/src/driver.rs', lines 89:0-98:1
+    Source: 'crates/pg-parser/src/driver.rs', lines 98:0-107:1
     Visibility: public -/
 structure driver.Stacks where
   states : alloc.vec.Vec Std.U16
@@ -141,7 +141,7 @@ structure driver.Stacks where
   first : driver.FirstStacks
 
 /-- Trait declaration: [pg_parser::driver::Reducer]
-    Source: 'crates/pg-parser/src/driver.rs', lines 193:0-214:1
+    Source: 'crates/pg-parser/src/driver.rs', lines 202:0-223:1
     Visibility: public -/
 structure driver.Reducer (Self : Type _) where
   sink : Self → Result (pg_lexer.token.Sink × (pg_lexer.token.Sink →
@@ -152,14 +152,14 @@ structure driver.Reducer (Self : Type _) where
     → Result ((core.result.Result slot.Slot pg_lexer.diag.PgError) × Self)
 
 /-- [pg_parser::driver::Recognizer]
-    Source: 'crates/pg-parser/src/driver.rs', lines 218:0-223:1
+    Source: 'crates/pg-parser/src/driver.rs', lines 227:0-232:1
     Visibility: public -/
 structure driver.Recognizer where
   buf : alloc.vec.Vec Std.U8
   notices : alloc.vec.Vec pg_lexer.diag.Notice
 
 /-- [pg_parser::driver::Action]
-    Source: 'crates/pg-parser/src/driver.rs', lines 245:0-252:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 254:0-261:1 -/
 @[discriminant isize]
 inductive driver.Action where
 | Shift : Std.U16 → driver.Action
@@ -167,14 +167,14 @@ inductive driver.Action where
 | Error : driver.Action
 
 /-- [pg_parser::driver::Registers]
-    Source: 'crates/pg-parser/src/driver.rs', lines 356:0-363:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 365:0-372:1 -/
 structure driver.Registers where
   depth : Std.Usize
   state : Std.U16
   lookahead : Option Std.U16
 
 /-- [pg_parser::driver::Stop]
-    Source: 'crates/pg-parser/src/driver.rs', lines 366:0-371:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 375:0-380:1 -/
 @[discriminant isize]
 inductive driver.Stop where
 | Accepted : driver.Stop

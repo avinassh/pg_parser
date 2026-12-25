@@ -367,12 +367,12 @@ def pg_lexer.site.table.gram_y.L18694 : Result pg_lexer.site.Site :=
   pg_lexer.site.Site.at 66#u16
 
 /-- [pg_parser::driver::YYMAXDEPTH]
-    Source: 'crates/pg-parser/src/driver.rs', lines 58:0-58:37
+    Source: 'crates/pg-parser/src/driver.rs', lines 67:0-67:37
     Visibility: public -/
 @[global_simps, irreducible] def driver.YYMAXDEPTH : Std.Usize := 10000#usize
 
 /-- [pg_parser::driver::FIRST_DEPTH]
-    Source: 'crates/pg-parser/src/driver.rs', lines 68:0-68:30 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 77:0-77:30 -/
 @[global_simps, irreducible] def driver.FIRST_DEPTH : Std.Usize := 64#usize
 
 /-- [pg_parser::slot::{pg_parser::slot::Slot}::UNSET]
@@ -397,7 +397,7 @@ def slot.Slot.Insts.CoreCloneClone : core.clone.Clone slot.Slot := {
 }
 
 /-- [pg_parser::driver::{pg_parser::driver::Stacks}::resize]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 126:4-130:5 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 135:4-139:5 -/
 def driver.Stacks.resize
   (self : driver.Stacks) (size : Std.Usize) : Result driver.Stacks := do
   let v ← alloc.vec.Vec.resize core.clone.CloneU16 self.states size 0#u16
@@ -408,7 +408,7 @@ def driver.Stacks.resize
   ok { self with states := v, values := v1, locs := v2 }
 
 /-- [pg_parser::driver::{pg_parser::driver::Stacks}::spill]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 135:4-143:5 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 144:4-152:5 -/
 def driver.Stacks.spill (self : driver.Stacks) : Result driver.Stacks := do
   let v ← alloc.vec.Vec.clear alloc.alloc.Global self.states
   let s ← lift (Array.to_slice self.first.states)
@@ -424,7 +424,7 @@ def driver.Stacks.spill (self : driver.Stacks) : Result driver.Stacks := do
   driver.Stacks.resize { self with states := v1, values := v3, locs := v5 } i
 
 /-- [pg_parser::driver::{pg_parser::driver::Stacks}::start]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 150:4-157:5 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 159:4-166:5 -/
 def driver.Stacks.start
   (self : driver.Stacks) : Result (Bool × driver.Stacks) := do
   let size := alloc.vec.Vec.len self.states
@@ -445,7 +445,7 @@ def driver.Stacks.start
   else ok (size > driver.FIRST_DEPTH, self)
 
 /-- [pg_parser::driver::{pg_parser::driver::Stacks}::slices]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 162:4-172:5 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 171:4-181:5 -/
 def driver.Stacks.slices
   (self : driver.Stacks) (spilled : Bool) :
   Result (((Slice Std.U16) × (Slice slot.Slot) × (Slice Std.I32)) × (((Slice
@@ -479,7 +479,7 @@ def driver.Stacks.slices
     ok ((s, s1, s2), back)
 
 /-- [pg_parser::driver::{pg_parser::driver::Stacks}::grow]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 177:4-184:5 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 186:4-193:5 -/
 def driver.Stacks.grow
   (self : driver.Stacks) (spilled : Bool) : Result driver.Stacks := do
   if spilled
@@ -491,7 +491,7 @@ def driver.Stacks.grow
   else driver.Stacks.spill self
 
 /-- [pg_parser::driver::{impl core::default::Default for pg_parser::driver::Recognizer}::default]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 217:9-217:16
+    Source: 'crates/pg-parser/src/driver.rs', lines 226:9-226:16
     Visibility: public -/
 def driver.Recognizer.Insts.CoreDefaultDefault.default
   : Result driver.Recognizer := do
@@ -501,7 +501,7 @@ def driver.Recognizer.Insts.CoreDefaultDefault.default
   ok { buf := v, notices := v1 }
 
 /-- [pg_parser::driver::{impl pg_parser::driver::Reducer for pg_parser::driver::Recognizer}::reduce]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 239:4-241:5
+    Source: 'crates/pg-parser/src/driver.rs', lines 248:4-250:5
     Visibility: public -/
 def driver.Recognizer.Insts.Pg_parserDriverReducer.reduce
   (self : driver.Recognizer) (_rule : Std.U16) (_values : Slice slot.Slot)
@@ -512,7 +512,7 @@ def driver.Recognizer.Insts.Pg_parserDriverReducer.reduce
   ok (core.result.Result.Ok slot.Slot.UNSET, self)
 
 /-- [pg_parser::driver::{impl pg_parser::driver::Reducer for pg_parser::driver::Recognizer}::shift]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 235:4-237:5
+    Source: 'crates/pg-parser/src/driver.rs', lines 244:4-246:5
     Visibility: public -/
 def driver.Recognizer.Insts.Pg_parserDriverReducer.shift
   (self : driver.Recognizer) (_token : pg_lexer.token.Token) :
@@ -521,7 +521,7 @@ def driver.Recognizer.Insts.Pg_parserDriverReducer.shift
   ok (slot.Slot.UNSET, self)
 
 /-- [pg_parser::driver::{impl pg_parser::driver::Reducer for pg_parser::driver::Recognizer}::fetched]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 233:4-233:44
+    Source: 'crates/pg-parser/src/driver.rs', lines 242:4-242:44
     Visibility: public -/
 def driver.Recognizer.Insts.Pg_parserDriverReducer.fetched
   (self : driver.Recognizer) (_token : pg_lexer.token.Token) :
@@ -530,7 +530,7 @@ def driver.Recognizer.Insts.Pg_parserDriverReducer.fetched
   ok self
 
 /-- [pg_parser::driver::{impl pg_parser::driver::Reducer for pg_parser::driver::Recognizer}::sink]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 226:4-231:5
+    Source: 'crates/pg-parser/src/driver.rs', lines 235:4-240:5
     Visibility: public -/
 def driver.Recognizer.Insts.Pg_parserDriverReducer.sink
   (self : driver.Recognizer) :
@@ -541,7 +541,7 @@ def driver.Recognizer.Insts.Pg_parserDriverReducer.sink
   ok ({ buf := self.buf, notices := self.notices }, back)
 
 /-- Trait implementation: [pg_parser::driver::{impl pg_parser::driver::Reducer for pg_parser::driver::Recognizer}]
-    Source: 'crates/pg-parser/src/driver.rs', lines 225:0-242:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 234:0-251:1 -/
 @[reducible]
 def driver.Recognizer.Insts.Pg_parserDriverReducer : driver.Reducer
   driver.Recognizer := {
@@ -552,7 +552,7 @@ def driver.Recognizer.Insts.Pg_parserDriverReducer : driver.Reducer
 }
 
 /-- [pg_parser::driver::default_action]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 257:0-262:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 266:0-271:1 -/
 def driver.default_action
   {G : Type _} (pg_grammar_tablesgrammarGrammarInst :
   pg_grammar_tables.grammar.Grammar G) (state : Std.U16) :
@@ -564,7 +564,7 @@ def driver.default_action
   | _ => ok (driver.Action.Reduce rule)
 
 /-- [pg_parser::driver::table_action]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 267:0-280:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 276:0-289:1 -/
 def driver.table_action
   {G : Type _} (pg_grammar_tablesgrammarGrammarInst :
   pg_grammar_tables.grammar.Grammar G) (state : Std.U16) (pact : Std.I32)
@@ -601,7 +601,7 @@ def driver.table_action
   else driver.default_action pg_grammar_tablesgrammarGrammarInst state
 
 /-- [pg_parser::driver::fetch]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 285:0-299:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 294:0-308:1 -/
 def driver.fetch
   {G : Type _} {T : Type _} {R : Type _} (pg_grammar_tablesgrammarGrammarInst :
   pg_grammar_tables.grammar.Grammar G) (pg_lexerTokenSourceInst :
@@ -632,7 +632,7 @@ def driver.fetch
     ok (core.result.Result.Ok kind, tokens, reducer, lookahead, last)
 
 /-- [pg_parser::driver::decide]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 303:0-316:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 312:0-325:1 -/
 def driver.decide
   {G : Type _} {T : Type _} {R : Type _} (pg_grammar_tablesgrammarGrammarInst :
   pg_grammar_tables.grammar.Grammar G) (pg_lexerTokenSourceInst :
@@ -665,7 +665,7 @@ def driver.decide
       ok (r1, tokens1, reducer1, lookahead1, last1)
 
 /-- [pg_parser::driver::default_location]: loop 0:
-    Source: 'crates/pg-parser/src/driver.rs', lines 324:4-331:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 333:4-340:1 -/
 @[rust_loop]
 def driver.default_location_loop
   (rhs : Slice Std.I32) (i : Std.Usize) : Result Std.I32 := do
@@ -681,13 +681,13 @@ def driver.default_location_loop
 partial_fixpoint
 
 /-- [pg_parser::driver::default_location]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 322:0-331:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 331:0-340:1 -/
 @[reducible]
 def driver.default_location (rhs : Slice Std.I32) : Result Std.I32 := do
   driver.default_location_loop rhs 0#usize
 
 /-- [pg_parser::driver::goto]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 336:0-344:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 345:0-353:1 -/
 def driver.goto
   {G : Type _} (pg_grammar_tablesgrammarGrammarInst :
   pg_grammar_tables.grammar.Grammar G) (rule : Std.U16) (below : Std.U16) :
@@ -716,7 +716,7 @@ def driver.goto
   else pg_grammar_tablesgrammarGrammarInst.defgoto nterm
 
 /-- [pg_parser::driver::full]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 351:0-353:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 360:0-362:1 -/
 def driver.full (depth : Std.Usize) (size : Std.Usize) : Result Bool := do
   let i ← depth + 1#usize
   if i >= size
@@ -745,7 +745,7 @@ def errors.syntax_error
   pg_lexer.diag.scanner_yyerror s source (toStr "syntax error") la.start la.end
 
 /-- [pg_parser::driver::run]: loop 0:
-    Source: 'crates/pg-parser/src/driver.rs', lines 401:4-446:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 410:4-455:1 -/
 @[rust_loop]
 def driver.run_loop
   {G : Type _} {T : Type _} {R : Type _} (pg_grammar_tablesgrammarGrammarInst :
@@ -857,7 +857,7 @@ def driver.run_loop
 partial_fixpoint
 
 /-- [pg_parser::driver::run]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 387:0-446:1 -/
+    Source: 'crates/pg-parser/src/driver.rs', lines 396:0-455:1 -/
 @[reducible]
 def driver.run
   {G : Type _} {T : Type _} {R : Type _} (pg_grammar_tablesgrammarGrammarInst :
@@ -875,7 +875,7 @@ def driver.run
     registers.state registers.lookahead
 
 /-- [pg_parser::driver::parse]: loop 0:
-    Source: 'crates/pg-parser/src/driver.rs', lines 498:4-506:5
+    Source: 'crates/pg-parser/src/driver.rs', lines 508:4-516:5
     Visibility: public -/
 @[rust_loop]
 def driver.parse_loop
@@ -913,7 +913,7 @@ def driver.parse_loop
 partial_fixpoint
 
 /-- [pg_parser::driver::parse]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 474:0-507:1
+    Source: 'crates/pg-parser/src/driver.rs', lines 484:0-517:1
     Visibility: public -/
 def driver.parse
   {G : Type _} {T : Type _} {R : Type _} (pg_grammar_tablesgrammarGrammarInst :
@@ -946,7 +946,7 @@ def driver.parse
       }
 
 /-- [pg_parser::driver::recognize]:
-    Source: 'crates/pg-parser/src/driver.rs', lines 511:0-513:1
+    Source: 'crates/pg-parser/src/driver.rs', lines 521:0-523:1
     Visibility: public -/
 def driver.recognize
   {T : Type _} (pg_lexerTokenSourceInst : pg_lexer.TokenSource T)

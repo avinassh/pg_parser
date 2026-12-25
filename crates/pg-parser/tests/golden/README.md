@@ -13,7 +13,9 @@ ERROR <sqlstate> "<message>" cursor=<n>[ detail="..."][ hint="..."]
 means "to the end of the input"). `ERROR` is level L1, quoted like the lexer
 dump format (`pg_lexer::dump`). The file layout (`INPUT` line, indented result
 line) is shared with the lexer goldens and parsed by
-`pg_lexer::dump::read_golden`. `tests/golden.rs` runs it.
+`pg_lexer::dump::read_golden`. `tests/golden.rs` runs it, and
+`verification/Golden.lean` runs the specification of the LR driver on
+`pg18/`'s (decision D102).
 
 ## Provenance
 
