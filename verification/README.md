@@ -120,6 +120,71 @@ them before it too, and 74,014 distinct random strings of quotes, escapes,
 operators, digits and multibyte characters, under random settings, at both
 levels.
 
+## The commits
+
+What is proved holds for these. The next section says what to do when one of
+them changes.
+
+| What | Commit | Where it is recorded |
+|---|---|---|
+| Aeneas: its two programs and its Lean library | `e70d34ee2348bcac07f69e6ae5b0c874781d2965`, release `nightly-2026.12.24-e70d34e` | `TOOLCHAIN`, `lakefile.toml`, `lake-manifest.json` |
+| Charon, the one that this Aeneas asks for | `bea3fcc27f625ee05ffe2a1acd1d761e8d2f32b9` | `TOOLCHAIN` |
+| mathlib, the one that Aeneas's library asks for | `fc4f59e577feb1a4956671bc04ac18aaaf8cd842`, v4.36.0 | `lake-manifest.json` |
+| Lean, and the Rust that Charon runs | 4.36.0, and nightly-2026-11-25 | `lean-toolchain`, `TOOLCHAIN` |
+| PostgreSQL, which the specification describes | `f5c41f6681c910b3f69951bf6fb97c6d74605d25`, `REL_18_7` | `SOURCES`, with the sha256 of each C file that people read to write the specification |
+| The Rust code | the one that you have checked out: the proofs are about the crates beside them | nowhere; `scripts/translate.sh --check` compares the code itself |
+
+This fails when one of them has moved and something that goes with it has not.
+CI runs it with the proofs:
+
+```bash
+scripts/pins.sh
+```
+
+## When a commit changes
+
+### Aeneas's
+
+Another release can write other Lean for the same Rust, and define things of
+its library in another way. The specification uses that library's integers.
+
+1. Take a release from <https://github.com/AeneasVerif/aeneas/releases>. Its
+   name ends in the start of its commit. In `TOOLCHAIN`, write the release, the
+   whole commit, the commit in that commit's file `charon-pin`, the nightly in
+   Charon's `rust-toolchain` at that commit, and the sha256 of the three
+   archives. Write the commit into `lakefile.toml`, and Aeneas's
+   `backends/lean/lean-toolchain` into `lean-toolchain`. `lake update aeneas`
+   then writes `lake-manifest.json`.
+2. Run `scripts/setup.sh` and `scripts/translate.sh PgLexer PgKeywords`, and
+   read what changed in the `Code/` folders.
+3. Compare each `FunsExternal_Template.lean` with the `FunsExternal.lean` beside
+   it. A function that the library now has needs no model of ours. See whether
+   `get_mut(start..)` is right now ([above](#what-is-trusted)).
+4. Run `lake build`. Repair the proofs, and `Spec/` where the library renamed
+   what it uses. What the specification says must stay the same: `Golden.lean`
+   compares it with PostgreSQL.
+5. Write the new commits into the table above. `scripts/pins.sh` checks all of
+   this but the hashes, which `scripts/setup.sh` checks.
+
+### PostgreSQL's
+
+`cargo xtask bump-pin --pg 18 <tag>` vendors the new files. The specification is
+then out of date wherever the C that it transcribes has changed, and no proof
+would notice, because the proofs are about the specification.
+
+1. `scripts/pins.sh` names each C file that is not the one that the
+   specification was written from, with the Lean files that were written from
+   it. `git diff` shows what changed in it.
+2. Change the specification the same way, from the C and without looking at the
+   Rust code, and move its line numbers. Patterns, keywords and token codes need
+   nothing, since Lean reads them from the files, and `rules_are_scan_l` fails if
+   a rule of scan.l was added, removed or moved.
+3. Run `Golden.lean` on the golden files that the new oracle wrote.
+4. Run `lake build`. A theorem that fails now says that the Rust code does not do
+   what the new C does. Port the change, then repair the proof.
+5. Run `scripts/pins.sh --write`, which records the new commit and files in
+   `SOURCES`, and write the commit into the table above.
+
 ## Layout
 
 | Path | What |
@@ -131,13 +196,14 @@ levels.
 | `PgKeywords/` | the same for `lookup_entry` and its table |
 | `PgLexer.lean`, `PgKeywords.lean` | import every proof and check its axioms |
 | `Golden.lean` | the test of the specification |
-| `TOOLCHAIN`, `scripts/` | the pinned tools; `setup.sh`, `translate.sh` |
+| `TOOLCHAIN`, `SOURCES` | the commits of the tools, and of the C that the specification was written from |
+| `scripts/` | `setup.sh` installs the tools, `translate.sh` runs them, `pins.sh` checks the commits |
 
 A proof about a pattern of scan.l goes through flex's automaton, whose states
 are sets of rules that can still match. The kernel computes what a state does
 on each byte (`decide +kernel`), and an induction over the text does the rest.
 
-## When pg-lexer changes
+## When the Rust code changes
 
 1. `scripts/translate.sh` writes the new `Funs.lean`. If Aeneas refuses the
    new code, see [the next section](#shapes-that-aeneas-can-translate). A new
@@ -147,9 +213,6 @@ on each byte (`decide +kernel`), and an induction over the text does the rest.
    the function's shape changed, or because the function is now wrong: find an
    input on which it and the specification differ before you decide that it is
    the first.
-3. When scan.l changes (a new pin), the specification reads the new patterns
-   by itself, and `rules_are_scan_l` fails if a rule was added, removed or
-   moved. The actions have to be compared with the new C by hand, line by line.
 
 ## Shapes that Aeneas can translate
 

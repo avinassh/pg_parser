@@ -5964,6 +5964,13 @@ faults and 226 MB with copies.
   (rule 4): `scripts/translate.sh` writes them, and `--check` compares them
   with the crate. The tools are pinned in `verification/TOOLCHAIN`,
   `lean-toolchain` and `lakefile.toml`.
+- The commits that the proofs were made from are recorded: Aeneas's and
+  Charon's in `TOOLCHAIN`, and in `SOURCES` PostgreSQL's, with the sha256
+  of each C file that the specification transcribes. `scripts/pins.sh`
+  fails, in CI too, when one of them moves alone. Nothing else would
+  notice a change in the C of an action: the proofs are about the
+  specification, and would go on to hold of the old one. The README says
+  what to do when a commit changes.
 - pg-lexer's code is written in shapes that Aeneas can translate: one loop
   per function, indices in place of iterators, no closure that captures a
   borrow (the README has the table). This is a rule for new code in the files

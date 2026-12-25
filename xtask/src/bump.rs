@@ -54,6 +54,9 @@ const GENERATORS: &[Generator] = &[
     ("gen-actions", crate::gen_actions::run),
 ];
 
+/// The major whose scanner is proved (`verification/SOURCES`, decision D101).
+const PROVED: &str = "pg18";
+
 /// Where `git ls-remote` asks for tags: the repository the oracle fetches
 /// from (`crates/pg-oracle/scripts/build-pg.sh`), so a mirror set with
 /// `TURSO_PG_PARSER_PG_URL` serves both.
@@ -691,6 +694,13 @@ fn next_steps(pin: &Pin, cmd: &str, states: Option<&str>) -> String {
              {states} --check --out -   (the statements of the states that changed; D94)"
         ));
     }
+    if pin.feature == PROVED {
+        steps.push(
+            "verification/scripts/pins.sh   (the C that the proofs' specification was written \
+             from and that changed; verification/README.md, \"When a commit changes\")"
+                .to_owned(),
+        );
+    }
     if cmd == "add-major" {
         steps.insert(
             0,
@@ -732,11 +742,13 @@ mod tests {
             "{steps}"
         );
         assert!(!steps.contains("--no-default-features"), "{steps}");
+        assert!(steps.contains("  verification/scripts/pins.sh "), "{steps}");
         let steps = next_steps(
             &pin("pg19", "REL_19_1", 'b'),
             "add-major",
             Some("target/xtask/pg19-states.tsv"),
         );
+        assert!(!steps.contains("verification/"), "{steps}");
         for line in [
             "cargo test --workspace --no-default-features --features pg19",
             "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \

@@ -1,7 +1,8 @@
 # The proofs of verification/ (decision D101; verification/README.md):
 #
 # * proofs: Lean checks every theorem and what it rests on (`lake build`),
-#   and the specification agrees with PostgreSQL's golden files;
+#   the specification agrees with PostgreSQL's golden files, and the commits
+#   that both were made from are the present ones (`pins.sh`);
 # * translation: the Lean code that the theorems are about is still what
 #   Charon and Aeneas make of crates/pg-lexer.
 #
@@ -18,9 +19,8 @@ on:
       - verification/**
       - crates/pg-lexer/**
       - crates/pg-grammar-tables/**
-      - vendor/postgres/pg18/src/backend/parser/scan.l
-      - vendor/postgres/pg18/src/backend/parser/gram.y
-      - vendor/postgres/pg18/src/include/parser/kwlist.h
+      - vendor/postgres/pg18/**
+      - pins.tsv
   pull_request:
     paths: *paths
 
@@ -51,6 +51,9 @@ jobs:
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
       # mathlib, compiled. Without it the next step compiles what it needs.
       - run: lake exe cache get
+      # Aeneas's commit and PostgreSQL's are the ones that the proofs were made
+      # from. It comes after `lake`, which fetches Aeneas's own pins.
+      - run: scripts/pins.sh
       - run: lake build
       - run: lake env lean --run Golden.lean ../crates/pg-lexer/tests/golden/pg18/*.txt
 

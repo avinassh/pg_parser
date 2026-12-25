@@ -275,6 +275,16 @@ loops and closures; the README has the table of what to write instead:
 verification/scripts/translate.sh --check
 ```
 
+The proofs are of one commit of Aeneas and one of PostgreSQL:
+`verification/TOOLCHAIN` and `verification/SOURCES` record them, and the
+README's table names them. When either commit moves, this command fails
+until the rest has moved too, the specification first; the README's
+"When a commit changes" has the steps:
+
+```bash
+verification/scripts/pins.sh
+```
+
 CI also fuzzes the lexer, the parser and the comparison with PostgreSQL,
 on fuzzed text and on walks of the tables, and times the parser against
 PostgreSQL's, for a minute each (the `fuzz` job), in PostgreSQL 18 only
@@ -924,7 +934,11 @@ network and Bison 3.8.2.
    rename of its constant wherever code names it; a removed site's code
    goes behind the major's gate. A changed state needs no code, since
    the tables are generated, but it is a change in what the parser
-   accepts: read it, and the release notes, before the checks.
+   accepts: read it, and the release notes, before the checks. For
+   PostgreSQL 18, the specification that the proofs are about has to
+   follow the C as well: `verification/scripts/pins.sh` names each file
+   that it was written from and that changed (`verification/README.md`,
+   "When a commit changes").
 3. Run the next steps it prints: every check of the major, and a
    statement for each action of the automaton that changed (`sentences
    --set actions --states`). The oracle is rebuilt for the new pin on
@@ -1486,7 +1500,8 @@ verification/               a Lean project (D101): pg-lexer's scanner, filter an
                             as Charon and Aeneas translate them, a specification that reads
                             scan.l, kwlist.h and gram.y's tokens, and the proofs that the two
                             agree on every input; README.md says what is proved and what is
-                            trusted, TOOLCHAIN pins the tools, scripts/ install and run them
+                            trusted, TOOLCHAIN pins the tools, SOURCES the C that the
+                            specification was written from, scripts/ install, run and check them
 spike/                      frozen prototype; README.md maps each file to where it goes
 docs/                       design.md, decisions.md, research/, reviews/
 ```
