@@ -342,12 +342,7 @@ impl Parser {
     /// verdicts with the oracle's yacc-noact build (`pg-oracle`, recognizer
     /// mode), not with real PostgreSQL.
     pub fn recognize(&mut self, tokens: &mut dyn TokenSource) -> Result<(), PgError> {
-        driver::parse::<pg_grammar_tables::Active, _, _>(
-            &mut self.stacks,
-            tokens,
-            &mut driver::Recognizer::default(),
-        )
-        .map_err(|e| *e)
+        driver::recognize(&mut self.stacks, tokens).map_err(|e| *e)
     }
 }
 

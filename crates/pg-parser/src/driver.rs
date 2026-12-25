@@ -141,6 +141,47 @@ impl Stacks {
         self.locs.extend_from_slice(&self.first.locs);
         self.resize(2 * FIRST_DEPTH);
     }
+
+    /// Whether a parse starts in the vectors, because an earlier one needed
+    /// them, rather than in the first entries. The vectors then have one
+    /// size: the code outside may have changed them, as their fields are
+    /// public.
+    #[inline(always)]
+    fn start(&mut self) -> bool {
+        let size = self.states.len();
+        let spilled = size > FIRST_DEPTH;
+        if spilled && (self.values.len() != size || self.locs.len() != size) {
+            self.resize(size);
+        }
+        spilled
+    }
+
+    /// The storage that the parse uses, as three slices of one length, so
+    /// that the loop keeps their bounds in registers.
+    #[inline(always)]
+    fn slices(&mut self, spilled: bool) -> (&mut [u16], &mut [Slot], &mut [i32]) {
+        if spilled {
+            (&mut self.states, &mut self.values, &mut self.locs)
+        } else {
+            (
+                &mut self.first.states,
+                &mut self.first.values,
+                &mut self.first.locs,
+            )
+        }
+    }
+
+    /// Make room for a parse that has filled its storage: double it, up to
+    /// [`YYMAXDEPTH`].
+    #[cold]
+    fn grow(&mut self, spilled: bool) {
+        if spilled {
+            let size = self.states.len();
+            self.resize((2 * size).min(YYMAXDEPTH));
+        } else {
+            self.spill();
+        }
+    }
 }
 
 /// What the driver does on shift and reduce. Implemented by the real action
@@ -200,6 +241,210 @@ impl Reducer for Recognizer {
     }
 }
 
+/// What the tables say to do in a state.
+enum Action {
+    /// Shift the lookahead and go to this state.
+    Shift(StateId),
+    /// Reduce by this rule.
+    Reduce(RuleId),
+    /// `goto yyerrlab`: a syntax error at the lookahead.
+    Error,
+}
+
+/// yydefault: what to do in `state` on a lookahead without an entry of its
+/// own, or without looking.
+#[inline(always)]
+fn default_action<G: Grammar>(state: StateId) -> Action {
+    match G::defact(state) {
+        0 => Action::Error,
+        rule => Action::Reduce(rule),
+    }
+}
+
+/// yybackup once there is a lookahead: what to do in `state`, whose row
+/// starts at `pact`, on a token of this kind.
+#[inline(always)]
+fn table_action<G: Grammar>(state: StateId, pact: i32, kind: SymbolKind) -> Action {
+    let i = pact + i32::from(kind);
+    if 0 <= i && i <= G::YYLAST && G::check(i as usize) == i32::from(kind) {
+        let action = G::table(i as usize);
+        if action > 0 {
+            return Action::Shift(action as StateId);
+        }
+        if action == G::YYTABLE_NINF {
+            return Action::Error;
+        }
+        return Action::Reduce((-action) as RuleId);
+    }
+    default_action::<G>(state)
+}
+
+/// The kind of the lookahead, which is fetched if there is none
+/// (`yychar == YYEMPTY`). `last` is the token fetched last.
+#[inline(always)]
+fn fetch<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
+    tokens: &mut T,
+    reducer: &mut R,
+    lookahead: &mut Option<SymbolKind>,
+    last: &mut Token,
+) -> PgResult<SymbolKind> {
+    if let Some(kind) = *lookahead {
+        return Ok(kind);
+    }
+    *last = tokens.next_token(&mut reducer.sink())?;
+    reducer.fetched(last);
+    let kind = G::translate(last.code);
+    *lookahead = Some(kind);
+    Ok(kind)
+}
+
+/// yybackup: decide without a lookahead if the state allows it.
+#[inline(always)]
+fn decide<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
+    state: StateId,
+    tokens: &mut T,
+    reducer: &mut R,
+    lookahead: &mut Option<SymbolKind>,
+    last: &mut Token,
+) -> PgResult<Action> {
+    let pact = G::pact(state);
+    if pact == G::YYPACT_NINF {
+        return Ok(default_action::<G>(state));
+    }
+    let kind = fetch::<G, T, R>(tokens, reducer, lookahead, last)?;
+    Ok(table_action::<G>(state, pact, kind))
+}
+
+/// YYLLOC_DEFAULT (gram.y L72-L83): the first right-hand-side location that
+/// is not -1; -1 for an empty right-hand side.
+#[allow(clippy::indexing_slicing, reason = "`i` is below the length")]
+#[inline(always)]
+fn default_location(rhs: &[i32]) -> i32 {
+    let mut i = 0;
+    while i < rhs.len() {
+        if rhs[i] >= 0 {
+            return rhs[i];
+        }
+        i += 1;
+    }
+    -1
+}
+
+/// Goto on the left-hand side of `rule` from the state below its right-hand
+/// side.
+#[inline(always)]
+fn goto<G: Grammar>(rule: RuleId, below: StateId) -> StateId {
+    let nterm = G::r1(rule) - G::YYNTOKENS;
+    let i = G::pgoto(nterm) + i32::from(below);
+    if 0 <= i && i <= G::YYLAST && G::check(i as usize) == i32::from(below) {
+        G::table(i as usize) as StateId
+    } else {
+        G::defgoto(nterm)
+    }
+}
+
+/// Whether stacks of `size` entries, `depth` of them in use, have to grow.
+/// There is room for the next push and the shift after it, unless they are
+/// as large as they get: then a push that fills them is "memory exhausted"
+/// before anything else is written.
+#[inline(always)]
+fn full(depth: usize, size: usize) -> bool {
+    depth + 1 >= size && size < YYMAXDEPTH
+}
+
+/// yacc.c's registers, which outlive the stacks' storage.
+struct Registers {
+    /// How many states are on the stack, without `state`.
+    depth: usize,
+    /// `yystate`: the state to push next.
+    state: StateId,
+    /// `yychar`: the lookahead's symbol kind, `None` for YYEMPTY.
+    lookahead: Option<SymbolKind>,
+}
+
+/// Why [`run`] stops, when it is not for an error.
+enum Stop {
+    /// YYACCEPT.
+    Accepted,
+    /// The stacks have to grow before the next push.
+    Full(Registers),
+}
+
+/// Run the automaton on stacks of a fixed size, from where `registers` says.
+///
+/// `states[..depth]` is the state stack. The value and location stacks run
+/// parallel to it: yacc.c puts a value and a location below state 0
+/// (`yylsp[0] = yylloc`) at index 0, and the value a state was entered with
+/// sits at that state's index. YYLLOC_DEFAULT reads only `Rhs[1..=N]`, so
+/// index 0 is never read, and never written here.
+#[allow(
+    clippy::indexing_slicing,
+    reason = "in bounds on every input: each push checks the depth against the stacks' \
+              length, and pg-grammar-tables/tests/safety.rs checks the tables' indices \
+              and the pops (decision D88)"
+)]
+#[inline(always)]
+fn run<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
+    states: &mut [u16],
+    values: &mut [Slot],
+    locs: &mut [i32],
+    tokens: &mut T,
+    reducer: &mut R,
+    registers: Registers,
+    last: &mut Token,
+) -> PgResult<Stop> {
+    let Registers {
+        mut depth,
+        mut state,
+        mut lookahead,
+    } = registers;
+    loop {
+        if full(depth, states.len()) {
+            return Ok(Stop::Full(Registers {
+                depth,
+                state,
+                lookahead,
+            }));
+        }
+        // yynewstate, yysetstate: the stacks are even again.
+        states[depth] = state;
+        depth += 1;
+        if depth >= YYMAXDEPTH {
+            return Err(errors::memory_exhausted(tokens.source().as_bytes(), last).into());
+        }
+        if state == G::YYFINAL {
+            return Ok(Stop::Accepted);
+        }
+        match decide::<G, T, R>(state, tokens, reducer, &mut lookahead, last)? {
+            Action::Shift(next) => {
+                values[depth] = reducer.shift(last);
+                #[cfg(feature = "coverage")]
+                crate::coverage::shifted(depth);
+                // `start` fits in an i32 ([`parse`] checks the length).
+                locs[depth] = last.start as i32;
+                lookahead = None;
+                state = next;
+            }
+            Action::Reduce(rule) => {
+                // yyreduce: the right-hand side is the top `r2` entries, and
+                // the value and location of `$$` take the place of `$1`'s.
+                let base = depth - usize::from(G::r2(rule));
+                #[cfg(feature = "coverage")]
+                crate::coverage::reduced(rule, base, &states[base - 1..depth]);
+                let loc = default_location(&locs[base..depth]);
+                let value = reducer.reduce(rule, &values[base..depth], &locs[base..depth], loc)?;
+                values[base] = value;
+                locs[base] = loc;
+                depth = base;
+                state = goto::<G>(rule, states[base - 1]);
+            }
+            Action::Error => {
+                return Err(errors::syntax_error(tokens.source().as_bytes(), last).into());
+            }
+        }
+    }
+}
+
 /// Run the automaton of grammar `G` over `tokens` until accept or the first
 /// error. Each fetch is
 /// `let tok = tokens.next_token(&mut reducer.sink())?; reducer.fetched(&tok);`
@@ -226,12 +471,6 @@ impl Reducer for Recognizer {
 /// never pops more than the states its right-hand side pushed, the state
 /// below them has a goto on the rule's left-hand side, and no run of
 /// reductions goes on without a shift.
-#[allow(
-    clippy::indexing_slicing,
-    reason = "in bounds on every input: each push checks the depth against the stacks' \
-              length, and pg-grammar-tables/tests/safety.rs checks the tables' indices \
-              and the pops (decision D88)"
-)]
 pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
     stacks: &mut Stacks,
     tokens: &mut T,
@@ -241,29 +480,12 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
     if input_len > MAX_INPUT_LEN {
         return Err(input_too_long(input_len).into());
     }
-    // The vectors, once a parse has needed them (the code outside may have
-    // changed them: their fields are public), or else the first entries.
-    let size = stacks.states.len();
-    let mut spilled = size > FIRST_DEPTH;
-    if spilled && (stacks.values.len() != size || stacks.locs.len() != size) {
-        stacks.resize(size);
-    }
-    // `states[..depth]` is the state stack. The value and location stacks
-    // run parallel to it: yacc.c puts a value and a location below state 0
-    // (`yylsp[0] = yylloc`) at index 0, and the value a state was entered
-    // with sits at that state's index. YYLLOC_DEFAULT reads only
-    // `Rhs[1..=N]`, so index 0 is never read.
-    let mut depth = 0usize;
-    if spilled {
-        stacks.values[0] = Slot::UNSET;
-        stacks.locs[0] = -1;
-    } else {
-        stacks.first.values[0] = Slot::UNSET;
-        stacks.first.locs[0] = -1;
-    }
-
-    // `yychar`: the lookahead's symbol kind, `None` for YYEMPTY.
-    let mut lookahead: Option<SymbolKind> = None;
+    let mut spilled = stacks.start();
+    let mut registers = Registers {
+        depth: 0,
+        state: 0,
+        lookahead: None,
+    };
     // The most recently fetched token, shifted or not: C's `yylval` and
     // `yylloc`, which error messages use. State 0 needs a lookahead, so this
     // placeholder is replaced before anything reads it.
@@ -273,119 +495,19 @@ pub fn parse<G: Grammar, T: TokenSource + ?Sized, R: Reducer>(
         end: 0,
         value: TokenValue::None,
     };
-    let mut state: StateId = 0;
     loop {
-        // Slices of the storage, so that the loop keeps their bounds in
-        // registers. They live until the stacks have to grow.
-        let Stacks {
-            states,
-            values,
-            locs,
-            first,
-        } = &mut *stacks;
-        let (states, values, locs) = if spilled {
-            (&mut states[..], &mut values[..], &mut locs[..])
-        } else {
-            (
-                &mut first.states[..],
-                &mut first.values[..],
-                &mut first.locs[..],
-            )
-        };
-        'parse: loop {
-            // Room for this push and the shift after it, unless the stacks
-            // are as large as they get: then a push that fills them is
-            // "memory exhausted" before anything else is written.
-            if depth + 1 >= states.len() && states.len() < YYMAXDEPTH {
-                break 'parse;
-            }
-            // yynewstate, yysetstate: the stacks are even again.
-            states[depth] = state;
-            depth += 1;
-            if depth >= YYMAXDEPTH {
-                return Err(errors::memory_exhausted(tokens.source().as_bytes(), &last).into());
-            }
-            if state == G::YYFINAL {
-                return Ok(());
-            }
-
-            // yybackup: decide without a lookahead if the state allows it.
-            let rule: RuleId = 'decide: {
-                let pact = G::pact(state);
-                if pact != G::YYPACT_NINF {
-                    let kind = match lookahead {
-                        Some(kind) => kind,
-                        None => {
-                            last = tokens.next_token(&mut reducer.sink())?;
-                            reducer.fetched(&last);
-                            let kind = G::translate(last.code);
-                            lookahead = Some(kind);
-                            kind
-                        }
-                    };
-                    let i = pact + i32::from(kind);
-                    if (0..=G::YYLAST).contains(&i) && G::check(i as usize) == i32::from(kind) {
-                        let action = G::table(i as usize);
-                        if action > 0 {
-                            // Shift. `start` fits in an i32 (checked above).
-                            values[depth] = reducer.shift(&last);
-                            #[cfg(feature = "coverage")]
-                            crate::coverage::shifted(depth);
-                            locs[depth] = last.start as i32;
-                            lookahead = None;
-                            state = action as StateId;
-                            continue 'parse;
-                        }
-                        if action == G::YYTABLE_NINF {
-                            return Err(
-                                errors::syntax_error(tokens.source().as_bytes(), &last).into()
-                            );
-                        }
-                        break 'decide (-action) as RuleId;
-                    }
-                }
-                // yydefault
-                match G::defact(state) {
-                    0 => return Err(errors::syntax_error(tokens.source().as_bytes(), &last).into()),
-                    rule => rule,
-                }
-            };
-
-            // yyreduce: the right-hand side is the top `len` entries, and
-            // the value and location of `$$` take the place of `$1`'s.
-            let base = depth - usize::from(G::r2(rule));
-            #[cfg(feature = "coverage")]
-            crate::coverage::reduced(rule, base, &states[base - 1..depth]);
-            let rhs_locs = &locs[base..depth];
-            // YYLLOC_DEFAULT (gram.y L72-L83): the first right-hand-side
-            // location that is not -1; -1 for an empty right-hand side.
-            let loc = match rhs_locs.first() {
-                Some(&first) if first >= 0 => first,
-                _ => rhs_locs.iter().copied().find(|&l| l >= 0).unwrap_or(-1),
-            };
-            let value = reducer.reduce(rule, &values[base..depth], rhs_locs, loc)?;
-            values[base] = value;
-            locs[base] = loc;
-            depth = base;
-
-            // Goto on the left-hand side from the state below the right-hand side.
-            let nterm = G::r1(rule) - G::YYNTOKENS;
-            let below = states[base - 1];
-            let i = G::pgoto(nterm) + i32::from(below);
-            state = if (0..=G::YYLAST).contains(&i) && G::check(i as usize) == i32::from(below) {
-                G::table(i as usize) as StateId
-            } else {
-                G::defgoto(nterm)
-            };
+        let (states, values, locs) = stacks.slices(spilled);
+        match run::<G, T, R>(states, values, locs, tokens, reducer, registers, &mut last)? {
+            Stop::Accepted => return Ok(()),
+            Stop::Full(now) => registers = now,
         }
-        // yacc.c's yyexhaustedlab is checked above; below YYMAXDEPTH the
-        // stacks double, up to it, and the push happens on the next pass.
-        if spilled {
-            let size = stacks.states.len();
-            stacks.resize((2 * size).min(YYMAXDEPTH));
-        } else {
-            stacks.spill();
-            spilled = true;
-        }
+        stacks.grow(spilled);
+        spilled = true;
     }
+}
+
+/// [`parse`] over the tables of the build's major with no actions: accept,
+/// or the first error ([`crate::Parser::recognize`]).
+pub fn recognize<T: TokenSource + ?Sized>(stacks: &mut Stacks, tokens: &mut T) -> PgResult<()> {
+    parse::<pg_grammar_tables::Active, T, Recognizer>(stacks, tokens, &mut Recognizer::default())
 }
