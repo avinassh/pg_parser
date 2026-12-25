@@ -1,13 +1,13 @@
-# The proofs of verification/ (decision D101; verification/README.md):
+# The proofs of verification/ (decisions D101 and D102; verification/README.md):
 #
 # * proofs: Lean checks every theorem and what it rests on (`lake build`),
 #   the specification agrees with PostgreSQL's golden files, and the commits
 #   that both were made from are the present ones (`pins.sh`);
 # * translation: the Lean code that the theorems are about is still what
-#   Charon and Aeneas make of crates/pg-lexer.
+#   Charon and Aeneas make of crates/pg-lexer and of crates/pg-parser's driver.
 #
 # It runs when something that they depend on changes, and on demand, not on
-# every push. The first job takes about 6.5 minutes and the second 4. Only
+# every push. The first job takes about 8 minutes and the second 4. Only
 # PostgreSQL 18's build is proved, so there is no matrix.
 name: proofs
 
@@ -19,6 +19,8 @@ on:
       - verification/**
       - crates/pg-lexer/**
       - crates/pg-grammar-tables/**
+      - crates/pg-parser/**
+      - crates/pg-node-text/tests/golden/pg18/**
       - vendor/postgres/pg18/**
       - pins.tsv
   pull_request:
@@ -55,7 +57,11 @@ jobs:
       # from. It comes after `lake`, which fetches Aeneas's own pins.
       - run: scripts/pins.sh
       - run: lake build
-      - run: lake env lean --run Golden.lean ../crates/pg-lexer/tests/golden/pg18/*.txt
+      - run: >
+          lake env lean --run Golden.lean
+          ../crates/pg-lexer/tests/golden/pg18/*.txt
+          ../crates/pg-parser/tests/golden/pg18/parse.txt
+          ../crates/pg-node-text/tests/golden/pg18/node_text.txt
 
   translation:
     runs-on: ubuntu-24.04
@@ -63,4 +69,4 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: verification/scripts/setup.sh
-      - run: verification/scripts/translate.sh --check PgLexer PgKeywords
+      - run: verification/scripts/translate.sh --check PgLexer PgDriver PgKeywords

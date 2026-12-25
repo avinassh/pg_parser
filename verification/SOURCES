@@ -1,15 +1,19 @@
 # What the specification was written from: PostgreSQL's commit, and each C file
 # that people read to write it, with the file's sha256 at that commit and the
-# Lean files that were written from it. scan.l's patterns, kwlist.h and gram.y's
-# tokens are not of this kind: Lean reads them from the vendored files itself.
+# Lean files that were written from it; and the release of Bison whose skeleton,
+# yacc.c, has the `yyparse` that the driver is proved to be. scan.l's patterns,
+# kwlist.h, and gram.y's rules and tokens are not of this kind: Lean reads them
+# from the vendored files itself, as it reads the parser's tables from tables.rs.
 #
 # scripts/pins.sh fails when pins.tsv or one of these files is no longer what
 # is recorded here. Then the specification has to be compared with the new C,
 # as README.md, "When a commit changes", says. `scripts/pins.sh --write` records
 # the present commit and files, once that is done.
+bison	3.8.2	PgDriver/Spec/Yyparse.lean
 postgres	pg18	REL_18_7	f5c41f6681c910b3f69951bf6fb97c6d74605d25
-file	src/backend/parser/scan.l	bf453f1ae3c22b84fea6f8e8bed4fda476b7cfa49b234efbf92ca228234d0293	PgLexer/Spec/Machine.lean PgLexer/Spec/Scan.lean PgLexer/Spec/Filter.lean
-file	src/backend/parser/parser.c	b4301dbc042e634258d48a9456efb34d514ed1028ef96744ad6511b7478db019	PgLexer/Spec/Filter.lean
+file	src/backend/parser/scan.l	bf453f1ae3c22b84fea6f8e8bed4fda476b7cfa49b234efbf92ca228234d0293	PgLexer/Spec/Machine.lean PgLexer/Spec/Scan.lean PgLexer/Spec/Filter.lean PgDriver/Spec/Recognize.lean
+file	src/backend/parser/parser.c	b4301dbc042e634258d48a9456efb34d514ed1028ef96744ad6511b7478db019	PgLexer/Spec/Filter.lean PgDriver/Spec/Recognize.lean
+file	src/backend/parser/gram.y	7e548b673a1e03eb3a56c5eb9ad92d8e11095fac76e14cb258ca851f58274724	PgDriver/Spec/Yyparse.lean PgDriver/Spec/Recognize.lean PgDriver/Spec/Grammar.lean
 file	src/backend/parser/gramparse.h	e94ff3fda393c8076a99c7c574cd32bb741f3393a81d7c7a4454423142d2ad5e	PgLexer/Spec/Filter.lean
 file	src/backend/parser/scansup.c	99cc6839927c19a9f85a1e5fbc8e848b376a7073477a04a0bbfe106ecdb2273f	PgLexer/Spec/Machine.lean PgLexer/Spec/Filter.lean PgLexer/Code/Texts.lean
 file	src/backend/utils/adt/numutils.c	9018d559d8a2b04f6d3fa8fedeb754fc5f1f8cd8594292e6adc5108e8f97f1bf	PgLexer/Spec/Machine.lean

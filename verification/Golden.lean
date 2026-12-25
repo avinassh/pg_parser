@@ -1,16 +1,23 @@
 /-
-Run the specification on PostgreSQL's own output.
+Run the specifications on PostgreSQL's own output.
 
     lake env lean --run Golden.lean FILE...
 
-The files are in the format of crates/pg-lexer/tests/golden/README.md. For each
-`INPUT` line this runs `ScanL.core_yylex`, or `ScanL.Filter.base_yylex` when the
-file's name starts with `base_yylex`, over the whole input, prints the tokens as
-that file does, and compares with the expected line, which PostgreSQL wrote. It is
-a test of the specification, which is written by hand: the Rust code is not run.
+The files are golden files, whose expected lines PostgreSQL wrote, and a file's name says
+what runs on each of its `INPUT` lines:
+
+* `core_yylex*`: `ScanL.core_yylex` over the whole input, and `base_yylex*`:
+  `ScanL.Filter.base_yylex`. The tokens are printed and compared as
+  crates/pg-lexer/tests/golden/README.md says.
+* `parse*` (crates/pg-parser) and `node_text*` (crates/pg-node-text), whose lines are what
+  `raw_parser` gives: `Recognize.recognize`, which is its automaton without its actions. It
+  has to accept what `raw_parser` accepts, and to give each error that is not an action's.
+
+It is a test of the specifications, which are written by hand: the Rust code is not run.
 -/
 import PgLexer.Spec.Filter
 import PgLexer.Spec.Scan
+import PgDriver.Spec.Recognize
 open Aeneas Aeneas.Std pg_lexer ScanL
 
 namespace Golden
@@ -103,7 +110,7 @@ def message (src : List U8) (level : String) (code : diag.SqlState) (msg : Strin
     ((detail.map fun d => " detail=" ++ text d).getD "") ++
     ((hint.map fun h => " hint=" ++ text h).getD "")
 
-/-! ### Running a case -/
+/-! ### Running the scanner -/
 
 /-- What is printed of a run: its tokens and its error, and its notices. -/
 structure Run where
@@ -139,6 +146,47 @@ def dump (base : Bool) (cfg : config.LexConfig) (input : List UInt8) : String :=
       message c.src (match n.severity with | .Notice => "NOTICE" | .Warning => "WARNING")
         n.sqlstate n.message n.detail n.hint n.position).toList
 
+/-! ### Running the parser -/
+
+/-- The tables that the driver is compiled with. `Pg18.tables` has the same, made by the same
+reader, but as definitions that only Lean's kernel evaluates. -/
+def tables : IO Yacc.Tables := do
+  let path := "../crates/pg-grammar-tables/generated/pg18/tables.rs"
+  let f ← match Bison.Read.file (← IO.FS.readFile path) with
+    | .ok f => pure f
+    | .error e => throw <| .userError s!"{path}: {e}"
+  let array (n : String) : IO Bison.Table := match f.arrays.find? (·.name = n) with
+    | some a => pure a.table
+    | none => throw <| .userError s!"{path}: no {n}"
+  let number (n : String) : IO Int := match f.numbers.find? (·.1 = n) with
+    | some x => pure x.2.2
+    | none => throw <| .userError s!"{path}: no {n}"
+  return {
+    YYFINAL := ← number "YYFINAL", YYLAST := ← number "YYLAST"
+    YYNTOKENS := ← number "YYNTOKENS", YYNSTATES := ← number "YYNSTATES"
+    YYMAXUTOK := ← number "YYMAXUTOK"
+    YYPACT_NINF := ← number "YYPACT_NINF", YYTABLE_NINF := ← number "YYTABLE_NINF"
+    yytranslate := ← array "YYTRANSLATE", yypact := ← array "YYPACT"
+    yydefact := ← array "YYDEFACT", yypgoto := ← array "YYPGOTO"
+    yydefgoto := ← array "YYDEFGOTO", yytable := ← array "YYTABLE"
+    yycheck := ← array "YYCHECK", yyr1 := ← array "YYR1", yyr2 := ← array "YYR2" }
+
+def verdict (T : Yacc.Tables) (cfg : config.LexConfig) (input : List UInt8) : String :=
+  let src := cstring (ofBytes input)
+  match Recognize.recognize T cfg none src with
+  | none => "the specification gives no answer"
+  | some (.ok (), _) => "OK"
+  | some (.error e, _) => message src "ERROR" e.sqlstate e.message e.detail e.hint e.position
+
+/-- Does `raw_parser`'s line agree with a verdict? An action may raise an error on what the
+automaton accepts, and its error is not a syntax error. -/
+def agrees (expected verdict : String) : Bool :=
+  if expected.startsWith "ERROR " then
+    expected = verdict || (verdict = "OK" && !expected.startsWith "ERROR 42601 \"syntax error")
+  else verdict = "OK"
+
+/-! ### The files -/
+
 def lines (b : ByteArray) : Array (List UInt8) := Id.run do
   let mut out := #[]
   let mut start := 0
@@ -149,8 +197,17 @@ def lines (b : ByteArray) : Array (List UInt8) := Id.run do
   if start < b.size then out := out.push (b.extract start b.size).toList
   return out
 
-def file (path : System.FilePath) : IO (Nat × Nat) := do
-  let base := (path.fileName.getD "").startsWith "base_yylex"
+/-- What a file's cases run, and how its lines are compared. -/
+def kind (T : Yacc.Tables) (path : System.FilePath) :
+    IO ((config.LexConfig → List UInt8 → String) × (String → String → Bool)) := do
+  let n := path.fileName.getD ""
+  if n.startsWith "core_yylex" then return (dump false, (· = ·))
+  if n.startsWith "base_yylex" then return (dump true, (· = ·))
+  if n.startsWith "parse" || n.startsWith "node_text" then return (verdict T, agrees)
+  throw <| .userError s!"{path}: the name says nothing that runs"
+
+def file (T : Yacc.Tables) (path : System.FilePath) : IO (Nat × Nat) := do
+  let (run, same) ← kind T path
   let ls := lines (← IO.FS.readBinFile path)
   let mut cases := 0
   let mut differences := 0
@@ -165,9 +222,9 @@ def file (path : System.FilePath) : IO (Nat × Nat) := do
       | .ok c => cfg := c
       | .error e => throw <| .userError s!"{path}:{i + 1}: {e}"
     let expected := String.fromUTF8! ⟨((ls[i + 1]?.getD []).drop 2).toArray⟩
-    let got := dump base cfg input
+    let got := run cfg input
     cases := cases + 1
-    if got ≠ expected then
+    unless same expected got do
       differences := differences + 1
       IO.println s!"{path}:{i + 1}: {String.fromUTF8! ⟨line.toArray⟩}\n  PostgreSQL    {expected}\n  specification {got}"
   return (cases, differences)
@@ -175,9 +232,10 @@ def file (path : System.FilePath) : IO (Nat × Nat) := do
 end Golden
 
 def main (args : List String) : IO UInt32 := do
+  let T ← Golden.tables
   let mut bad := false
   for arg in args do
-    let (cases, differences) ← Golden.file arg
+    let (cases, differences) ← Golden.file T arg
     IO.println s!"{arg}: {cases} cases, {differences} differ"
     if differences > 0 ∨ cases = 0 then bad := true
   return if bad ∨ args.isEmpty then 1 else 0

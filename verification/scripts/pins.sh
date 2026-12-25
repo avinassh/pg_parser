@@ -4,7 +4,7 @@
 #   scripts/pins.sh            fail if a commit moved and the rest did not
 #   scripts/pins.sh --write    record PostgreSQL's present pin and files in SOURCES
 #
-# Aeneas and PostgreSQL can each move under the proofs:
+# Aeneas, PostgreSQL and Bison can each move under the proofs:
 #
 # * Aeneas, with the Charon, Rust and Lean that go with it. TOOLCHAIN has its
 #   commit, and lakefile.toml, lake-manifest.json and lean-toolchain say the
@@ -13,6 +13,8 @@
 #   and the sha256 of each C file that it transcribes. pins.tsv and the vendored
 #   files have to be the same, or the specification may describe a scanner that
 #   is no longer PostgreSQL's, and the proofs would not notice.
+# * Bison. SOURCES has the release whose `yyparse` the specification transcribes,
+#   and tables.rs the one that made the tables.
 #
 # README.md names each commit ("The commits"), which is checked too, and says
 # what to do when one changes. The Rust code has no commit here: the proofs are
@@ -59,8 +61,18 @@ if [ -e "$source/charon-pin" ]; then
         "$(cat "$source/backends/lean/lean-toolchain")" "Aeneas's lean-toolchain"
 fi
 
+# A file that Lean reads while it compiles is an input_file of lakefile.toml, or
+# `lake build` would not see it change, and keep the proofs of the old one.
+for path in $(grep -rhoE '"(\.\./)+[^"]+"' "$here"/Pg*/ --include='*.lean' | tr -d '"' | sed 's#^\(\.\./\)*##' | sort -u); do
+    grep -qxF "path = \"../$path\"" "$here/lakefile.toml" ||
+        bad "lakefile.toml has no input_file for ../$path, which Lean reads"
+done
+
 IFS=$'\t' read -r _ major tag commit < <(grep $'^postgres\t' "$here/SOURCES")
 IFS=$'\t' read -r _ now_tag now_commit < <(grep "^$major"$'\t' "$root/pins.tsv")
+bison=$(awk -F'\t' '$1 == "bison" { print $2 }' "$here/SOURCES")
+same Bison "$bison" SOURCES \
+    "$(sed -n 's/^pub const BISON_VERSION: &str = "\(.*\)";$/\1/p' "$root/crates/pg-grammar-tables/generated/$major/tables.rs")" tables.rs
 # Every line has its four fields, and names files that exist.
 while IFS=$'\t' read -r kind path hash readers; do
     [ "$kind" = file ] || continue
@@ -101,4 +113,4 @@ for want in "$aeneas" "$charon" "$(manifest mathlib4.git)" "$commit"; do
     grep -qF "$want" "$here/README.md" || bad "README.md, \"The commits\", does not name $want"
 done
 [ -z "$failed" ] || stop
-echo "the proofs are of Aeneas ${aeneas:0:12} and PostgreSQL $tag (${commit:0:12}), as recorded"
+echo "the proofs are of Aeneas ${aeneas:0:12}, PostgreSQL $tag (${commit:0:12}) and Bison $bison, as recorded"

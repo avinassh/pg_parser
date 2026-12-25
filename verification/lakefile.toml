@@ -9,11 +9,42 @@ git = "https://github.com/AeneasVerif/aeneas.git"
 rev = "e70d34ee2348bcac07f69e6ae5b0c874781d2965"
 subDir = "backends/lean"
 
+# What Lean reads while it compiles, besides Lean files. A change in one of them
+# has to compile the library that needs it again, and Lake sees only imports by
+# itself: without these lines, `lake build` finds the old proofs up to date.
+# scripts/pins.sh fails on a file that Lean reads and that is not here.
+[[input_file]]
+name = "scan_l"
+path = "../vendor/postgres/pg18/src/backend/parser/scan.l"
+text = true
+
+[[input_file]]
+name = "gram_y"
+path = "../vendor/postgres/pg18/src/backend/parser/gram.y"
+text = true
+
+[[input_file]]
+name = "kwlist_h"
+path = "../vendor/postgres/pg18/src/include/parser/kwlist.h"
+text = true
+
+[[input_file]]
+name = "tables_rs"
+path = "../crates/pg-grammar-tables/generated/pg18/tables.rs"
+text = true
+
+[[input_file]]
+name = "symbols_rs"
+path = "../crates/pg-grammar-tables/generated/pg18/symbols.rs"
+text = true
+
 [[lean_lib]]
 name = "PgLexer"
+needs = ["scan_l", "gram_y", "kwlist_h"]
 
 [[lean_lib]]
 name = "PgKeywords"
 
 [[lean_lib]]
 name = "PgDriver"
+needs = ["gram_y", "tables_rs", "symbols_rs"]
