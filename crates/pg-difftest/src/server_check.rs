@@ -6,7 +6,7 @@
 //!     [--user NAME] [--golden] [--inputs] [--keywords] [--depth] [--multibyte]
 //!     [--corpus] [--corpus-file FILE] [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
-//!                  accepted|spellings|operands|all]
+//!                  accepted|spellings|operands|chains|all]
 //!     [--count N] [--seed N] [--timeout SECONDS] [--jobs N] [SCRIPT...]
 //! ```
 //!
