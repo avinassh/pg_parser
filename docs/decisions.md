@@ -6294,7 +6294,7 @@ printer.
   and JSON_TABLE were the last node types without one
   (`JsonFuncExpr`, `JsonTable` and their parts), and nothing gives the
   first now. A node type where gram.y never puts one, such as an
-  analyzed tree's `Var` or a statement where an expression goes, is
+  analyzed tree's `Query` or a statement where an expression goes, is
   refused as a tree that no parse builds, as it was. The error keeps
   the tag of the node that the printer stopped at and the detail, and
   prints as `invalid tree: ...`.
@@ -6316,11 +6316,16 @@ printer.
   `Unsupported` apart writes code that never runs.
 - A later major can add a node type. Its printer is then part of
   adding the major, as its generated files are (AGENT.md, "A new
-  major"). Until it is written, a dispatch's wildcard refuses the new
-  type as a tree that no parse builds, and `deparse` fails on each
-  statement that holds one, which lists what to print. A kind of its
-  own would need each wildcard to tell a node type that a raw parse
-  builds from one that it never does, which nothing generated says.
+  major"). The dispatches compile without an arm for it: pg-ast's
+  `NodeRef` is `#[non_exhaustive]`, so each match on one has a
+  wildcard. `place`, in stmt.rs, does not compile without it: a match
+  on `NodeTag`, with no wildcard, that says of every node type whether a
+  raw parse tree holds it as a statement, as an expression, as another
+  part of a node, or nowhere. That is written by hand, since nothing
+  generated says it. The wildcards take their error from it, so a new
+  statement or expression that has its place and no printer yet is
+  refused as one "that has no printer", and `deparse` fails on each
+  statement that holds it.
 
 **Revisit if** a new major brings more node types than can be printed
 at once; a kind for them, counted apart from failures as D101 did,
