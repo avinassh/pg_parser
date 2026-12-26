@@ -118,7 +118,7 @@ use pg_ast::view::NodeRef;
 use pg_ast::{Ast, ListId, ListRef, NodeId, NodeTag};
 use pg_parser::RawParseMode;
 
-use crate::machine::{Printer, Role, Sel, invalid};
+use crate::machine::{Printer, R, Role, Sel, invalid};
 use crate::out::Punct;
 
 /// A tree that [`deparse`] cannot print: no parse builds it, and no text
@@ -166,15 +166,7 @@ pub fn deparse(ast: &Ast, stmts: ListId, mode: RawParseMode) -> Result<String, D
                 p.node(raw_stmt(node)?, Role::Stmt);
             }
         }
-        RawParseMode::TypeName => match one()? {
-            node @ NodeRef::TypeName(_) => p.node(node, Role::Type),
-            node => {
-                return Err(invalid(
-                    Some(node.tag()),
-                    "a TypeName mode result that is not a TypeName",
-                ));
-            }
-        },
+        RawParseMode::TypeName => type_name(&mut p, one()?)?,
         RawParseMode::PlpgsqlExpr => p.node(raw_stmt(one()?)?, Role::Select(Sel::Plpgsql)),
         RawParseMode::PlpgsqlAssign1 => select::pl_assign(&mut p, raw_stmt(one()?)?, 1)?,
         RawParseMode::PlpgsqlAssign2 => select::pl_assign(&mut p, raw_stmt(one()?)?, 2)?,
@@ -193,6 +185,15 @@ fn raw_stmt(node: NodeRef<'_>) -> Result<NodeRef<'_>, DeparseError> {
             Some(node.tag()),
             "a statement that is not in a RawStmt",
         )),
+    }
+}
+
+/// The type of the `TypeName` mode, `MODE_TYPE_NAME Typename` (gram.y
+/// L920).
+fn type_name<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    match node {
+        NodeRef::TypeName(t) => parts::typename(p, t),
+        _ => Err(invalid(Some(node.tag()), "a type that is not a TypeName")),
     }
 }
 
