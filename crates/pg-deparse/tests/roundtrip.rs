@@ -231,6 +231,10 @@ fn expressions_print_in_one_spelling() {
             "SELECT a IN (SELECT 1), a NOT IN (SELECT 1), a > ALL (SELECT 1)",
         ),
         (
+            "select a = any (array(select 1)), a in ((select 1), 2), a <> all ((select 1)::int[])",
+            "SELECT a = ANY (ARRAY(SELECT 1)), a IN ((SELECT 1), 2), a <> ALL ((SELECT 1)::pg_catalog.int4[])",
+        ),
+        (
             "select current_date, current_time(2), localtimestamp, current_user, session_user, user, current_schema",
             "SELECT CURRENT_DATE, CURRENT_TIME(2), LOCALTIMESTAMP, CURRENT_USER, SESSION_USER, USER, CURRENT_SCHEMA",
         ),

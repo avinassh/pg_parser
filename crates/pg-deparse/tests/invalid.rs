@@ -34,9 +34,9 @@ use pg_ast::{
     PrepareStmt, PublicationObjSpec, PublicationObjSpecType, PublicationTable, RangeTableFunc,
     RangeTableFuncCol, RangeVar, RawStmt, ReassignOwnedStmt, RefreshMatViewStmt, ReindexObjectType,
     ReindexStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt,
-    SecLabelStmt, SelectStmt, StatsElem, TableLikeClause, TransactionStmt, TransactionStmtKind,
-    TruncateStmt, TypeName, VacuumRelation, VacuumStmt, Value, VariableSetKind, VariableSetStmt,
-    VariableShowStmt, ViewStmt,
+    SecLabelStmt, SelectStmt, StatsElem, SubLink, SubLinkType, TableLikeClause, TransactionStmt,
+    TransactionStmtKind, TruncateStmt, TypeName, VacuumRelation, VacuumStmt, Value,
+    VariableSetKind, VariableSetStmt, VariableShowStmt, ViewStmt,
 };
 use pg_deparse::deparse;
 use pg_parser::actions::support::{
@@ -207,6 +207,26 @@ fn a_column_definition_list_takes_typenames() {
     // a Typename, which takes no %TYPE (gram.y L14111-L14130).
     let pct = with_nth::<TypeName>("SELECT * FROM f() AS (a int)", 0, |t| t.pct_type = true);
     refused(&pct, "a column's type with %TYPE");
+}
+
+#[test]
+fn any_all_and_in_take_no_scalar_subquery() {
+    // `x = ANY ((SELECT 1))` and `x IN ((SELECT 1))` are the sublinks
+    // that they are with one pair of parentheses: select_with_parens takes
+    // both pairs (gram.y L15273-L15336). So a scalar subquery is neither an
+    // operator's array nor the only item of a list.
+    for sql in [
+        "SELECT x = ANY (ARRAY(SELECT 1))",
+        "SELECT x <> ALL (ARRAY(SELECT 1))",
+        "SELECT x LIKE ANY (ARRAY(SELECT 1))",
+        "SELECT x NOT ILIKE ALL (ARRAY(SELECT 1))",
+        "SELECT x OPERATOR(s.<) ANY (ARRAY(SELECT 1))",
+        "SELECT x IN (ARRAY(SELECT 1))",
+        "SELECT x NOT IN (ARRAY(SELECT 1))",
+    ] {
+        let scalar = with_nth::<SubLink>(sql, 0, |s| s.sub_link_type = SubLinkType::ExprSublink);
+        refused(&scalar, sql);
+    }
 }
 
 #[test]
