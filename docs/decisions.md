@@ -1687,7 +1687,9 @@ of the value nodes, `A_Const` and `List` are written by hand in
   lookups (`Ast::try_node`, `StrHeap::try_get`, `ListPool::try_items`)
   that give `None` for an id the tree does not have. An id from another
   tree, a made-up id, a dangling list or string id read as absent
-  (`None`, an empty list, `""`); nothing panics.
+  (`None`, an empty list, `""`); nothing panics. `view::absent_reads`
+  counts these reads for each thread, so that pg-deparse can refuse a
+  tree with such an id instead of leaving the clause out.
 * `NodeRef::descendants()` is a pre-order walk with an explicit stack,
   the order of `walk::preorder`, over every child. pg_query.rs's
   `nodes()` is breadth first over a hand-picked subset of fields (turso's
