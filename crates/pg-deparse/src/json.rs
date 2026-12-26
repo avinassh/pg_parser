@@ -67,7 +67,7 @@ pub(crate) fn query_before_with(query: NodeRef<'_>) -> Sel {
 /// `a_expr IS [NOT] json_predicate_type_constraint
 /// json_key_uniqueness_constraint_opt` (gram.y L15394-L15400,
 /// L15411-L15418; L17134-L17153). IS NOT is a NOT over the predicate
-/// (`makeNotExpr`), which prints as `NOT x IS JSON`.
+/// (`makeNotExpr`), which `ex.not` says.
 fn is_json<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, j: View<'a, JsonIsPredicate>, ex: Ex) -> R {
     let tag = NodeTag::JsonIsPredicate;
     // The action gives every predicate the empty format (L15397).
@@ -90,11 +90,12 @@ fn is_json<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, j: View<'a, JsonIsPredica
         return Ok(());
     }
     p.req(j.expr(), tag, Role::Expr(ex.at(ex.left, IS)))?;
+    p.kw(if ex.not { "IS NOT" } else { "IS" });
     p.kw(match j.item_type() {
-        JsonValueType::JsTypeAny => "IS JSON",
-        JsonValueType::JsTypeObject => "IS JSON OBJECT",
-        JsonValueType::JsTypeArray => "IS JSON ARRAY",
-        JsonValueType::JsTypeScalar => "IS JSON SCALAR",
+        JsonValueType::JsTypeAny => "JSON",
+        JsonValueType::JsTypeObject => "JSON OBJECT",
+        JsonValueType::JsTypeArray => "JSON ARRAY",
+        JsonValueType::JsTypeScalar => "JSON SCALAR",
     });
     if j.unique_keys() {
         p.kw("WITH UNIQUE KEYS");

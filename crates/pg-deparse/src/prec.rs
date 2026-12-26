@@ -142,6 +142,9 @@ pub(crate) struct Ex {
     /// rule (a comma, a bracket, a keyword of the statement).
     pub right: Level,
     pub cat: Cat,
+    /// A NOT over the expression, which prints it in its middle: `x IS NOT
+    /// JSON`.
+    pub not: bool,
 }
 
 impl Ex {
@@ -151,6 +154,7 @@ impl Ex {
         left: 0,
         right: 0,
         cat: Cat::A,
+        not: false,
     };
 
     /// A delimited position that takes a `c_expr`.
@@ -158,6 +162,7 @@ impl Ex {
         left: 0,
         right: 0,
         cat: Cat::C,
+        not: false,
     };
 
     /// A delimited position that takes a `b_expr`.
@@ -165,6 +170,7 @@ impl Ex {
         left: 0,
         right: 0,
         cat: Cat::B,
+        not: false,
     };
 
     /// A function in FROM.
@@ -172,6 +178,7 @@ impl Ex {
         left: 0,
         right: 0,
         cat: Cat::Func,
+        not: false,
     };
 
     /// An operand between a waiting rule of level `left` and a token of
@@ -181,6 +188,7 @@ impl Ex {
             left,
             right,
             cat: self.cat,
+            not: false,
         }
     }
 
