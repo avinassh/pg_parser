@@ -31,11 +31,11 @@
 //! scanner settings. The two are compared at L0-L3 and in the notices
 //! ([`compare`]); a panic in our parser is a failure of its own, and the
 //! run goes on ([`ours`]).
-//! Without flags it runs every input set ([`inputs`]): the golden inputs,
+//! Without flags it runs these input sets ([`inputs`]): the golden inputs,
 //! `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
-//! position of its category, the depth inputs, the regression corpus, the
-//! four sets of statements derived from the automaton and the corpus
-//! statements with a keyword swapped.
+//! position of its category, the depth inputs, the regression corpus and
+//! the eight sets of sentences that are not for the deparser alone
+//! ([`inputs::SENTENCES`]).
 //!
 //! `--level` names the levels at which a difference fails the run. The
 //! default is every level: L0, L2, L3 and the notices, M3's gate, and L1,

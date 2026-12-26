@@ -68,8 +68,9 @@
 //! The sets are `check`'s, chosen with the same flags, and `--fuzz DIR`
 //! adds the files of a fuzz corpus, each read as the `parse` fuzz target
 //! reads its input (its first byte chooses the scanner settings and the
-//! parse mode). Without flags, every set of `check` is measured; the
-//! `depth` set needs the oracle, which finds the stack limits.
+//! parse mode). Without flags, it measures the sets that `check` reads
+//! without flags; the `depth` set needs the oracle, which finds the stack
+//! limits.
 //!
 //! Each size too small for an input aborts a worker: on `check`'s sets,
 //! about 7,300 of 22,000 workers in a release build and 21,000 of 37,000
