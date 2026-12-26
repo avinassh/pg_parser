@@ -6005,7 +6005,9 @@ faults and 226 MB with copies.
   Float's text a number that the scanner keeps as text, and a bit
   string free of quotes, and a name must be shorter than `NAMEDATALEN`,
   which the scanner cuts it to, and no text may hold a NUL. A tree that
-  a program builds gets the same answers as a parsed one.
+  a program builds gets the same answers as a parsed one. The error has
+  the id of the node whose printer stopped too, so that the program can
+  find the node.
 - `deparse_stmt(ast, node)` and `deparse_type(ast, node)` came later,
   after D102: with `deparse_expr`, they print one statement, one
   expression or one type of a tree that the caller only borrows, and

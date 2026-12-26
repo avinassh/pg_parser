@@ -189,8 +189,8 @@ pub(crate) enum Item<'a> {
     Op(&'a str),
     Prefix(&'a str),
     Str(&'a str),
-    /// A bit string constant: `b` or `x`, then the digits.
-    Bits(&'a str),
+    /// A bit string constant: `B` or `X`, and the digits.
+    Bits(char, &'a str),
     /// A number as written.
     Num(&'a str),
     /// A parameter: `$n`.
@@ -214,14 +214,21 @@ pub(crate) enum Item<'a> {
 pub(crate) struct Printer<'a> {
     pub ast: &'a Ast,
     out: Out,
+    /// The error of a string or a list that no text gives back, once one
+    /// was pushed: `string` and `list` return nothing.
+    pushed: R,
     stack: Vec<Item<'a>>,
     /// [`absent_reads`] when the printer was made.
     absent_reads: u64,
 }
 
-/// An error for a tree no parse produces.
+/// An error for a tree no parse produces. [`Printer::print`] adds the node.
 pub(crate) fn invalid(tag: Option<NodeTag>, detail: &'static str) -> DeparseError {
-    DeparseError { tag, detail }
+    DeparseError {
+        node: None,
+        tag,
+        detail,
+    }
 }
 
 /// The error for a field with a value that no parse gives it. gram.y
@@ -239,6 +246,7 @@ impl<'a> Printer<'a> {
         Printer {
             ast,
             out: Out::default(),
+            pushed: Ok(()),
             stack: Vec::new(),
             absent_reads: absent_reads(),
         }
@@ -248,6 +256,7 @@ impl<'a> Printer<'a> {
     pub(crate) fn finish(mut self) -> Result<String, DeparseError> {
         self.check_ids(None)?;
         self.stack.reverse();
+        self.pushed?;
         while let Some(item) = self.stack.pop() {
             self.step(item)?;
         }
@@ -275,49 +284,11 @@ impl<'a> Printer<'a> {
         match item {
             Item::Kw(k) => self.out.kw(k),
             Item::OpenJson => self.out.open_json(),
-            Item::Name(n, class) => {
-                // The scanner cuts a longer name to NAMEDATALEN - 1 bytes
-                // (`truncate_identifier`, scan.l L807, L1092), and no text
-                // holds a NUL: the parse stops at the first.
-                if n.is_empty() || n.len() >= NAMEDATALEN || n.contains('\0') {
-                    return Err(invalid(
-                        None,
-                        "a name that is empty, of NAMEDATALEN bytes or more, or with a NUL",
-                    ));
-                }
-                self.out.name(n, class);
-            }
+            Item::Name(n, class) => self.out.name(n, class),
             Item::Op(o) => self.out.op(o),
             Item::Prefix(o) => self.out.prefix(o),
-            Item::Str(s) => {
-                if s.contains('\0') {
-                    return Err(invalid(None, "a string with a NUL"));
-                }
-                self.out.string(s);
-            }
-            Item::Bits(b) => {
-                let mut chars = b.chars();
-                let prefix = match chars.next() {
-                    Some('b') => 'B',
-                    Some('x') => 'X',
-                    _ => {
-                        return Err(invalid(
-                            Some(NodeTag::BitString),
-                            "a bit string's value that starts with neither b nor x",
-                        ));
-                    }
-                };
-                // `xbinside` and `xhinside` take anything but a quote
-                // (scan.l L251, L255).
-                let digits = chars.as_str();
-                if digits.contains(['\'', '\0']) {
-                    return Err(invalid(
-                        Some(NodeTag::BitString),
-                        "a bit string with a quote or a NUL",
-                    ));
-                }
-                self.out.bits(prefix, digits);
-            }
+            Item::Str(s) => self.out.string(s),
+            Item::Bits(prefix, digits) => self.out.bits(prefix, digits),
             Item::Num(n) => self.out.number(n),
             Item::Param(n) => self.out.number(&format!("${n}")),
             Item::Int(i) => self.out.int(i),
@@ -328,10 +299,12 @@ impl<'a> Printer<'a> {
                     .view(id)
                     .ok_or_else(|| invalid(None, "a node id outside the tree"))?;
                 let start = self.stack.len();
-                let printed = self.dispatch(node, role);
-                // Before the printer's own error, which such an id can cause.
-                self.check_ids(Some(node.tag()))?;
-                printed?;
+                self.print(node, |p| {
+                    let printed = p.dispatch(node, role);
+                    // Before the printer's own error, which such an id can cause.
+                    p.check_ids(Some(node.tag()))?;
+                    printed
+                })?;
                 if let Some(pushed) = self.stack.get_mut(start..) {
                     pushed.reverse();
                 }
@@ -347,12 +320,11 @@ impl<'a> Printer<'a> {
                 if next >= end {
                     return Ok(());
                 }
-                let elem = ListRef::new(self.ast, list)
-                    .ids()
-                    .get(next as usize)
-                    .copied()
-                    .ok_or_else(|| invalid(None, "a list shorter than its length"))?
-                    .ok_or_else(|| invalid(None, "a NULL element where gram.y puts none"))?;
+                let elem = ListRef::new(self.ast, list).ids().get(next as usize);
+                let Some(&Some(elem)) = elem else {
+                    // `list_range` refuses such a list.
+                    return Err(invalid(None, "a list without the element"));
+                };
                 if next > start {
                     match sep {
                         Sep::Comma => self.out.punct(Punct::Comma),
@@ -373,6 +345,12 @@ impl<'a> Printer<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Runs the printer of `node`. An error, its own or that of what it
+    /// pushed, gets the node.
+    pub(crate) fn print(&mut self, node: NodeRef<'a>, print: impl FnOnce(&mut Self) -> R) -> R {
+        print(self).and(self.pushed).map_err(|e| e.at(node))
     }
 
     fn dispatch(&mut self, node: NodeRef<'a>, role: Role) -> R {
@@ -443,10 +421,15 @@ impl<'a> Printer<'a> {
     }
 
     /// A name, which must not be empty: no identifier is (scan.l
-    /// L799-L818).
+    /// L799-L818). The scanner cuts a longer one to NAMEDATALEN - 1 bytes
+    /// (`truncate_identifier`, scan.l L807, L1092), and no text holds a
+    /// NUL: the parse stops at the first.
     pub(crate) fn name(&mut self, name: &'a str, class: Class) -> R {
-        if name.is_empty() {
-            return Err(invalid(None, "an empty name"));
+        if name.is_empty() || name.len() >= NAMEDATALEN || name.contains('\0') {
+            return Err(invalid(
+                None,
+                "a name that is empty, of NAMEDATALEN bytes or more, or with a NUL",
+            ));
         }
         self.stack.push(Item::Name(name, class));
         Ok(())
@@ -467,11 +450,36 @@ impl<'a> Printer<'a> {
     }
 
     pub(crate) fn string(&mut self, s: &'a str) {
+        if s.contains('\0') {
+            self.pushed = Err(invalid(None, "a string with a NUL"));
+        }
         self.stack.push(Item::Str(s));
     }
 
-    pub(crate) fn bits(&mut self, s: &'a str) {
-        self.stack.push(Item::Bits(s));
+    /// A bit string constant: `bsval` is `b` or `x`, then the digits.
+    pub(crate) fn bits(&mut self, bsval: &'a str) -> R {
+        let mut chars = bsval.chars();
+        let prefix = match chars.next() {
+            Some('b') => 'B',
+            Some('x') => 'X',
+            _ => {
+                return Err(invalid(
+                    Some(NodeTag::BitString),
+                    "a bit string's value that starts with neither b nor x",
+                ));
+            }
+        };
+        // `xbinside` and `xhinside` take anything but a quote (scan.l L251,
+        // L255).
+        let digits = chars.as_str();
+        if digits.contains(['\'', '\0']) {
+            return Err(invalid(
+                Some(NodeTag::BitString),
+                "a bit string with a quote or a NUL",
+            ));
+        }
+        self.stack.push(Item::Bits(prefix, digits));
+        Ok(())
     }
 
     pub(crate) fn num(&mut self, s: &'a str) {
@@ -525,6 +533,9 @@ impl<'a> Printer<'a> {
         sep: Sep,
         role: Role,
     ) {
+        if list.ids().iter().take(to).skip(from).any(Option::is_none) {
+            self.pushed = Err(invalid(None, "a NULL element where gram.y puts none"));
+        }
         // A list holds fewer than 2^26 cells (pg-ast's `MAX_LIST_LEN`).
         let start = u32::try_from(from).unwrap_or(u32::MAX);
         let end = u32::try_from(to.min(list.len())).unwrap_or(u32::MAX);

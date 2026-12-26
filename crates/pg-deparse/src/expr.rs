@@ -482,7 +482,7 @@ fn a_const<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, c: View<'a, AConst>, ex: 
         }
         Some(Val::Boolval(b)) => p.kw(if b { "TRUE" } else { "FALSE" }),
         Some(Val::Sval(s)) => p.string(s),
-        Some(Val::Bsval(b)) => p.bits(b),
+        Some(Val::Bsval(b)) => p.bits(b)?,
     }
     Ok(())
 }
