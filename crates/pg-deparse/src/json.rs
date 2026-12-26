@@ -30,6 +30,7 @@ use crate::out::{Class, Punct};
 use crate::parts;
 use crate::prec::{Cat, Ex, Form, IS, WITH};
 use crate::select::alias;
+use crate::stmt::{Place, place};
 
 /// Prints the expressions that [`crate::expr::expr`] leaves.
 pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
@@ -46,7 +47,13 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
         NodeRef::JsonFuncExpr(f) => func(p, node, f, ex),
         _ => Err(invalid(
             Some(node.tag()),
-            "a node that is not an expression where gram.y puts one",
+            match place(node.tag()) {
+                Place::Expression => "an expression that has no printer",
+                Place::Statement | Place::Part => {
+                    "a node that is not an expression where gram.y puts one"
+                }
+                Place::Nowhere => "a node that no raw parse tree holds",
+            },
         )),
     }
 }
