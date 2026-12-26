@@ -187,6 +187,29 @@ fn a_column_definition_list_takes_typenames() {
 }
 
 #[test]
+fn is_normalized_must_be_what_gram_y_builds() {
+    for sql in [
+        "SELECT x IS NFC NORMALIZED",
+        "SELECT x IS NOT NFC NORMALIZED",
+    ] {
+        // A call with a name and arguments, and nothing else (gram.y
+        // L15364-L15393): the text has no place for more.
+        let distinct = with_nth::<FuncCall>(sql, 0, |f| f.agg_distinct = true);
+        refused(&distinct, "IS NORMALIZED with DISTINCT");
+        let variadic = with_nth::<FuncCall>(sql, 0, |f| f.func_variadic = true);
+        refused(&variadic, "IS NORMALIZED with VARIADIC");
+        let star = with_nth::<FuncCall>(sql, 0, |f| f.agg_star = true);
+        refused(&star, "IS NORMALIZED with *");
+        // The second argument is one of four strings
+        // (`unicode_normal_form`, L16789-L16794).
+        let string = |sval| Value::String(PgString { sval });
+        refused(&with_const(sql, "NFX", string), "IS NFX NORMALIZED");
+        let out = with_const(sql, "NFKD", string);
+        assert_eq!(printed(&out).expect("prints"), sql.replace("NFC", "NFKD"));
+    }
+}
+
+#[test]
 fn dml_tables_must_be_what_gram_y_builds() {
     // INSERT's table is a `qualified_name`, which takes no ONLY.
     let only = with_nth::<RangeVar>("INSERT INTO t VALUES (1)", 0, |r| r.inh = false);

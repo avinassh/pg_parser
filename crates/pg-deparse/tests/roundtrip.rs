@@ -228,7 +228,7 @@ fn expressions_print_in_one_spelling() {
         ),
         (
             "select a in (select 1), a not in (select 1), a > all (select 1)",
-            "SELECT a IN (SELECT 1), NOT a IN (SELECT 1), a > ALL (SELECT 1)",
+            "SELECT a IN (SELECT 1), a NOT IN (SELECT 1), a > ALL (SELECT 1)",
         ),
         (
             "select current_date, current_time(2), localtimestamp, current_user, session_user, user, current_schema",
@@ -256,7 +256,7 @@ fn expressions_print_in_one_spelling() {
         ),
         (
             "select x is document, x is not document",
-            "SELECT x IS DOCUMENT, NOT x IS DOCUMENT",
+            "SELECT x IS DOCUMENT, x IS NOT DOCUMENT",
         ),
         (
             "select xmlelement(name a, xmlattributes(1 as b), 2), xmlforest(a, b as c)",
@@ -321,6 +321,76 @@ fn like_escape_prints_as_escape_without_named_arguments() {
         (
             "select a similar to pg_catalog.similar_to_escape(b, x => c) escape d",
             "SELECT a SIMILAR TO pg_catalog.similar_to_escape(b, x => c) ESCAPE d",
+        ),
+    ]);
+}
+
+#[test]
+fn a_not_prints_in_the_middle_of_its_predicate() {
+    expect(&[
+        // The NOT in front builds the same trees.
+        (
+            "select not a in (select 1), not a is document, not a is normalized, not a is nfkc normalized, not a is json",
+            "SELECT a NOT IN (SELECT 1), a IS NOT DOCUMENT, a IS NOT NORMALIZED, a IS NOT NFKC NORMALIZED, a IS NOT JSON",
+        ),
+        // gram.y has no form of these with the NOT in the middle.
+        (
+            "select not a > any (select 1), not exists (select 1), not xmlconcat(a), not a at local",
+            "SELECT NOT a > ANY (SELECT 1), NOT EXISTS (SELECT 1), NOT XMLCONCAT(a), NOT a AT LOCAL",
+        ),
+        // Only the outer predicate has the NOT.
+        (
+            "select a is json is not json, (a in (select 1)) not in (select 1)",
+            "SELECT a IS JSON IS NOT JSON, a IN (SELECT 1) NOT IN (SELECT 1)",
+        ),
+        // NOT IN has the level of IN, between those of = and ||.
+        (
+            "select (a = b) not in (select 1), (a like b) not in (select 1), (a || b) not in (select 1)",
+            "SELECT (a = b) NOT IN (SELECT 1), (a LIKE b) NOT IN (SELECT 1), a || b NOT IN (SELECT 1)",
+        ),
+        (
+            "select a = (b not in (select 1)), a like (b not in (select 1)), a || (b not in (select 1))",
+            "SELECT a = b NOT IN (SELECT 1), a LIKE (b NOT IN (SELECT 1)), a || (b NOT IN (SELECT 1))",
+        ),
+        // The others have the level of IS, between those of NOT and =.
+        (
+            "select (a = b) is not document, (a = b) is not normalized, (a = b) is not json, (a and b) is not json",
+            "SELECT a = b IS NOT DOCUMENT, a = b IS NOT NORMALIZED, a = b IS NOT JSON, (a AND b) IS NOT JSON",
+        ),
+        (
+            "select a = (b is not document), a = (b is not nfc normalized), a = (b is not json), a and (b is not json)",
+            "SELECT a = (b IS NOT DOCUMENT), a = (b IS NOT NFC NORMALIZED), a = (b IS NOT JSON), a AND b IS NOT JSON",
+        ),
+        (
+            "select a is distinct from (b is not document), (a is not json) is distinct from b",
+            "SELECT a IS DISTINCT FROM (b IS NOT DOCUMENT), a IS NOT JSON IS DISTINCT FROM b",
+        ),
+        // Each ends with a token of its own, so any operator can follow.
+        (
+            "select (a not in (select 1)) || b, (a is not document) = b, (a is not normalized) || b, (a is not json)::text",
+            "SELECT a NOT IN (SELECT 1) || b, a IS NOT DOCUMENT = b, a IS NOT NORMALIZED || b, a IS NOT JSON::text",
+        ),
+        (
+            "select a is not json is not document is not normalized not in (select 1) is not json",
+            "SELECT a IS NOT JSON IS NOT DOCUMENT IS NOT NORMALIZED NOT IN (SELECT 1) IS NOT JSON",
+        ),
+        // Two NOTs, and a NOT in front as the operand.
+        (
+            "select not not a in (select 1), not not a is json, (not a) not in (select 1), (not a) is not json",
+            "SELECT NOT a NOT IN (SELECT 1), NOT a IS NOT JSON, (NOT a) NOT IN (SELECT 1), (NOT a) IS NOT JSON",
+        ),
+        // `b_expr` has IS NOT DOCUMENT, and none of the others.
+        (
+            "select a between (b is not document) and c, a between (b is not normalized) and c, a between (b is not json) and c, a between (b not in (select 1)) and c",
+            "SELECT a BETWEEN b IS NOT DOCUMENT AND c, a BETWEEN (b IS NOT NORMALIZED) AND c, a BETWEEN (b IS NOT JSON) AND c, a BETWEEN (b NOT IN (SELECT 1)) AND c",
+        ),
+        (
+            "create table t (a bool default (b is not document) not null, c bool default (d is not json) not null)",
+            "CREATE TABLE t (a bool DEFAULT b IS NOT DOCUMENT NOT NULL, c bool DEFAULT (d IS NOT JSON) NOT NULL)",
+        ),
+        (
+            "select (a is not document).b, (a is not json)[1], (a not in (select 1)).*",
+            "SELECT (a IS NOT DOCUMENT).b, (a IS NOT JSON)[1], (a NOT IN (SELECT 1)).*",
         ),
     ]);
 }
@@ -4015,7 +4085,7 @@ fn json_predicates_print_is_json_and_its_clauses() {
         ),
         (
             "select x is not json, x is not json array with unique keys",
-            "SELECT NOT x IS JSON, NOT x IS JSON ARRAY WITH UNIQUE KEYS",
+            "SELECT x IS NOT JSON, x IS NOT JSON ARRAY WITH UNIQUE KEYS",
         ),
         (
             "select (a = b) is json, (not a) is json, x is json is null, x is json = y, a = (b is json)",
@@ -4145,7 +4215,7 @@ fn json_query_puts_is_json_in_parentheses_before_a_wrapper() {
         // wrapper's WITH or WITHOUT as the start of that clause.
         (
             "select json_query(js, (p is json) with wrapper), json_query(js, (p is json object) without wrapper), json_query(js, not (p is json) with wrapper)",
-            "SELECT JSON_QUERY(js, (p IS JSON) WITH WRAPPER), JSON_QUERY(js, (p IS JSON OBJECT) WITHOUT WRAPPER), JSON_QUERY(js, NOT (p IS JSON) WITH WRAPPER)",
+            "SELECT JSON_QUERY(js, (p IS JSON) WITH WRAPPER), JSON_QUERY(js, (p IS JSON OBJECT) WITHOUT WRAPPER), JSON_QUERY(js, (p IS NOT JSON) WITH WRAPPER)",
         ),
         (
             "select json_query(js, p is json with unique keys with wrapper), json_query(js, p is json passing 1 as a with wrapper), json_query(js, p is json returning text with wrapper)",

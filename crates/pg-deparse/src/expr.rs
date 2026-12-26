@@ -5,10 +5,11 @@
 //! several build the same tree, as the one that is simplest to get right:
 //! a type name always as its generic, qualified spelling
 //! (`pg_catalog.int4`, `pg_catalog.interval(32767, 3)`), a constant with a
-//! type as a cast (`'1'::pg_catalog.int4`), `x NOT IN (SELECT ...)` as
-//! `NOT x IN (SELECT ...)`, `a LIKE b` with an operator name as written in
-//! the tree (`a ~~ ANY (...)`). The [`prec`](crate::prec) module decides
-//! the parentheses.
+//! type as a cast (`'1'::pg_catalog.int4`), `a LIKE b` with an operator
+//! name as written in the tree (`a ~~ ANY (...)`). `NOT x IN (SELECT ...)`
+//! prints as `x NOT IN (SELECT ...)`, a chain of which takes less of
+//! Bison's stack. The [`prec`](crate::prec) module decides the
+//! parentheses.
 
 use pg_ast::view::{ListRef, NodeRef, View, a_const::Val};
 use pg_ast::{
@@ -98,7 +99,13 @@ pub(crate) fn parens<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
         ));
     }
     p.p(Punct::Open);
-    p.node(node, Role::Expr(Ex::TOP));
+    p.node(
+        node,
+        Role::Expr(Ex {
+            not: ex.not,
+            ..Ex::TOP
+        }),
+    );
     p.p(Punct::Close);
     Ok(())
 }
@@ -966,6 +973,10 @@ fn bool_expr<'a>(
             let (1, Some(Some(arg))) = (args.len(), args.get(0)) else {
                 return Err(invalid(Some(tag), "NOT without exactly one argument"));
             };
+            if takes_not(arg) {
+                p.node(arg, Role::Expr(Ex { not: true, ..ex }));
+                return Ok(());
+            }
             if wrap(p, node, ex, Form::prefix(NOT, Cat::A))? {
                 return Ok(());
             }
@@ -1005,6 +1016,23 @@ fn bool_expr<'a>(
     Ok(())
 }
 
+/// Whether gram.y has a form with the NOT over `node` in its middle, which
+/// builds the same tree (`makeNotExpr`): `x NOT IN (SELECT ...)`, `x IS NOT
+/// DOCUMENT`, `x IS NOT [form] NORMALIZED` and `x IS NOT JSON` (gram.y
+/// L15295-L15308, L15358-L15363, L15378-L15393, L15411-L15418). A chain of
+/// them needs no more of Bison's stack than one of them. With the NOT in
+/// front, each needs parentheses around the one before it.
+fn takes_not(node: NodeRef<'_>) -> bool {
+    match node {
+        NodeRef::SubLink(s) => {
+            s.sub_link_type() == SubLinkType::AnySublink && s.oper_name().is_empty()
+        }
+        NodeRef::XmlExpr(x) => x.op() == XmlExprOp::IsDocument,
+        NodeRef::JsonIsPredicate(_) => true,
+        _ => system_call(node, "is_normalized", CoercionForm::CoerceSqlSyntax).is_some(),
+    }
+}
+
 fn sub_link<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, s: View<'a, pg_ast::SubLink>, ex: Ex) -> R {
     let tag = NodeTag::SubLink;
     let select = s
@@ -1033,12 +1061,13 @@ fn sub_link<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, s: View<'a, pg_ast::SubL
             Ok(())
         }
         SubLinkType::AnySublink if s.oper_name().is_empty() => {
-            // `a_expr IN_P select_with_parens` (gram.y L15273-L15285).
+            // `a_expr [NOT_LA] IN_P select_with_parens` (gram.y
+            // L15273-L15285, L15295-L15308).
             if wrap(p, node, ex, Form::postfix(LIKE, Cat::A))? {
                 return Ok(());
             }
             p.req(s.testexpr(), tag, Role::Expr(ex.at(ex.left, LIKE)))?;
-            p.kw("IN");
+            p.kw(if ex.not { "NOT IN" } else { "IN" });
             p.node(select, Role::Select(Sel::Parens));
             Ok(())
         }
@@ -1432,7 +1461,7 @@ fn sql_syntax<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, FuncCall>,
                 return Ok(());
             }
             p.node(arg(0)?, Role::Expr(ex.at(ex.left, IS)));
-            p.kw("IS");
+            p.kw(if ex.not { "IS NOT" } else { "IS" });
             if let Some(form) = form {
                 p.kw(form);
             }
@@ -1588,7 +1617,8 @@ fn xml_expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, x: View<'a, pg_ast::XmlE
             return Ok(());
         }
         p.node(arg, Role::Expr(ex.at(ex.left, IS)));
-        p.kw("IS DOCUMENT");
+        p.kw(if ex.not { "IS NOT" } else { "IS" });
+        p.kw("DOCUMENT");
         return Ok(());
     }
     if wrap(p, node, ex, Form::FUNC)? {
