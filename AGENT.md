@@ -781,7 +781,9 @@ TURSO_PG_PARSER_COLLECT_CONFIGURE="--with-perl --with-python --enable-tap-tests"
 each distinct input, in its parse mode and under its settings, and
 `server-check --collected DIR` the oracle with a server on those in the
 default mode (102,835 inputs and 101,214 for PostgreSQL 18, 113,265 and
-111,606 for 19, in seconds). A difference's label says where the input
+111,606 for 19, in seconds). `deparse --collected DIR` runs the
+deparser's round trip on the inputs that parse, in seconds too, and
+CI runs all three commands. A difference's label says where the input
 was first seen and how many times the tests parsed it, as in
 `pg_regress/plpgsql (client backend) (x3)`:
 
@@ -801,8 +803,8 @@ dependencies at pinned versions, makes the databases that it expects
 and runs it, for at most an hour. `TURSO_PG_PARSER_CLIENTS` names a
 subset (`psycopg,pgx`). The script's last line is the collection's
 directory, `postgres/<tag>-<commit>-clients/collected`, whose `info`
-says how each suite ended, and `check --collected` and `server-check
---collected` read it as they read the other. It needs Python, Go,
+says how each suite ended, and `check`, `deparse` and `server-check`
+read it with `--collected` as they read the other. It needs Python, Go,
 Node.js, Ruby, the libraries' headers and the network
 ([Environment](#environment)), and takes about 25 minutes on 4 CPUs,
 once per pin, with up to 4 GB of disk while it runs:
