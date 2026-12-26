@@ -33,7 +33,9 @@
 //! run (decision D22). Each worker is this same binary, started with the
 //! hidden command `oracle-worker`. `baseline`, `recognizer-check`,
 //! `lexcheck`, `sentences --check`, `check`, `coverage`, `reduce` and
-//! `server-check` run on the pool. `stack` runs its own workers, this
+//! `server-check` run on the pool. So does `deparse`, which leaves out a
+//! statement that kills the worker, and fails when the text that it
+//! printed does. `stack` runs its own workers, this
 //! binary with the hidden command `stack-worker`: a worker that
 //! overflows its thread's stack aborts, which tells the size it needed
 //! (`src/stack.rs`). `server-check` also starts a throwaway
