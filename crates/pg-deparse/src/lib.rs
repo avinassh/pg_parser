@@ -167,7 +167,9 @@ pub struct DeparseError {
     /// The node whose printer stopped, if it got to one.
     pub node: Option<NodeId>,
     /// The type of the node at fault: `node`'s, or that of a node below it,
-    /// which `node`'s printer reads itself.
+    /// which `node`'s printer reads itself. For a NULL, or for a node of
+    /// another type than gram.y puts there, it can be the type that belongs
+    /// there.
     pub tag: Option<NodeTag>,
     /// What is wrong with it.
     pub detail: &'static str,
