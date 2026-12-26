@@ -4158,6 +4158,17 @@ fn other_parse_modes() {
             "distinct a from t where b order by a limit 1",
             "DISTINCT a FROM t WHERE b ORDER BY a LIMIT 1",
         ),
+        // `opt_distinct_clause opt_target_list` (gram.y L17560).
+        (
+            RawParseMode::PlpgsqlExpr,
+            "distinct from t",
+            "DISTINCT FROM t",
+        ),
+        (
+            RawParseMode::PlpgsqlAssign1,
+            "a := distinct on (b) from t",
+            "a := DISTINCT ON (b) FROM t",
+        ),
         (RawParseMode::PlpgsqlExpr, "", ""),
         (RawParseMode::PlpgsqlAssign1, "a := b + 1", "a := b + 1"),
         (RawParseMode::PlpgsqlAssign2, "a.b[1] = 2", "a.b[1] := 2"),
