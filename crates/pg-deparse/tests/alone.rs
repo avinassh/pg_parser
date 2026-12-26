@@ -232,8 +232,9 @@ fn an_assignment_prints_in_its_mode_alone() {
     };
     let out = parse("a:=b", &opts).expect("an assignment");
     let raw = nodes(&out).next().expect("a RawStmt");
-    let refused = deparse_stmt(&out.ast, raw.id()).map_err(|e| e.tag);
-    assert_eq!(refused, Err(Some(NodeTag::PlassignStmt)));
+    let refused = deparse_stmt(&out.ast, raw.id()).map_err(|e| e.to_string());
+    let e = refused.expect_err("an assignment is no statement");
+    assert!(e.starts_with("invalid tree: PlAssignStmt: "), "{e}");
     assert_eq!(deparse(&out.ast, out.stmts, mode).as_deref(), Ok("a := b"));
 }
 
