@@ -126,6 +126,51 @@ fn operators_get_parentheses_only_where_precedence_needs_them() {
 }
 
 #[test]
+fn a_slices_colon_and_an_equals_sign_do_not_join() {
+    // The scanner would read the two as `:=` (scan.l L340).
+    expect(&[
+        (
+            "select x[1 : =@ 2], x[ : =@ 2], x[=@ 1 : ], x[=@ 1 : =@ 2]",
+            "SELECT x[1: =@2], x[: =@2], x[=@1:], x[=@1: =@2]",
+        ),
+        // No other operator needs the space, and neither does
+        // `OPERATOR(...)`.
+        (
+            "select x[1 : @= 2], x[1 : -y], x[1 : -1], x[1 : operator(s.=@) 2]",
+            "SELECT x[1:@=2], x[1:-y], x[1:-1], x[1:OPERATOR(s.=@) 2]",
+        ),
+        (
+            "update t set a[1 : =@ 2] = 3, b[ : =@ 2].c = 4",
+            "UPDATE t SET a[1: =@2] = 3, b[: =@2].c = 4",
+        ),
+        (
+            "insert into t (a[1 : =@ 2]) values (3)",
+            "INSERT INTO t (a[1: =@2]) VALUES (3)",
+        ),
+    ]);
+    for (mode, sql, want) in [
+        (RawParseMode::PlpgsqlExpr, "x[1 : =@ 2]", "x[1: =@2]"),
+        (
+            RawParseMode::PlpgsqlAssign1,
+            "a[1 : =@ 2] := x[ : =@ 3]",
+            "a[1: =@2] := x[: =@3]",
+        ),
+        (
+            RawParseMode::PlpgsqlAssign2,
+            "a.b[ : =@ 2] = 3",
+            "a.b[: =@2] := 3",
+        ),
+        (
+            RawParseMode::PlpgsqlAssign3,
+            "a.b.c[=@ 1 : =@ 2] := 3",
+            "a.b.c[=@1: =@2] := 3",
+        ),
+    ] {
+        assert_eq!(round_trip_in(sql, mode), want, "{sql:?}");
+    }
+}
+
+#[test]
 fn expressions_print_in_one_spelling() {
     expect(&[
         ("select cast(x as int)", "SELECT x::pg_catalog.int4"),
