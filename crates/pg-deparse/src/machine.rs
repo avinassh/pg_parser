@@ -243,11 +243,12 @@ impl<'a> Printer<'a> {
     /// through the view: it refuses the tree if an id reads as absent from
     /// then on.
     pub(crate) fn new(ast: &'a Ast) -> Self {
+        // Room for a common statement, so that neither grows from nothing.
         Printer {
             ast,
-            out: Out::default(),
+            out: Out::with_room(128),
             pushed: Ok(()),
-            stack: Vec::new(),
+            stack: Vec::with_capacity(16),
             absent_reads: absent_reads(),
         }
     }

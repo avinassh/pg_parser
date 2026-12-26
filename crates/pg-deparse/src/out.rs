@@ -322,6 +322,14 @@ fn exceeds_int(digits: &[u8], radix: u32) -> bool {
 }
 
 impl Out {
+    /// No text yet, and room for `len` bytes of it.
+    pub(crate) fn with_room(len: usize) -> Self {
+        Out {
+            buf: String::with_capacity(len),
+            ..Out::default()
+        }
+    }
+
     pub(crate) fn into_string(self) -> String {
         self.buf
     }
