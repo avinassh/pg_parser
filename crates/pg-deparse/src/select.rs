@@ -9,7 +9,9 @@
 //! WITH, its body and those clauses, and goes in parentheses where gram.y
 //! takes `select_with_parens`, and where it is an operand of a set
 //! operation that the clauses or the operators' precedence would split
-//! (gram.y L825-L826).
+//! (gram.y L825-L826). In a SELECT with both WITH TIES and SKIP LOCKED,
+//! parentheses hold all that is after its WITH clause and before its
+//! locking clauses.
 
 use pg_ast::view::{ListRef, NodeRef, View};
 use pg_ast::{
@@ -85,6 +87,18 @@ fn plain<'a>(p: &mut Printer<'a>, s: View<'a, SelectStmt>) -> R {
     if let Some(w) = s.with_clause() {
         with_clause(p, w)?;
     }
+    // gram.y refuses SKIP LOCKED in the query that has WITH TIES, and
+    // takes it after that query's parentheses (`insertSelectOptions`,
+    // gram.y L19067-L19093), which add no node. The WITH clause stays
+    // before them: inside, its queries would take more of Bison's stack.
+    let apart = s.limit_option() == LimitOption::WithTies
+        && s.locking_clause().iter().any(|l| {
+            matches!(l, Some(NodeRef::LockingClause(l))
+                if l.wait_policy() == LockWaitPolicy::LockWaitSkip)
+        });
+    if apart {
+        p.p(Punct::Open);
+    }
     match s.op() {
         SetOperation::SetopNone => {
             if s.larg().is_some() || s.rarg().is_some() || s.all() {
@@ -145,7 +159,12 @@ fn plain<'a>(p: &mut Printer<'a>, s: View<'a, SelectStmt>) -> R {
             );
         }
     }
-    options(p, s)
+    options(p, s)?;
+    if apart {
+        p.p(Punct::Close);
+    }
+    p.list(s.locking_clause(), Sep::Nothing, Role::Lock);
+    Ok(())
 }
 
 /// `with_clause` (gram.y L13011-L13033): `WITH [RECURSIVE]` and the
@@ -236,7 +255,7 @@ fn values<'a>(p: &mut Printer<'a>, s: View<'a, SelectStmt>) -> R {
     Ok(())
 }
 
-/// ORDER BY, LIMIT or FETCH, OFFSET, and FOR UPDATE.
+/// ORDER BY, LIMIT or FETCH, and OFFSET.
 fn options<'a>(p: &mut Printer<'a>, s: View<'a, SelectStmt>) -> R {
     let tag = NodeTag::SelectStmt;
     if !s.sort_clause().is_empty() {
@@ -265,12 +284,12 @@ fn options<'a>(p: &mut Printer<'a>, s: View<'a, SelectStmt>) -> R {
         p.kw("OFFSET");
         p.node(o, Role::Expr(Ex::TOP));
     }
-    p.list(s.locking_clause(), Sep::Nothing, Role::Lock);
     Ok(())
 }
 
 /// PL/pgSQL's expression: a SELECT's clauses without the keyword
-/// (`PLpgSQL_Expr`, gram.y L17560-L17591).
+/// (`PLpgSQL_Expr`, gram.y L17560-L17591), which takes WITH TIES and SKIP
+/// LOCKED side by side.
 fn plpgsql<'a>(p: &mut Printer<'a>, s: View<'a, SelectStmt>) -> R {
     if s.op() != SetOperation::SetopNone
         || s.with_clause().is_some()
@@ -285,7 +304,9 @@ fn plpgsql<'a>(p: &mut Printer<'a>, s: View<'a, SelectStmt>) -> R {
         ));
     }
     simple(p, s, false)?;
-    options(p, s)
+    options(p, s)?;
+    p.list(s.locking_clause(), Sep::Nothing, Role::Lock);
+    Ok(())
 }
 
 /// A `PLAssignStmt`: `name indirection := expression` (gram.y
