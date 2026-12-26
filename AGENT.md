@@ -84,8 +84,9 @@ working around it.
    only exception, and only until their milestone. Code that runs per token or
    per reduction returns `PgResult<T>`, which boxes the error so that the
    `Ok` path stays small (decision D26). Outside tests, the four parser
-   crates deny clippy's lints for panics (`indexing_slicing`, `unwrap_used`
-   and the others), and `cargo xtask panics` checks the compiled code: each
+   crates and `pg-deparse` deny clippy's lints for panics
+   (`indexing_slicing`, `unwrap_used` and the others), and `cargo xtask
+   panics` checks the compiled code of these five crates: each
    call that can panic must match a line of `xtask/panics.tsv` that says
    why no input reaches it (decision D88). Make a new one total (`get`,
    checked arithmetic), or give it a line and an `#[allow]` with the same
@@ -172,8 +173,9 @@ changing a generator, its inputs or `xtask/skeleton/rust.m4`:
 cargo xtask check-fresh
 ```
 
-CI also scans the compiled parser for calls that can panic (the `panics`
-job, decision D88): it builds pg-parser's `panic_probe` example in
+CI also scans the compiled parser and deparser for calls that can panic
+(the `panics` job, decision D88): it builds pg-parser's `panic_probe`
+example, a program that calls the public functions of both, in
 release with line tables, in `target/panics/`, finds each call that can
 reach a panic of the standard library, an allocation failure or
 formatting, and places it in our source. It fails on a place that
@@ -1473,8 +1475,8 @@ crates/
                             each scan against core_yylex (D61)
     tests/limits.rs         PostgreSQL's allocation limits from SQL, both sides of each: 2^26
                             cells per list and texts too long for elog.c (by hand; D79-D81)
-    examples/panic_probe.rs calls what turso calls, for `cargo xtask panics` and
-                            `stack-sizes` to read (D88, D89)
+    examples/panic_probe.rs calls what turso calls, and pg-deparse's functions, for
+                            `cargo xtask panics` and `stack-sizes` to read (D88, D89)
   pg-node-text/             nodeToStringWithLocations writer (write.rs, special.rs, token.rs),
                             strict reader (read.rs), first_difference (diff.rs) (done, D35)
     generated/pg18/, pg19/  fields.rs (field access by position) from gen-node-text; README.md

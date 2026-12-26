@@ -10,8 +10,8 @@ license.workspace = true
 [features]
 default = ["pg18"]
 # One major per build (decisions D4 and D68); the dev-dependencies follow it.
-pg18 = ["pg-grammar-tables/pg18", "pg-lexer/pg18", "pg-ast/pg18", "pg-oracle/pg18", "pg-node-text/pg18"]
-pg19 = ["pg-grammar-tables/pg19", "pg-lexer/pg19", "pg-ast/pg19", "pg-oracle/pg19", "pg-node-text/pg19"]
+pg18 = ["pg-grammar-tables/pg18", "pg-lexer/pg18", "pg-ast/pg18", "pg-deparse/pg18", "pg-oracle/pg18", "pg-node-text/pg18"]
+pg19 = ["pg-grammar-tables/pg19", "pg-lexer/pg19", "pg-ast/pg19", "pg-deparse/pg19", "pg-oracle/pg19", "pg-node-text/pg19"]
 # Per-rule and per-keyword-pair counters for the coverage gate
 # (pg-difftest `coverage`). Off in normal builds: it costs a counter
 # increment per reduction.
@@ -31,5 +31,8 @@ workspace = true
 
 [dev-dependencies]
 alloc-count = { workspace = true }
+# examples/panic_probe.rs, which the panic scan reads (decision D88), calls
+# it. It depends on this crate, so no unit test in src/ can use it.
+pg-deparse = { workspace = true }
 pg-oracle = { workspace = true }
 pg-node-text = { workspace = true }

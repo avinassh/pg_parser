@@ -1,13 +1,14 @@
 //! `cargo xtask panics [--pg NN] [--list]`: every call in the compiled
-//! parser that can panic, each matched with the reason it stays (TODO.md
-//! item 10, decision D88).
+//! parser and deparser that can panic, each matched with the reason it
+//! stays (TODO.md item 10, decision D88).
 //!
-//! The lints of the four parser crates (`clippy::indexing_slicing`,
-//! `clippy::expect_used` and the others, outside tests) see the source.
-//! This sees what the compiler kept, as findpanics does
-//! (<https://github.com/philipc/findpanics>). It builds pg-parser's
-//! `panic_probe` example, which calls what turso calls, in release with
-//! line tables, in `target/panics/`, and reads the binary:
+//! The lints of the four parser crates and of pg-deparse
+//! (`clippy::indexing_slicing`, `clippy::expect_used` and the others,
+//! outside tests) see the source. This sees what the compiler kept, as
+//! findpanics does (<https://github.com/philipc/findpanics>). It builds
+//! pg-parser's `panic_probe` example, which calls what turso calls and
+//! pg-deparse's public functions, in release with line tables, in
+//! `target/panics/`, and reads the binary:
 //!
 //! 1. `objdump -d` gives every function and every direct call and jump in
 //!    it. A call through the GOT, as a position-independent executable
@@ -20,7 +21,7 @@
 //!    slice and `str` index failures, ...) and every function of the
 //!    standard library that calls one, transitively.
 //! 3. `llvm-addr2line -i` places each call to such a function: the
-//!    innermost inlined frame in one of the four parser crates gives the
+//!    innermost inlined frame in one of those five crates gives the
 //!    file and the function. A call without one is the standard library's
 //!    own, and makes the function it is in panic. (GNU addr2line 2.42
 //!    gives no line for some of rustc's code, so LLVM's is used:
@@ -55,14 +56,21 @@ use std::process::{Command, Stdio};
 use crate::CmdResult;
 
 /// The crates whose code the scan reports.
-const CRATES: [&str; 4] = ["pg-grammar-tables", "pg-lexer", "pg-ast", "pg-parser"];
+const CRATES: [&str; 5] = [
+    "pg-grammar-tables",
+    "pg-lexer",
+    "pg-ast",
+    "pg-parser",
+    "pg-deparse",
+];
 
 /// Their names in symbols.
-const CRATE_PATHS: [&str; 4] = [
+const CRATE_PATHS: [&str; 5] = [
     "pg_grammar_tables::",
     "pg_lexer::",
     "pg_ast::",
     "pg_parser::",
+    "pg_deparse::",
 ];
 
 /// The list of places that stay, relative to the repository root.
@@ -134,7 +142,7 @@ fn root(name: &str) -> Option<Class> {
     }
 }
 
-/// A function of one of the four crates, or a trait impl for their types.
+/// A function of one of [`CRATES`], or a trait impl for their types.
 pub(crate) fn is_ours(name: &str) -> bool {
     let name = name.strip_prefix('<').unwrap_or(name);
     CRATE_PATHS.iter().any(|p| name.starts_with(p))
@@ -193,7 +201,7 @@ fn strip_generics(name: &str) -> String {
     out
 }
 
-/// `path` from `crates/` on, if it is in one of the four crates' code
+/// `path` from `crates/` on, if it is in the code of one of [`CRATES`]
 /// (not their tests, benches or examples).
 fn our_file(path: &str) -> Option<String> {
     let i = path.find("crates/")?;
@@ -937,7 +945,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_four_crates_code_is_ours() {
+    fn only_the_listed_crates_code_is_ours() {
         assert_eq!(
             our_file("/w/pg_parser/crates/pg-ast/generated/pg19/children.rs").as_deref(),
             Some("crates/pg-ast/generated/pgNN/children.rs")
@@ -945,6 +953,10 @@ mod tests {
         assert_eq!(
             our_file("crates/pg-lexer/src/lexer.rs").as_deref(),
             Some("crates/pg-lexer/src/lexer.rs")
+        );
+        assert_eq!(
+            our_file("/w/crates/pg-deparse/src/out.rs").as_deref(),
+            Some("crates/pg-deparse/src/out.rs")
         );
         assert_eq!(
             our_file("/w/crates/pg-parser/examples/panic_probe.rs"),

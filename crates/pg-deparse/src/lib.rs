@@ -77,6 +77,9 @@
 //! | Utility statements | printed: GRANT and REVOKE, of privileges and of roles, ALTER DEFAULT PRIVILEGES, SET, RESET and SHOW, ALTER SYSTEM, SET CONSTRAINTS, DISCARD, the statements that control transactions (BEGIN, START TRANSACTION, COMMIT, ROLLBACK, SAVEPOINT, RELEASE SAVEPOINT, ROLLBACK TO SAVEPOINT, PREPARE TRANSACTION, COMMIT PREPARED and ROLLBACK PREPARED), cursors (DECLARE, FETCH, MOVE and CLOSE), prepared statements (PREPARE, EXECUTE and DEALLOCATE), and the statements that maintain a database's data (VACUUM and ANALYZE, CLUSTER, REINDEX, LOCK, TRUNCATE, REFRESH MATERIALIZED VIEW, CHECKPOINT, LOAD, DROP OWNED and REASSIGN OWNED, and PostgreSQL 19's REPACK and WAIT FOR LSN), CALL and DO, LISTEN, NOTIFY and UNLISTEN, EXPLAIN, and COPY: every statement of the class |
 //! | JSON and XML | printed: XML's expressions and XMLTABLE, and SQL/JSON's predicate, constructors, functions and aggregates (IS JSON, JSON_OBJECT, JSON_ARRAY, JSON(), JSON_SCALAR, JSON_SERIALIZE, JSON_QUERY, JSON_VALUE, JSON_EXISTS, JSON_OBJECTAGG and JSON_ARRAYAGG), and JSON_TABLE: every statement of the class |
 
+// Rule 6: no panic on any input. Outside tests the constructs that can
+// panic are refused (decision D88); `cargo xtask panics` checks the
+// compiled code as well.
 #![cfg_attr(
     not(test),
     deny(
