@@ -6036,8 +6036,13 @@ faults and 226 MB with copies.
   writes it bare, where `=` is not associative and `+` is below `*`. So
   `a OPERATOR(=) b OPERATOR(=) c` prints as `(a = b) = c`.
 - One spelling for each tree, the printer's own: keywords in upper
-  case, one space between tokens only where they would otherwise run
-  together, type names in the generic form that `SystemTypeName` builds
+  case, one space between tokens where people write one (`a + b`,
+  `f(a, b)`) and wherever two would otherwise run together, each
+  expression of an index, an EXCLUDE constraint, ON CONFLICT, a
+  partition key or extended statistics in parentheses, though a
+  function's call needs none there
+  (`CREATE INDEX i ON t ((lower(a)))`), type names in the generic form
+  that `SystemTypeName` builds
   (`int` and `integer` both print as `pg_catalog.int4`), `x::t` where a
   `b_expr` fits and `CAST(x AS t)` where only a `c_expr` does, and the
   functions that gram.y builds from SQL's syntax (`funcformat`
@@ -6052,6 +6057,7 @@ faults and 226 MB with copies.
   identifier that `quote_identifier` would leave bare (lower-case ASCII
   letters, digits and `_`, not starting with a digit), and no keyword
   that the position refuses. The positions are `ColId`,
+  `NonReservedWord`, `IDENT`, which takes no keyword,
   `type_function_name`, `ColLabel` and `attr_name`, a function's own
   name, which is `type_function_name` less `CUBE`, `ROLLUP` and
   `OPERATOR` before `(`, the unqualified name of a type with modifiers,
