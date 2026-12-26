@@ -22,7 +22,7 @@ use pg_ast::{
 
 use crate::DeparseError;
 use crate::expr::{self, aexpr_const, any_op, check_indirection, func_name, is_star, window_spec};
-use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
+use crate::machine::{Printer, R, Role, Sel, Sep, invalid, never_set};
 use crate::out::{Class, Punct};
 use crate::parts;
 use crate::prec::Ex;
@@ -540,6 +540,9 @@ pub(crate) fn from_item<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
 /// one on the right always gets them.
 fn join<'a>(p: &mut Printer<'a>, j: View<'a, JoinExpr>) -> R {
     let tag = NodeTag::JoinExpr;
+    if j.rtindex() != 0 {
+        return Err(never_set(tag));
+    }
     let larg = j
         .larg()
         .ok_or_else(|| invalid(Some(tag), "a join without a left side"))?;
@@ -836,6 +839,15 @@ pub(crate) fn cte<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
 }
 
 fn cte_view<'a>(p: &mut Printer<'a>, c: View<'a, CommonTableExpr>) -> R {
+    if c.cterecursive()
+        || c.cterefcount() != 0
+        || !c.ctecolnames().is_empty()
+        || !c.ctecoltypes().is_empty()
+        || !c.ctecoltypmods().is_empty()
+        || !c.ctecolcollations().is_empty()
+    {
+        return Err(never_set(NodeTag::CommonTableExpr));
+    }
     p.req_name(c.ctename(), NodeTag::CommonTableExpr, Class::ColId)?;
     if !c.aliascolnames().is_empty() {
         p.column_names(c.aliascolnames());
@@ -886,6 +898,13 @@ fn cte_view<'a>(p: &mut Printer<'a>, c: View<'a, CommonTableExpr>) -> R {
     }
     if let Some(y) = c.cycle_clause() {
         let tag = NodeTag::CtecycleClause;
+        if y.cycle_mark_type() != 0
+            || y.cycle_mark_typmod() != 0
+            || y.cycle_mark_collation() != 0
+            || y.cycle_mark_neop() != 0
+        {
+            return Err(never_set(tag));
+        }
         if y.cycle_col_list().is_empty() {
             return Err(invalid(Some(tag), "CYCLE without columns"));
         }

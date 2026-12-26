@@ -19,9 +19,10 @@ use pg_ast::{
     NodeTag, NullTestType, SqlValueFunctionOp, SubLinkType, TypeName, WindowDef, XmlExprOp,
     XmlOptionType,
 };
+use pg_parser::actions::support::TEXTOID;
 
 use crate::DeparseError;
-use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
+use crate::machine::{Printer, R, Role, Sel, Sep, invalid, never_set};
 use crate::out::{Class, Punct, is_float_text, is_operator};
 use crate::parts;
 use crate::prec::{
@@ -208,6 +209,9 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
         }
         NodeRef::SubLink(s) => sub_link(p, node, s, ex),
         NodeRef::CaseExpr(c) => {
+            if c.casetype() != 0 || c.casecollid() != 0 {
+                return Err(never_set(NodeTag::CaseExpr));
+            }
             if wrap(p, node, ex, Form::ATOM)? {
                 return Ok(());
             }
@@ -227,6 +231,9 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
             Ok(())
         }
         NodeRef::CoalesceExpr(c) => {
+            if c.coalescetype() != 0 || c.coalescecollid() != 0 {
+                return Err(never_set(NodeTag::CoalesceExpr));
+            }
             if wrap(p, node, ex, Form::FUNC)? {
                 return Ok(());
             }
@@ -234,6 +241,9 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
             call_args(p, c.args(), NodeTag::CoalesceExpr)
         }
         NodeRef::MinMaxExpr(m) => {
+            if m.minmaxtype() != 0 || m.minmaxcollid() != 0 || m.inputcollid() != 0 {
+                return Err(never_set(NodeTag::MinMaxExpr));
+            }
             if wrap(p, node, ex, Form::FUNC)? {
                 return Ok(());
             }
@@ -244,11 +254,8 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
             call_args(p, m.args(), NodeTag::MinMaxExpr)
         }
         NodeRef::RowExpr(r) => {
-            if !r.colnames().is_empty() {
-                return Err(invalid(
-                    Some(NodeTag::RowExpr),
-                    "column names, which gram.y never sets",
-                ));
+            if r.row_typeid() != 0 || !r.colnames().is_empty() {
+                return Err(never_set(NodeTag::RowExpr));
             }
             if wrap(p, node, ex, Form::ATOM)? {
                 return Ok(());
@@ -325,6 +332,9 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
             Ok(())
         }
         NodeRef::SqlvalueFunction(f) => {
+            if f.r#type() != 0 {
+                return Err(never_set(NodeTag::SqlvalueFunction));
+            }
             if wrap(p, node, ex, Form::FUNC)? {
                 return Ok(());
             }
@@ -366,13 +376,20 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
             Ok(())
         }
         NodeRef::GroupingFunc(g) => {
+            if !g.refs().is_empty() || !g.cols().is_empty() || g.agglevelsup() != 0 {
+                return Err(never_set(NodeTag::GroupingFunc));
+            }
             if wrap(p, node, ex, Form::ATOM)? {
                 return Ok(());
             }
             p.kw("GROUPING");
             call_args(p, g.args(), NodeTag::GroupingFunc)
         }
-        NodeRef::MergeSupportFunc(_) => {
+        NodeRef::MergeSupportFunc(m) => {
+            // The one type that gram.y sets (L16212).
+            if m.msftype() != TEXTOID || m.msfcollid() != 0 {
+                return Err(never_set(NodeTag::MergeSupportFunc));
+            }
             if wrap(p, node, ex, Form::FUNC)? {
                 return Ok(());
             }
@@ -381,7 +398,10 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
             p.p(Punct::Close);
             Ok(())
         }
-        NodeRef::SetToDefault(_) => {
+        NodeRef::SetToDefault(d) => {
+            if d.type_id() != 0 || d.type_mod() != 0 || d.collation() != 0 {
+                return Err(never_set(NodeTag::SetToDefault));
+            }
             if wrap(p, node, ex, Form::CLOSED)? {
                 return Ok(());
             }
@@ -1087,6 +1107,9 @@ fn not_form(node: NodeRef<'_>, ex: Ex) -> Option<Form> {
 
 fn sub_link<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, s: View<'a, pg_ast::SubLink>, ex: Ex) -> R {
     let tag = NodeTag::SubLink;
+    if s.sub_link_id() != 0 {
+        return Err(never_set(tag));
+    }
     let select = s
         .subselect()
         .ok_or_else(|| invalid(Some(tag), "a sublink without a query"))?;
@@ -1313,6 +1336,8 @@ pub(crate) fn over<'a>(p: &mut Printer<'a>, w: View<'a, WindowDef>) -> R {
                 || !w.partition_clause().is_empty()
                 || !w.order_clause().is_empty()
                 || w.frame_options() != frame::DEFAULTS
+                || w.start_offset().is_some()
+                || w.end_offset().is_some()
             {
                 return Err(invalid(
                     Some(NodeTag::WindowDef),
@@ -1671,9 +1696,23 @@ fn normal_form(node: NodeRef<'_>) -> Option<&'static str> {
 }
 
 fn xml_expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, x: View<'a, pg_ast::XmlExpr>, ex: Ex) -> R {
+    use XmlExprOp as Op;
     let tag = NodeTag::XmlExpr;
     let bad = || invalid(Some(tag), "an XML expression gram.y does not build");
     let args = x.args();
+    // `makeXmlExpr` (gram.y L19254-L19275) takes the name and the lists,
+    // and XMLPARSE's action adds the option (L16080).
+    if x.r#type() != 0
+        || x.typmod() != 0
+        || x.indent()
+        || !x.arg_names().is_empty()
+        || x.name().is_some() && !matches!(x.op(), Op::IsXmlelement | Op::IsXmlpi)
+        || !x.named_args().is_empty() && !matches!(x.op(), Op::IsXmlelement | Op::IsXmlforest)
+        || !args.is_empty() && x.op() == Op::IsXmlforest
+        || x.xmloption() != XmlOptionType::XmloptionDocument && x.op() != Op::IsXmlparse
+    {
+        return Err(never_set(tag));
+    }
     let top = Role::Expr(Ex::TOP);
     if x.op() == XmlExprOp::IsDocument {
         let (1, Some(Some(arg))) = (args.len(), args.get(0)) else {
@@ -2013,7 +2052,12 @@ pub(crate) fn aexpr_const<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
             // `func_name Sconst` and `func_name '(' func_arg_list ')'
             // Sconst`: the first name is a ColId when qualified and a
             // type_function_name when not; an unreserved keyword is both.
-            if t.setof() || t.pct_type() || !t.array_bounds().is_empty() || t.typemod() != -1 {
+            if t.type_oid() != 0
+                || t.typemod() != -1
+                || t.setof()
+                || t.pct_type()
+                || !t.array_bounds().is_empty()
+            {
                 return Err(bad());
             }
             let names = t.names();
