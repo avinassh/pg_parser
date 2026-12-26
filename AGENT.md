@@ -277,6 +277,15 @@ cargo +nightly-2026-12-20 fuzz run lex fuzz/corpus/lex fuzz/seeds/lex -- -dict=f
 cargo +nightly-2026-12-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
 ```
 
+The `parse` target also checks a reused `Parser` (TODO.md item 7,
+decision D110). Its input is one statement text, or two split at the
+first 0xFF byte after the first byte, each with a first byte of its own
+for the settings and the parse mode; one text stands for itself twice,
+as every seed does. One `Parser` parses the first text, gets the output
+back with `Parser::recycle` and parses the second, which must give what
+`pg_parser::parse` gives: the verdict, the node text, the statement
+spans, the error and the notices.
+
 The `diff` target compares `Parser::parse` with PostgreSQL on fuzzed
 input (decision D60). The oracle runs in a worker process, the
 `pg-difftest` binary built with the oracle, which `PG_DIFFTEST_WORKER`
@@ -778,6 +787,23 @@ difference prints the input as an `INPUT` line:
 cargo run --release -p pg-difftest --features oracle -- check
 ```
 
+`check --reuse` parses each set with one `Parser` per thread instead of
+a new one per statement, and gives each output back with
+`Parser::recycle`, as a caller that parses statement after statement
+does (TODO.md item 7, decision D110). Its outcomes must still be
+PostgreSQL's. The threads take statements in no fixed order, so a
+failing statement names the one that the same parser parsed just
+before it, in the report and as `"before"` in `--failures`, and with
+`--jobs 1` one thread takes each set's statements in order, so a run
+repeats. `reduce` parses with a new parser, so a difference that only
+`--reuse` shows needs what the parser parsed before. It takes about as long
+as `check`, 29 s for PostgreSQL 18 and 31 s for 19, and CI runs it on
+each set that it checks, `--collected` included:
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- check --reuse
+```
+
 Count what `Parser::parse` covers on the golden inputs,
 `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in every
 position of its category, the regression corpus and the sentences of the
@@ -1275,7 +1301,9 @@ decision D100). Item 33's reducer is built
 target is built (`walk`, decision D93) and runs in item 5's nightly
 workflow (`fuzz.yml`, decision D105). Item 25's runs start from
 committed seeds on a pinned nightly, and `cargo test` replays the seeds
-and the findings (decision D109). Item 22 waits for a deparser;
+and the findings (decision D109). Item 7's reused `Parser` is compared
+with a new one by `check --reuse` and the `parse` target (decision
+D110). Item 22 waits for a deparser;
 the others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in

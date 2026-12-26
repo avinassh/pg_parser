@@ -6151,3 +6151,90 @@ prompts 11, 3, 1a, 5, 26a, 15 and 12a), so this decision is D109.
   that the test names, in one commit.
 - The decisions D102 to D109 of the open branches may need new numbers
   when they merge, in the order they do.
+
+## D110. A reused `Parser` is compared with a new one: `check --reuse` on every set that CI checks, and the `parse` target on two statements
+
+Main's decisions end at D100, and D102 to D109 are taken by open
+branches (TODO-PROMPTS.md prompts 11, 3, 1a, 5, 26a, 15, 12a and 25), so
+this decision is D110.
+
+**Decision.**
+
+- `pg-difftest check --reuse` parses each set with one `Parser` per
+  thread of the pool, a state of the thread's own (`Pool::map_with`),
+  and gives each output back with `Parser::recycle`. After a panic a
+  new `Parser` takes the old one's place. Everything else is `check`'s:
+  the sets, the oracle, the comparison at L0-L3 and in the notices, the
+  known differences and the baseline.
+- With `--reuse`, a statement that panics or differs names the one that
+  the same parser parsed just before it: under its `INPUT` line in the
+  report, and as `"before"` in its `--failures` line, which is `null`
+  otherwise.
+- CI runs `check --reuse` after each `check` step, for both majors: on
+  the default sets in the oracle job, and on `--collected` in the
+  collected and clients jobs.
+- The `parse` fuzz target reads its input as one statement text or
+  two, split at the first 0xFF byte after the first byte: `flags text`,
+  or `flags text 0xFF flags text`. Each part's first byte picks its
+  scanner settings and parse mode, as before; one text stands for
+  itself twice, and nothing after the 0xFF is the empty text under the
+  first part's byte (`pg_difftest::fuzz::parse`). One `Parser` parses
+  the first text and gets the output back; its parse of the second must
+  equal `pg_parser::parse`'s: the verdict, the node text, the statement
+  spans, the error with every field, the notices, and the text the
+  arena holds. The target's old check, the same text parsed again with
+  the recycled buffers and the node texts equal, is the case of an
+  input with no 0xFF.
+
+**Why.**
+
+- Since M5 a `Parser` keeps its stacks, its action context (gram.y's
+  private structs, the notices) and the arena of the last output that
+  came back (D19, D85), and a caller that parses statement after
+  statement reuses one. Nothing compared what a reused one gives: `check`
+  gave each input a new `Parser`, `bench` reuses one only to time it,
+  and the `parse` target compared only the node text of the same text
+  parsed twice.
+- Both checks find what they are for. With a bug planted by hand,
+  `Cx::reset` no longer clearing the notices, `check --corpus` passes,
+  `check --corpus --reuse` fails on 379 statements, each with the
+  statement before it, and the replay of the `parse` target's seeds
+  fails at once, on `create global temp sequence x`, whose WARNING the
+  reused parser gives twice. The old check of the target would have
+  passed: the node texts are equal.
+- The pool's threads take statements as they come, which keeps every
+  thread busy, so what a thread's parser parsed before a statement
+  changes from one run to the next. Naming the statement before says
+  where to start; the planted bug's second failure came from the
+  statement before that one, so the state can come from earlier ones
+  too. `--jobs 1` gives one thread that takes the statements in order,
+  a run that repeats.
+- One `Parser` per thread for each set, not for the whole run: the
+  pool's threads live for one set. Each thread's parser still parses
+  thousands of statements of its set, one after another.
+- 0xFF splits the target's input because UTF-8 has no 0xFF byte: every
+  seed is one text, and keeps its meaning, so the seeds need no new
+  minimization (D109). A length byte would have given every seed a new
+  meaning. libFuzzer finds the byte from the comparison that splits
+  the input: a ten-minute run from the seeds, for PostgreSQL 18, wrote
+  12,802 inputs, and 8,623 of them hold two texts, 7,761 of those in two
+  parse modes. It ran 1,178,008 inputs and found nothing.
+- Each part has its own first byte, so a reused parser parses a text in
+  another parse mode, or under other scanner settings, than the text
+  before: each parse gives its mode token and settings again.
+- The new parser is `pg_parser::parse`, the other path that a new parse
+  takes (D85: its stacks and its context are locals, and the arena
+  moves out whole), while the first text's `Parser::new` is the first;
+  one comparison covers both.
+
+**Consequences.**
+
+- CI's oracle job runs `check` twice for each major, about 30 s more
+  each (29 s and 31 s on 4 CPUs).
+- A difference that only `--reuse` shows does not show to `reduce`,
+  which parses with a new parser. The statement before, and if need be
+  a run with `--jobs 1`, makes it show again.
+- A finding of the `parse` target can hold two texts. `cargo fuzz tmin`
+  keeps the 0xFF when the finding needs it.
+- The decisions D102 to D110 of the open branches may need new numbers
+  when they merge, in the order they do.
