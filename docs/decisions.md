@@ -6003,7 +6003,11 @@ faults and 226 MB with copies.
   `b_expr` fits and `CAST(x AS t)` where only a `c_expr` does, and the
   functions that gram.y builds from SQL's syntax (`funcformat`
   `COERCE_SQL_SYNTAX`) in that syntax: `EXTRACT`, `POSITION`, `TRIM`,
-  `AT TIME ZONE`, `OVERLAPS`, `COLLATION FOR` and the rest.
+  `AT TIME ZONE`, `OVERLAPS`, `COLLATION FOR` and the rest. An `IS JSON`
+  that ends a query says `WITHOUT UNIQUE KEYS` before a `WITH`, as in a
+  view's `WITH CHECK OPTION`: gram.y would take that `WITH` as the start
+  of `WITH UNIQUE KEYS`, and the tree is the same with these words and
+  without.
 - A name is bare where the grammar's nonterminal for its position takes
   the word back as the same name, and quoted otherwise: it must be an
   identifier that `quote_identifier` would leave bare (lower-case ASCII
@@ -6028,7 +6032,12 @@ faults and 226 MB with copies.
   FOR UPDATE SKIP LOCKED`), an inner array as a bare `[...]`
   (`ARRAY[[1], [2]]`), a column's or a parameter's subscripts
   without parentheses (`a.b[1]`, `$1[1]`) and `TRIM(x FROM y)` without
-  `BOTH`, each less for each level of nesting; and `OVERLAY(...)`,
+  `BOTH`, each less for each level of nesting; a NOT in the middle of
+  its predicate (`x IS NOT JSON`, `x IS NOT DOCUMENT`, `x IS NOT
+  NORMALIZED`, `x NOT IN (SELECT ...)`), which adds nothing for each
+  term of a chain, where a NOT in front adds a pair of parentheses, and
+  takes an entry more only after some operators
+  (`y || (x NOT IN (SELECT ...))`); and `OVERLAY(...)`,
   `SUBSTRING(...)` and `JSON_OBJECT(...)` as the keyword calls whose
   trees they share with `"overlay"(...)` and the others, the same for
   each level and an entry or two less in all (4,997 nested
