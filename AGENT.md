@@ -640,7 +640,24 @@ by the cheapest completion (decision D93): `--seed N` (default 0) and
 and a walk whose text an earlier one wrote is not kept (2,047, 2,045 in
 19, in about a second). `--set actions --states FILE` takes only the
 actions that a file of `cargo xtask automaton-diff --states` names
-(decision D94). The oracle lexes each
+(decision D94). Four more sets are for `pg-difftest deparse` (decision
+D101): the statements of `rules`, `actions` and `contexts` have `x` for each
+`IDENT`, `||` for each `Op` and `$1` for nearly every operand, which asks
+little of a printer. `--set accepted` gives `inputs/accepted.txt`, 62
+statements written by hand, for the 58 rules (59 in 19) whose statement in
+`rules` an action rejects, and for names and operands that the other sets
+may lack. `--set spellings` gives statements of these sets again, with
+every keyword, in quotes, in each place that takes any name, and with
+operators of every shape (474,875, 484,683 in 19, in about 5 s). `--set
+operands` gives each form of an expression, in parentheses, in each place
+that takes any expression (87,400, 87,860 in 19), and `--set chains` a
+chain of 10,000 links of each left-recursive rule that makes one (166, 167
+in 19). `spellings` and `operands` fail if a position in a rule of gram.y
+that can hold a name or an expression has none, as one that a new major
+adds may: `inputs/accepted.txt` then needs a statement for it. Their code
+lists the exceptions with the reason: positions where PostgreSQL takes
+none or only some, and the only column of a PL/pgSQL expression.
+The oracle lexes each
 statement (it must give exactly the intended tokens), its recognizer and
 `raw_parser` judge it, and `pg_parser::driver` runs on the oracle's tokens
 and on `pg_lexer`'s: verdicts, errors and reductions must agree. Errors that
@@ -683,7 +700,7 @@ nothing (decision D49); `--level` names the failing levels (`--level
 L0,L2,L3,notices` only counts differences at L1).
 `--golden`, `--inputs`, `--keywords`, `--depth`, `--corpus`,
 `--corpus-file FILE` and
-`--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all`
+`--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|accepted|spellings|operands|chains|all`
 pick sets, psql scripts given as arguments are split and checked,
 `--class NAME` checks one class (`check --class X` passing is what
 "class X is at 100%" means), `--limit N` prints N differences (default
@@ -694,7 +711,9 @@ difference prints the input as an `INPUT` line:
 cargo run --release -p pg-difftest --features oracle -- check
 ```
 
-Print each statement of `check`'s sets that the oracle accepts with
+Print each statement of `check`'s sets, and of the four sets of sentences
+made for the deparser (`accepted`, `spellings`, `operands` and `chains`),
+that the oracle accepts, with
 `pg_deparse::deparse`, and parse the text again (TODO.md item 22,
 decision D101). `Parser::parse` must give back the same tree, every
 field but the locations (`walk::equal_except_locations`), under every
@@ -712,7 +731,9 @@ tree that has the most of them. The default sets have eight such
 statements, the list `known_too_deep`, and any other one fails, in a
 script, `--corpus-file` or `--collected` too. The `deparse` fuzz target
 runs the same round trip on fuzzed text, without the list (decision
-D103). In about 30 s for either major (release build, 4 CPUs):
+D103). In about 30 s for `check`'s sets, and about 20 s for the other
+four: 1,132,435 statements in all, 1,155,065 for PostgreSQL 19 (release
+build, 4 CPUs):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse
