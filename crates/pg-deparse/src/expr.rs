@@ -1822,7 +1822,18 @@ pub(crate) fn type_name_view<'a>(p: &mut Printer<'a>, t: View<'a, TypeName>) -> 
     if names.is_empty() {
         return Err(invalid(Some(tag), "a type without a name"));
     }
-    p.dotted(names, Class::TypeFunc, tag)?;
+    // Where a definition's value stands (`def_arg` and `operator_def_arg`,
+    // gram.y L6540-L6546 and L10365-L10371), `OPERATOR (` starts an
+    // operator, since `(` outranks the reduction to a name (L884, L893).
+    // The other places that take a type get the quotes without need. No
+    // other keyword needs them: `CUBE (` and `ROLLUP (` are grouping sets
+    // in GROUP BY only.
+    let class = if named(names, "operator") && !t.typmods().is_empty() {
+        Class::Ident
+    } else {
+        Class::TypeFunc
+    };
+    p.dotted(names, class, tag)?;
     if t.pct_type() {
         // `type_function_name attrs '%' TYPE_P`: qualified, and nothing
         // else.
