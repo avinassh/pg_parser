@@ -28,6 +28,11 @@
 //!    [`compare`]). With step 2, that makes step 4's equality
 //!    PostgreSQL's, not only our parser's.
 //!
+//! The oracle can accept the text and still have no answer at some level:
+//! at L2, when its writer runs out of stack on the tree (54001,
+//! [`compare`]). The statement passes, and the report counts it as *not
+//! comparable*, as `check`'s does.
+//!
 //! A text that the limit of Bison's stack stops in step 4 ("memory
 //! exhausted", `YYMAXDEPTH`), where the statement itself needs at least a
 //! third of that stack, is *too deep*: the printer may spell a nesting
@@ -53,8 +58,9 @@
 //! The report counts, by class (the class of our tree, `check`'s
 //! [`classes`]) and by set, the statements the oracle accepts, those
 //! that pass, those too deep and those that fail; then the first
-//! `--limit` (20) statements too deep, with the stack each needs, and the
-//! first `--limit` failures, each with its statement as an `INPUT` line
+//! `--limit` (20) of each of three lists: the statements that pass and
+//! are not comparable, with the level; those too deep, with the stack
+//! each needs; and the failures, each with its statement as an `INPUT` line
 //! and the text it printed as. `--failures FILE` writes every failure as
 //! a JSON line. The run fails on a failure. `--class NAME` counts that
 //! class alone, or several, comma-separated (`--class select,dml`).
@@ -155,10 +161,14 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         );
     }
     println!(
-        "deparse: {} statements in {:.1?}; {} passed, {} too deep, {} failing{}",
+        "deparse: {} statements in {:.1?}; {} passed{}, {} too deep, {} failing{}",
         read.list.len(),
         started.elapsed(),
         report.total.passed,
+        match report.not_comparable {
+            0 => String::new(),
+            n => format!(" ({n} not comparable)"),
+        },
         report.total.too_deep,
         report.total.failing,
         only.as_deref()
@@ -208,6 +218,9 @@ enum Verdict {
     LeftOut,
     Passed {
         class: Class,
+        /// The first level at which the oracle has no answer for the
+        /// printed text, though it accepts it ([`Status::NotComparable`]).
+        not_comparable: Option<Level>,
     },
     /// The limit of Bison's stack stops the text, and the statement needs
     /// `need` entries of that stack, at least [`TOO_DEEP_SOURCE`].
@@ -337,7 +350,12 @@ fn judge(class: Class, text: &str, outcome: &Outcome) -> Verdict {
             return failed(class, Kind::Oracle, Some(text), detail);
         }
     }
-    Verdict::Passed { class }
+    Verdict::Passed {
+        class,
+        not_comparable: Level::ALL
+            .into_iter()
+            .find(|level| *outcome.level(*level) == Status::NotComparable),
+    }
 }
 
 /// Steps 2-5: `Ok` holds the class and the printed text.
@@ -577,7 +595,7 @@ impl Row {
 fn class_of(verdict: &Verdict) -> Option<Class> {
     match verdict {
         Verdict::LeftOut => None,
-        Verdict::Passed { class }
+        Verdict::Passed { class, .. }
         | Verdict::TooDeep { class, .. }
         | Verdict::Failed { class, .. } => Some(*class),
     }
@@ -590,6 +608,8 @@ struct Report {
     /// The statements of the classes `--class` names, or all of them, the
     /// left out ones but in a run with `--class`.
     total: Row,
+    /// How many of the passed are not comparable at some level.
+    not_comparable: usize,
 }
 
 impl Report {
@@ -599,7 +619,8 @@ impl Report {
         let mut total = Row::default();
         let mut failures = String::new();
         let mut failure_lines = Vec::new();
-        let mut too_deep = String::new();
+        let mut not_comparable = Vec::new();
+        let mut too_deep = Vec::new();
         for (input, verdict) in inputs.iter().zip(verdicts) {
             let class = class_of(verdict);
             if only.is_some_and(|only| !class.is_some_and(|c| only.contains(&c))) {
@@ -624,17 +645,22 @@ impl Report {
                         failure_block(&mut failures, input, *class, failure);
                     }
                 }
-                Verdict::TooDeep { class, need } => {
-                    if total.too_deep <= limit {
-                        let _ = writeln!(
-                            too_deep,
-                            "  {} {}: class {}, needs {need}",
-                            input.set,
-                            input.label,
-                            class.name()
-                        );
-                    }
-                }
+                Verdict::TooDeep { class, need } => too_deep.push(format!(
+                    "{} {}: class {}, needs {need}",
+                    input.set,
+                    input.label,
+                    class.name()
+                )),
+                Verdict::Passed {
+                    class,
+                    not_comparable: Some(level),
+                } => not_comparable.push(format!(
+                    "{} {}: class {}, {}",
+                    input.set,
+                    input.label,
+                    class.name(),
+                    level.name()
+                )),
                 Verdict::LeftOut | Verdict::Passed { .. } => {}
             }
         }
@@ -666,19 +692,37 @@ impl Report {
             row(&mut text, set, r);
         }
         row(&mut text, "all", &total);
-        if !too_deep.is_empty() {
-            let _ = writeln!(
-                text,
-                "\ntoo deep: {} statement(s) whose printed text Bison's stack limit \
+        let list = |text: &mut String, title: String, lines: &[String]| {
+            if lines.is_empty() {
+                return;
+            }
+            let _ = writeln!(text, "\n{title}");
+            for line in lines.iter().take(limit) {
+                let _ = writeln!(text, "  {line}");
+            }
+            if lines.len() > limit {
+                let _ = writeln!(text, "  ... and {} more", lines.len() - limit);
+            }
+        };
+        list(
+            &mut text,
+            format!(
+                "not comparable: {} statement(s) passed, but the oracle has no answer for the \
+                 text at some level",
+                not_comparable.len()
+            ),
+            &not_comparable,
+        );
+        list(
+            &mut text,
+            format!(
+                "too deep: {} statement(s) whose printed text Bison's stack limit \
                  (YYMAXDEPTH, {YYMAXDEPTH}) stops; each needs {TOO_DEEP_SOURCE} or more \
                  of that stack itself",
-                total.too_deep
-            );
-            text.push_str(&too_deep);
-            if total.too_deep > limit {
-                let _ = writeln!(text, "  ... and {} more", total.too_deep - limit);
-            }
-        }
+                too_deep.len()
+            ),
+            &too_deep,
+        );
         if !failures.is_empty() {
             text.push('\n');
             text.push_str(&failures);
@@ -694,6 +738,7 @@ impl Report {
             text,
             failure_lines,
             total,
+            not_comparable: not_comparable.len(),
         }
     }
 }
