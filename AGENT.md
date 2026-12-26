@@ -77,8 +77,8 @@ working around it.
    turso's translator. Use explicit stacks or work lists.
    `deep_trees_do_not_use_the_native_stack` in
    `crates/pg-parser/tests/spec_depth.rs` runs on a 256 KiB thread to enforce
-   this, and `pg-difftest stack` fails when the parser needs more stack than
-   its budget on any input (decision D89).
+   this, and `pg-difftest stack` fails when the parser or the deparser needs
+   more stack than its budget on any input (decision D89).
 6. **Library code does not panic on any input.** Errors are `PgError`
    values, and the fuzz targets check this. The `unimplemented!` stubs are the
    only exception, and only until their milestone. Code that runs per token or
@@ -192,9 +192,10 @@ cargo xtask panics
 cargo xtask panics --pg 19
 ```
 
-CI also measures the most native stack that the parser uses (the `stack`
-job, decision D89). `pg-difftest stack` runs `pg_parser::parse`, a
-reused `Parser` and `pg_lexer::scan`, with the reads of their output, in
+CI also measures the most native stack that the parser and the deparser
+use (the `stack` job, decision D89). `pg-difftest stack` runs
+`pg_parser::parse`, a reused `Parser` and `pg_lexer::scan`, with the
+reads of their output, and pg-deparse's functions on each tree, in
 worker processes, on threads of shrinking size, and finds by bisection
 the smallest stack on which every input of each of `check`'s sets still
 runs. It reports the most that each uses below its caller's frame, with
@@ -202,8 +203,8 @@ the input that needs it, and fails above the build's budget: 8 KiB in a
 release build, 128 KiB in a debug one. The numbers belong to the
 compiler, so CI's job pins Rust 1.100.1; another toolchain gives other
 numbers. It takes `check`'s set flags, `--fuzz DIR` adds a fuzz corpus,
-and `--engine parse|reused|scan` and `--budget BYTES` narrow the run.
-About 30 s in a release build, and five minutes in a debug one. Each
+and `--engine parse|reused|scan|deparse` and `--budget BYTES` narrow the
+run. About 40 s in a release build, and five minutes in a debug one. Each
 size too small for an input aborts a worker, thousands in a run, so
 where the kernel pipes core dumps to a program that runs for each, such
 as systemd-coredump, it takes ten times as long, and the command says
@@ -218,8 +219,8 @@ cargo run --release -p pg-difftest --features oracle -- stack
 cargo run -p pg-difftest --features oracle -- stack
 ```
 
-The job also reports, and never fails on, the largest frames of the four
-parser crates as the compiler laid them out: `cargo xtask stack-sizes`
+The job also reports, and never fails on, the largest frames in the code
+of both as the compiler laid them out: `cargo xtask stack-sizes`
 builds `panic_probe` with nightly's `-Z emit-stack-sizes`, on the pinned
 nightly, in `target/stack-sizes/`, and reads the frames with
 `llvm-readobj` ([Environment](#environment)). `--dev` reports a debug

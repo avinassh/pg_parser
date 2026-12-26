@@ -2,7 +2,7 @@
 # plus a build with the oldest supported Rust, the generated files'
 # freshness, a scan of the compiled crates for calls that can panic, the
 # comparisons with the oracle, the lines and branches of PostgreSQL's
-# parser C that they run, the most native stack the parser uses and a
+# parser C that they run, the most native stack the crates use and a
 # minute of fuzzing per target. The bench runs on demand instead
 # (bench.yml).
 #
@@ -479,7 +479,8 @@ jobs:
 
   stack:
     # The most native stack that pg_parser::parse, a reused Parser and
-    # pg_lexer::scan, with the reads of their output, use below their
+    # pg_lexer::scan, with the reads of their output, and pg-deparse's
+    # functions, on the trees that the parser builds, use below their
     # caller's frame, on every input set of `check`: the smallest thread
     # stack on which each input still runs, found by bisection in worker
     # processes (TODO.md item 9, decision D89). It fails above the build's
@@ -524,8 +525,8 @@ jobs:
       # starts a service for each: the job took half an hour. Written as a
       # file instead, a core dump is skipped under `ulimit -c 0`.
       - run: cat /proc/sys/kernel/core_pattern && sudo sysctl -w kernel.core_pattern=core
-      # About 30 s, then about five minutes in the debug build, which
-      # parses the deep inputs again and again, ten times slower.
+      # About 40 s, then about five minutes in the debug build, which parses
+      # and prints the deep inputs again and again, ten times slower.
       - run: |
           ulimit -c 0
           cargo +1.100.1 run --release -p pg-difftest ${{ matrix.oracle }} -- stack

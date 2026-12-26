@@ -532,7 +532,9 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   corpora; a reused parser 3,136 and 3,264, and `scan` 1,792. 19's are
   within 128 bytes of these, and turso's release profile needs about 7%
   more. A debug build needs 95,936 bytes (97,472 in 19), most of it in
-  the frames of the generated `dispatch` and of `equal_node`. CI's
+  the frames of the generated `dispatch` and of `equal_node`. The
+  command measures pg-deparse's functions too, on the trees of the same
+  inputs: at most 3,136 bytes in release and 33,536 in debug. CI's
   `stack` job measures both builds of both majors with Rust 1.100.1,
   and fails above 8 KiB in release and 128 KiB in debug. `cargo xtask
   stack-sizes` reports the largest frames from `-Z emit-stack-sizes` on
