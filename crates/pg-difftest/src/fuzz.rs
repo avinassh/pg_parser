@@ -172,7 +172,7 @@ impl Diff {
     /// under the input's settings and in its mode; so [`Diff::rejected`]
     /// then speaks of the text. A text that Bison's stack limit stops,
     /// from an input that needs a third of that stack itself, agrees
-    /// (decision D101).
+    /// ([`Reprint::TooDeep`]).
     pub fn round_trip(
         &mut self,
         first: &ParseOutput,
@@ -222,8 +222,8 @@ pub enum Reprint {
     /// prints as the same text.
     Passed(String),
     /// The limit of Bison's stack stops the printed text, and the input
-    /// needs a third of that stack or more itself: no failure (decision
-    /// D101).
+    /// needs a third of that stack or more itself, with an entry added for
+    /// each `OPERATOR(op)`: no failure (decision D101).
     TooDeep,
     /// A failure, as `pg-difftest deparse` reports one, with the input as
     /// a golden `INPUT` line.

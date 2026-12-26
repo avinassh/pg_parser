@@ -40,9 +40,16 @@
 //! `'s'::pg_catalog.numeric(...)` for `numeric(...) 's'`, so a statement
 //! near the limit may print as a text past it (decision D101).
 //! [`stack_need`] measures the statement's need, as the driver counts its
-//! stack. In the default sets, the statements too deep are a list,
-//! [`known_too_deep`], and a run fails when they are others. A statement
-//! of a script, `--corpus-file` or `--collected` may be too deep.
+//! stack, and [`Need`] adds an entry for each `OPERATOR(op)`: a chain such
+//! as `a OPERATOR(=) b OPERATOR(=) c` needs little of the stack at any
+//! length, and each of its operators can cost the text a pair of
+//! parentheses, as in `(a = b) = c`.
+//!
+//! The statements too deep in the default sets are a list,
+//! [`known_too_deep`]: another one fails, and so does one of the list that
+//! is not too deep. One of a script, of `--corpus-file` or of
+//! `--collected` does not fail.
+//!
 //! Every other way a step can go wrong is a failure, the printer's
 //! refusal included, since it prints every node type that a parse builds
 //! (decision D102):
@@ -74,7 +81,7 @@
 //! takes step 6, on each input that our parser accepts (decision D103).
 
 use std::collections::HashSet;
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -82,6 +89,7 @@ use pg_ast::ListRef;
 use pg_ast::meta::FieldKind;
 use pg_ast::walk::equal_except_locations;
 use pg_grammar_tables::Active;
+use pg_grammar_tables::active::tok;
 use pg_lexer::dump::{write_error, write_input};
 use pg_lexer::{Filter, LexConfig, Lexer, PgResult, Sink, Token};
 use pg_oracle::ParseVerdict;
@@ -107,7 +115,8 @@ const SHOWN: usize = 300;
 /// The least of Bison's stack that a statement must need for a text of it
 /// that the stack's limit stops to count as too deep, not as a failure: a
 /// third of `YYMAXDEPTH`. The printer's spellings need at most about two
-/// and a half times their source's stack, which [`tests`] measure.
+/// and a half times their source's stack, which [`tests`] measure, and one
+/// entry more for each `OPERATOR(op)`, which [`Need`] adds.
 const TOO_DEEP_SOURCE: usize = YYMAXDEPTH / 3;
 
 pub fn run(args: &[String]) -> crate::CmdResult {
@@ -299,7 +308,7 @@ enum Verdict {
     /// `need` entries of that stack, at least [`TOO_DEEP_SOURCE`].
     TooDeep {
         class: Class,
-        need: usize,
+        need: Need,
     },
     Failed {
         class: Class,
@@ -457,7 +466,7 @@ pub(crate) enum Miss {
     /// The limit of Bison's stack stops the text, and the statement needs
     /// `need` entries of that stack, at least [`TOO_DEEP_SOURCE`].
     TooDeep {
-        need: usize,
+        need: Need,
     },
     Failed(Failure),
 }
@@ -485,8 +494,8 @@ pub(crate) fn reprint(first: &ParseOutput, sql: &str, opts: &ParseOptions) -> Re
                     detail.push_str(" (under the default settings)");
                 }
                 if f.error.message.starts_with("memory exhausted") {
-                    let need = stack_need(sql, opts);
-                    if need >= TOO_DEEP_SOURCE {
+                    let need = Need::of(sql, opts);
+                    if need.total() >= TOO_DEEP_SOURCE {
                         return Miss::TooDeep { need };
                     }
                     let _ = write!(
@@ -522,6 +531,41 @@ pub(crate) fn reprint(first: &ParseOutput, sql: &str, opts: &ParseOptions) -> Re
             Some(&text),
             format!("it does not print again: {e}"),
         )),
+    }
+}
+
+/// What a statement needs of Bison's stack, for the judgement of a printed
+/// text that the stack's limit stops ([`TOO_DEEP_SOURCE`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Need {
+    /// What parsing the statement takes ([`stack_need`]).
+    stack: usize,
+    /// One entry for the pair of parentheses that each `OPERATOR(op)` can
+    /// cost the text ([`operators_written_out`]).
+    operators: usize,
+}
+
+impl Need {
+    fn of(sql: &str, opts: &ParseOptions) -> Need {
+        Need {
+            stack: stack_need(sql, opts),
+            operators: operators_written_out(sql, opts.lex),
+        }
+    }
+
+    fn total(self) -> usize {
+        self.stack + self.operators
+    }
+}
+
+/// `9999`, or `10005 (9995 for OPERATOR(op))`.
+impl fmt::Display for Need {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.total())?;
+        if self.operators > 0 {
+            write!(f, " ({} for OPERATOR(op))", self.operators)?;
+        }
+        Ok(())
     }
 }
 
@@ -572,6 +616,45 @@ fn stack_need(sql: &str, opts: &ParseOptions) -> usize {
     // An error ends the count; the depth it reached is the answer.
     let _ = driver::parse::<Active, _, _>(&mut Stacks::default(), &mut tokens, &mut depth);
     depth.most
+}
+
+/// How many operators `sql` writes as `OPERATOR(op)`, without a schema:
+/// each can cost the printed text one nested pair of parentheses.
+///
+/// The printer writes them bare where gram.y has the bare form, since the
+/// tree is the same. gram.y gives every `OPERATOR(...)` the level of `Op`,
+/// left associative (gram.y L884; PostgreSQL 19 L893), and the bare
+/// comparisons and arithmetic operators levels of their own (L831,
+/// L885-L887; L840, L894-L896), so that `a OPERATOR(=) b OPERATOR(=) c`
+/// prints as `(a = b) = c`. Every other operator has `Op`'s level when it
+/// is bare too, and costs nothing. It counts all the same, for a simpler
+/// rule.
+fn operators_written_out(sql: &str, lex: LexConfig) -> usize {
+    // gram.y's `all_Op`.
+    let all_op = |code: u16| {
+        matches!(
+            code,
+            tok::Op | tok::LESS_EQUALS | tok::GREATER_EQUALS | tok::NOT_EQUALS
+        ) || u8::try_from(code).is_ok_and(|c| b"+-*/%^<>=".contains(&c))
+    };
+    let (open, close) = (u16::from(b'('), u16::from(b')'));
+    // The scanner finds no error in a statement that parses.
+    let Ok(scan) = pg_lexer::scan(sql, lex) else {
+        return 0;
+    };
+    scan.tokens()
+        .windows(4)
+        .filter(|w| {
+            matches!(
+                w,
+                [operator, before, op, after]
+                    if operator.code == tok::OPERATOR
+                        && before.code == open
+                        && all_op(op.code)
+                        && after.code == close
+            )
+        })
+        .count()
 }
 
 /// Our error, as `check` writes one.
@@ -793,7 +876,7 @@ impl Report {
             format!(
                 "too deep: {} statement(s) whose printed text Bison's stack limit \
                  (YYMAXDEPTH, {YYMAXDEPTH}) stops; each needs {TOO_DEEP_SOURCE} or more \
-                 of that stack itself",
+                 of that stack itself, counting an entry for each OPERATOR(op)",
                 too_deep.len()
             ),
             &too_deep,
@@ -1012,6 +1095,32 @@ mod tests {
     }
 
     #[test]
+    fn the_operators_written_out_are_counted_in_the_tokens() {
+        for (sql, count) in [
+            ("SELECT a OPERATOR(=) b, a = b, OPERATOR(-) a", 2),
+            ("SELECT a operator /* c */ ( <> ) b OPERATOR(!=) c", 2),
+            ("SELECT a OPERATOR(<=) ANY (b) OR a OPERATOR(>=) ALL (c)", 2),
+            ("SELECT a OPERATOR(@>) b OPERATOR(||) c", 2),
+            (
+                "SELECT a OPERATOR(+) b OPERATOR(-) b OPERATOR(*) b OPERATOR(/) b",
+                4,
+            ),
+            (
+                "SELECT a OPERATOR(%) b OPERATOR(^) b OPERATOR(<) b OPERATOR(>) b",
+                4,
+            ),
+            // With a schema it prints as it is written.
+            ("SELECT a OPERATOR(pg_catalog.=) b", 0),
+            // Not an operator, or not a token.
+            ("INSERT INTO operator (a) SELECT 'x OPERATOR(=) y'", 0),
+        ] {
+            let opts = ParseOptions::default();
+            assert!(pg_parser::parse(sql, &opts).is_ok(), "{sql}");
+            assert_eq!(operators_written_out(sql, opts.lex), count, "{sql}");
+        }
+    }
+
+    #[test]
     fn a_long_chain_of_operators_written_out_is_too_deep() {
         // gram.y gives every `OPERATOR(op)` one level, left associative, so
         // a chain of them needs no more of the stack when it is longer.
@@ -1069,7 +1178,10 @@ mod tests {
     fn a_too_deep_statement_of_the_default_sets_must_be_known() {
         let too_deep = Verdict::TooDeep {
             class: Class::Dml,
-            need: 5_000,
+            need: Need {
+                stack: 5_000,
+                operators: 0,
+            },
         };
         // The second of set `corpus` is `--corpus-file`'s.
         let inputs = ["golden", "corpus", "corpus", "scripts", "collected"]
@@ -1094,7 +1206,10 @@ mod tests {
     fn a_known_too_deep_statement_must_be_too_deep() {
         let too_deep = Verdict::TooDeep {
             class: Class::Select,
-            need: 9_999,
+            need: Need {
+                stack: 9_999,
+                operators: 0,
+            },
         };
         let passed = Verdict::Passed {
             class: Class::Select,
