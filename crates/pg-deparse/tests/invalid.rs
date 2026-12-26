@@ -352,6 +352,16 @@ fn an_indirection_has_a_star_only_at_its_end() {
 }
 
 #[test]
+fn distinct_takes_a_target_after_select() {
+    // `SELECT distinct_clause target_list` (gram.y L12952): only
+    // `SELECT` and `SELECT ALL` go without a target.
+    for sql in ["SELECT DISTINCT a FROM t", "SELECT DISTINCT ON (a) b"] {
+        let bare = with_nth::<SelectStmt>(sql, 0, |s| s.target_list = ListId::NIL);
+        refused(&bare, &format!("{sql} without its target"));
+    }
+}
+
+#[test]
 fn dml_tables_must_be_what_gram_y_builds() {
     // INSERT's table is a `qualified_name`, which takes no ONLY.
     let only = with_nth::<RangeVar>("INSERT INTO t VALUES (1)", 0, |r| r.inh = false);
