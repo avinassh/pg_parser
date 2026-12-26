@@ -5,7 +5,11 @@
 # nightly under AddressSanitizer without a finding (65.9 and 12.5 million
 # inputs, 2026-12-20), and CI's fuzz job runs them for a minute each.
 # .github/workflows/fuzz.yml runs every target for an hour a day, for
-# both majors, from a corpus that each run keeps (decision D105).
+# both majors, from a corpus that each run keeps (decision D105). Every
+# run starts from the committed seeds, seeds/<target> (cost from diff's),
+# on the nightly that AGENT.md names, and findings/ keeps minimized
+# inputs that once failed; pg-difftest's tests/fuzz_inputs.rs replays
+# both in `cargo test` (decision D109).
 # `diff` compares the parser with PostgreSQL in a worker process
 # (fuzz_targets/diff.rs says how to run it), and `walk` does so on
 # statements that walks of gram.y's tables write (fuzz_targets/walk.rs).
