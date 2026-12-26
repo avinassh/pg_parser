@@ -6171,9 +6171,9 @@ faults and 226 MB with copies.
   another kind is then its mistake, and a refusal shows it.
 - Locations cannot survive a new text, and everything else must: a
   `CoercionForm` says whether the source wrote `ROW(a, b)` or `(a, b)`,
-  and `funcformat` whether it wrote `substring(a, 1)` or `substring(a
-  FROM 1)`. `equal()` skips them because analysis does not care; a
-  round trip does.
+  and `funcformat` whether it wrote `pg_catalog.substring(a, 1)` or
+  `substring(a FROM 1)`. `equal()` skips them because analysis does not
+  care; a round trip does.
 - The oracle decides what to leave out, and step 6 makes the oracle
   check the printed text, as TODO.md item 22's survey asked:
   libpg_query's deparse tests and pglast skip each statement that fails
