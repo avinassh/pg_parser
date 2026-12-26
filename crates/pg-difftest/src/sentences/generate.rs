@@ -162,6 +162,9 @@ pub enum Target {
     /// Put a text of the first rule, in parentheses, in the place of an
     /// operand of the second (`super::operands`).
     Operand(RuleId, RuleId),
+    /// Repeat what this left-recursive rule has after its first symbol
+    /// (`super::chains`).
+    Chain(RuleId),
 }
 
 /// One generated statement.
@@ -228,6 +231,9 @@ pub enum Set {
     /// Each form of an expression, in parentheses, in place of `$1` in
     /// other sentences. `super::operands` makes them.
     Operands,
+    /// A long chain of each left-recursive rule. `super::chains` makes
+    /// them.
+    Chains,
 }
 
 impl Set {
@@ -245,6 +251,7 @@ impl Set {
             Set::Accepted => "accepted",
             Set::Spellings => "spellings",
             Set::Operands => "operands",
+            Set::Chains => "chains",
         }
     }
 }
