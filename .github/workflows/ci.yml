@@ -1,6 +1,6 @@
 # The four checks every change must pass (AGENT.md, "Definition of done"),
 # plus a build with the oldest supported Rust, the generated files'
-# freshness, a scan of the compiled parser for calls that can panic, the
+# freshness, a scan of the compiled crates for calls that can panic, the
 # comparisons with the oracle, the lines and branches of PostgreSQL's
 # parser C that they run, the most native stack the parser uses and a
 # minute of fuzzing per target. The bench runs on demand instead
@@ -130,7 +130,8 @@ jobs:
       - run: cargo test -p xtask automaton
 
   panics:
-    # Every call in the four parser crates' compiled code that can panic must
+    # Every call in the compiled code of the four parser crates and of
+    # pg-deparse (decision D101) that can panic must
     # match a reason in xtask/panics.tsv, and every entry a call (TODO.md item
     # 10, decision D88). The scan reads a release build of pg-parser's
     # panic_probe example with binutils' objdump and readelf, and with
@@ -531,7 +532,8 @@ jobs:
       - run: |
           ulimit -c 0
           cargo +1.100.1 run -p pg-difftest ${{ matrix.oracle }} -- stack
-      # The largest frames of the four parser crates, in a release build.
+      # The largest frames of the four parser crates and pg-deparse, in a
+      # release build.
       - run: cargo +1.100.1 xtask stack-sizes --pg ${{ matrix.pg }}
 
   fuzz:

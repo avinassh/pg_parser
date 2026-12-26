@@ -143,7 +143,7 @@ Some later steps need more tools:
   cargo test -p pg-oracle --features oracle
   ```
 - Fuzzing needs nightly Rust and `cargo-fuzz`.
-- The scan of the compiled parser for calls that can panic
+- The scan of the compiled parser and deparser for calls that can panic
   (`cargo xtask panics`, a CI job) needs x86-64 Linux, binutils and
   `llvm-addr2line` (Ubuntu's `llvm` package).
 - The coverage of PostgreSQL's parser C (`cargo xtask c-coverage`, a CI
@@ -163,7 +163,7 @@ Some later steps need more tools:
 | `crates/pg-oracle` | Vanilla PostgreSQL's parser and lexer behind a C FFI (dev-only; the `oracle` feature) |
 | `crates/pg-psql-split` | Splits psql scripts into statements the way psql does, for the test corpus |
 | `crates/pg-difftest` | The differential test runner: corpus, baselines, L0-L3 checks, coverage, benchmark, a reducer for findings, the deparser's round trip |
-| `xtask` | `cargo xtask ...`: code generators, freshness check, vendoring, `bump-pin` and `add-major`, `automaton-diff`, what a move changes in gram.y's automaton, and checks of the compiled parser (`panics`, `stack-sizes`) and of which lines of PostgreSQL's C the tests run (`c-coverage`) |
+| `xtask` | `cargo xtask ...`: code generators, freshness check, vendoring, `bump-pin` and `add-major`, `automaton-diff`, what a move changes in gram.y's automaton, and checks of the compiled parser and deparser (`panics`, `stack-sizes`) and of which lines of PostgreSQL's C the tests run (`c-coverage`) |
 | `fuzz` | cargo-fuzz targets (nightly; outside the workspace) |
 | `vendor/postgres` | The subset of PostgreSQL sources the generators and ports read, at the pinned commit |
 | `LICENSE`, `NOTICE.md` | The MIT License, and which parts come from PostgreSQL, under its license (decision D86) |

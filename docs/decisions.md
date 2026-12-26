@@ -3906,8 +3906,8 @@ parser's remaining allocations come from, per text:
 **Decision.**
 
 - Rule 6 holds three ways (TODO.md item 10):
-  - The four parser crates deny clippy's lints for panics outside
-    tests, in each `lib.rs`:
+  - The four parser crates, and pg-deparse (D101), deny clippy's lints
+    for panics outside tests, in each `lib.rs`:
 
     ```rust
     #![cfg_attr(not(test), deny(clippy::expect_used, clippy::indexing_slicing,
@@ -3948,11 +3948,12 @@ parser's remaining allocations come from, per text:
     line tables, in `target/panics/`. The probe calls what turso calls:
     `pg_parser::parse` and a reused `Parser`, the statements and their
     text, the view and `descendants`, `max_depth`, a clone of the arena
-    with nodes and lists added, `pg_lexer::scan` and the keyword lookups;
+    with nodes and lists added, `pg_lexer::scan` and the keyword lookups.
+    It also calls pg-deparse's four functions (D101);
   - follows the calls in `objdump -d`'s output to the standard
     library's panic entry points (class `panic`), its allocation
     failures (`alloc`) and formatting (`fmt`);
-  - places each such call by its innermost inlined frame in the four
+  - places each such call by its innermost inlined frame in the five
     crates (`llvm-addr2line -i`), or, where LLVM merged the panics of
     several inlined calls into one call at line 0, by the
     `core::panic::Location` that the call is given, or else by the one
@@ -4132,8 +4133,8 @@ parser's remaining allocations come from, per text:
   debug build on `check`'s sets, with Rust 1.100.1 on ubuntu-24.04, whose
   glibc is 2.39. Then it runs `cargo xtask stack-sizes`, which builds
   `panic_probe` with `-Zemit-stack-sizes` on `nightly-2026-12-20`, in
-  `target/stack-sizes/`, and prints the largest frames of the four parser
-  crates from `llvm-readobj --stack-sizes`, as turso's stack-sizes
+  `target/stack-sizes/`, and prints the largest frames of the crates that
+  D88 scans from `llvm-readobj --stack-sizes`, as turso's stack-sizes
   workflow does for tursodb. That report never fails; `--dev` gives the
   debug profile's frames.
 
