@@ -195,6 +195,12 @@ fn an_error_says_which_node_it_is_about() {
     out.ast.get_mut(assign).name = Some(name);
     let expected = (Some(assignment), Some(NodeTag::PlassignStmt), empty);
     assert_eq!(at(&out, mode), expected);
+
+    // The result of another mode, which no printer gets.
+    let out = parsed("SELECT 1");
+    let raw = nth::<RawStmt>(&out, 0);
+    let (node, tag, _) = at(&out, RawParseMode::TypeName);
+    assert_eq!((node, tag), (Some(raw), Some(NodeTag::RawStmt)));
 }
 
 #[test]
