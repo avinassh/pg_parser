@@ -495,6 +495,131 @@ mod tests {
         assert!(equal_exact(&ast, l, &ast, c));
     }
 
+    /// [`depth`] by its definition, one path after the other.
+    fn longest_path(ast: &Ast, root: NodeId) -> usize {
+        let mut below = 0;
+        for_each_child(ast, root, &mut |c| {
+            let levels = match c {
+                Child::Node(id) => longest_path(ast, id),
+                Child::List(ListId::NIL) => 0,
+                Child::List(l) => {
+                    let items = ast.lists().items(l).iter().flatten();
+                    1 + items.map(|&e| longest_path(ast, e)).max().unwrap_or(0)
+                }
+            };
+            below = below.max(levels);
+        });
+        1 + below
+    }
+
+    /// `n` nodes that share their children at random, without a cycle: each
+    /// refers to some of the three nodes before it, through its fields and a
+    /// list, which can have NULLs or be another node's list too. The nodes
+    /// are shuffled, so a child's id can be higher than its parent's.
+    fn graph(ast: &mut Ast, n: usize, seed: u64) -> Vec<NodeId> {
+        let mut state = seed;
+        // xorshift64*
+        let mut below = |n: usize| {
+            state ^= state >> 12;
+            state ^= state << 25;
+            state ^= state >> 27;
+            (state.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 32) as usize % n
+        };
+        let mut nodes: Vec<Id<AExpr>> = (0..n).map(|_| ast.alloc(AExpr::default())).collect();
+        for i in (1..n).rev() {
+            nodes.swap(i, below(i + 1));
+        }
+        for i in 1..n {
+            let mut one = || (below(4) > 0).then(|| nodes[i - 1 - below(i.min(3))].node());
+            let (lexpr, rexpr) = (one(), one());
+            let items = [one(), one(), one()];
+            let name = match below(5) {
+                4 => ast.get(nodes[i - 1]).name,
+                len => ast.lists_mut().new_list(&items[..len]).unwrap(),
+            };
+            let node = ast.get_mut(nodes[i]);
+            (node.name, node.lexpr, node.rexpr) = (name, lexpr, rexpr);
+        }
+        nodes.iter().map(|n| n.node()).collect()
+    }
+
+    #[test]
+    fn depth_is_the_longest_path_through_shared_nodes() {
+        for seed in 1..=300 {
+            let mut ast = Ast::new("");
+            for root in graph(&mut ast, 1 + seed as usize % 20, seed) {
+                let levels = longest_path(&ast, root);
+                assert_eq!(depth(&ast, root), levels, "seed {seed}");
+            }
+        }
+    }
+
+    /// `levels` nodes, each with two ways to the next: at once, and through a
+    /// node or a list between them. A constant ends them. There are
+    /// 2^`levels` paths, and the longest has 2 * `levels` + 1 levels.
+    fn ladder(ast: &mut Ast, levels: usize, through_list: bool) -> NodeId {
+        let mut next = ast.alloc(Integer { ival: 1 }).node();
+        for level in 0..levels {
+            let mut e = AExpr::default();
+            if through_list {
+                e.name = ast.lists_mut().list_make(&[Some(next), None]);
+                e.rexpr = Some(next);
+            } else {
+                let between = ast.alloc(AExpr {
+                    lexpr: Some(next),
+                    ..AExpr::default()
+                });
+                // The longer way is on the left and on the right in turn, so
+                // no order of the children takes it first at each level.
+                let ways = [Some(next), Some(between.node())];
+                (e.lexpr, e.rexpr) = (ways[level % 2], ways[1 - level % 2]);
+            }
+            next = ast.alloc(e).node();
+        }
+        next
+    }
+
+    /// What `f` returns, or a panic if it takes longer than ten seconds. A
+    /// walk along each path of a [`ladder`] can take years.
+    fn within_ten_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(f()));
+        let result = receive.recv_timeout(std::time::Duration::from_secs(10));
+        result.expect("an answer within ten seconds")
+    }
+
+    #[test]
+    fn depth_does_not_follow_each_path() {
+        for through_list in [false, true] {
+            let mut ast = Ast::new("");
+            let root = ladder(&mut ast, 10, through_list);
+            assert_eq!(longest_path(&ast, root), 21);
+            let root = ladder(&mut ast, 64, through_list);
+            assert_eq!(within_ten_seconds(move || depth(&ast, root)), 129);
+        }
+    }
+
+    #[test]
+    fn depth_reads_a_shared_list_once() {
+        for null in [false, true] {
+            let mut ast = Ast::new("");
+            let one = ast.alloc(Integer { ival: 1 }).node();
+            let element = if null { None } else { Some(one) };
+            let name = ast.lists_mut().new_list(&[element; 100_000]).unwrap();
+            let mut e = AExpr {
+                name,
+                ..AExpr::default()
+            };
+            // A chain of nodes that all have the list.
+            for _ in 0..100_000 {
+                e.lexpr = Some(ast.alloc(e).node());
+            }
+            let root = e.lexpr.unwrap();
+            let depth = within_ten_seconds(move || depth(&ast, root));
+            assert_eq!(depth, 100_001 + usize::from(!null));
+        }
+    }
+
     #[test]
     fn lists_in_node_fields() {
         let mut ast = Ast::new("");
