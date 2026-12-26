@@ -751,36 +751,131 @@ fn lex_to_the_end(text: &str, mut tokens: impl TokenSource) {
 }
 
 /// The `parse` fuzz target's checks (`fuzz/fuzz_targets/parse.rs`) on
-/// one of its inputs; a check that fails panics. The first byte picks
-/// the scanner settings, as for [`lex`], and the parse mode, as
-/// [`settings`] reads it; the rest is decoded with
-/// `String::from_utf8_lossy`, and its NUL bytes stay: the parser stops at
-/// the first one, as `raw_parser` does (decision D6). A new [`Parser`]
-/// parses it. An empty input checks nothing.
+/// one of its inputs; a check that fails panics. An empty input checks
+/// nothing.
 ///
-/// An accepted parse has statement spans inside the text and in order
-/// (or at -1, for an empty PL/pgSQL expression), a depth, and a node text
-/// (`pg-node-text`, which walks every node), and parsing the same text
-/// again with the recycled buffers gives the same node text. An error's
-/// position, and every notice's, is inside the text, and its cursor can
-/// be computed. Equality with PostgreSQL is the `diff` target's job and
-/// `check`'s.
+/// The input is one statement text or two, split at its first 0xFF byte
+/// after the first byte:
+///
+/// ```text
+/// flags text                    the text, parsed twice
+/// flags text 0xFF flags text    two texts, each with its own flags
+/// ```
+///
+/// Each part's first byte picks the scanner settings, as for [`lex`],
+/// and the parse mode, as [`settings`] reads it; the rest is decoded with
+/// `String::from_utf8_lossy`, and its NUL bytes stay: the parser stops
+/// at the first one, as `raw_parser` does (decision D6). UTF-8 has no
+/// 0xFF byte, so every input that is one text, the seeds among them,
+/// parses its text twice, as the target always did.
+///
+/// One [`Parser`] parses the first part and gets its output back with
+/// [`Parser::recycle`]. Then it parses the second part, and what it gives
+/// must be what [`pg_parser::parse`] gives, a new parser: the verdict, the
+/// node text (`pg-node-text`, which walks every node), the statement
+/// spans, the error, the notices, and the text that the arena holds
+/// (TODO.md item 7). On each parse, an accepted one has statement spans
+/// inside the text and in order (or at -1, for an empty PL/pgSQL
+/// expression) and a depth, and a rejected one's error has a position
+/// inside the text, whose cursor can be computed; every notice's position
+/// is inside the text. Equality with PostgreSQL is the `diff` target's
+/// job and `check`'s.
 pub fn parse(data: &[u8]) {
-    let Some((&flags, sql)) = data.split_first() else {
+    let Some((first, second)) = parse_parts(data) else {
         return;
     };
-    let opts = ParseOptions {
-        mode: flag_mode(flags),
-        lex: flag_settings(flags),
+    let mut parser = Parser::new();
+    let result = parser.parse(&first.text, &first.opts);
+    parsed(&first.text, &result);
+    if let Ok(out) = result {
+        parser.recycle(out);
+    }
+    let reused = parsed(&second.text, &parser.parse(&second.text, &second.opts));
+    let new = parsed(&second.text, &pg_parser::parse(&second.text, &second.opts));
+    assert!(
+        reused == new,
+        "after {:?}, a reused Parser parses {:?} unlike a new one:\n\
+         reused: {reused:?}\n   new: {new:?}",
+        first.text,
+        second.text,
+    );
+}
+
+/// One statement text of a `parse` target's input, and what it is parsed
+/// with.
+#[derive(Clone, Debug)]
+struct ParsePart {
+    opts: ParseOptions,
+    text: String,
+}
+
+impl ParsePart {
+    fn new(flags: u8, text: &[u8]) -> ParsePart {
+        ParsePart {
+            opts: ParseOptions {
+                mode: flag_mode(flags),
+                lex: flag_settings(flags),
+            },
+            text: String::from_utf8_lossy(text).into_owned(),
+        }
+    }
+}
+
+/// The two parts of a `parse` target's input, as [`parse`] reads them:
+/// `None` for an empty input; the first part twice when there is no
+/// 0xFF byte after the first byte; and an empty text under the first
+/// part's flags when nothing follows the 0xFF.
+fn parse_parts(data: &[u8]) -> Option<(ParsePart, ParsePart)> {
+    let (&flags, rest) = data.split_first()?;
+    let mut parts = rest.splitn(2, |&b| b == 0xFF);
+    let first = ParsePart::new(flags, parts.next().unwrap_or_default());
+    let second = match parts.next() {
+        None => first.clone(),
+        Some(bytes) => match bytes.split_first() {
+            Some((&flags, text)) => ParsePart::new(flags, text),
+            None => ParsePart::new(flags, b""),
+        },
     };
-    let text = String::from_utf8_lossy(sql);
+    Some((first, second))
+}
+
+/// What one parse gave, as the `parse` target compares a reused parser's
+/// with a new one's.
+#[derive(Debug, PartialEq, Eq)]
+enum Parsed {
+    Accept {
+        /// The text that the arena holds: the input up to its first NUL.
+        source: String,
+        node_text: String,
+        spans: Vec<(i32, i32)>,
+        notices: Vec<pg_lexer::Notice>,
+    },
+    Reject {
+        error: pg_lexer::PgError,
+        notices: Vec<pg_lexer::Notice>,
+    },
+}
+
+/// Check one parse of `text`, as [`parse`] says, and say what it gave.
+fn parsed(text: &str, result: &Result<pg_parser::ParseOutput, pg_parser::ParseFailure>) -> Parsed {
     // What the parser reads: the text up to the first NUL.
     let len = text.find('\0').unwrap_or(text.len());
-    let mut parser = Parser::new();
-    match parser.parse(&text, &opts) {
+    let notices = match result {
+        Ok(out) => &out.notices,
+        Err(failure) => &failure.notices,
+    };
+    for notice in notices {
+        assert!(
+            notice.position.is_none_or(|p| p as usize <= len),
+            "{notice:?}"
+        );
+        let _ = notice.cursor(text);
+    }
+    match result {
         Ok(out) => {
+            let spans = out.stmt_spans();
             let mut previous = 0;
-            for (location, stmt_len) in out.stmt_spans() {
+            for &(location, stmt_len) in &spans {
                 // An empty PL/pgSQL expression has no location: makeRawStmt
                 // gets @2 of an empty rule, -1 (gram.y L924-L928).
                 if location == -1 && stmt_len == 0 {
@@ -793,24 +888,13 @@ pub fn parse(data: &[u8]) {
                 );
                 previous = start;
             }
-            for notice in &out.notices {
-                assert!(
-                    notice.position.is_none_or(|p| p as usize <= len),
-                    "{notice:?}"
-                );
-                let _ = notice.cursor(&text);
-            }
             let _ = out.max_depth();
-            let printed = pg_node_text::list_to_string(&out.ast, out.stmts);
-            parser.recycle(out);
-            let again = parser
-                .parse(&text, &opts)
-                .expect("the same text, accepted a second time");
-            assert_eq!(
-                pg_node_text::list_to_string(&again.ast, again.stmts),
-                printed,
-                "a recycled arena changed the tree"
-            );
+            Parsed::Accept {
+                source: out.ast.source().to_owned(),
+                node_text: pg_node_text::list_to_string(&out.ast, out.stmts),
+                spans,
+                notices: out.notices.clone(),
+            }
         }
         Err(failure) => {
             let error = &failure.error;
@@ -818,12 +902,10 @@ pub fn parse(data: &[u8]) {
                 error.position.is_none_or(|p| p as usize <= len),
                 "{error:?}"
             );
-            let _ = error.cursor(&text);
-            for notice in &failure.notices {
-                assert!(
-                    notice.position.is_none_or(|p| p as usize <= len),
-                    "{notice:?}"
-                );
+            let _ = error.cursor(text);
+            Parsed::Reject {
+                error: error.clone(),
+                notices: failure.notices.clone(),
             }
         }
     }
@@ -872,6 +954,72 @@ mod tests {
         assert_eq!(lex.escape_string_warning, !cfg!(feature = "pg18"));
         assert_eq!(settings(0x12).0.backslash_quote, BackslashQuote::Off);
         assert_eq!(settings(0x12).1, RawParseMode::Default);
+    }
+
+    /// The `parse` target's input: one text, read twice, or two texts
+    /// split at the first 0xFF after the first byte, each with its own
+    /// first byte.
+    #[test]
+    fn a_parse_input_is_one_text_or_two() {
+        let read = |data: &[u8]| {
+            parse_parts(data).map(|(a, b)| {
+                let part = |p: ParsePart| (p.opts.mode, p.opts.lex, p.text);
+                (part(a), part(b))
+            })
+        };
+        let default = LexConfig::default();
+        let one = |text: &str| (RawParseMode::Default, default, text.to_owned());
+        assert_eq!(read(b""), None);
+        assert_eq!(read(b"\0"), Some((one(""), one(""))));
+        assert_eq!(
+            read(b"\0SELECT 1"),
+            Some((one("SELECT 1"), one("SELECT 1")))
+        );
+        let off = flag_settings(0x02);
+        assert_eq!(
+            read(b"\x02SELECT 1\xff\x30int[3]\xff"),
+            Some((
+                (RawParseMode::Default, off, "SELECT 1".to_owned()),
+                (RawParseMode::TypeName, default, "int[3]\u{fffd}".to_owned()),
+            ))
+        );
+        // A 0xFF first byte is flags; nothing after the 0xFF is an empty
+        // text with the first part's flags.
+        assert_eq!(
+            read(b"\xffx"),
+            Some((
+                (
+                    RawParseMode::PlpgsqlAssign3,
+                    flag_settings(0xff),
+                    "x".to_owned()
+                ),
+                (
+                    RawParseMode::PlpgsqlAssign3,
+                    flag_settings(0xff),
+                    "x".to_owned()
+                ),
+            ))
+        );
+        assert_eq!(
+            read(b"\x30x\xff"),
+            Some((
+                (RawParseMode::TypeName, default, "x".to_owned()),
+                (RawParseMode::TypeName, default, String::new()),
+            ))
+        );
+        // The checks pass on two parts in different modes, after a
+        // rejected first part and after one with a NOTICE.
+        let mut long = b"\0SELECT ".to_vec();
+        long.extend("a".repeat(70).bytes());
+        long.extend(b"\xff\0SELECT 1");
+        for data in [
+            &b"\x30int[3]\xff\0SELECT 1 + 2 FROM t"[..],
+            b"\0SELECT 1 +\xff\x50x := 1",
+            b"\0SELECT 1; SELECT 2\xff\0",
+            &long,
+        ] {
+            parse(data);
+        }
     }
 
     #[test]
