@@ -274,6 +274,9 @@ fn options<'a>(p: &mut Printer<'a>, s: View<'a, SelectStmt>) -> R {
             }
         }
         LimitOption::WithTies => {
+            if s.sort_clause().is_empty() {
+                return Err(invalid(Some(tag), "WITH TIES without ORDER BY"));
+            }
             // `FETCH FIRST select_fetch_first_value ROWS WITH TIES`: a
             // `c_expr` or a signed number (gram.y L13413-L13424).
             let c = s
