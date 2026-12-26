@@ -338,7 +338,9 @@ impl<'a> NodeRef<'a> {
     /// The node and every node below it, parent before children, children
     /// in C field order and list elements in order, with an explicit
     /// stack: [`crate::walk::preorder`] as an iterator. NULL list elements
-    /// are skipped, and a node reachable twice is visited twice.
+    /// are skipped, and a node reachable twice is visited twice. Where
+    /// shared nodes are nested, that can be exponentially more visits than
+    /// nodes: 2.7 billion for an UPDATE of 775 bytes (see [`crate::walk`]).
     ///
     /// pg_query.rs's `nodes()` differs: it goes breadth first, through a
     /// chosen subset of each type's fields, and gives the depth and a

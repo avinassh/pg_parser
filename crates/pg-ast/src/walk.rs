@@ -13,6 +13,19 @@
 //! `deep_trees_do_not_use_the_native_stack` in
 //! `pg-parser/tests/spec_depth.rs` will do the same on parsed trees.
 //!
+//! **Shared nodes.** gram.y gives each column of `SET (a, b) = (…)` the same
+//! source node (`set_clause`, L12520-L12547), and a program can share any
+//! node. So a tree can have far more paths than nodes: an UPDATE of 775
+//! bytes, ten columns nested 8 deep, makes 388 nodes, and a walk along each
+//! path visits 2.7 billion. The time of [`depth`] grows with the nodes and
+//! lists, however many paths lead to them. That of [`equal`] and
+//! [`equal_exact`] grows with the pairs of nodes that they compare, each pair
+//! once, with its lists: a list that many nodes share is read for each of
+//! them. [`preorder`], [`count`], [`crate::NodeRef::descendants`],
+//! [`Ast::copy_size`] and [`Ast::copy_subtree`] follow each path, as C's
+//! `copyObject()` does: their time, and the size of the copy, grows with the
+//! paths.
+//!
 //! **NULL list elements** (`None` in [`crate::ListPool::items`], e.g.
 //! `SELECT DISTINCT`'s `list_make1(NIL)`) are not nodes: walks, counts and
 //! depths skip them, [`equal`] matches one only with another NULL, and
@@ -48,7 +61,8 @@ pub fn for_each_child(ast: &Ast, id: NodeId, f: &mut dyn FnMut(Child)) {
 /// children, children in field order, list elements in order), without
 /// recursion. A node reachable twice (gram.y shares a few subtrees, see
 /// [`Ast::copy_subtree`]) is visited twice; a NULL list element is not
-/// visited.
+/// visited. Where shared nodes are nested, that can be exponentially more
+/// visits than nodes (see [`crate::walk`]).
 pub fn preorder(ast: &Ast, root: NodeId, f: &mut dyn FnMut(NodeId)) {
     let mut stack = vec![root];
     let mut kids = Vec::new();
@@ -64,7 +78,7 @@ pub fn preorder(ast: &Ast, root: NodeId, f: &mut dyn FnMut(NodeId)) {
 }
 
 /// Number of nodes reachable from `root`, counted as [`preorder`] visits
-/// them.
+/// them: a shared node once for each path to it, in as many steps.
 pub fn count(ast: &Ast, root: NodeId) -> usize {
     let mut n = 0;
     preorder(ast, root, &mut |_| n += 1);
