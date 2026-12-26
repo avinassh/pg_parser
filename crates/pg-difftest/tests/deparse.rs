@@ -1,6 +1,7 @@
 //! A crash inside the oracle on a printed text fails `deparse`, which says
 //! why: PostgreSQL's parse of the text is the last step of the round trip
-//! (decision D101). The run goes on after it.
+//! (decision D101). The run goes on after it. A tree that PostgreSQL's
+//! writer cannot print passes, and is counted.
 //!
 //! No text that the printer writes is known to crash PostgreSQL, so the
 //! worker crashes on demand, on exactly the text that the first statement
@@ -18,9 +19,11 @@ fn a_crash_on_a_printed_text_fails_the_run() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("deparse");
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("crash.sql");
-    std::fs::write(&script, "select 1; select 2;").unwrap();
+    // The last tree is too deep for PostgreSQL's writer (54001).
+    let chain = "+1".repeat(100_000);
+    std::fs::write(&script, format!("select 1; select 2; select 1{chain};")).unwrap();
 
-    // One job: the statement after the crash needs a new process.
+    // One job: the statements after the crash need a new process.
     let out = Command::new(env!("CARGO_BIN_EXE_pg-difftest"))
         .env("PG_DIFFTEST_WORKER_ABORT_ON", "SELECT 1")
         .args(["deparse", "--jobs", "1"])
@@ -42,9 +45,8 @@ fn a_crash_on_a_printed_text_fails_the_run() {
         )),
         "{stdout}"
     );
-    // The other statement goes through all six steps in a new process.
     assert!(
-        stdout.contains("; 1 passed, 0 too deep, 1 failing"),
+        stdout.contains("; 2 passed (1 not comparable), 0 too deep, 1 failing"),
         "{stdout}"
     );
 }
