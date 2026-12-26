@@ -18,6 +18,8 @@
 //! depths skip them, [`equal`] matches one only with another NULL, and
 //! copies keep them in place, as C's `equal()` and `copyObject()` do.
 
+use std::collections::VecDeque;
+
 use crate::ast::{ArenaRoom, Ast};
 use crate::ids::{ListId, NodeId, StrId};
 use crate::list::{ListTooLong, check_new_list};
@@ -93,25 +95,178 @@ pub(crate) fn copy_size(ast: &Ast, root: NodeId) -> ArenaRoom {
 /// NULL, is one level below the `SelectStmt`.
 pub fn depth(ast: &Ast, root: NodeId) -> usize {
     let mut max = 0;
+    let mut visits = Visits::new();
+    let mut nulls = 0;
     let mut stack = vec![(Child::Node(root), 1)];
     while let Some((c, d)) = stack.pop() {
         max = max.max(d);
         match c {
-            Child::Node(id) => for_each_child(ast, id, &mut |c| {
-                if c != Child::List(ListId::NIL) {
-                    stack.push((c, d + 1));
+            Child::Node(id) => {
+                if visits.show_sharing(id) {
+                    return depth_by_heights(ast, root);
                 }
-            }),
-            Child::List(l) => stack.extend(
-                ast.lists()
-                    .items(l)
-                    .iter()
-                    .flatten()
-                    .map(|&e| (Child::Node(e), d + 1)),
-            ),
+                for_each_child(ast, id, &mut |c| {
+                    if c != Child::List(ListId::NIL) {
+                        stack.push((c, d + 1));
+                    }
+                });
+            }
+            Child::List(l) => {
+                for &element in ast.lists().items(l) {
+                    match element {
+                        Some(e) => stack.push((Child::Node(e), d + 1)),
+                        None => nulls += 1,
+                    }
+                }
+                // `visits` does not see a list of NULLs that comes again. More
+                // NULLs than the arena has cells show it.
+                if nulls > ast.lists().cell_count() {
+                    return depth_by_heights(ast, root);
+                }
+            }
         }
     }
     max
+}
+
+/// [`depth`] of a tree that shares nodes or lists. It finds the height of each,
+/// which is its own depth, once, after those of its children.
+fn depth_by_heights(ast: &Ast, root: NodeId) -> usize {
+    let mut heights = Heights {
+        ast,
+        nodes: ById::default(),
+        lists: ById::default(),
+    };
+    // With `false`, a child of a node or list that was seen. If it is new, it
+    // goes back with `true` below its own children, and comes up again when
+    // they all have their heights.
+    let mut stack = vec![(Child::Node(root), false)];
+    while let Some((c, children_done)) = stack.pop() {
+        if children_done {
+            let mut height = 1;
+            for_each_below(ast, c, &mut |c| height = height.max(1 + heights.get(c)));
+            heights.set(c, height);
+        } else if heights.get(c) == 0 {
+            stack.push((c, true));
+            for_each_below(ast, c, &mut |c| stack.push((c, false)));
+        }
+    }
+    heights.get(Child::Node(root))
+}
+
+/// Call `f` for the children of a node or the elements of a list, but not
+/// for a NIL list or a NULL.
+fn for_each_below(ast: &Ast, c: Child, f: &mut dyn FnMut(Child)) {
+    match c {
+        Child::Node(id) => for_each_child(ast, id, &mut |c| {
+            if c != Child::List(ListId::NIL) {
+                f(c);
+            }
+        }),
+        Child::List(l) => {
+            for &e in ast.lists().items(l).iter().flatten() {
+                f(Child::Node(e));
+            }
+        }
+    }
+}
+
+/// The height of each node and list of a tree, 0 until it is set.
+struct Heights<'a> {
+    ast: &'a Ast,
+    nodes: ById,
+    lists: ById,
+}
+
+impl Heights<'_> {
+    fn get(&self, c: Child) -> usize {
+        match c {
+            Child::Node(id) => self.nodes.get(id.index()),
+            // A list of another arena, whose id can be any number: never set.
+            Child::List(l) if self.ast.lists().items(l).is_empty() => 1,
+            Child::List(l) => self.lists.get(l.to_raw() as usize),
+        }
+    }
+
+    fn set(&mut self, c: Child, height: usize) {
+        match c {
+            Child::Node(id) => self.nodes.set(id.index(), height),
+            Child::List(l) => self.lists.set(l.to_raw() as usize, height),
+        }
+    }
+}
+
+/// A number for each id, 0 until it is set.
+///
+/// The ids of a statement are close together, so there is room from the lowest
+/// id that was set to the highest, not for each id of a script.
+#[derive(Default)]
+struct ById {
+    lowest: usize,
+    numbers: VecDeque<usize>,
+}
+
+impl ById {
+    fn get(&self, id: usize) -> usize {
+        // An id below the lowest wraps to one past the end.
+        let i = id.wrapping_sub(self.lowest);
+        self.numbers.get(i).copied().unwrap_or(0)
+    }
+
+    fn set(&mut self, id: usize, number: usize) {
+        if self.numbers.is_empty() {
+            self.lowest = id;
+        }
+        while id < self.lowest {
+            self.numbers.push_front(0);
+            self.lowest -= 1;
+        }
+        while id - self.lowest >= self.numbers.len() {
+            self.numbers.push_back(0);
+        }
+        if let Some(n) = self.numbers.get_mut(id - self.lowest) {
+            *n = number;
+        }
+    }
+}
+
+/// Tells when a walk has come to so many nodes that it must have come to some
+/// of them again.
+///
+/// A walk of a tree that shares no nodes comes to each of them once, so to no
+/// more than there are ids from the lowest to the highest that it met. To
+/// count them needs no memory and a few instructions, however large the tree.
+/// Other nodes of the arena, between those of the tree, let a walk go on for
+/// longer, by at most one visit for each.
+struct Visits {
+    nodes: usize,
+    lowest: usize,
+    highest: usize,
+}
+
+impl Visits {
+    /// The first nodes do not count. It costs less to walk a few shared nodes
+    /// again, as for most `SET (a, b) = (…)`, than to remember every node.
+    const FREE: usize = 500;
+
+    fn new() -> Visits {
+        Visits {
+            nodes: 0,
+            lowest: usize::MAX,
+            highest: 0,
+        }
+    }
+
+    /// Count `id`. True if the walk must have come to some nodes again.
+    fn show_sharing(&mut self, id: NodeId) -> bool {
+        self.nodes += 1;
+        if self.nodes <= Self::FREE {
+            return false;
+        }
+        self.lowest = self.lowest.min(id.index());
+        self.highest = self.highest.max(id.index());
+        self.nodes - Self::FREE > self.highest - self.lowest + 1
+    }
 }
 
 /// C's `equal()` (equalfuncs.c): whether two trees, possibly in different
@@ -550,6 +705,7 @@ mod tests {
             for root in graph(&mut ast, 1 + seed as usize % 20, seed) {
                 let levels = longest_path(&ast, root);
                 assert_eq!(depth(&ast, root), levels, "seed {seed}");
+                assert_eq!(depth_by_heights(&ast, root), levels, "seed {seed}");
             }
         }
     }
@@ -618,6 +774,30 @@ mod tests {
             let depth = within_ten_seconds(move || depth(&ast, root));
             assert_eq!(depth, 100_001 + usize::from(!null));
         }
+    }
+
+    /// An id of another arena can be any number, and gets no room.
+    #[test]
+    fn a_list_of_another_arena_has_a_height_that_was_not_set() {
+        let (ast, mut other) = (Ast::new(""), Ast::new(""));
+        let list = other.lists_mut().list_make(&[None]);
+        assert_eq!(ast.lists().items(list), []);
+        let heights = Heights {
+            ast: &ast,
+            nodes: ById::default(),
+            lists: ById::default(),
+        };
+        assert_eq!(heights.get(Child::List(list)), 1);
+    }
+
+    #[test]
+    fn visits_show_sharing_only_when_a_node_came_again() {
+        let mut ast = Ast::new("");
+        let nodes = graph(&mut ast, 2_000, 1);
+        let mut visits = Visits::new();
+        assert!(!nodes.iter().any(|&id| visits.show_sharing(id)));
+        // All ids but the first 500 were counted: 501 more are too many.
+        assert!((0..501).any(|_| visits.show_sharing(nodes[0])));
     }
 
     #[test]
