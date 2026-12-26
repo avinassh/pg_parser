@@ -2567,6 +2567,60 @@ fn xml_expressions_must_be_what_gram_y_builds() {
 }
 
 #[test]
+fn a_clause_of_another_tree_is_not_left_out() {
+    // The view reads an id that the tree does not have as a field that is
+    // not set.
+    let sql = "DELETE FROM t WHERE a = 1";
+    let delete = with_nth::<pg_ast::DeleteStmt>(sql, 0, |s| s.where_clause = elsewhere());
+    refused(&delete, "a WHERE");
+    let sql = "SELECT count(*) FILTER (WHERE a) FROM t HAVING b LIMIT 10";
+    let filter = with_nth::<FuncCall>(sql, 0, |f| f.agg_filter = elsewhere());
+    refused(&filter, "a FILTER");
+    let having = with_nth::<SelectStmt>(sql, 0, |s| s.having_clause = elsewhere());
+    refused(&having, "a HAVING");
+    let limit = with_nth::<SelectStmt>(sql, 0, |s| s.limit_count = elsewhere());
+    refused(&limit, "a LIMIT");
+    // INSERT's printer reads the `InferClause` and what it holds.
+    let sql = "INSERT INTO t VALUES (1) ON CONFLICT (a) WHERE b DO NOTHING";
+    let infer = with_nth::<pg_ast::InferClause>(sql, 0, |i| i.where_clause = elsewhere());
+    refused(&infer, "the WHERE of ON CONFLICT's index");
+    // A list, and an element of one, which reads as a NULL: NONE here.
+    let no_list = ListId::from_raw(1 << 20);
+    let sql = "SELECT a FROM t GROUP BY a";
+    let group = with_nth::<SelectStmt>(sql, 0, |s| s.group_clause = no_list);
+    refused(&group, "a GROUP BY");
+    let mut out = parsed("DROP OPERATOR - (a, b)");
+    let operator = out
+        .ast
+        .cast::<ObjectWithArgs>(nth::<ObjectWithArgs>(&out, 0))
+        .expect("an ObjectWithArgs");
+    let types = out.ast.get(operator).objargs;
+    out.ast.lists_mut().items_mut(types)[0] = elsewhere();
+    refused(&out, "an operator's left type");
+    // A string.
+    let no_string = pg_ast::StrId::from_raw(1 << 20);
+    let alias = with_nth::<ResTarget>("SELECT a AS b", 0, |t| t.name = no_string);
+    refused(&alias, "a target's name");
+    let text = with_nth::<AConst>("SELECT 'a'", 0, |c| {
+        let sval = no_string.expect("an id");
+        c.val = Some(Value::String(PgString { sval }));
+    });
+    refused(&text, "a constant");
+    // An id that both trees have, but this one as another type of node.
+    let with = Ast::new("").alloc(pg_ast::WithClause::default());
+    let select = with_nth::<SelectStmt>("SELECT 1", 0, |s| s.with_clause = Some(with));
+    refused(&select, "a WITH");
+    // The statements themselves, and an expression alone.
+    let out = parsed("SELECT 1");
+    assert!(deparse(&out.ast, no_list, RawParseMode::Default).is_err());
+    let mut out = parsed("SELECT count(*) FILTER (WHERE a)");
+    let call = nth::<FuncCall>(&out, 0);
+    let f = out.ast.cast::<FuncCall>(call).expect("a FuncCall");
+    out.ast.get_mut(f).agg_filter = elsewhere();
+    assert!(pg_deparse::deparse_expr(&out.ast, call).is_err());
+}
+
+#[test]
 fn xmltable_must_be_what_gram_y_builds() {
     let sql =
         "SELECT * FROM XMLTABLE(XMLNAMESPACES('u' AS n), '/r' PASSING x COLUMNS a int PATH 'a')";
