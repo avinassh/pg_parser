@@ -159,6 +159,9 @@ pub enum Target {
     Walk { seed: u64, index: u32 },
     /// The statement on this line of `inputs/accepted.txt`.
     Accepted(u32),
+    /// Put a text of the first rule, in parentheses, in the place of an
+    /// operand of the second (`super::operands`).
+    Operand(RuleId, RuleId),
 }
 
 /// One generated statement.
@@ -222,6 +225,9 @@ pub enum Set {
     /// The sentences of other sets again, with names that need quotes and
     /// operators of every shape. `super::spellings` makes them.
     Spellings,
+    /// Each form of an expression, in parentheses, in place of `$1` in
+    /// other sentences. `super::operands` makes them.
+    Operands,
 }
 
 impl Set {
@@ -238,6 +244,7 @@ impl Set {
             Set::Walks => "walks",
             Set::Accepted => "accepted",
             Set::Spellings => "spellings",
+            Set::Operands => "operands",
         }
     }
 }
@@ -374,6 +381,15 @@ impl Expansion {
             at < end
         })?;
         Some((n, u16::try_from(symbol).ok()?))
+    }
+
+    /// Which symbols of node `n`'s rule have a token.
+    pub(super) fn filled(&self, a: &Automaton, n: usize) -> Vec<bool> {
+        let mut children = self.children(n);
+        a.rhs(self.nodes[n].rule)
+            .iter()
+            .map(|&x| a.is_terminal(x) || children.next().is_some_and(|c| c.start < c.end))
+            .collect()
     }
 
     /// The nodes of the nonterminals of node `n`'s rule, in its order.

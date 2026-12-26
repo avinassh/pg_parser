@@ -17,8 +17,9 @@
 //! | `sentences-walks` | `--sentences walks` | statements that seeded walks of gram.y's tables write, a token at a time among those the tables shift next (`sentences --set walks`, with its default seed and count; TODO.md item 6), under the default settings |
 //! | `sentences-accepted` | `--sentences accepted` | `crates/pg-difftest/inputs/accepted.txt`, written by hand: statements that PostgreSQL accepts, for the rules whose sentence in `sentences-rules` it rejects, and for names and operands that the other sets may lack (`sentences --set accepted`), each under the default settings |
 //! | `sentences-spellings` | `--sentences spellings` | the sentences of `rules` and `accepted`, and some of `contexts` and `actions`, again, with every keyword in quotes in place of the names, as a name and as a function's, and with operators of every shape (`sentences --set spellings`), each in its parse mode |
+//! | `sentences-operands` | `--sentences operands` | each form of an expression, in parentheses, in place of `$1` in other sentences (`sentences --set operands`), each in its parse mode |
 //!
-//! `--sentences all` names the ten sets of sentences; without flags, the
+//! `--sentences all` names the eleven sets of sentences; without flags, the
 //! commands read the first eight ([`SENTENCES`]). Every statement but the
 //! sentences, `inputs/modes.txt`'s and the collected inputs is parsed in
 //! the default mode.
@@ -39,7 +40,7 @@ use crate::sentences::{self, Mode, Set};
 mod keywords;
 
 /// The sets, in the order they are read and reported.
-pub const SETS: [&str; 17] = [
+pub const SETS: [&str; 18] = [
     "golden",
     "inputs",
     "keywords",
@@ -57,6 +58,7 @@ pub const SETS: [&str; 17] = [
     "sentences-walks",
     "sentences-accepted",
     "sentences-spellings",
+    "sentences-operands",
 ];
 
 /// The sets of sentences that `check` and the commands that read its sets
@@ -73,7 +75,7 @@ pub const SENTENCES: [Set; 8] = [
 ];
 
 /// Every set of sentences, in [`SETS`] order: `--sentences all`.
-pub const ALL_SENTENCES: [Set; 10] = [
+pub const ALL_SENTENCES: [Set; 11] = [
     Set::Rules,
     Set::Actions,
     Set::Depth,
@@ -84,6 +86,7 @@ pub const ALL_SENTENCES: [Set; 10] = [
     Set::Walks,
     Set::Accepted,
     Set::Spellings,
+    Set::Operands,
 ];
 
 /// One statement to parse.
@@ -165,11 +168,12 @@ impl Selection {
                     Some("walks") => &[Set::Walks],
                     Some("accepted") => &[Set::Accepted],
                     Some("spellings") => &[Set::Spellings],
+                    Some("operands") => &[Set::Operands],
                     Some("all") => &ALL_SENTENCES,
                     _ => {
                         return Err("--sentences needs rules, actions, depth, mutations, \
-                                    splices, errors, contexts, walks, accepted, spellings \
-                                    or all"
+                                    splices, errors, contexts, walks, accepted, spellings, \
+                                    operands or all"
                             .into());
                     }
                 };
@@ -298,6 +302,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
             Set::Walks => "sentences-walks",
             Set::Accepted => "sentences-accepted",
             Set::Spellings => "sentences-spellings",
+            Set::Operands => "sentences-operands",
         };
         for (i, record) in sentences::corpus(set)?.into_iter().enumerate() {
             list.push(Input {
