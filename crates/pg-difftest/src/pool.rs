@@ -64,7 +64,8 @@
 //! tests of `lexcheck`'s crash path make the worker crash themselves: a
 //! worker whose environment sets [`ABORT_ON`] aborts, as a crash inside
 //! PostgreSQL would, before it runs any call whose SQL is exactly that
-//! value (`tests/lexcheck.rs`).
+//! value (`tests/lexcheck.rs`). The test of `deparse`'s crash path does the
+//! same with a printed text (`tests/deparse.rs`).
 
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};

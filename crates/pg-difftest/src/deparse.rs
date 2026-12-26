@@ -47,6 +47,7 @@
 //! | `text-rejected` | 4 | the text does not parse |
 //! | `other-tree` | 4 | the text parses to another tree |
 //! | `unstable` | 5 | the new tree prints as another text |
+//! | `crash` | 6 | PostgreSQL's process died on the text, so nothing was compared |
 //! | `oracle` | 6 | PostgreSQL and our parser differ on the text |
 //!
 //! The report counts, by class (the class of our tree, `check`'s
@@ -237,6 +238,7 @@ enum Kind {
     TextRejected,
     OtherTree,
     Unstable,
+    Crash,
     Oracle,
 }
 
@@ -249,6 +251,7 @@ impl Kind {
             Kind::TextRejected => "text-rejected",
             Kind::OtherTree => "other-tree",
             Kind::Unstable => "unstable",
+            Kind::Crash => "crash",
             Kind::Oracle => "oracle",
         }
     }
@@ -311,6 +314,9 @@ fn judge(class: Class, text: &str, outcome: &Outcome) -> Verdict {
             Some(text),
             format!("parsing the text: {}", panic.message),
         );
+    }
+    if let Some(crash) = &outcome.crash {
+        return failed(class, Kind::Crash, Some(text), crash.to_string());
     }
     for level in Level::ALL {
         if let Status::Differs(d) = outcome.level(level) {
