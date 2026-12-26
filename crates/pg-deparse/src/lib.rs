@@ -164,7 +164,8 @@ use crate::out::Punct;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DeparseError {
-    /// The node that the printer stopped at, if it got to one.
+    /// The node that the printer stopped at. `None` if it got to no node, or
+    /// came to an id in a list that this tree does not have.
     pub node: Option<NodeId>,
     /// The type of the node at fault: `node`'s, or that of a node below it,
     /// which `node`'s printer reads itself. For a NULL, or for a node of

@@ -878,7 +878,7 @@ fn validity(p: &mut Printer<'_>, is_enforced: bool, skip_validation: bool) -> R 
 /// `OptParenthesizedSeqOptList`, L4997-L4999).
 fn identity<'a>(p: &mut Printer<'a>, when: u8, options: ListRef<'a>) -> R {
     p.kw("GENERATED");
-    generated_when(p, when)?;
+    generated_when(p, when, NodeTag::Constraint)?;
     p.kw("AS IDENTITY");
     if !options.is_empty() {
         p.p(Punct::Open);
@@ -888,14 +888,14 @@ fn identity<'a>(p: &mut Printer<'a>, when: u8, options: ListRef<'a>) -> R {
     Ok(())
 }
 
-/// `generated_when` (gram.y L4076-L4079).
-fn generated_when(p: &mut Printer<'_>, when: u8) -> R {
+/// `generated_when` (gram.y L4076-L4079), of a node of type `tag`.
+fn generated_when(p: &mut Printer<'_>, when: u8, tag: NodeTag) -> R {
     match when {
         ATTRIBUTE_IDENTITY_ALWAYS => p.kw("ALWAYS"),
         ATTRIBUTE_IDENTITY_BY_DEFAULT => p.kw("BY DEFAULT"),
         _ => {
             return Err(invalid(
-                Some(NodeTag::Constraint),
+                Some(tag),
                 "GENERATED neither ALWAYS nor BY DEFAULT",
             ));
         }
@@ -2060,7 +2060,7 @@ pub(crate) fn identity_option<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
             let when = u8::try_from(i.ival())
                 .map_err(|_| invalid(Some(tag), "SET GENERATED neither ALWAYS nor BY DEFAULT"))?;
             p.kw("SET GENERATED");
-            generated_when(p, when)?;
+            generated_when(p, when, tag)?;
         }
         (Some("as" | "owned_by" | "generated"), _) => {
             return Err(invalid(Some(tag), "an option that SET does not take here"));
