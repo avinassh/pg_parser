@@ -36,7 +36,7 @@ use pg_ast::{
     ReindexStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt,
     SecLabelStmt, SelectStmt, StatsElem, SubLink, SubLinkType, TableLikeClause, TransactionStmt,
     TransactionStmtKind, TruncateStmt, TypeName, VacuumRelation, VacuumStmt, Value,
-    VariableSetKind, VariableSetStmt, VariableShowStmt, ViewStmt,
+    VariableSetKind, VariableSetStmt, VariableShowStmt, ViewStmt, XmlSerialize,
 };
 use pg_deparse::deparse;
 use pg_parser::actions::support::{
@@ -207,6 +207,33 @@ fn a_column_definition_list_takes_typenames() {
     // a Typename, which takes no %TYPE (gram.y L14111-L14130).
     let pct = with_nth::<TypeName>("SELECT * FROM f() AS (a int)", 0, |t| t.pct_type = true);
     refused(&pct, "a column's type with %TYPE");
+}
+
+#[test]
+fn types_in_expressions_must_be_typenames() {
+    // `func_type` alone has %TYPE (gram.y L8595-L8609).
+    for sql in [
+        "SELECT x::a.b",
+        "SELECT * FROM CAST(x AS a.b)",
+        "SELECT a.b '1'",
+        "SELECT XMLSERIALIZE(CONTENT x AS a.b)",
+        "SELECT JSON_SERIALIZE(x RETURNING a.b)",
+        "SELECT * FROM JSON_TABLE(x, '$' COLUMNS (c a.b))",
+        "SELECT * FROM XMLTABLE('/r' PASSING x COLUMNS c a.b)",
+    ] {
+        let pct = with_nth::<TypeName>(sql, 0, |t| t.pct_type = true);
+        refused(&pct, &format!("{sql} with %TYPE"));
+    }
+    // XMLSERIALIZE takes a `SimpleTypename` (L16096).
+    let xml = "SELECT XMLSERIALIZE(CONTENT x AS text), y::text[]";
+    refused(
+        &with_nth::<TypeName>(xml, 0, |t| t.setof = true),
+        "XMLSERIALIZE with SETOF",
+    );
+    refused(
+        &with_other::<XmlSerialize, TypeName>(xml, 1, |x, array| x.type_name = Some(array)),
+        "XMLSERIALIZE with an array",
+    );
 }
 
 #[test]
