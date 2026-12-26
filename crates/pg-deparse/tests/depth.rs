@@ -1,6 +1,7 @@
 //! The printer keeps its own stack (AGENT.md rule 5): a tree as deep as
 //! its input is long prints on a small thread. The cases are those of
-//! pg-parser's `deep_trees_do_not_use_the_native_stack`, and nestings that
+//! pg-parser's `deep_trees_do_not_use_the_native_stack`, chains of the
+//! predicates that take a NOT in their middle, and nestings that
 //! go near the limit of Bison's stack, written as the printer writes them,
 //! so each text must come back as it went in: a spelling that took more of
 //! the stack would fail to parse back near the limit.
@@ -94,6 +95,28 @@ fn statements(out: &ParseOutput) -> Vec<NodeId> {
         .flatten()
         .copied()
         .collect()
+}
+
+/// The columns of `SET (a, b) = (...)` share its source, so a walk that goes
+/// into it once for each of them takes 2^60 steps here. The printer goes
+/// into it once. `max_depth` and `equal_except_locations` do not, so only
+/// the texts are compared.
+#[test]
+fn a_source_that_columns_share_prints_once() {
+    let query = format!(
+        "{}SELECT 1, 1{}",
+        "WITH y AS (UPDATE t SET (a, b) = (".repeat(60),
+        ") RETURNING 1) SELECT 1, 1".repeat(60)
+    );
+    for sql in [
+        format!("CREATE TABLE x AS {query} WITH NO DATA"),
+        format!("CREATE MATERIALIZED VIEW x AS {query} WITH NO DATA"),
+        format!("CREATE VIEW x AS {query} WITH CHECK OPTION"),
+    ] {
+        let out = parse(&sql, &ParseOptions::default()).expect("accepted");
+        let text = deparse(&out.ast, out.stmts, RawParseMode::Default).expect("printed");
+        assert_eq!(text, sql);
+    }
 }
 
 #[test]
