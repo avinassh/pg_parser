@@ -111,9 +111,15 @@ fn operators_get_parentheses_only_where_precedence_needs_them() {
             "SELECT a NOT BETWEEN SYMMETRIC b AND c",
         ),
         ("select a like b escape c", "SELECT a LIKE b ESCAPE c"),
+        ("select a not like b", "SELECT a NOT LIKE b"),
         ("select a not ilike b", "SELECT a NOT ILIKE b"),
         ("select a similar to b", "SELECT a SIMILAR TO b"),
+        ("select a not similar to b", "SELECT a NOT SIMILAR TO b"),
         ("select a in (1, 2) is true", "SELECT a IN (1, 2) IS TRUE"),
+        (
+            "select a is not true, a is false, a is not false, a is unknown, a is not unknown",
+            "SELECT a IS NOT TRUE, a IS FALSE, a IS NOT FALSE, a IS UNKNOWN, a IS NOT UNKNOWN",
+        ),
         ("select x collate \"C\"", "SELECT x COLLATE \"C\""),
         (
             "select (a + b) collate \"C\"",
@@ -121,6 +127,10 @@ fn operators_get_parentheses_only_where_precedence_needs_them() {
         ),
         ("select a at time zone 'utc'", "SELECT a AT TIME ZONE 'utc'"),
         ("select a is distinct from b", "SELECT a IS DISTINCT FROM b"),
+        (
+            "select a is not distinct from b",
+            "SELECT a IS NOT DISTINCT FROM b",
+        ),
         ("select a = any (array[1])", "SELECT a = ANY (ARRAY[1])"),
     ]);
 }
@@ -258,6 +268,10 @@ fn expressions_print_in_one_spelling() {
             "SELECT CURRENT_DATE, CURRENT_TIME(2), LOCALTIMESTAMP, CURRENT_USER, SESSION_USER, USER, CURRENT_SCHEMA",
         ),
         (
+            "select current_time, current_timestamp, current_timestamp(3), localtime, localtime(0), localtimestamp(6), current_role, current_catalog",
+            "SELECT CURRENT_TIME, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP(3), LOCALTIME, LOCALTIME(0), LOCALTIMESTAMP(6), CURRENT_ROLE, CURRENT_CATALOG",
+        ),
+        (
             "select extract(year from x), position('a' in b), substring(a from 1 for 2), trim(both 'x' from a)",
             "SELECT EXTRACT('year' FROM x), POSITION('a' IN b), SUBSTRING(a FROM 1 FOR 2), TRIM('x' FROM a)",
         ),
@@ -294,6 +308,10 @@ fn expressions_print_in_one_spelling() {
             "SELECT OVERLAY(a PLACING b FROM 1), COLLATION FOR (x), x IS NORMALIZED, NORMALIZE(x, NFKC)",
         ),
         (
+            "select x is nfc normalized, x is nfd normalized, normalize(x, nfkd)",
+            "SELECT x IS NFC NORMALIZED, x IS NFD NORMALIZED, NORMALIZE(x, NFKD)",
+        ),
+        (
             "select (a, b) overlaps (c, d), x at local, system_user",
             "SELECT (a, b) OVERLAPS (c, d), x AT LOCAL, SYSTEM_USER",
         ),
@@ -308,6 +326,10 @@ fn expressions_print_in_one_spelling() {
         (
             "select xmlparse(content x preserve whitespace), xmlpi(name p, 'x'), xmlroot(x, version no value, standalone yes)",
             "SELECT XMLPARSE(CONTENT x PRESERVE WHITESPACE), XMLPI(NAME p, 'x'), XMLROOT(x, VERSION NO VALUE, STANDALONE YES)",
+        ),
+        (
+            "select xmlroot(x, version a, standalone no), xmlroot(x, version a, standalone no value)",
+            "SELECT XMLROOT(x, VERSION a, STANDALONE NO), XMLROOT(x, VERSION a, STANDALONE NO VALUE)",
         ),
         (
             "select xmlserialize(document x as text indent), xmlconcat(a, b), xmlexists('x' passing y)",
@@ -532,12 +554,33 @@ fn calls_print_their_clauses() {
             "SELECT sum(a) OVER (w RANGE CURRENT ROW)",
         ),
         (
+            "select sum(a) over (rows unbounded preceding exclude current row), sum(a) over (rows current row exclude group)",
+            "SELECT sum(a) OVER (ROWS UNBOUNDED PRECEDING EXCLUDE CURRENT ROW), sum(a) OVER (ROWS CURRENT ROW EXCLUDE GROUP)",
+        ),
+        (
             "select sum(a) over (groups (unbounded) preceding)",
             "SELECT sum(a) OVER (GROUPS (unbounded) PRECEDING)",
         ),
         (
             "select pg_catalog.f(1), \"cube\"(1), \"Upper\"(x), s.\"select\"()",
             "SELECT pg_catalog.f(1), \"cube\"(1), \"Upper\"(x), s.select()",
+        ),
+    ]);
+}
+
+/// PostgreSQL 19's `null_treatment` (gram.y L16668-L16672 at REL_19_0),
+/// between FILTER and OVER, or without either.
+#[cfg(not(feature = "pg18"))]
+#[test]
+fn null_treatments() {
+    expect(&[
+        (
+            "select f(a) ignore nulls over w, f(a) filter (where b) respect nulls over (order by c)",
+            "SELECT f(a) IGNORE NULLS OVER w, f(a) FILTER (WHERE b) RESPECT NULLS OVER (ORDER BY c)",
+        ),
+        (
+            "select f(a) ignore nulls, f(a) respect nulls",
+            "SELECT f(a) IGNORE NULLS, f(a) RESPECT NULLS",
         ),
     ]);
 }
@@ -797,6 +840,10 @@ fn from_items_print_their_shapes() {
             "SELECT FROM a JOIN b ON x LEFT JOIN c USING (y) AS j NATURAL FULL JOIN d CROSS JOIN e",
         ),
         (
+            "select from a right join b on x",
+            "SELECT FROM a RIGHT JOIN b ON x",
+        ),
+        (
             "select from a join (b join c on x) on y",
             "SELECT FROM a JOIN (b JOIN c ON x) ON y",
         ),
@@ -880,6 +927,10 @@ fn common_table_expressions_print_their_options() {
         (
             "with recursive t(a) as materialized (select 1) search depth first by a set s cycle a set c using p select 1",
             "WITH RECURSIVE t(a) AS MATERIALIZED (SELECT 1) SEARCH DEPTH FIRST BY a SET s CYCLE a SET c TO TRUE DEFAULT FALSE USING p SELECT 1",
+        ),
+        (
+            "with t as (select 1) search breadth first by a, b set s select 1",
+            "WITH t AS (SELECT 1) SEARCH BREADTH FIRST BY a, b SET s SELECT 1",
         ),
         (
             "with t as not materialized (select 1) select 1",
@@ -4328,6 +4379,10 @@ fn json_constructors_print_their_clauses() {
         (
             "select json('{}'), json(x format json with unique), json_scalar(1 + 2), json_serialize(x format json returning bytea format json encoding utf16)",
             "SELECT JSON('{}'), JSON(x FORMAT JSON WITH UNIQUE KEYS), JSON_SCALAR(1 + 2), JSON_SERIALIZE(x FORMAT JSON RETURNING bytea FORMAT JSON ENCODING UTF16)",
+        ),
+        (
+            "select json(x format json encoding utf32)",
+            "SELECT JSON(x FORMAT JSON ENCODING UTF32)",
         ),
         (
             "select json_array(1 returning json), json_object()::text, -json_scalar(1)",
