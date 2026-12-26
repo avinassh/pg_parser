@@ -28,10 +28,11 @@ use crate::runtime::gram_private::{
 ///
 /// Node ids and positions in the list pool are `u32`s ([`Ast::MAX_NODES`],
 /// [`ListPool::MAX_CELLS`]), and input within `pg_lexer::MAX_INPUT_LEN`
-/// can come near them: `RETURNS TABLE (c t(a+a+…))` makes four nodes per
+/// can ask for more: `RETURNS TABLE (c t(a+a+…))` makes four nodes per
 /// byte, because `TableFuncTypeName` copies the column's type (gram.y
-/// L19315). So the reducer fails the parse with 53200 "out of memory" once
-/// fewer than [`Budget::ROOM`] ids or cells are left after an action, and
+/// L19315), and nested shared nodes in that type make far more. So the
+/// reducer fails the parse with 53200 "out of memory" once fewer than
+/// [`Budget::ROOM`] ids or cells are left after an action, and
 /// [`Cx::copy_object`] checks before it copies. Outside a copy, one action
 /// makes fewer than `ROOM`: a few nodes and lists, a list operation of at
 /// most 2^27 cells, or at most three nodes and five cells for each element
