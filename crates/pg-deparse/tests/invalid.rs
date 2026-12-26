@@ -209,6 +209,17 @@ fn names_must_survive_the_scanner() {
 }
 
 #[test]
+fn a_length_alone_has_the_type_that_gram_y_gives_it() {
+    // SUBSTRING(a FOR b) casts b to `SystemTypeName("int4")` (gram.y
+    // L16853-L16869), so its text has no place for what a TypeName holds
+    // besides the name.
+    let oid = with_nth::<TypeName>("SELECT SUBSTRING(a FOR b)", 0, |t| t.type_oid = 23);
+    refused(&oid, "a length's type with an OID");
+    let typmod = with_nth::<TypeName>("SELECT SUBSTRING(a FOR b)", 0, |t| t.typemod = 4);
+    refused(&typmod, "a length's type with a typmod");
+}
+
+#[test]
 fn a_column_definition_list_takes_typenames() {
     // A function's columns in FROM are TableFuncElements, whose type is
     // a Typename, which takes no %TYPE (gram.y L14111-L14130).
