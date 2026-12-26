@@ -81,7 +81,10 @@ pub(crate) const TYPECAST: Level = 19;
 /// L17147-L17153), so the parser shifts a `WITH` or `WITHOUT` that
 /// follows, as the start of `WITH UNIQUE KEYS`. Every other form ends
 /// before them, as before a comma, so [`Ex::fits`] reads this as 0, and
-/// `IS JSON` without that clause goes in parentheses before them.
+/// `IS JSON` without that clause goes in parentheses before them. Only
+/// JSON's own functions give this context. The last expression of a query
+/// does not know what follows the query, as CREATE TABLE AS's `WITH NO
+/// DATA`, and there the writer adds the clause (`Out::open_json`).
 pub(crate) const WITH: Level = Level::MAX;
 
 /// The associativity of a level.

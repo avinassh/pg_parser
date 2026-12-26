@@ -180,6 +180,9 @@ pub(crate) enum Sep {
 pub(crate) enum Item<'a> {
     /// Keywords, as written (upper case).
     Kw(&'static str),
+    /// No token: the word before it ends an `IS JSON` without its
+    /// uniqueness clause ([`Out::open_json`]).
+    OpenJson,
     Name(&'a str, Class),
     Op(&'a str),
     Prefix(&'a str),
@@ -238,6 +241,7 @@ impl<'a> Printer<'a> {
     fn step(&mut self, item: Item<'a>) -> R {
         match item {
             Item::Kw(k) => self.out.kw(k),
+            Item::OpenJson => self.out.open_json(),
             Item::Name(n, class) => {
                 // The scanner cuts a longer name to NAMEDATALEN - 1 bytes
                 // (`truncate_identifier`, scan.l L807, L1092), and no text
@@ -395,6 +399,11 @@ impl<'a> Printer<'a> {
 
     pub(crate) fn kw(&mut self, kw: &'static str) {
         self.stack.push(Item::Kw(kw));
+    }
+
+    /// The end of an `IS JSON` without its uniqueness clause.
+    pub(crate) fn open_json(&mut self) {
+        self.stack.push(Item::OpenJson);
     }
 
     /// A name, which must not be empty: no identifier is (scan.l
