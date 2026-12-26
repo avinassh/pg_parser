@@ -292,6 +292,7 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
             if indirection.is_empty() {
                 return Err(invalid(Some(tag), "an empty indirection"));
             }
+            check_indirection(indirection, tag)?;
             let arg = i
                 .arg()
                 .ok_or_else(|| invalid(Some(tag), "an indirection of nothing"))?;
@@ -473,7 +474,8 @@ fn a_const<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, c: View<'a, AConst>, ex: 
 }
 
 /// `columnref` (gram.y L16928-L16936): a `ColId`, then `attr_name`s and
-/// maybe a last `*`; or `*` alone, from a target list.
+/// maybe a last `*`. A `*` alone is a target ([`is_star`]), and no
+/// expression.
 pub(crate) fn column_ref<'a>(p: &mut Printer<'a>, fields: ListRef<'a>) -> R {
     if fields.is_empty() {
         return Err(invalid(
@@ -495,6 +497,12 @@ pub(crate) fn column_ref<'a>(p: &mut Printer<'a>, fields: ListRef<'a>) -> R {
                     Class::ColLabel
                 },
             )?,
+            Some(NodeRef::AStar(_)) if i == 0 => {
+                return Err(invalid(
+                    Some(NodeTag::ColumnRef),
+                    "a * without a name before it where gram.y takes an expression",
+                ));
+            }
             Some(NodeRef::AStar(_)) if i == last => p.p(Punct::Star),
             _ => {
                 return Err(invalid(
@@ -505,6 +513,15 @@ pub(crate) fn column_ref<'a>(p: &mut Printer<'a>, fields: ListRef<'a>) -> R {
         }
     }
     Ok(())
+}
+
+/// Whether `node` is the `*` of a target list (`target_el`, gram.y
+/// L17275-L17287).
+pub(crate) fn is_star(node: NodeRef<'_>) -> bool {
+    let NodeRef::ColumnRef(c) = node else {
+        return false;
+    };
+    c.fields().len() == 1 && matches!(c.fields().first(), Some(Some(NodeRef::AStar(_))))
 }
 
 /// The brackets of an `A_ArrayExpr` and what they hold (`array_expr`,
@@ -1787,6 +1804,20 @@ pub(crate) fn func_arg<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         }
         _ => expr(p, node, Ex::TOP),
     }
+}
+
+/// gram.y's `check_indirection` (L18932-L18946), which takes `.*` only at
+/// the end.
+pub(crate) fn check_indirection(indirection: ListRef<'_>, tag: NodeTag) -> R {
+    let last = indirection.len().saturating_sub(1);
+    if indirection
+        .iter()
+        .take(last)
+        .any(|n| matches!(n, Some(NodeRef::AStar(_))))
+    {
+        return Err(invalid(Some(tag), "a * before the end of an indirection"));
+    }
+    Ok(())
 }
 
 /// An element of an indirection (`indirection_el`, gram.y L16938-L16965).

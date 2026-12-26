@@ -21,7 +21,7 @@ use pg_ast::{
 };
 
 use crate::DeparseError;
-use crate::expr::{self, aexpr_const, any_op, func_name, window_spec};
+use crate::expr::{self, aexpr_const, any_op, check_indirection, func_name, is_star, window_spec};
 use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
 use crate::out::{Class, Punct};
 use crate::parts;
@@ -322,6 +322,7 @@ pub(crate) fn pl_assign<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, nnames: i32)
     if a.nnames() != nnames {
         return Err(invalid(Some(tag), "nnames that is not the parse mode's"));
     }
+    check_indirection(a.indirection(), tag)?;
     // `plassign_target`: a ColId, or a parameter, which gram.y names
     // "$n" and which reads back the same as a quoted name.
     p.req_name(a.name(), tag, Class::ColId)?;
@@ -435,13 +436,7 @@ pub(crate) fn target<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     let val = t
         .val()
         .ok_or_else(|| invalid(Some(tag), "a target without a value"))?;
-    let star = match val {
-        NodeRef::ColumnRef(c) => {
-            c.fields().len() == 1 && matches!(c.fields().first(), Some(Some(NodeRef::AStar(_))))
-        }
-        _ => false,
-    };
-    if star {
+    if is_star(val) {
         if t.name().is_some() {
             return Err(invalid(Some(tag), "* with a name"));
         }
