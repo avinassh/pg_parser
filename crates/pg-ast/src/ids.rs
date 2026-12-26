@@ -17,13 +17,13 @@ impl NodeId {
     /// # Panics
     /// If `index >= u32::MAX`: an arena holds at most
     /// [`crate::Ast::MAX_NODES`] nodes, a table of 144 GiB (36 bytes a
-    /// node). Input can come near. `RETURNS TABLE (c t(a+a+…))` makes four
+    /// node). Input can ask for more. `RETURNS TABLE (c t(a+a+…))` makes four
     /// nodes per byte, because gram.y copies the column's type
-    /// (`TableFuncTypeName`, L19315): an input of `pg_lexer::MAX_INPUT_LEN`
-    /// bytes (decision D25) would come within 200 ids of the limit, and
-    /// nothing shows that no input makes more. pg-parser fails a parse with
-    /// "out of memory" long before: it keeps 2^29 ids free after every
-    /// reduction (decision D88).
+    /// (`TableFuncTypeName`, L19315), and a type with nested shared nodes
+    /// makes far more: 44 million from 565 bytes, and more than the limit from
+    /// 709. pg-parser fails a parse with "out of memory" before: it keeps
+    /// 2^29 ids free after every reduction, and counts what a copy will make
+    /// (decision D88).
     #[allow(
         clippy::expect_used,
         reason = "capacity: pg-parser keeps 2^29 ids free after each reduction (decision D88)"

@@ -871,8 +871,11 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   took at most 1.52 times `raw_parser`'s time from 10 µs on. Runs of
   `+` signs are slow in both parsers, ours in half of PostgreSQL's time
   or less; TODO-TASKS.md item 12 asks for a lexer that makes them
-  linear. CI runs the target for a minute. The second and third bullets
-  are prompt 24a's (TODO-PROMPTS.md).
+  linear. Both parsers are also slow on a `RETURNS TABLE` column whose
+  type has nested `SET (a, b) = (…)` in it: with ten columns, each level
+  takes ten times the time and memory of the one inside it (D88). CI runs
+  the target for a minute. The second and third bullets are prompt 24a's
+  (TODO-PROMPTS.md).
 
 ## Platforms
 
