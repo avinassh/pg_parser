@@ -452,6 +452,61 @@ fn selects_print_their_clauses() {
 }
 
 #[test]
+fn with_ties_goes_in_parentheses_before_skip_locked() {
+    expect(&[
+        // `insertSelectOptions` (gram.y L19067-L19093) refuses SKIP LOCKED
+        // in the query that has WITH TIES, and takes it after that query's
+        // parentheses, which add no node.
+        (
+            "(select a from t order by a fetch first 1 rows with ties) for update skip locked",
+            "(SELECT a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES) FOR UPDATE SKIP LOCKED",
+        ),
+        // A WITH clause goes before the parentheses, wherever the source
+        // has it.
+        (
+            "(with x as (select 1) select a from x order by a fetch first 1 rows with ties) for share of x skip locked",
+            "WITH x AS (SELECT 1) (SELECT a FROM x ORDER BY a FETCH FIRST 1 ROWS WITH TIES) FOR SHARE OF x SKIP LOCKED",
+        ),
+        (
+            "with x as (select 1) (select a from x order by a offset 2 fetch first 1 rows with ties) for share of x skip locked",
+            "WITH x AS (SELECT 1) (SELECT a FROM x ORDER BY a FETCH FIRST 1 ROWS WITH TIES OFFSET 2) FOR SHARE OF x SKIP LOCKED",
+        ),
+        // All else goes inside, but for the locking clauses, which are one
+        // list in the tree.
+        (
+            "(select 1 union values (2) order by 1 fetch first 1 rows with ties) for update skip locked",
+            "(SELECT 1 UNION VALUES (2) ORDER BY 1 FETCH FIRST 1 ROWS WITH TIES) FOR UPDATE SKIP LOCKED",
+        ),
+        (
+            "(select a from t order by a fetch first 1 rows with ties for no key update nowait) for key share skip locked",
+            "(SELECT a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES) FOR NO KEY UPDATE NOWAIT FOR KEY SHARE SKIP LOCKED",
+        ),
+        // The query inside another one, or inside a statement.
+        (
+            "select * from ((select a from t order by a fetch first 1 rows with ties) for update skip locked) as s where exists ((select a from t order by a fetch first 1 rows with ties) for update skip locked)",
+            "SELECT * FROM ((SELECT a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES) FOR UPDATE SKIP LOCKED) AS s WHERE EXISTS ((SELECT a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES) FOR UPDATE SKIP LOCKED)",
+        ),
+        (
+            "with x as ((select a from t order by a fetch first 1 rows with ties) for update skip locked) select 1 union all ((select a from x order by a fetch first 1 rows with ties) for update skip locked)",
+            "WITH x AS ((SELECT a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES) FOR UPDATE SKIP LOCKED) SELECT 1 UNION ALL ((SELECT a FROM x ORDER BY a FETCH FIRST 1 ROWS WITH TIES) FOR UPDATE SKIP LOCKED)",
+        ),
+        (
+            "create view v as (select a from t order by a fetch first 1 rows with ties) for update skip locked with check option",
+            "CREATE VIEW v AS (SELECT a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES) FOR UPDATE SKIP LOCKED WITH CHECK OPTION",
+        ),
+        // One without the other needs no parentheses.
+        (
+            "(select a from t order by a fetch first 1 rows with ties) for update of t for share nowait",
+            "SELECT a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES FOR UPDATE OF t FOR SHARE NOWAIT",
+        ),
+        (
+            "(select a from t order by a fetch first 1 rows only) for update skip locked",
+            "SELECT a FROM t ORDER BY a LIMIT 1 FOR UPDATE SKIP LOCKED",
+        ),
+    ]);
+}
+
+#[test]
 fn set_operations_keep_their_grouping() {
     expect(&[
         (
@@ -3851,6 +3906,19 @@ fn other_parse_modes() {
             "pg_catalog.timestamptz(3)",
         ),
         (RawParseMode::PlpgsqlExpr, "a + 1", "a + 1"),
+        // `PLpgSQL_Expr`'s action takes SKIP LOCKED beside WITH TIES
+        // (gram.y L17576-L17588), and parentheses would make a subquery of
+        // the query, as in the second text.
+        (
+            RawParseMode::PlpgsqlExpr,
+            "a from t order by a fetch first 1 rows with ties for update skip locked",
+            "a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES FOR UPDATE SKIP LOCKED",
+        ),
+        (
+            RawParseMode::PlpgsqlExpr,
+            "(select a from t order by a fetch first 1 rows with ties) for update skip locked",
+            "(SELECT a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES) FOR UPDATE SKIP LOCKED",
+        ),
         (
             RawParseMode::PlpgsqlExpr,
             "distinct a from t where b order by a limit 1",
