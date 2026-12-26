@@ -5,6 +5,12 @@
 //! (`fuzz/fuzz_targets/cost.rs`, TODO.md item 24): how long our parser
 //! and PostgreSQL's take on one input.
 //!
+//! The `lex` and `parse` targets' checks are here too ([`lex`],
+//! [`parse`]), and the targets only call them, so that a test can run
+//! them on the committed inputs of every target (TODO.md item 25):
+//! `tests/fuzz_inputs.rs` replays each file of `fuzz/seeds/<target>/`
+//! and `fuzz/findings/<target>/`.
+//!
 //! The fuzzer must not run PostgreSQL in its own address space: the oracle
 //! longjmps out of its errors, keeps its state in process globals, and can
 //! crash on deep input (decision D27), and such a crash is no finding about
@@ -32,9 +38,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use pg_lexer::dump::write_input;
-use pg_lexer::{BackslashQuote, LexConfig, Lexer, Sink};
+use pg_lexer::{BackslashQuote, Filter, LexConfig, Lexer, Sink, StrSpan, TokenSource, TokenValue};
 use pg_oracle::{Gucs, ParseVerdict};
-use pg_parser::{ParseOptions, RawParseMode};
+use pg_parser::{ParseOptions, Parser, RawParseMode};
 
 use crate::check::compare;
 use crate::check::inputs::Input;
@@ -590,24 +596,206 @@ fn with_whole_input(mut text: String, sql: &str, config: LexConfig) -> String {
 /// their defaults (decision D70). The `diff` target reads its inputs so,
 /// and `reduce --artifact` reads theirs.
 pub fn settings(flags: u8) -> (LexConfig, RawParseMode) {
+    let lex = flag_settings(flags);
     let lex = LexConfig {
-        standard_conforming_strings: flags & 1 == 0 || cfg!(not(feature = "pg18")),
+        standard_conforming_strings: lex.standard_conforming_strings || cfg!(not(feature = "pg18")),
+        escape_string_warning: lex.escape_string_warning || cfg!(not(feature = "pg18")),
+        ..lex
+    };
+    (lex, flag_mode(flags))
+}
+
+/// The scanner settings of bits 0-3 of a fuzz input's first byte, as the
+/// `lex` and `parse` targets read them: in either major, since PostgreSQL
+/// 19's lexer ignores the two settings that 19 lacks (decision D70).
+/// [`settings`] keeps those at their defaults for 19 instead, because its
+/// oracle refuses them.
+fn flag_settings(flags: u8) -> LexConfig {
+    LexConfig {
+        standard_conforming_strings: flags & 1 == 0,
         backslash_quote: match (flags >> 1) & 3 {
             0 => BackslashQuote::SafeEncoding,
             1 => BackslashQuote::Off,
             _ => BackslashQuote::On,
         },
-        escape_string_warning: flags & 8 == 0 || cfg!(not(feature = "pg18")),
-    };
-    let mode = match (flags >> 4) & 7 {
+        escape_string_warning: flags & 8 == 0,
+    }
+}
+
+/// The parse mode of bits 4-6 of a fuzz input's first byte: the default
+/// mode for three of the eight values.
+fn flag_mode(flags: u8) -> RawParseMode {
+    match (flags >> 4) & 7 {
         3 => RawParseMode::TypeName,
         4 => RawParseMode::PlpgsqlExpr,
         5 => RawParseMode::PlpgsqlAssign1,
         6 => RawParseMode::PlpgsqlAssign2,
         7 => RawParseMode::PlpgsqlAssign3,
         _ => RawParseMode::Default,
+    }
+}
+
+/// The `lex` fuzz target's checks (`fuzz/fuzz_targets/lex.rs`) on one of
+/// its inputs; a check that fails panics. The first byte picks the
+/// scanner settings, bits 0-3 as [`settings`] reads them but in either
+/// major; the rest, decoded with `String::from_utf8_lossy` and without
+/// its NUL bytes (the lexer would stop at the first one), is lexed to its
+/// end or its first error by the core [`Lexer`] and by the [`Filter`] over
+/// it. An empty input checks nothing.
+///
+/// Every token's span is in the text and starts where the one before
+/// ended or later, a string value is inside its text or buffer and is
+/// UTF-8, the end of input is at the end of the text, there are no more
+/// tokens than bytes, every notice's position is in the text, and an
+/// error's cursor can be computed. Equality with PostgreSQL is
+/// `lexcheck`'s job.
+pub fn lex(data: &[u8]) {
+    let Some((&flags, sql)) = data.split_first() else {
+        return;
     };
-    (lex, mode)
+    let config = flag_settings(flags);
+    let text = String::from_utf8_lossy(sql).replace('\0', "");
+    lex_to_the_end(&text, Lexer::new(&text, config));
+    lex_to_the_end(&text, Filter::new(Lexer::new(&text, config)));
+}
+
+/// Lex `text` to its end or its first error and check every token, as
+/// [`lex`] says.
+fn lex_to_the_end(text: &str, mut tokens: impl TokenSource) {
+    let len = u32::try_from(text.len()).expect("fuzz inputs are small");
+    let mut buf = Vec::new();
+    let mut notices = Vec::new();
+    let mut previous_end = 0;
+    let mut count = 0;
+    loop {
+        let mut sink = Sink {
+            buf: &mut buf,
+            notices: &mut notices,
+        };
+        let token = match tokens.next_token(&mut sink) {
+            Ok(token) => token,
+            Err(err) => {
+                // Computing the cursor walks the text; it must not panic.
+                let _ = err.cursor(text);
+                break;
+            }
+        };
+        assert!(
+            previous_end <= token.start && token.start <= token.end && token.end <= len,
+            "span {}..{} after {previous_end} in {len} bytes",
+            token.start,
+            token.end
+        );
+        previous_end = token.end;
+        if let TokenValue::Str(span) = token.value {
+            let (start, value_len, limit) = match span {
+                StrSpan::Source { start, len } => (start, len, text.len()),
+                StrSpan::Buffer { start, len } => (start, len, buf.len()),
+            };
+            assert!(
+                start as usize + value_len as usize <= limit,
+                "value {span:?} out of bounds"
+            );
+            let value = span.bytes(text, &buf);
+            assert!(
+                std::str::from_utf8(value).is_ok(),
+                "value {value:x?} is not UTF-8"
+            );
+        }
+        if token.code == 0 {
+            assert_eq!(
+                (token.start, token.end),
+                (len, len),
+                "EOF must be at the end"
+            );
+            break;
+        }
+        // Every token but EOF consumes input, so the stream is finite.
+        count += 1;
+        assert!(count <= text.len(), "more tokens than bytes");
+    }
+    for notice in &notices {
+        assert!(notice.position.is_none_or(|p| p <= len), "{notice:?}");
+    }
+}
+
+/// The `parse` fuzz target's checks (`fuzz/fuzz_targets/parse.rs`) on
+/// one of its inputs; a check that fails panics. The first byte picks
+/// the scanner settings, as for [`lex`], and the parse mode, as
+/// [`settings`] reads it; the rest is decoded with
+/// `String::from_utf8_lossy`, and its NUL bytes stay: the parser stops at
+/// the first one, as `raw_parser` does (decision D6). A new [`Parser`]
+/// parses it. An empty input checks nothing.
+///
+/// An accepted parse has statement spans inside the text and in order
+/// (or at -1, for an empty PL/pgSQL expression), a depth, and a node text
+/// (`pg-node-text`, which walks every node), and parsing the same text
+/// again with the recycled buffers gives the same node text. An error's
+/// position, and every notice's, is inside the text, and its cursor can
+/// be computed. Equality with PostgreSQL is the `diff` target's job and
+/// `check`'s.
+pub fn parse(data: &[u8]) {
+    let Some((&flags, sql)) = data.split_first() else {
+        return;
+    };
+    let opts = ParseOptions {
+        mode: flag_mode(flags),
+        lex: flag_settings(flags),
+    };
+    let text = String::from_utf8_lossy(sql);
+    // What the parser reads: the text up to the first NUL.
+    let len = text.find('\0').unwrap_or(text.len());
+    let mut parser = Parser::new();
+    match parser.parse(&text, &opts) {
+        Ok(out) => {
+            let mut previous = 0;
+            for (location, stmt_len) in out.stmt_spans() {
+                // An empty PL/pgSQL expression has no location: makeRawStmt
+                // gets @2 of an empty rule, -1 (gram.y L924-L928).
+                if location == -1 && stmt_len == 0 {
+                    continue;
+                }
+                let (start, n) = (location as usize, stmt_len as usize);
+                assert!(
+                    location >= 0 && stmt_len >= 0 && previous <= start && start + n <= len,
+                    "span {location}:{stmt_len} after {previous} in {len} bytes"
+                );
+                previous = start;
+            }
+            for notice in &out.notices {
+                assert!(
+                    notice.position.is_none_or(|p| p as usize <= len),
+                    "{notice:?}"
+                );
+                let _ = notice.cursor(&text);
+            }
+            let _ = out.max_depth();
+            let printed = pg_node_text::list_to_string(&out.ast, out.stmts);
+            parser.recycle(out);
+            let again = parser
+                .parse(&text, &opts)
+                .expect("the same text, accepted a second time");
+            assert_eq!(
+                pg_node_text::list_to_string(&again.ast, again.stmts),
+                printed,
+                "a recycled arena changed the tree"
+            );
+        }
+        Err(failure) => {
+            let error = &failure.error;
+            assert!(
+                error.position.is_none_or(|p| p as usize <= len),
+                "{error:?}"
+            );
+            let _ = error.cursor(&text);
+            for notice in &failure.notices {
+                assert!(
+                    notice.position.is_none_or(|p| p as usize <= len),
+                    "{notice:?}"
+                );
+            }
+        }
+    }
 }
 
 pub(crate) fn mode_of(mode: RawParseMode) -> Mode {
