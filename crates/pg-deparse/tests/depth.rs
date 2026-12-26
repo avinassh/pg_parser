@@ -19,6 +19,20 @@ fn cases() -> Vec<(String, usize)> {
             format!("SELECT 1{}", "::pg_catalog.int4".repeat(100_000)),
             100_000,
         ),
+        // With the NOT in the middle of each term: a NOT over a predicate.
+        (format!("SELECT x{}", " IS NOT JSON".repeat(10_000)), 20_000),
+        (
+            format!("SELECT x{}", " IS NOT DOCUMENT".repeat(10_000)),
+            20_000,
+        ),
+        (
+            format!("SELECT x{}", " IS NOT NORMALIZED".repeat(10_000)),
+            20_000,
+        ),
+        (
+            format!("SELECT x{}", " NOT IN (SELECT 1)".repeat(10_000)),
+            20_000,
+        ),
         (
             format!("SELECT 1{}", " UNION ALL SELECT 1".repeat(20_000)),
             20_000,
