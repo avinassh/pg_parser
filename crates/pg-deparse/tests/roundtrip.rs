@@ -3766,6 +3766,77 @@ fn names_are_quoted_where_they_must_be() {
     ]);
 }
 
+/// A type named `operator` keeps its quotes before its modifiers: where a
+/// definition's value stands (`def_arg` and `operator_def_arg`, gram.y
+/// L6540-L6546 and L10365-L10371), `OPERATOR (` starts an operator.
+#[test]
+fn a_type_named_operator_is_quoted_before_its_modifiers() {
+    // The values of `old_aggr_elem`, `def_elem`, `reloption_elem` and
+    // `operator_def_elem`, in some of the statements that have them.
+    for statement in [
+        "CREATE AGGREGATE a (basetype = {}, sfunc = f)",
+        "CREATE AGGREGATE a(*) (sfunc = f, stype = {})",
+        "CREATE OPERATOR + (leftarg = {}, function = f)",
+        "CREATE TYPE t (input = f, output = g, like = {})",
+        "CREATE TYPE t AS RANGE (subtype = {})",
+        "CREATE TEXT SEARCH PARSER p (start = {})",
+        "CREATE TEXT SEARCH DICTIONARY d (template = {})",
+        "ALTER TEXT SEARCH DICTIONARY d (stopwords = {})",
+        "CREATE COLLATION c (locale = {})",
+        "CREATE PUBLICATION p WITH (publish = {})",
+        "ALTER PUBLICATION p SET (publish = {})",
+        "CREATE SUBSCRIPTION s CONNECTION 'c' PUBLICATION p WITH (slot_name = {})",
+        "ALTER SUBSCRIPTION s SET (slot_name = {})",
+        "CREATE TABLE t (a text, UNIQUE (a) WITH (x = {})) WITH (x = {}, toast.x = {})",
+        "ALTER TABLE t SET (toast.x = {})",
+        "CREATE INDEX i ON t (a s.o (x = {})) WITH (x = {})",
+        "INSERT INTO t VALUES (1) ON CONFLICT (a s.o (x = {})) DO NOTHING",
+        "CREATE VIEW v WITH (x = {}) AS SELECT 1",
+        "ALTER TYPE t SET (storage = {})",
+        "ALTER OPERATOR + (NONE, text) SET (restrict = {})",
+    ] {
+        // Without the quotes, `a.*` would be an operator's name.
+        for value in [
+            "\"operator\"(1)",
+            "\"operator\"(a, 2)[]",
+            "\"operator\"(a.*)",
+        ] {
+            let sql = statement.replace("{}", value);
+            assert_eq!(round_trip(&sql), sql);
+        }
+    }
+    expect(&[
+        // The name starts no operator without a `(` right after it, or
+        // after a schema.
+        (
+            "create type t as range (subtype = \"operator\")",
+            "CREATE TYPE t AS RANGE (subtype = operator)",
+        ),
+        (
+            "create type t as range (subtype = \"operator\"[3])",
+            "CREATE TYPE t AS RANGE (subtype = operator[3])",
+        ),
+        (
+            "create type t as range (subtype = \"operator\".a(1), x = a.\"operator\"(1))",
+            "CREATE TYPE t AS RANGE (subtype = operator.a(1), x = a.operator(1))",
+        ),
+        (
+            "create type t as range (subtype = \"operator\".a%type)",
+            "CREATE TYPE t AS RANGE (subtype = operator.a%TYPE)",
+        ),
+        // `CUBE (` and `ROLLUP (` are grouping sets in GROUP BY only.
+        (
+            "create type t as range (subtype = \"cube\"(1), x = \"rollup\"(1))",
+            "CREATE TYPE t AS RANGE (subtype = cube(1), x = rollup(1))",
+        ),
+        // A cast takes no operator, but the type keeps its quotes there too.
+        (
+            "select x::\"operator\"(1), x::\"operator\"",
+            "SELECT x::\"operator\"(1), x::operator",
+        ),
+    ]);
+}
+
 #[test]
 fn other_parse_modes() {
     let cases = [
