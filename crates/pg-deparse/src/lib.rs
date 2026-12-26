@@ -152,7 +152,10 @@ pub struct DeparseError {
 impl fmt::Display for DeparseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.tag {
-            Some(tag) => write!(f, "invalid tree: {tag:?}: {}", self.detail),
+            // The type's name. The tag's `Debug` spells nine otherwise, and
+            // Rust 1.101 derives it with an `unwrap`, which `cargo xtask
+            // panics` lists (decision D88).
+            Some(tag) => write!(f, "invalid tree: {}: {}", tag.meta().rust_name, self.detail),
             None => write!(f, "invalid tree: {}", self.detail),
         }
     }
