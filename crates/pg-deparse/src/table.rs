@@ -975,10 +975,10 @@ fn references<'a>(p: &mut Printer<'a>, c: View<'a, Constraint>, table: bool) -> 
     Ok(())
 }
 
-/// `key_action` (gram.y L4559-L4600), without its columns.
+/// `key_action` (gram.y L4559-L4600), without its columns. The callers
+/// leave NO ACTION out, so it has no arm.
 fn key_action(p: &mut Printer<'_>, action: u8) -> R {
     match action {
-        FKCONSTR_ACTION_NOACTION => p.kw("NO ACTION"),
         FKCONSTR_ACTION_RESTRICT => p.kw("RESTRICT"),
         FKCONSTR_ACTION_CASCADE => p.kw("CASCADE"),
         FKCONSTR_ACTION_SETNULL => p.kw("SET NULL"),
