@@ -6078,8 +6078,9 @@ faults and 226 MB with copies.
   statement of it too: `deparse --class NAME` passing is what "the
   round trip of class NAME is at
   100%" means. `--failures FILE` writes each failure as a JSON line.
-- CI's oracle job runs `deparse` and `deparse --class select`, for each
-  major.
+- For each major, CI's oracle job runs `deparse`, and the `collected`
+  and `clients` jobs run `deparse --collected` on the SQL that
+  PostgreSQL's own tests and its clients' tests send (D95, D100).
 - No printer that puts every operand in parentheses, the check of
   precedence that TODO.md item 22 took from syn's `test_precedence`.
 
