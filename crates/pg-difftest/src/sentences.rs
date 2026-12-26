@@ -4,7 +4,7 @@
 //! ```text
 //! cargo run -p pg-difftest -- sentences
 //!     [--set rules|actions|depth|mutations|splices|errors|contexts|walks|
-//!            accepted|spellings]
+//!            accepted|spellings|operands]
 //!     [--seed N] [--count N] [--states FILE] [--out FILE|-] [--check]
 //!     [--jobs N]
 //! ```
@@ -27,8 +27,9 @@
 //! | `mutate` | corpus statements with one keyword swapped for one of the same or another category |
 //! | `splices` | corpus statements with one node of their derivation replaced by another statement's fragment for the same nonterminal ([`crate::splice`]) |
 //! | `walks` | statements that seeded walks of the tables write ([`crate::walk`]) |
-//! | `source` | the statements written by hand, and the statements of other sets as tokens that `spellings` replaces |
+//! | `source` | the statements written by hand, and the statements of other sets as tokens that the next two replace |
 //! | `spellings` | statements again, with names that need quotes and operators of every shape |
+//! | `operands` | each form of an expression, in parentheses, in place of `$1` in other statements |
 //! | `validate` | the oracle's lexer, recognizer and `raw_parser`, and our driver on the oracle's tokens and on `pg_lexer`'s |
 //!
 //! ## Sets
@@ -135,7 +136,7 @@
 //!   2,048) choose the walks, in the default parse mode; a walk whose text
 //!   an earlier one wrote is not kept.
 //!
-//! The next two are for `pg-difftest deparse`, which prints the tree of each
+//! The next three are for `pg-difftest deparse`, which prints the tree of each
 //! statement (decision D101). The sentences of `rules`, `actions` and
 //! `contexts` have `x` for each `IDENT`, `||` for each `Op` and `$1` for
 //! nearly every operand, so a printer that forgets the quotes of a name, the
@@ -156,6 +157,11 @@
 //!   what it leaves out). For PG 18: 474,875 statements, which write 12,410
 //!   others again, with 1,487 places of a name and 21 of an operator.
 //!   PG 19: 484,683 from 12,458.
+//! * `operands`: each form of an expression, in parentheses, in each place
+//!   that takes any expression, and at an end of a form that is an operand
+//!   itself (`operands` module docs, which also say what it leaves out).
+//!   For PG 18: 190 forms, 358 places and 87,400 statements; 87,860 for
+//!   PG 19.
 //!
 //! The parse modes are covered by parsing in the mode rather than writing
 //! its token: a sentence that starts with `MODE_TYPE_NAME` is the rest of
@@ -224,11 +230,13 @@
 //! default     accept    walk 0:216               show label ; copy boolean ( xmltable ) from program stdout
 //! ```
 //!
-//! For `accepted`, the target is the statement's line in its file, and a
-//! statement of `spellings` has the target of the one that it writes again:
+//! For `accepted`, the target is the statement's line in its file, and for
+//! `operands`, `operand F in P`, a form of rule F for an operand of rule P.
+//! A statement of `spellings` has the target of the one that it writes again:
 //!
 //! ```text
 //! default     accept    accepted.txt:20          ALTER ROLE app CREATEDB NOLOGIN
+//! default     accept    operand 2058 in 1636     delete from x returning ( $1 isnull )
 //! default     accept    triple 503:4 550         create domain x x check ( "nested" ) no inherit
 //! ```
 //!
@@ -248,7 +256,8 @@
 //! 0.8 s in a release build, 7 s in a debug one; `contexts`: 3.2 s in a
 //! release build, with the analysis; `walks`: 1.2 s in a release build,
 //! 15 s in a debug one; `spellings`: 5 s in a release build, a minute in
-//! a debug one), so they are generated when needed rather than
+//! a debug one; `operands`: under a second in a release build), so they
+//! are generated when needed rather than
 //! checked in.
 //! Nothing then has to be kept fresh: `cargo xtask check-fresh` already
 //! guards the tables, and a checked-in copy could only be regenerated with
@@ -276,6 +285,7 @@ pub(crate) mod automaton;
 mod derive;
 mod generate;
 mod mutate;
+mod operands;
 mod reach;
 mod render;
 mod source;
@@ -400,6 +410,11 @@ fn again(
             spellings::summarize(&m, summary);
             m.sentences
         }
+        Set::Operands => {
+            let m = operands::generate(g)?;
+            operands::summarize(&m, summary);
+            m.sentences
+        }
         _ => return Ok(None),
     }))
 }
@@ -439,11 +454,12 @@ pub fn run(args: &[String]) -> super::CmdResult {
                     Some("walks") => Set::Walks,
                     Some("accepted") => Set::Accepted,
                     Some("spellings") => Set::Spellings,
+                    Some("operands") => Set::Operands,
                     other => {
                         return Err(format!(
                             "sentences: --set takes rules, actions, depth, mutations, \
-                             splices, errors, contexts, walks, accepted or spellings, \
-                             not {other:?}"
+                             splices, errors, contexts, walks, accepted, spellings or \
+                             operands, not {other:?}"
                         ));
                     }
                 }
@@ -993,6 +1009,7 @@ fn target_text(a: &Automaton, target: Target) -> String {
         ),
         Target::Walk { seed, index } => format!("walk {seed}:{index}"),
         Target::Accepted(line) => format!("accepted.txt:{line}"),
+        Target::Operand(form, holder) => format!("operand {form} in {holder}"),
     }
 }
 
