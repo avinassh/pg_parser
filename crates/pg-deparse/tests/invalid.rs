@@ -2404,6 +2404,32 @@ fn copy_must_be_what_gram_y_builds() {
 }
 
 #[test]
+fn a_node_that_no_raw_parse_builds_is_refused_as_one() {
+    let mut out = parsed("SELECT a FROM t");
+    let raw = out
+        .ast
+        .cast::<RawStmt>(nth::<RawStmt>(&out, 0))
+        .expect("a RawStmt");
+    let select = nth::<SelectStmt>(&out, 0);
+    let column = nth::<ColumnRef>(&out, 0);
+    let table = nth::<RangeVar>(&out, 0);
+    let query = NodeId::from(out.ast.alloc(pg_ast::Query::default()));
+    let call = NodeId::from(out.ast.alloc(pg_ast::FuncExpr::default()));
+    let never = "a node that no raw parse tree holds";
+
+    let other = "a node that is not a statement where gram.y puts one";
+    for (id, detail) in [(column, other), (table, other), (query, never)] {
+        out.ast.get_mut(raw).stmt = Some(id);
+        assert_eq!(printed(&out).map_err(|e| e.detail), Err(detail));
+    }
+    let other = "a node that is not an expression where gram.y puts one";
+    for (id, detail) in [(select, other), (table, other), (call, never)] {
+        let text = pg_deparse::deparse_expr(&out.ast, id);
+        assert_eq!(text.map_err(|e| e.detail), Err(detail));
+    }
+}
+
+#[test]
 fn a_statement_must_be_one() {
     // Every statement type prints, so a node that is no statement, where
     // gram.y puts one, is a tree that no parse builds.
