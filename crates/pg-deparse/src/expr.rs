@@ -310,9 +310,13 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
             // of Bison's stack. A column keeps the names before its first
             // subscript, so without the parentheses its indirection has to
             // start with one (`(a).b` is not `a.b`), and a `*` has to end
-            // the column (`(t.*)[1]` cannot lose them).
+            // the column (`(t.*)[1]` cannot lose them). A scalar subquery
+            // has parentheses of its own, which are enough: gram.y has
+            // `select_with_parens indirection` (L15569-L15593). The other
+            // sublinks take no indirection without a pair.
             let bare = match arg {
                 NodeRef::ParamRef(_) => true,
+                NodeRef::SubLink(s) => s.sub_link_type() == SubLinkType::ExprSublink,
                 NodeRef::ColumnRef(c) => {
                     matches!(indirection.first(), Some(Some(NodeRef::AIndices(_))))
                         && c.fields()
