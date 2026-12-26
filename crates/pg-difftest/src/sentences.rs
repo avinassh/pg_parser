@@ -3,7 +3,8 @@
 //!
 //! ```text
 //! cargo run -p pg-difftest -- sentences
-//!     [--set rules|actions|depth|mutations|splices|errors|contexts|walks]
+//!     [--set rules|actions|depth|mutations|splices|errors|contexts|walks|
+//!            accepted]
 //!     [--seed N] [--count N] [--states FILE] [--out FILE|-] [--check]
 //!     [--jobs N]
 //! ```
@@ -26,6 +27,7 @@
 //! | `mutate` | corpus statements with one keyword swapped for one of the same or another category |
 //! | `splices` | corpus statements with one node of their derivation replaced by another statement's fragment for the same nonterminal ([`crate::splice`]) |
 //! | `walks` | statements that seeded walks of the tables write ([`crate::walk`]) |
+//! | `source` | the statements written by hand |
 //! | `validate` | the oracle's lexer, recognizer and `raw_parser`, and our driver on the oracle's tokens and on `pg_lexer`'s |
 //!
 //! ## Sets
@@ -132,6 +134,21 @@
 //!   2,048) choose the walks, in the default parse mode; a walk whose text
 //!   an earlier one wrote is not kept.
 //!
+//! The next is for `pg-difftest deparse`, which prints the tree of each
+//! statement (decision D101). The sentences of `rules`, `actions` and
+//! `contexts` have `x` for each `IDENT`, `||` for each `Op` and `$1` for
+//! nearly every operand, so a printer that forgets the quotes of a name, the
+//! space beside an operator or a pair of parentheses prints most of them as
+//! it should. To the tables these are little new: a keyword in quotes is
+//! an `IDENT`, as `x` is.
+//!
+//! * `accepted`: statements written by hand that PostgreSQL accepts, for
+//!   the rules whose sentence in `rules` an action rejects, 58 for PG 18
+//!   and 59 for PG 19, and for names and operands that the other sets
+//!   may lack (`inputs/accepted.txt`, which also names the rules that no
+//!   accepted statement reduces; the `source` module). 62 statements, one
+//!   of which PG 18 rejects.
+//!
 //! The parse modes are covered by parsing in the mode rather than writing
 //! its token: a sentence that starts with `MODE_TYPE_NAME` is the rest of
 //! the sentence, parsed with `RawParseMode::TypeName`.
@@ -199,6 +216,12 @@
 //! default     accept    walk 0:216               show label ; copy boolean ( xmltable ) from program stdout
 //! ```
 //!
+//! For `accepted`, the target is the statement's line in its file:
+//!
+//! ```text
+//! default     accept    accepted.txt:20          ALTER ROLE app CREATEDB NOLOGIN
+//! ```
+//!
 //! Other commands can take the same records, the SQL unquoted, in memory
 //! from [`corpus`] (and [`mutations`], [`splices`] and [`walks`], for
 //! another seed or count).
@@ -207,7 +230,8 @@
 //!
 //! The sentences are a pure function of the generated tables, kwlist.h and
 //! this code (the mutations and the splices also of the corpus, the seed
-//! and the count; the walks of the seed and the count), and are quick to
+//! and the count; the walks of the seed and the count; the sets for
+//! `deparse` of `inputs/accepted.txt`), and are quick to
 //! derive (`rules`: 0.2 s in a release build, 3 s in a debug one;
 //! `actions` and `depth`: about 5 s in a release build; `mutations`:
 //! 0.5 s, most of it splitting the corpus; `splices`: 1 s; `errors`:
@@ -243,6 +267,7 @@ mod generate;
 mod mutate;
 mod reach;
 mod render;
+mod source;
 mod splices;
 mod validate;
 mod walks;
@@ -313,7 +338,11 @@ pub fn corpus(set: Set) -> Result<Vec<Record>, String> {
     }
     let a = Automaton::gram_y()?;
     let g = Generator::new(&a)?;
-    Ok(to_records(&a, &g.generate(set).sentences))
+    let sentences = match again(&g, set, &mut String::new())? {
+        Some(sentences) => sentences,
+        None => g.generate(set).sentences,
+    };
+    Ok(to_records(&a, &sentences))
 }
 
 /// `count` mutants of the regression corpus, made with `seed`
@@ -339,6 +368,23 @@ pub fn walks(seed: u64, count: usize) -> Result<Vec<Record>, String> {
     let w = Walker::new()?;
     let m = walks::generate(&w, seed, count)?;
     Ok(to_records(w.automaton(), &m.sentences))
+}
+
+/// The sentences of a set that writes others again, or that is written by
+/// hand, with its summary; `None` for the other sets.
+fn again(
+    g: &Generator<'_>,
+    set: Set,
+    summary: &mut String,
+) -> Result<Option<Vec<Sentence>>, String> {
+    Ok(Some(match set {
+        Set::Accepted => {
+            let sentences = source::accepted(g.automaton())?;
+            source::summarize(&sentences, summary);
+            sentences
+        }
+        _ => return Ok(None),
+    }))
 }
 
 fn to_records(a: &Automaton, sentences: &[Sentence]) -> Vec<Record> {
@@ -374,10 +420,12 @@ pub fn run(args: &[String]) -> super::CmdResult {
                     Some("errors") => Set::Errors,
                     Some("contexts") => Set::Contexts,
                     Some("walks") => Set::Walks,
+                    Some("accepted") => Set::Accepted,
                     other => {
                         return Err(format!(
                             "sentences: --set takes rules, actions, depth, mutations, \
-                             splices, errors, contexts or walks, not {other:?}"
+                             splices, errors, contexts, walks or accepted, not \
+                             {other:?}"
                         ));
                     }
                 }
@@ -499,19 +547,29 @@ pub fn run(args: &[String]) -> super::CmdResult {
         (generated.sentences, title)
     } else {
         let g = Generator::new(&a)?;
-        let generated = g.generate(set);
-        summarize(&g, set, &generated, None, &mut summary);
-        if set == Set::Errors {
-            broken = generated.errors.problem();
-        }
+        let sentences = match again(&g, set, &mut summary)? {
+            Some(sentences) => sentences,
+            None => {
+                let generated = g.generate(set);
+                summarize(&g, set, &generated, None, &mut summary);
+                if set == Set::Errors {
+                    broken = generated.errors.problem();
+                }
+                generated.sentences
+            }
+        };
         let title = format!(
-            "--set {}: {} statements derived from gram.y's automaton\n# ({}, Bison {})",
+            "--set {}: {} statements {} gram.y's automaton\n# ({}, Bison {})",
             set.name(),
-            generated.sentences.len(),
+            sentences.len(),
+            match set {
+                Set::Accepted => "written by hand for rules of",
+                _ => "derived from",
+            },
             Active::SOURCE,
             Active::BISON_VERSION
         );
-        (generated.sentences, title)
+        (sentences, title)
     };
     let sentences = &sentences;
     let _ = writeln!(summary, "generated in {:.2?}", started.elapsed());
@@ -916,6 +974,7 @@ fn target_text(a: &Automaton, target: Target) -> String {
             a.name(symbol)
         ),
         Target::Walk { seed, index } => format!("walk {seed}:{index}"),
+        Target::Accepted(line) => format!("accepted.txt:{line}"),
     }
 }
 

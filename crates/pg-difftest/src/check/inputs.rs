@@ -15,10 +15,12 @@
 //! | `sentences-errors` | `--sentences errors` | statements that gram.y's automaton rejects: a path to each state, then a token it rejects after the reductions it causes (`sentences --set errors`, decision D87), each in its parse mode |
 //! | `sentences-contexts` | `--sentences contexts` | statements that reach each context of a rule that `Parser::parse` can reach: each item of a state's kernel, goto edge, and rule with the rule that built a nonterminal of it (`sentences --set contexts`, decision D90), each in its parse mode |
 //! | `sentences-walks` | `--sentences walks` | statements that seeded walks of gram.y's tables write, a token at a time among those the tables shift next (`sentences --set walks`, with its default seed and count; TODO.md item 6), under the default settings |
+//! | `sentences-accepted` | `--sentences accepted` | `crates/pg-difftest/inputs/accepted.txt`, written by hand: statements that PostgreSQL accepts, for the rules whose sentence in `sentences-rules` it rejects, and for names and operands that the other sets may lack (`sentences --set accepted`), each under the default settings |
 //!
-//! `--sentences all` names the eight sets of sentences. Every statement but
-//! the sentences, `inputs/modes.txt`'s and the collected inputs is parsed
-//! in the default mode.
+//! `--sentences all` names the nine sets of sentences; without flags, the
+//! commands read the first eight ([`SENTENCES`]). Every statement but the
+//! sentences, `inputs/modes.txt`'s and the collected inputs is parsed in
+//! the default mode.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -36,7 +38,7 @@ use crate::sentences::{self, Mode, Set};
 mod keywords;
 
 /// The sets, in the order they are read and reported.
-pub const SETS: [&str; 15] = [
+pub const SETS: [&str; 16] = [
     "golden",
     "inputs",
     "keywords",
@@ -52,9 +54,11 @@ pub const SETS: [&str; 15] = [
     "sentences-errors",
     "sentences-contexts",
     "sentences-walks",
+    "sentences-accepted",
 ];
 
-/// The sets of sentences, in [`SETS`] order: `--sentences all`.
+/// The sets of sentences that `check` and the commands that read its sets
+/// take without flags.
 pub const SENTENCES: [Set; 8] = [
     Set::Rules,
     Set::Actions,
@@ -64,6 +68,19 @@ pub const SENTENCES: [Set; 8] = [
     Set::Errors,
     Set::Contexts,
     Set::Walks,
+];
+
+/// Every set of sentences, in [`SETS`] order: `--sentences all`.
+pub const ALL_SENTENCES: [Set; 9] = [
+    Set::Rules,
+    Set::Actions,
+    Set::Depth,
+    Set::Mutations,
+    Set::Splices,
+    Set::Errors,
+    Set::Contexts,
+    Set::Walks,
+    Set::Accepted,
 ];
 
 /// One statement to parse.
@@ -143,10 +160,11 @@ impl Selection {
                     Some("errors") => &[Set::Errors],
                     Some("contexts") => &[Set::Contexts],
                     Some("walks") => &[Set::Walks],
-                    Some("all") => &SENTENCES,
+                    Some("accepted") => &[Set::Accepted],
+                    Some("all") => &ALL_SENTENCES,
                     _ => {
                         return Err("--sentences needs rules, actions, depth, mutations, \
-                                    splices, errors, contexts, walks or all"
+                                    splices, errors, contexts, walks, accepted or all"
                             .into());
                     }
                 };
@@ -260,7 +278,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
         collection = Some(read);
         lap("collected", &mut times);
     }
-    for set in SENTENCES {
+    for set in ALL_SENTENCES {
         if !selection.sentences.contains(&set) {
             continue;
         }
@@ -273,6 +291,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
             Set::Errors => "sentences-errors",
             Set::Contexts => "sentences-contexts",
             Set::Walks => "sentences-walks",
+            Set::Accepted => "sentences-accepted",
         };
         for (i, record) in sentences::corpus(set)?.into_iter().enumerate() {
             list.push(Input {
@@ -391,7 +410,8 @@ mod tests {
         assert!(Selection::default().is_empty());
         let s = take(&["--golden", "--sentences", "rules", "--sentences", "all"]).expect("sets");
         assert!(s.golden && !s.corpus && !s.is_empty());
-        assert_eq!(s.sentences, SENTENCES);
+        assert_eq!(s.sentences, ALL_SENTENCES);
+        assert_eq!(ALL_SENTENCES[..SENTENCES.len()], SENTENCES);
         let s = take(&["--keywords"]).expect("a set");
         assert!(s.keywords && !s.inputs);
         let s = take(&["--corpus-file", "c.jsonl"]).expect("a file");
