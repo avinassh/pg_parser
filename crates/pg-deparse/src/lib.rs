@@ -42,11 +42,26 @@
 //!   (`NULLS FIRST`, `WITH TIME`, ...) are kept apart (`out.rs`).
 //! - **Trees no parse builds** are refused where the printer can see that
 //!   no text would give them back ([`DeparseError`]). Every node type
-//!   that a parse builds has a printer (decision D102), so a refusal
-//!   always means such a tree. Text written as the tree holds it, an
+//!   that a parse builds has a printer (decision D102), so [`deparse`]
+//!   refuses nothing else. Text written as the tree holds it, an
 //!   operator's name, a Float's digits, a bit string, must be what the
 //!   scanner would have made, so a tree that a program builds cannot
 //!   print as more tokens than it holds.
+//!
+//! ## One node of a tree
+//!
+//! [`deparse`] prints the result of a parse. Three functions print one
+//! node of a tree, wherever it stands, and only borrow the tree:
+//!
+//! | Function | Prints |
+//! |---|---|
+//! | [`deparse_stmt`] | a statement: one of a script, the query of a PREPARE or a view, an element of CREATE SCHEMA |
+//! | [`deparse_expr`] | an expression: a column's DEFAULT, the condition of a policy or a WHERE |
+//! | [`deparse_type`] | a type: a column's, a cast's |
+//!
+//! Each refuses a node of another kind. The text is the node's alone, so
+//! it can need parentheses where a caller puts it: each function's doc
+//! says where.
 //!
 //! ## Status
 //!
@@ -122,7 +137,8 @@ use crate::machine::{Printer, R, Role, Sel, invalid};
 use crate::out::Punct;
 
 /// A tree that [`deparse`] cannot print: no parse builds it, and no text
-/// gives it back.
+/// gives it back. Or a node that is not of the kind that
+/// [`deparse_stmt`], [`deparse_expr`] or [`deparse_type`] prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeparseError {
     /// The node the printer stopped at, if it knows.
@@ -197,6 +213,50 @@ fn type_name<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     }
 }
 
+/// Prints the statement `node` alone, without a semicolon: a `RawStmt`,
+/// or a statement from anywhere in the tree, as `PrepareStmt.query` or
+/// `CreateSchemaStmt.schema_elts` holds it.
+///
+/// ```
+/// use pg_ast::view::NodeRef;
+/// use pg_parser::{ParseOptions, parse};
+///
+/// let sql = "prepare p (int) as select a from t where b = $1";
+/// let out = parse(sql, &ParseOptions::default()).unwrap();
+/// let stmt = out.statements().next().unwrap().stmt();
+/// let Some(NodeRef::PrepareStmt(prepare)) = stmt else {
+///     panic!("{stmt:?}");
+/// };
+/// let query = prepare.query().unwrap().id();
+/// let text = pg_deparse::deparse_stmt(&out.ast, query).unwrap();
+/// assert_eq!(text, "SELECT a FROM t WHERE b = $1");
+/// ```
+///
+/// The text reads back in the `Default` mode. The result of a PL/pgSQL
+/// mode is for [`deparse`] in that mode: an expression's is a SELECT here.
+///
+/// Inside another statement, a query can need parentheses that the text
+/// does not have: in a WITH, a FROM, a COPY or an expression, as an
+/// operand of UNION, and before a WITH that its last expression would
+/// take, as in `CREATE VIEW v AS (SELECT a IS JSON) WITH CHECK OPTION`.
+///
+/// # Errors
+///
+/// If no parse builds the statement, or `node` is no id of a statement of
+/// `ast`. Three kinds of statement do not stand alone, and are refused:
+/// the RETURN of a function's body, the GRANT or REVOKE of ALTER DEFAULT
+/// PRIVILEGES, and the assignment of a PL/pgSQL mode.
+pub fn deparse_stmt(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
+    let mut p = Printer::new(ast);
+    let node = node_at(ast, node)?;
+    let stmt = match node {
+        NodeRef::RawStmt(_) => raw_stmt(node)?,
+        _ => node,
+    };
+    p.node(stmt, Role::Stmt);
+    p.finish()
+}
+
 /// Prints the expression `node` alone, as a WHERE clause would hold it:
 /// an expression from anywhere in the tree, or the `CURRENT OF c` of an
 /// UPDATE or a DELETE.
@@ -217,7 +277,7 @@ fn type_name<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
 /// ```
 ///
 /// The text has no parentheses around it. Write them where gram.y takes
-/// less than an `a_expr`: around an operand, a cast's argument, or a
+/// less than an `a_expr`: around an operand, the `x` of `x::t`, or a
 /// column's DEFAULT, which is a `b_expr` (gram.y L4005), as in `DEFAULT
 /// (a AND b)`. Write them too where gram.y would read the next word
 /// together with the text, as in `JSON((a IS JSON) WITH UNIQUE KEYS)` and
@@ -229,14 +289,14 @@ fn type_name<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
 /// not take it, so that a caller can print a target list one value at a
 /// time.
 ///
-/// A node that is no expression by itself is refused: a statement, a
-/// type, or a node that holds an expression, such as a `ResTarget` or a
-/// function's `NamedArgExpr`.
+/// # Errors
+///
+/// If no parse builds the expression, or `node` is no id of an expression
+/// of `ast`. A node that holds one is refused too, such as a `ResTarget`
+/// or a function's `NamedArgExpr`.
 pub fn deparse_expr(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
-    let node = ast
-        .view(node)
-        .ok_or_else(|| invalid(None, "a node id outside the tree"))?;
     let mut p = Printer::new(ast);
+    let node = node_at(ast, node)?;
     // The `*` of a target list is no expression: it prints here, and the
     // printer of expressions refuses it inside one.
     if expr::is_star(node) {
@@ -245,4 +305,46 @@ pub fn deparse_expr(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
         dml::condition(&mut p, node)?;
     }
     p.finish()
+}
+
+/// Prints the type `node`, a `TypeName`, alone: a column's, a cast's, a
+/// function argument's.
+///
+/// ```
+/// use pg_ast::view::NodeRef;
+/// use pg_parser::{ParseOptions, parse};
+///
+/// let sql = "create table t (a numeric(10, 2)[] not null)";
+/// let out = parse(sql, &ParseOptions::default()).unwrap();
+/// let stmt = out.statements().next().unwrap().stmt();
+/// let Some(NodeRef::CreateStmt(table)) = stmt else {
+///     panic!("{stmt:?}");
+/// };
+/// let Some(Some(NodeRef::ColumnDef(column))) = table.table_elts().first() else {
+///     panic!("no column");
+/// };
+/// let ty = column.type_name().unwrap().id().node();
+/// let text = pg_deparse::deparse_type(&out.ast, ty).unwrap();
+/// assert_eq!(text, "pg_catalog.numeric(10, 2)[]");
+/// ```
+///
+/// The text reads back in the `TypeName` mode, and in a statement where
+/// gram.y takes a `Typename`. It needs no parentheses there.
+///
+/// # Errors
+///
+/// If no parse builds the type, or `node` is no id of a `TypeName` of
+/// `ast`. A type written with `%TYPE`, as in `CREATE FUNCTION f(a
+/// t.b%TYPE)`, is refused too: only a `func_type` (gram.y L8595-L8609)
+/// has it, and the mode reads a `Typename`.
+pub fn deparse_type(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
+    let mut p = Printer::new(ast);
+    type_name(&mut p, node_at(ast, node)?)?;
+    p.finish()
+}
+
+/// The node that a caller asks for.
+fn node_at(ast: &Ast, node: NodeId) -> Result<NodeRef<'_>, DeparseError> {
+    ast.view(node)
+        .ok_or_else(|| invalid(None, "a node id outside the tree"))
 }
