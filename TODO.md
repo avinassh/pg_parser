@@ -1015,7 +1015,12 @@ The port is the branch `pg-parser-experiment` of
   our parser accepts prints, parses back to the same tree, prints
   again as the same text, and the oracle's parse of the text must
   equal ours.
-  The tests of `pg-deparse` quote keywords and names in each position.
+  `deparse` also reads four sets of sentences made for the printer: other
+  statements again, with every keyword, in quotes, as their names and with
+  operators of every shape; each form of an expression as their operands;
+  long chains; and statements written by hand for the rules whose derived
+  statement PostgreSQL rejects, and for names and operands that the
+  others may lack.
   There is one printer, and no printer with every parenthesis: D101
   says why the round trip checks precedence in its place.
 
