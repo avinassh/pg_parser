@@ -708,6 +708,12 @@ fn a_expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, e: View<'a, AExpr>, ex: Ex
         AExprKind::AexprOpAny | AExprKind::AexprOpAll => {
             // `a_expr subquery_Op sub_type '(' a_expr ')'` (gram.y
             // L15330-L15336).
+            if e.rexpr().is_some_and(is_scalar_subquery) {
+                return Err(invalid(
+                    Some(tag),
+                    "ANY or ALL with a scalar subquery as its array",
+                ));
+            }
             let level = op_level(e.name(), tag)?;
             if wrap(p, node, ex, Form::postfix(level, Cat::A))? {
                 return Ok(());
@@ -768,15 +774,22 @@ fn a_expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, e: View<'a, AExpr>, ex: Ex
             let Some(NodeRef::List(items)) = e.rexpr() else {
                 return Err(invalid(Some(tag), "IN without a list"));
             };
-            if items.items().is_empty() {
+            let items = items.items();
+            if items.is_empty() {
                 return Err(invalid(Some(tag), "IN with an empty list"));
+            }
+            if items.len() == 1 && items.first().flatten().is_some_and(is_scalar_subquery) {
+                return Err(invalid(
+                    Some(tag),
+                    "IN with a scalar subquery as its only item",
+                ));
             }
             if wrap(p, node, ex, Form::postfix(LIKE, Cat::A))? {
                 return Ok(());
             }
             p.req(e.lexpr(), tag, Role::Expr(ex.at(ex.left, LIKE)))?;
             p.kw(if not { "NOT IN" } else { "IN" });
-            p.paren_list(items.items(), Role::Expr(Ex::TOP));
+            p.paren_list(items, Role::Expr(Ex::TOP));
             Ok(())
         }
         AExprKind::AexprLike | AExprKind::AexprIlike | AExprKind::AexprSimilar => {
@@ -818,6 +831,13 @@ fn a_expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, e: View<'a, AExpr>, ex: Ex
             Ok(())
         }
     }
+}
+
+/// Whether `node` is a scalar subquery. Alone after ANY, ALL or IN it is
+/// the subquery of a `SubLink`, however many parentheses are around it:
+/// `select_with_parens` takes them all (gram.y L12790-L12813).
+fn is_scalar_subquery(node: NodeRef<'_>) -> bool {
+    matches!(node, NodeRef::SubLink(s) if s.sub_link_type() == SubLinkType::ExprSublink)
 }
 
 /// `LIKE`, `ILIKE` and `SIMILAR TO`, with `NOT` and `ESCAPE` (gram.y
