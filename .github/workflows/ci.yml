@@ -261,7 +261,10 @@ jobs:
       # no statement before it did, 27,691 (27,783 in 19; decision D90);
       # then the statements that 2,048 seeded walks of the tables write, a
       # token at a time among those the tables shift next, 2,047 (2,045 in
-      # 19; decision D93). About 37 s in all. The `cargo test` step above has
+      # 19; decision D93); then the four sets made for the deparser
+      # (decision D101), whose own step below leaves out each statement
+      # that PostgreSQL rejects, and so does not show one that is written
+      # wrong. 40 to 70 s in all. The `cargo test` step above has
       # already checked the rules, mutations, splices and errors sets and
       # 256 walks in a debug build (tests/sentences.rs); these steps print
       # their tables.
@@ -273,6 +276,10 @@ jobs:
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set errors --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set contexts --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set walks --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set accepted --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set spellings --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set operands --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set chains --check
       # Milestones M3's and M4's gate: Parser::parse against raw_parser at
       # L0-L3 and in the notices, class by class, on the golden inputs,
       # inputs/recognizer.txt and inputs/modes.txt, every keyword in every
@@ -285,11 +292,12 @@ jobs:
       # D69), and an entry that explains nothing fails.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
       # The deparser's round trip (TODO.md item 22, decisions D101 and
-      # D102): each statement of the same sets that the oracle accepts is
+      # D102): each statement of the same sets that the oracle accepts,
+      # and of four sets of sentences made for the deparser, is
       # printed by pg_deparse and parsed again, by Parser::parse and by
       # the oracle, and must give back its tree without the locations, and
       # the same text when printed again. A failure fails the run, a tree
-      # that the printer refuses included. About 30 s, for either major.
+      # that the printer refuses included. 35 to 70 s.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
       # The rules of gram.y that Parser::parse reduces, the error sites of
       # the parser's C that it hits with PostgreSQL's message and site, the
