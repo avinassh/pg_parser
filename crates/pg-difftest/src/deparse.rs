@@ -79,7 +79,7 @@ use pg_parser::slot::Slot;
 use pg_parser::{ParseFailure, ParseOptions, ParseOutput, Parser};
 
 use crate::check::classes::{self, Class};
-use crate::check::compare::{self, Level, Status};
+use crate::check::compare::{self, Level, Outcome, Status};
 use crate::check::inputs::{self, Input, Selection};
 use crate::check::{lex_config, number_arg, ours, path_arg, require_oracle};
 use crate::json::{self, object};
@@ -298,11 +298,17 @@ fn round_trip(oracle: &mut Oracle, input: &Input) -> Verdict {
         Ok(outcome) => outcome,
         Err(message) => return failed(class, Kind::Panic, Some(&printed.sql), message),
     };
+    judge(class, &printed.sql, &outcome)
+}
+
+/// Step 6's verdict on `text`, the printed text of a statement of class
+/// `class`, from `check`'s comparison of it.
+fn judge(class: Class, text: &str, outcome: &Outcome) -> Verdict {
     if let Some(panic) = &outcome.panic {
         return failed(
             class,
             Kind::Panic,
-            Some(&printed.sql),
+            Some(text),
             format!("parsing the text: {}", panic.message),
         );
     }
@@ -322,7 +328,7 @@ fn round_trip(oracle: &mut Oracle, input: &Input) -> Verdict {
                     );
                 }
             }
-            return failed(class, Kind::Oracle, Some(&printed.sql), detail);
+            return failed(class, Kind::Oracle, Some(text), detail);
         }
     }
     Verdict::Passed { class }
