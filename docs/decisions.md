@@ -6170,6 +6170,40 @@ faults and 226 MB with copies.
   PostgreSQL's own tests and its clients' tests send (D95, D100).
 - No printer that puts every operand in parentheses, the check of
   precedence that TODO.md item 22 took from syn's `test_precedence`.
+- Four sets of sentences are made for the printer, and `pg-difftest
+  deparse` reads them without flags, beside `check`'s sets:
+  - `accepted`: statements written by hand, in
+    `crates/pg-difftest/inputs/accepted.txt`, for the rules whose
+    statement in `rules` an action rejects, so that there is a tree to
+    print for each rule that PostgreSQL accepts in some statement, and
+    for names and operands that the other sets may lack;
+  - `spellings`: the statements of `rules` and `accepted`, and some of
+    `contexts` and `actions`, again, with a keyword in quotes in place of
+    each name, as a name and as a function's, and an operator of another
+    shape in place of each `||`. Each position in a rule that takes any
+    name gets every keyword, and each state of the parser there gets the
+    keywords that need quotes in it though others of their category do
+    not, as `between` does after a window frame's `ROWS`. Statements that
+    share a position share its keywords: COPY's list of columns, which has
+    the rule of GRANT's, gets only some;
+  - `operands`: each form of an expression, in parentheses, in each
+    place that takes any expression, and at an end of a form that is an
+    operand itself;
+  - `chains`: a chain of 10,000 links of each left-recursive rule that
+    makes one, whose text cannot parse with a pair of parentheses, or a
+    `NOT`, for each link.
+
+  A position in a rule of gram.y that can hold a name, an operator or an
+  expression, and has none in these sets, makes the command fail, as one
+  that a new major adds may. The code lists the exceptions: rules that no
+  accepted statement has, positions where PostgreSQL takes only some
+  names or expressions, or none, and the only column of a PL/pgSQL
+  expression.
+
+  `check` and the other commands that test the parser read them only
+  when a flag names them: a keyword in quotes is an `IDENT` to the
+  parser, as `x` is, and step 6 compares the parser with PostgreSQL on
+  every text that `deparse` prints.
 
 **Why.**
 
@@ -6289,6 +6323,19 @@ faults and 226 MB with copies.
   stack. The unit tests of `prec.rs` pin the decisions against what
   Bison does. There is one printer, so TODO.md item 22's test of a
   second, pretty one has nothing to test.
+- Sets of sentences for the printer, because the other sets show few of
+  its mistakes. The statements of `rules`, `actions` and `contexts` have
+  `x` for each `IDENT`, which needs quotes nowhere, `$1` for nearly
+  every operand, which never needs parentheses, and `||` for each `Op`,
+  while an operator of another shape can run into what stands beside it,
+  as `=@` into the colon of `a[1 : =@ b]`. When the four were made, the
+  printer had 224 places that decide whether a name needs quotes, and 48
+  reasons for a pair of parentheses (a place that prints an operand, and
+  what does not fit there: its category, its left end or its right end),
+  in PostgreSQL 18. `check`'s sets gave 10 of those places a name that
+  needs its quotes, and 21 of those reasons an operand; the four sets
+  gave 222 and 48. The other two places print `modulus` and `remainder`,
+  which need no quotes.
 
 **Consequences.**
 
@@ -6327,6 +6374,12 @@ faults and 226 MB with copies.
   `TODO(TODO-TASKS 10)` marks where the node types without a printer
   are refused today, in stmt.rs and json.rs.
 - `equal_except_locations` is part of pg-ast's API.
+- The four sets made for the printer add 562,503 statements to `check`'s
+  for PostgreSQL 18, and 572,772 for 19, and about two thirds of the time
+  that `check`'s sets take. The counts above, and D102's, are of
+  `check`'s sets alone. PostgreSQL accepts every chain, but cannot print
+  the trees of six (54001), those of `IS NOT JSON` and its like, so no
+  step compares these trees with its own.
 
 ## D102. Every node type of a raw parse tree prints: the deparser refuses only trees that no parse builds, and the round trip fails on any refusal
 
