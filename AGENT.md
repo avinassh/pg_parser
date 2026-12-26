@@ -255,16 +255,26 @@ cargo xtask c-coverage --pg 19
 CI also fuzzes the lexer, the parser and the comparison with PostgreSQL,
 on fuzzed text and on walks of the tables, and times the parser against
 PostgreSQL's, for a minute each (the `fuzz` job), in PostgreSQL 18 only
-(decision D75). It needs nightly Rust and `cargo-fuzz`
-([Environment](#environment)); without `-max_total_time` it runs until
-it finds something:
+(decision D75). It needs `cargo-fuzz` and a nightly Rust: CI runs
+`nightly-2026-12-20`, the nightly that `cargo xtask stack-sizes` pins,
+and an xtask test fails if a workflow or this file names another
+(decision D109; [Environment](#environment)). Any recent nightly builds
+the targets, as their docs say, but only that one builds what CI builds.
+Each run starts from the committed seeds of its target,
+`fuzz/seeds/<target>/` (below): libFuzzer writes the inputs it finds to
+the first corpus directory it is given, which must exist, and reads the
+others. Without `-max_total_time` it runs until it finds something:
 
 ```bash
-cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
+mkdir -p fuzz/corpus/lex fuzz/corpus/parse fuzz/corpus/diff fuzz/corpus/walk fuzz/corpus/cost
 ```
 
 ```bash
-cargo +nightly fuzz run parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
+cargo +nightly-2026-12-20 fuzz run lex fuzz/corpus/lex fuzz/seeds/lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
+```
+
+```bash
+cargo +nightly-2026-12-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
 ```
 
 The `diff` target compares `Parser::parse` with PostgreSQL on fuzzed
@@ -278,16 +288,17 @@ difference at any level, L1 included, that the major's
 `known-differences/<major>.tsv` does not explain is a finding, and
 `fuzz/fuzz_targets/diff.rs` says how to reduce it and keep it as a
 golden case. For PostgreSQL 19, the targets take `--no-default-features
---features pg19` (`cargo +nightly fuzz run parse --no-default-features
---features pg19 -- ...`), and the worker is built with
-`--no-default-features --features pg19,oracle`:
+--features pg19` (`cargo +nightly-2026-12-20 fuzz run parse
+--no-default-features --features pg19 fuzz/corpus/parse fuzz/seeds/parse
+-- ...`), and the worker is built with `--no-default-features --features
+pg19,oracle`:
 
 ```bash
 cargo build --release -p pg-difftest --features oracle
 ```
 
 ```bash
-PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run diff fuzz/corpus/diff fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
 ```
 
 The `walk` target makes the same comparison on statements that the
@@ -302,7 +313,7 @@ accepted fewer than one walk in eight, since such a run tests little
 but PostgreSQL's errors (decision D98):
 
 ```bash
-PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run walk -- -max_total_time=60
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run walk fuzz/corpus/walk fuzz/seeds/walk -- -max_total_time=60
 ```
 
 The `cost` target searches for inputs on which our parser is slow
@@ -315,24 +326,28 @@ toward such inputs: it gives each cell of a grid of the ratio by our
 time a coverage counter of its own, and a quarter of its mutations
 repeat a run of tokens, so that lists, chains and nesting grow.
 `-max_len=65536` lets inputs grow long enough for a cost that grows
-faster than PostgreSQL's to show. `fuzz/fuzz_targets/cost.rs` says
-what to do with a finding:
+faster than PostgreSQL's to show. It reads the `diff` target's inputs
+and starts from its seeds. `fuzz/fuzz_targets/cost.rs` says what to do
+with a finding:
 
 ```bash
-PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run cost -- -dict=fuzz/dict/sql.dict -max_len=65536 -max_total_time=60
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -max_total_time=60
 ```
 
 The same five targets run for an hour each, for PostgreSQL 18 and 19,
-once a day at 03:17 UTC, in `.github/workflows/fuzz.yml` (TODO.md item
-5, decision D105), or when run by hand from the Actions tab or with
-`gh workflow run fuzz.yml -f minutes=N`. Each of its ten fuzz jobs
-starts from the corpus that its last run kept, an archive per target
-and major (`diff-pg18.tar.gz`) among the assets of the pre-release
-`fuzz-corpora`, which holds nothing else, and uploads it again after
-`cargo fuzz cmin`. Two more jobs check the walks of the day, about a
-minute each: `sentences --set walks --seed N --count 65536 --check`,
-where N is the day's date as a number (20261222). Where the findings
-appear:
+once a day at 03:17 UTC, in `.github/workflows/fuzz.yml` (TODO.md items
+5 and 25, decisions D105 and D109), or when run by hand from the
+Actions tab or with `gh workflow run fuzz.yml -f minutes=N`. Each of its
+ten fuzz jobs starts from the seeds and from the corpus that its last
+run kept, an archive per target and major (`diff-pg18.tar.gz`) among
+the assets of the pre-release `fuzz-corpora`, which holds nothing else,
+and uploads that corpus again with the inputs the run added. Once a
+week, on Sundays at 09:43 UTC, or by hand with `gh workflow run
+fuzz.yml -f minimize=true`, ten more jobs drop from each archive the
+inputs that add no coverage (`cargo fuzz cmin`). Two more jobs check
+the walks of the day, about a minute each: `sentences --set walks
+--seed N --count 65536 --check`, where N is the day's date as a number
+(20261222). Where the findings appear:
 
 - a fuzz job that finds a crash, a panic or a difference from
   PostgreSQL fails, its step summary lists the files, and the run's
@@ -341,7 +356,12 @@ appear:
 - a walks job that fails names each walk as `walk N:I` in its log and
   artifact `walks-<major>`, and its step summary gives the command
   that writes each one again (`--seed N --count I+1`, whose last record
-  is the walk).
+  is the walk);
+- once those jobs end, if one failed, on the default branch, a job of
+  its own files an issue for each finding that no issue's title names
+  yet, with the commands that run it again: `fuzz: crash-<sha1> from
+  diff (pg18)`, or `fuzz: the walks of 20261222 fail (pg19)`. It reads
+  only the run's artifacts, and it alone may write issues.
 
 To reproduce a finding, download the artifact into `fuzz/`, which puts
 the files back in `fuzz/artifacts/<target>/`. Then run the target on
@@ -353,14 +373,53 @@ gh run download <run-id> -n findings-diff-pg18 -D fuzz
 ```
 
 ```bash
-PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run diff fuzz/artifacts/diff/<file>
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run diff fuzz/artifacts/diff/<file>
 ```
+
+Once it is fixed, the finding, made small, goes into
+`fuzz/findings/<target>/` with its fix, and `cargo test` replays it
+there: `fuzz/findings/README.md` says how each target's gets there.
 
 To fuzz locally from a kept corpus, unpack its archive into the
 target's corpus directory:
 
 ```bash
 gh release download fuzz-corpora -p diff-pg18.tar.gz && mkdir -p fuzz/corpus/diff && tar -xzf diff-pg18.tar.gz -C fuzz/corpus/diff
+```
+
+The seeds, `fuzz/seeds/<target>/`, are the inputs that the golden
+files, the regression corpus and the eight sets of sentences give the
+`lex`, `parse` and `diff` targets, minimized per target by `cargo fuzz
+cmin` for PostgreSQL 18, with the inputs that give 19 more coverage
+added; the `walk` target's are the minimized corpus of a run of its own,
+and the `cost` target starts from the `diff` target's (TODO.md item 25,
+decision D109). The findings, `fuzz/findings/<target>/`, are minimized
+inputs that once failed. `cargo test` replays both for the build's
+major: the `lex` and `parse` targets' through their checks, which are
+`pg_difftest::fuzz::lex` and `parse`, the `walk` target's through the
+walker's checks, and, with the `oracle` feature, the `diff` target's and
+the walks through the comparison with PostgreSQL, in about 10 s:
+
+```bash
+cargo test -p pg-difftest --features oracle --test fuzz_inputs
+```
+
+`fuzz/seeds/README.md` gives each folder's inputs and bytes.
+`pg-difftest fuzz-seeds --out DIR` writes the inputs that the seeds are
+minimized from, for the build's major, each in a file named by its
+SHA-1: in `DIR/lex/` as the `lex` target reads them, and in `DIR/parse/`
+as the `parse` and `diff` targets do. It leaves out an input longer than
+4,096 bytes, which would raise the `-max_len` of every run that starts
+from the seeds: 229 for PostgreSQL 18, the 222 `depth` sentences among
+them. It writes 536,987 and 538,147 files in about a minute for
+PostgreSQL 18, and 19 adds 27,147 and 27,164 to them, 2.2 GB on disk
+each. It needs no `oracle` feature. `scripts/fuzz-seeds.sh` runs it for
+both majors, minimizes each target's inputs, runs the `walk` target for
+ten minutes from nothing, and replaces `fuzz/seeds/`, in about two hours
+on 4 CPUs and 5 GB of `target/fuzz-seeds/`:
+
+```bash
+bash scripts/fuzz-seeds.sh
 ```
 
 Make a finding small before it becomes a golden case (decision D91). A
@@ -379,10 +438,12 @@ white space and characters. Each candidate is tested against the oracle
 in a worker process, as `check` tests a statement. It keeps every
 difference the finding shows, each with what differs (`--level` keeps
 some), and prints the smallest text it reaches as an `INPUT` line
-(`--out FILE` writes that line). A panic that a fuzz target found with
-its debug assertions shows only in a debug build, so for one, leave out
-`--release`. The `lex` and `parse` targets' own assertions are outside
-what it sees; `cargo fuzz tmin` minimises their findings:
+(`--out FILE` writes that line, and `--fuzz-out FILE` the text as an
+input of the `diff` target, as `fuzz/findings/diff/` keeps it). A panic
+that a fuzz target found with its debug assertions shows only in a debug
+build, so for one, leave out `--release`. The `lex` and `parse` targets'
+own assertions are outside what it sees; `cargo fuzz tmin` minimises
+their findings:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- reduce --artifact fuzz/artifacts/diff/<file>
@@ -1212,7 +1273,9 @@ from the test suites of client drivers and ORMs (`clients-pg.sh`,
 decision D100). Item 33's reducer is built
 (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and runs in item 5's nightly
-workflow (`fuzz.yml`, decision D105). Item 22 waits for a deparser;
+workflow (`fuzz.yml`, decision D105). Item 25's runs start from
+committed seeds on a pinned nightly, and `cargo test` replays the seeds
+and the findings (decision D109). Item 22 waits for a deparser;
 the others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
@@ -1367,6 +1430,8 @@ pins.tsv                    the pinned release of each PostgreSQL major, pg18 an
 vendor/postgres/FILES       which PostgreSQL files are vendored; pg18/ and pg19/ hold them, each
                             with SHA256SUMS and PIN
 scripts/vendor-pg.sh        fetches FILES at the pinned commit
+scripts/fuzz-seeds.sh       writes fuzz/seeds/ again from the golden inputs, the corpus,
+                            the sentences and a walk run, minimized per target (D109)
 crates/
   pg-grammar-tables/        Grammar trait (grammar.rs); pg18.rs and pg19.rs wrap the generated
                             modules through wrapper.rs's grammar_impl!; `active` and `Active`
@@ -1457,8 +1522,10 @@ crates/
                             (a finding made small along gram.y's derivation, keeping what
                             differs; reduce/: tree.rs, passes.rs, marks.rs; D91), the
                             oracle pool, fuzz.rs, the comparison of the `diff` and `walk` fuzz
-                            targets, the `cost` target's timing (D97) and `Reruns`, which
+                            targets, the `cost` target's timing (D97), `Reruns`, which
                             counts each input once though libFuzzer runs some twice (D98),
+                            and the `lex` and `parse` targets' checks, with fuzz/seeds.rs,
+                            the inputs that `fuzz-seeds` writes for the seeds (D109),
                             splice.rs, fragments of statements by nonterminal, which the
                             `splices` set and the `diff` target's mutator splice (D92), walk.rs,
                             walks of the tables that the `walks` set and the `walk` target take
@@ -1494,7 +1561,10 @@ xtask/                      generators (gen_*.rs, all done; gen_actions/ holds t
 fuzz/                       cargo-fuzz targets: lex, parse, diff (with a mutator that
                             splices, D92), walk (walks of the tables, D93) and cost (our
                             parse timed against raw_parser's, D97), for either major
-                            (done; D75); dict/sql.dict
+                            (done; D75); dict/sql.dict; seeds/<target>/, the minimized
+                            inputs each run starts from, and findings/, minimized inputs
+                            that once failed, which pg-difftest's tests/fuzz_inputs.rs
+                            replays (D109)
 spike/                      frozen prototype; README.md maps each file to where it goes
 docs/                       design.md, decisions.md, research/, reviews/
 ```
@@ -1584,9 +1654,10 @@ sources were copied to `spike/bisonrust2/`.
   fetches the suites from GitHub and their dependencies from PyPI, Go's
   module proxy, npm's registry and RubyGems. Nothing else needs the
   network.
-- **Fuzzing:** nightly Rust (`rustup toolchain install nightly`) and
-  `cargo-fuzz` (`cargo install cargo-fuzz`). `fuzz/` is outside the
-  workspace. Without nightly, the `lex` target still builds on stable
+- **Fuzzing:** nightly Rust, the nightly that CI pins (`rustup
+  toolchain install nightly-2026-12-20 --profile minimal`; decision
+  D109), and `cargo-fuzz` (`cargo install cargo-fuzz`). `fuzz/` is
+  outside the workspace. Without nightly, the `lex` target still builds on stable
   with libFuzzer's coverage instrumentation (no sanitizer), which is how
   it was first run:
 

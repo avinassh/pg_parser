@@ -516,8 +516,10 @@ jobs:
       - run: cargo +1.100.1 xtask stack-sizes --pg ${{ matrix.pg }}
 
   fuzz:
-    # One minute of each target under AddressSanitizer, from an empty
-    # corpus. The lexer and the parser give tokens, a tree or one error on
+    # One minute of each target under AddressSanitizer, from the committed
+    # seeds, fuzz/seeds/<target> (the cost target from diff's), on the
+    # nightly that xtask's stack-sizes pins too (TODO.md item 25, decision
+    # D109). The lexer and the parser give tokens, a tree or one error on
     # any input, never a panic, with spans in bounds and in order
     # (fuzz/fuzz_targets/lex.rs, parse.rs); and the parser agrees with
     # PostgreSQL at L0-L3 and in the notices, on fuzzed text (diff.rs,
@@ -532,14 +534,19 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-12-20
       - run: cargo install cargo-fuzz --locked
-      - run: cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
+      # Each run writes what it finds to its corpus directory, the first
+      # it names, which must exist, and reads the seeds after it.
+      - run: mkdir -p fuzz/corpus/lex fuzz/corpus/parse fuzz/corpus/diff fuzz/corpus/walk fuzz/corpus/cost
+      - run: cargo +nightly-2026-12-20 fuzz run lex fuzz/corpus/lex fuzz/seeds/lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
       # The same for the parser: any input parses or fails with one error,
       # with spans, positions and the node text in order, and a second
       # parse on recycled buffers gives the same tree
       # (fuzz/fuzz_targets/parse.rs).
-      - run: cargo +nightly fuzz run parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
       # The parser against PostgreSQL. raw_parser runs in a worker
       # process, pg-difftest built with the oracle from the oracle job's
       # cached PostgreSQL build, so the fuzzer never links it
@@ -553,7 +560,7 @@ jobs:
           path: ~/.cache/turso-pg-parser/postgres
           key: pg-oracle-pg18-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
       - run: cargo build --release -p pg-difftest --features oracle
-      - run: cargo +nightly fuzz run diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run diff fuzz/corpus/diff fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
       # The same comparison on statements that the tables accept: the
@@ -564,7 +571,7 @@ jobs:
       # that its tokens say, and fails if PostgreSQL accepts fewer than
       # one walk in eight, as it would if the walks reached it in another
       # parse mode (decision D98).
-      - run: cargo +nightly fuzz run walk -- -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run walk fuzz/corpus/walk fuzz/seeds/walk -- -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
       # Our parse's time against raw_parser's on the same input, both
@@ -572,7 +579,8 @@ jobs:
       # input is timed again before it fails. -max_len lets inputs grow
       # past libFuzzer's 4,096 bytes, as a cost that grows faster than
       # PostgreSQL's may need to pass the 1 ms from which an input is slow
-      # (fuzz/fuzz_targets/cost.rs).
-      - run: cargo +nightly fuzz run cost -- -dict=fuzz/dict/sql.dict -max_len=65536 -max_total_time=60
+      # (fuzz/fuzz_targets/cost.rs). It reads the diff target's inputs, and
+      # starts from its seeds (decision D97).
+      - run: cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest

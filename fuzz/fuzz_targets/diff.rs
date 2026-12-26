@@ -37,6 +37,10 @@
 //! exist):
 //! `mkdir -p fuzz/corpus/diff`, then
 //! `cargo +nightly fuzz run diff fuzz/corpus/diff fuzz/corpus/parse -- ...`.
+//! CI's runs name the committed seeds, `fuzz/seeds/diff/`, second in the
+//! same way. `crates/pg-difftest/tests/fuzz_inputs.rs` compares each seed
+//! and each finding, `fuzz/findings/diff/`, in every `cargo test
+//! --features oracle` (TODO.md item 25).
 //!
 //! ## Mutations
 //!
@@ -117,7 +121,9 @@
 //! Whichever file holds it, `pg-parser`'s `tests/parse_oracle.rs` and
 //! `pg-difftest check --golden` compare a golden input at every level and
 //! in the notices, and `parse.txt` is also checked without the oracle, in
-//! every `cargo test`.
+//! every `cargo test`. The reduced input goes into `fuzz/findings/diff/`
+//! too, as the target reads it (`reduce --fuzz-out FILE`), and the replay
+//! of the committed inputs compares it again (`fuzz/findings/README.md`).
 #![no_main]
 
 use std::path::Path;

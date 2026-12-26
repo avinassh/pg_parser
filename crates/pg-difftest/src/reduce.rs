@@ -5,6 +5,7 @@
 //! cargo run --release -p pg-difftest --features oracle -- reduce
 //!     (--input FILE | --artifact FILE | --walk FILE | --failures FILE [--line N])
 //!     [--mode NAME] [--level L0,L1,L2,L3,notices,panic] [--known] [--out FILE]
+//!     [--fuzz-out FILE]
 //! ```
 //!
 //! A finding is a text on which our parser and the oracle differ, as
@@ -63,6 +64,11 @@
 //! `--input` reads. Expected results still come from the oracle, never
 //! from the reducer: `fuzz/fuzz_targets/diff.rs` says which golden file
 //! takes the line and which command writes its expected result.
+//! `--fuzz-out FILE` writes the reduced text as an input of the `diff`
+//! fuzz target, a first byte for its settings and parse mode
+//! ([`crate::fuzz::flags`]) and then the text, as `fuzz/findings/diff/`
+//! keeps a finding, whichever target found it: a reduced walk is no
+//! longer a walk (TODO.md item 25, `fuzz/findings/README.md`).
 
 mod marks;
 pub(crate) mod passes;
@@ -107,6 +113,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     let mut levels: Option<Vec<String>> = None;
     let mut known = true;
     let mut out = None;
+    let mut fuzz_out = None;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let mut value = || {
@@ -134,6 +141,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             "--level" => levels = Some(value()?.split(',').map(str::to_owned).collect()),
             "--known" => known = false,
             "--out" => out = Some(PathBuf::from(value()?)),
+            "--fuzz-out" => fuzz_out = Some(PathBuf::from(value()?)),
             other => return Err(format!("reduce: unknown argument {other:?}")),
         }
     }
@@ -221,7 +229,19 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     if let Some(out) = out {
         std::fs::write(&out, &input).map_err(|e| format!("{}: {e}", out.display()))?;
     }
+    if let Some(out) = fuzz_out {
+        std::fs::write(&out, fuzz_input(&sql, config, finding.mode))
+            .map_err(|e| format!("{}: {e}", out.display()))?;
+    }
     Ok(())
+}
+
+/// `sql` as an input of the `diff` fuzz target: the first byte for
+/// `config` and `mode`, then the text, which `--artifact` reads back.
+fn fuzz_input(sql: &str, config: LexConfig, mode: Mode) -> Vec<u8> {
+    let mut bytes = vec![crate::fuzz::flags(config, mode.parse_mode())];
+    bytes.extend_from_slice(sql.as_bytes());
+    bytes
 }
 
 /// The marks to keep: all, or those of the levels named.
@@ -408,6 +428,21 @@ mod tests {
         assert_eq!(finding.mode, Mode::TypeName);
         assert_eq!(finding.config.backslash_quote, BackslashQuote::Off);
         assert_eq!(from_artifact(b"").sql, "");
+    }
+
+    #[test]
+    fn a_reduced_finding_is_written_as_the_diff_target_reads_it() {
+        let config = LexConfig {
+            backslash_quote: BackslashQuote::Off,
+            ..LexConfig::default()
+        };
+        let bytes = fuzz_input("int[3]", config, Mode::TypeName);
+        assert_eq!(bytes, b"\x32int[3]");
+        let finding = from_artifact(&bytes);
+        assert_eq!(
+            (finding.sql.as_str(), finding.config, finding.mode),
+            ("int[3]", config, Mode::TypeName)
+        );
     }
 
     #[test]
