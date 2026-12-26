@@ -4020,8 +4020,17 @@ parser's remaining allocations come from, per text:
   The first makes 8n + 15 nodes from 2n + 48 bytes, because
   `TableFuncTypeName` copies the column's type (gram.y L19315). At D25's
   limit of 2^30 - 3 bytes, that is 2^32 - 193 nodes, 192 ids short of
-  the end, and nothing shows that no input makes more. Strings stay
-  below one per two bytes, within D33's bound.
+  the end. Strings stay below one per two bytes, within D33's bound.
+
+  Nested shared nodes in such a type make far more, because the copy has
+  a shared node once for each path to it, and `SET (a, b) = (…)` gives
+  each column the same source (`set_clause`, gram.y L12520-L12547). With
+  seven such SETs of ten columns, one inside the other, 565 bytes make
+  44,444,672 nodes, and each level more makes ten times as many.
+  PostgreSQL copies the same: `raw_parser` takes 1.5 s and 3.3 GB for
+  those 565 bytes, and our parser 1.7 s and 1.9 GB, in both majors. At
+  nine levels, 709 bytes, the copy would pass the budget below, and our
+  parse fails after 41 s, in which `Ast::copy_size` counts each path.
 - 2^29 is more than one action makes outside a copy:
   - most actions make a few nodes and lists;
   - a list operation makes at most 2^27 cells;
