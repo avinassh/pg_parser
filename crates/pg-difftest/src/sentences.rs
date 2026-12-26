@@ -4,7 +4,7 @@
 //! ```text
 //! cargo run -p pg-difftest -- sentences
 //!     [--set rules|actions|depth|mutations|splices|errors|contexts|walks|
-//!            accepted]
+//!            accepted|spellings]
 //!     [--seed N] [--count N] [--states FILE] [--out FILE|-] [--check]
 //!     [--jobs N]
 //! ```
@@ -27,7 +27,8 @@
 //! | `mutate` | corpus statements with one keyword swapped for one of the same or another category |
 //! | `splices` | corpus statements with one node of their derivation replaced by another statement's fragment for the same nonterminal ([`crate::splice`]) |
 //! | `walks` | statements that seeded walks of the tables write ([`crate::walk`]) |
-//! | `source` | the statements written by hand |
+//! | `source` | the statements written by hand, and the statements of other sets as tokens that `spellings` replaces |
+//! | `spellings` | statements again, with names that need quotes and operators of every shape |
 //! | `validate` | the oracle's lexer, recognizer and `raw_parser`, and our driver on the oracle's tokens and on `pg_lexer`'s |
 //!
 //! ## Sets
@@ -134,7 +135,7 @@
 //!   2,048) choose the walks, in the default parse mode; a walk whose text
 //!   an earlier one wrote is not kept.
 //!
-//! The next is for `pg-difftest deparse`, which prints the tree of each
+//! The next two are for `pg-difftest deparse`, which prints the tree of each
 //! statement (decision D101). The sentences of `rules`, `actions` and
 //! `contexts` have `x` for each `IDENT`, `||` for each `Op` and `$1` for
 //! nearly every operand, so a printer that forgets the quotes of a name, the
@@ -148,6 +149,13 @@
 //!   may lack (`inputs/accepted.txt`, which also names the rules that no
 //!   accepted statement reduces; the `source` module). 62 statements, one
 //!   of which PG 18 rejects.
+//! * `spellings`: the sentences of `rules` and `accepted`, and some of
+//!   `contexts` and `actions`, again, with every keyword, in quotes, in
+//!   each place that takes any name, as a name and as a function's, and
+//!   with operators of every shape (`spellings` module docs, which also say
+//!   what it leaves out). For PG 18: 474,875 statements, which write 12,410
+//!   others again, with 1,487 places of a name and 21 of an operator.
+//!   PG 19: 484,683 from 12,458.
 //!
 //! The parse modes are covered by parsing in the mode rather than writing
 //! its token: a sentence that starts with `MODE_TYPE_NAME` is the rest of
@@ -216,10 +224,12 @@
 //! default     accept    walk 0:216               show label ; copy boolean ( xmltable ) from program stdout
 //! ```
 //!
-//! For `accepted`, the target is the statement's line in its file:
+//! For `accepted`, the target is the statement's line in its file, and a
+//! statement of `spellings` has the target of the one that it writes again:
 //!
 //! ```text
 //! default     accept    accepted.txt:20          ALTER ROLE app CREATEDB NOLOGIN
+//! default     accept    triple 503:4 550         create domain x x check ( "nested" ) no inherit
 //! ```
 //!
 //! Other commands can take the same records, the SQL unquoted, in memory
@@ -237,7 +247,8 @@
 //! 0.5 s, most of it splitting the corpus; `splices`: 1 s; `errors`:
 //! 0.8 s in a release build, 7 s in a debug one; `contexts`: 3.2 s in a
 //! release build, with the analysis; `walks`: 1.2 s in a release build,
-//! 15 s in a debug one), so they are generated when needed rather than
+//! 15 s in a debug one; `spellings`: 5 s in a release build, a minute in
+//! a debug one), so they are generated when needed rather than
 //! checked in.
 //! Nothing then has to be kept fresh: `cargo xtask check-fresh` already
 //! guards the tables, and a checked-in copy could only be regenerated with
@@ -268,6 +279,7 @@ mod mutate;
 mod reach;
 mod render;
 mod source;
+mod spellings;
 mod splices;
 mod validate;
 mod walks;
@@ -383,6 +395,11 @@ fn again(
             source::summarize(&sentences, summary);
             sentences
         }
+        Set::Spellings => {
+            let m = spellings::generate(g)?;
+            spellings::summarize(&m, summary);
+            m.sentences
+        }
         _ => return Ok(None),
     }))
 }
@@ -421,11 +438,12 @@ pub fn run(args: &[String]) -> super::CmdResult {
                     Some("contexts") => Set::Contexts,
                     Some("walks") => Set::Walks,
                     Some("accepted") => Set::Accepted,
+                    Some("spellings") => Set::Spellings,
                     other => {
                         return Err(format!(
                             "sentences: --set takes rules, actions, depth, mutations, \
-                             splices, errors, contexts, walks or accepted, not \
-                             {other:?}"
+                             splices, errors, contexts, walks, accepted or spellings, \
+                             not {other:?}"
                         ));
                     }
                 }

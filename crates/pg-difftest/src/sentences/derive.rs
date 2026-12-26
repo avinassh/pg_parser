@@ -186,6 +186,29 @@ impl Yields {
             self.push(x, out);
         }
     }
+
+    /// The symbols that `symbol` can derive with nothing beside them,
+    /// `symbol` itself first.
+    pub fn alone(&self, a: &Automaton, symbol: SymbolKind) -> Vec<SymbolKind> {
+        let mut out = vec![symbol];
+        let mut done = 0;
+        while let Some(&nt) = out.get(done) {
+            done += 1;
+            if a.is_terminal(nt) {
+                continue;
+            }
+            for &rule in a.rules_of(nt) {
+                let rhs = a.rhs(rule);
+                for (i, &x) in rhs.iter().enumerate() {
+                    let empty = |(j, &o): (usize, &SymbolKind)| j == i || self.cost(o) == 0;
+                    if !out.contains(&x) && rhs.iter().enumerate().all(empty) {
+                        out.push(x);
+                    }
+                }
+            }
+        }
+        out
+    }
 }
 
 /// For a few terminals `t`, the cheapest yield of each nonterminal that

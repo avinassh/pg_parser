@@ -21,7 +21,7 @@
 //!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--keywords]
 //!     [--depth] [--corpus] [--corpus-file FILE] [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
-//!                  accepted|all]
+//!                  accepted|spellings|all]
 //!     [SCRIPT...]
 //! ```
 //!
