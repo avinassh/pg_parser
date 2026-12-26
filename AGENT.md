@@ -947,7 +947,9 @@ network and Bison 3.8.2.
    --set actions --states`). The oracle is rebuilt for the new pin on
    first use. A golden difference is a
    change in PostgreSQL: understand it, then `golden --write` and review
-   the diff. If the regression scripts changed, run `corpus --write` and
+   the diff. Where `deparse` fails, a printer of `pg-deparse` lacks what
+   the release added: step 4 of "A new major" below.
+   If the regression scripts changed, run `corpus --write` and
    `baseline --write` (a corpus bump); if rules or sites changed,
    `coverage --write`. Then `cargo xtask c-coverage --write`: it keeps
    each function's and rule's reason, but the lines a reason cites are
@@ -981,7 +983,30 @@ network and Bison 3.8.2.
    epilogue to `pg-parser/src/runtime`, psql's files to
    `pg-psql-split`, and what elog.c and the settings need to the
    oracle's `csrc/`. For settings the new scanner lacks, see D70.
-4. Expected results, all from the new oracle: copy the newest major's
+4. Extend `pg-deparse`, which is written by hand and prints every node
+   type that a parse builds (decision D102). The build, `cargo test` or,
+   at the latest, `pg-difftest deparse` shows what it lacks:
+   - A new value of an enum: give it an arm in each `match` that no
+     longer compiles. Some matches have a wildcard arm, so read the
+     others too: a new `AlterTableType` is refused when it prints
+     (`invalid`), and a new `DropBehavior`, which `parts.rs` compares
+     with `==`, is left out.
+   - A new node type: the build fails at a `match` on `NodeTag` until it
+     lists the type. Give a statement an arm in `stmt.rs` and an
+     expression one in `expr.rs`, and print any other node where the
+     node that holds it prints.
+   - A new clause: its node's printer refuses the tree (`invalid`), or
+     does not read the new field, leaves the clause out and returns `Ok`
+     (`other-tree`, and the report names the field). Extend that
+     printer.
+
+   It also copies parts of the grammar by hand, so compare them with the
+   new major. Among them are the pairs of parser.c's lookahead filter,
+   the keywords that a function or a window cannot have as a bare name
+   and the characters of an operator, all in `out.rs`; gram.y's
+   precedence declarations in `prec.rs`; the frame options in `expr.rs`;
+   and the masks of an interval's fields in `parts.rs`.
+5. Expected results, all from the new oracle: copy the newest major's
    golden inputs, drop the settings the new major lacks, add cases for
    what changed, then `golden --write` (and `TURSO_PG_NODE_TEXT_WRITE=1`
    for node text); `corpus --write`, `baseline --write` and `coverage
@@ -989,7 +1014,7 @@ network and Bison 3.8.2.
    with the newest older major's reasons, each read again against the
    new major's C; and a known-differences file with only the entries
    whose evidence the new pin confirms, measured again.
-5. Every check with the new flags, then a CI row (the matrices in
+6. Every check with the new flags, then a CI row (the matrices in
    `.github/workflows/ci.yml`).
 
 ### Dropping the oldest major
