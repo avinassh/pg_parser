@@ -239,17 +239,9 @@ pub(crate) fn seq_option<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
         .defname()
         .ok_or_else(|| invalid(Some(tag), "an option without a name"))?;
     match (name, d.arg()) {
-        // `AS SimpleTypename`: a type name without array bounds, SETOF or
-        // %TYPE, which only `Typename` takes.
         ("as", Some(NodeRef::TypeName(t))) => {
-            if !t.array_bounds().is_empty() || t.setof() || t.pct_type() {
-                return Err(invalid(
-                    Some(NodeTag::TypeName),
-                    "AS with an array, SETOF or %TYPE, which SimpleTypename does not take",
-                ));
-            }
             p.kw("AS");
-            p.node(NodeRef::TypeName(t), Role::Type);
+            simple_typename(p, t)?;
         }
         ("cache", Some(n)) => {
             p.kw("CACHE");
@@ -488,6 +480,18 @@ pub(crate) fn typename<'a>(p: &mut Printer<'a>, t: View<'a, TypeName>) -> R {
     }
     p.node(NodeRef::TypeName(t), Role::Type);
     Ok(())
+}
+
+/// A `SimpleTypename` (gram.y L14504-L14522): the types of `Typename`
+/// without SETOF and array bounds.
+pub(crate) fn simple_typename<'a>(p: &mut Printer<'a>, t: View<'a, TypeName>) -> R {
+    if t.setof() || !t.array_bounds().is_empty() {
+        return Err(invalid(
+            Some(NodeTag::TypeName),
+            "SETOF or an array where gram.y takes a SimpleTypename",
+        ));
+    }
+    typename(p, t)
 }
 
 /// `'(' type_list ')'` (`type_list`, gram.y L16745-L16747): `Typename`s,

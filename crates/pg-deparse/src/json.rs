@@ -27,6 +27,7 @@ use crate::DeparseError;
 use crate::expr::{over, parens, wrap};
 use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
 use crate::out::{Class, Punct};
+use crate::parts;
 use crate::prec::{Cat, Ex, Form, IS, WITH};
 use crate::select::alias;
 
@@ -496,7 +497,7 @@ pub(crate) fn table_column<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     let f = c
         .format()
         .ok_or_else(|| invalid(Some(tag), "a column without its format"))?;
-    p.node(NodeRef::TypeName(ty), Role::Type);
+    parts::typename(p, ty)?;
     match c.coltype() {
         JsonTableColumnType::JtcExists => {
             if !is_default(f)
@@ -829,6 +830,6 @@ fn returning<'a>(p: &mut Printer<'a>, o: Option<View<'a, JsonOutput>>) -> R {
         ));
     }
     p.kw("RETURNING");
-    p.node(NodeRef::TypeName(ty), Role::Type);
+    parts::typename(p, ty)?;
     format(p, r.format(), NodeTag::JsonReturning)
 }

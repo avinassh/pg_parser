@@ -23,6 +23,7 @@ use pg_ast::{
 use crate::DeparseError;
 use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
 use crate::out::{Class, Punct, is_float_text, is_operator};
+use crate::parts;
 use crate::prec::{
     AND, AT, COLLATE, Cat, ESCAPE, Ex, Form, IS, LIKE, Level, NOT, OP, OR, TYPECAST, UMINUS, WITH,
     binary_level,
@@ -142,7 +143,7 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
                 p.p(Punct::Call);
                 p.req(c.arg(), NodeTag::TypeCast, Role::Expr(Ex::TOP))?;
                 p.kw("AS");
-                p.node(NodeRef::TypeName(ty), Role::Type);
+                parts::typename(p, ty)?;
                 p.p(Punct::Close);
                 return Ok(());
             }
@@ -155,8 +156,7 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
                 Role::Expr(ex.at(ex.left, TYPECAST)),
             )?;
             p.p(Punct::Cast);
-            p.node(NodeRef::TypeName(ty), Role::Type);
-            Ok(())
+            parts::typename(p, ty)
         }
         NodeRef::CollateClause(c) => {
             if wrap(p, node, ex, Form::postfix(COLLATE, Cat::A))? {
@@ -400,7 +400,7 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
             let ty = x
                 .type_name()
                 .ok_or_else(|| invalid(Some(NodeTag::XmlSerialize), "no type"))?;
-            p.node(NodeRef::TypeName(ty), Role::Type);
+            parts::simple_typename(p, ty)?;
             if x.indent() {
                 p.kw("INDENT");
             }
