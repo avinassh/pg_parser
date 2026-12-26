@@ -6011,7 +6011,9 @@ faults and 226 MB with copies.
   that the position refuses. The positions are `ColId`,
   `type_function_name`, `ColLabel` and `attr_name`, a function's own
   name, which is `type_function_name` less `CUBE`, `ROLLUP` and
-  `OPERATOR` before `(`, and an existing window's name, which is `ColId`
+  `OPERATOR` before `(`, the unqualified name of a type with modifiers,
+  which is `type_function_name` less `OPERATOR`, as a definition's value
+  can be an operator, and an existing window's name, which is `ColId`
   less `PARTITION`, `RANGE`, `ROWS` and `GROUPS`. A name that would make
   one of the lookahead filter's pairs with a keyword beside it is quoted
   too, as a common table expression named `time` after `WITH`, which the
