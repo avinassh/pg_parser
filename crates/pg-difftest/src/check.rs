@@ -62,7 +62,8 @@
 //! what the parser parsed before. The threads take statements in no
 //! fixed order, so each failing statement names the one that the same
 //! parser parsed just before it, which is where to start: the state can
-//! come from earlier statements too.
+//! come from earlier statements too. With `--jobs 1`, one thread takes
+//! each set's statements in order, so the run repeats.
 //!
 //! With the regression corpus, or another corpus of `--corpus-set`, the
 //! run also checks each against its baseline (decision D37): the corpus
