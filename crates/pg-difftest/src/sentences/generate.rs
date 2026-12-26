@@ -219,6 +219,9 @@ pub enum Set {
     /// whose sentence in [`Set::Rules`] an action rejects. `super::source`
     /// reads them; the [`Generator`] has none.
     Accepted,
+    /// The sentences of other sets again, with names that need quotes and
+    /// operators of every shape. `super::spellings` makes them.
+    Spellings,
 }
 
 impl Set {
@@ -234,6 +237,7 @@ impl Set {
             Set::Contexts => "contexts",
             Set::Walks => "walks",
             Set::Accepted => "accepted",
+            Set::Spellings => "spellings",
         }
     }
 }
@@ -338,18 +342,47 @@ const REPAIR_STALLS: u8 = 2;
 
 /// One nonterminal of a written-out plan: the rule that wrote it, and the
 /// tokens it wrote (`tokens[start..end]`).
-struct Node {
+pub(super) struct Node {
     symbol: SymbolKind,
-    rule: RuleId,
-    start: usize,
-    end: usize,
+    pub(super) rule: RuleId,
+    pub(super) start: usize,
+    pub(super) end: usize,
     depth: u32,
 }
 
 /// A plan written out, with its derivation.
-struct Expansion {
+pub(super) struct Expansion {
     tokens: Vec<SymbolKind>,
-    nodes: Vec<Node>,
+    pub(super) nodes: Vec<Node>,
+}
+
+impl Expansion {
+    /// Where token `at` stands: the nearest node that has more than that
+    /// token, by its index, and which symbol of its rule holds the token.
+    /// For the first name of `drop table x . x`, that is the node of
+    /// `any_name: ColId attrs`, and 0.
+    pub(super) fn place(&self, a: &Automaton, at: usize) -> Option<(usize, u16)> {
+        let holds = |n: &Node| n.start <= at && at < n.end && n.end - n.start > 1;
+        let n = self.nodes.iter().rposition(holds)?;
+        let mut children = self.children(n);
+        let mut end = self.nodes[n].start;
+        let symbol = a.rhs(self.nodes[n].rule).iter().position(|&x| {
+            end = match a.is_terminal(x) {
+                true => end + 1,
+                false => children.next().map_or(end, |c| c.end),
+            };
+            at < end
+        })?;
+        Some((n, u16::try_from(symbol).ok()?))
+    }
+
+    /// The nodes of the nonterminals of node `n`'s rule, in its order.
+    fn children(&self, n: usize) -> impl Iterator<Item = &Node> {
+        let depth = self.nodes[n].depth;
+        let below = self.nodes[n + 1..].iter();
+        let below = below.take_while(move |c| c.depth > depth);
+        below.filter(move |c| c.depth == depth + 1)
+    }
 }
 
 /// One way to write a node of an expansion otherwise.
@@ -500,6 +533,14 @@ impl<'a> Generator<'a> {
 
     pub fn automaton(&self) -> &Automaton {
         self.a
+    }
+
+    pub(super) fn renderer(&self) -> &Renderer {
+        &self.r
+    }
+
+    pub(super) fn yields(&self) -> &Yields {
+        &self.y
     }
 
     /// Generates the set, deterministically, in target order. Nothing for
@@ -1708,7 +1749,7 @@ impl<'a> Generator<'a> {
 
     /// How the tables parse `tokens`, as a derivation, its nodes in
     /// preorder; `None` if they reject them.
-    fn derivation(&self, tokens: &[SymbolKind]) -> Option<Expansion> {
+    pub(super) fn derivation(&self, tokens: &[SymbolKind]) -> Option<Expansion> {
         /// An entry of the replay's stack: a token, by its index, or a
         /// node built so far.
         enum Entry {
@@ -2254,7 +2295,7 @@ fn push_ending(r: &Renderer, tokens: &mut Vec<SymbolKind>, t: SymbolKind) {
 }
 
 /// Keeps the first of sentences with the same text and mode.
-fn dedup(sentences: &mut Vec<Sentence>) {
+pub(super) fn dedup(sentences: &mut Vec<Sentence>) {
     let mut seen = BTreeSet::new();
     sentences.retain(|s| seen.insert((s.mode, s.sql.clone())));
 }

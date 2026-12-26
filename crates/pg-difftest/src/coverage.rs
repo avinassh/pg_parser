@@ -9,7 +9,7 @@
 //!     [--write] [--jobs N] [--golden] [--inputs] [--keywords] [--corpus]
 //!     [--corpus-file FILE]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
-//!                  accepted|all]
+//!                  accepted|spellings|all]
 //!     [SCRIPT...]
 //! ```
 //!
