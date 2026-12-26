@@ -351,7 +351,12 @@ for the settings and the parse mode; one text stands for itself twice,
 as every seed does. One `Parser` parses the first text, gets the output
 back with `Parser::recycle` and parses the second, which must give what
 `pg_parser::parse` gives: the verdict, the node text, the statement
-spans, the error and the notices.
+spans, the error and the notices. On each tree that it accepts, every
+accessor of the view runs (TODO.md item 8, decision D111):
+`NodeRef::descendants` walks each statement and `NodeRef::read_fields`,
+which `cargo xtask gen-ast` writes, calls every accessor of each node
+it visits, and the nodes that a node's accessors return must be the
+ones the walk visits next.
 
 The `diff` target compares `Parser::parse` with PostgreSQL on fuzzed
 input (decision D60). The oracle runs in a worker process, the
@@ -1740,8 +1745,9 @@ D93) and runs in item 5's nightly workflow (`fuzz.yml`, decision
 D105). Item 25's runs start from committed seeds on a pinned nightly,
 and `cargo test` replays the seeds and the findings (decision D109).
 Item 7's reused `Parser` is compared with a new one by `check --reuse`
-and the `parse` target (decision D110). The others need nothing that is
-unbuilt.
+and the `parse` target (decision D110). Item 8's `NodeRef::read_fields`
+calls every accessor of the view on each tree that the `parse` target
+builds (decision D111). The others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
@@ -1937,8 +1943,9 @@ crates/
                             macros; view.rs (View, ListRef, the value nodes' accessors; done,
                             D51)
     generated/pg18/, pg19/  nodes.rs, enums.rs, node_enum.rs, children.rs, equal.rs, meta.rs
-                            (NODES, ENUMS), view.rs (NodeRef, an accessor per field) from
-                            gen-ast; README.md describes them
+                            (NODES, ENUMS), view.rs (NodeRef, an accessor per field,
+                            read_fields: every accessor of one node; D111) from gen-ast;
+                            README.md describes them
     tests/alloc_reuse.rs    a recycled arena allocates nothing
     tests/enum_values.rs    every enum's values against cc on the oracle's headers (D53)
   pg-parser/                lib.rs (API, Parser::parse), driver.rs (yyparse), slot.rs, errors.rs,

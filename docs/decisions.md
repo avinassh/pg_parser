@@ -7290,6 +7290,84 @@ is D109.
 - A finding of the `parse` target can hold two texts. `cargo fuzz tmin`
   keeps the 0xFF when the finding needs it.
 
+## D111. Every accessor of the view runs on every tree of the `parse` target, and its children must be the walk's
+
+**Decision.**
+
+- `cargo xtask gen-ast` writes `NodeRef::read_fields` in each major's
+  generated `view.rs`: an arm per node type that calls each field's
+  accessor, iterates each list that one returns, and counts what they
+  return in a `pg_ast::view::FieldsRead`: the fields read, the nodes
+  returned, the lists, their elements and NULL elements, and the
+  strings and their bytes. It does not descend. A supertype's accessor
+  (`CreateForeignTableStmt.base`) returns the stored struct, so its
+  fields are read with the expressions that their own accessors would
+  use. The accessors written by hand in `src/view.rs` (the value
+  nodes', `A_Const`'s, `List`'s and `RawStmt::text`) are read by
+  `read_hand_written`, beside them. A value that nothing counts goes
+  through `std::hint::black_box`.
+- `pg_difftest::fuzz::read_view` walks each statement of a parse with
+  `NodeRef::descendants` and calls `read_fields` on every node it
+  visits. The `parse` target's checks call it on each accepted parse,
+  the reused `Parser`'s included (D110), and a test calls it on the
+  trees of the golden inputs, `inputs/recognizer.txt` and
+  `inputs/modes.txt`.
+- It checks one thing besides not panicking: over each statement, the
+  nodes that the accessors return number one fewer than the nodes that
+  the walk visits.
+
+**Why.**
+
+- turso reads every tree through the view, and `turso_compat.rs` reads
+  the fields that turso uses on chosen inputs only (TODO.md item 8).
+  The view is generated, but by other code than the walkers, the copy
+  and `equal` (`children.rs`, `equal.rs`), so nothing ran its accessors
+  over the trees the parser builds.
+- A generated match, not a walk over `NODES`: the metadata names
+  fields, but only the generated code calls the accessors, which is
+  what turso does.
+- The count ties the view to the walk. `descendants` takes a node's
+  children from `pg_ast::walk`'s generated list, and the view from its
+  accessors, so a field that one has and the other lacks fails it, and
+  so does an id that names a node of another type than its field's:
+  the walk follows it, and the field's `View::new` refuses it. With
+  `ColumnRef.fields` made to return NIL in the generated view, the
+  replay of the seeds fails on the first statement with a column.
+  Which nodes and fields there are, and their values, are the node
+  text's to compare with PostgreSQL (`check`, the `diff` target), and
+  the copy, `equal` and the walkers' visits against the node text are
+  TODO.md item 27's.
+- The test checks, for each generated type it meets, that `read_fields`
+  reads as many fields as `NODES` lists (and a `RawStmt`'s text): 287
+  accepted inputs of 635 give 3,122 nodes of 156 types and 15,278
+  fields for PostgreSQL 18, and 305 of 661 give 3,260 nodes of 160
+  types for 19. The target's seeds reach more: 4,242 of the 6,876
+  parse, 90,667 nodes of 216 of the 221 types, every type that gram.y
+  builds as a node of its own. The other five are the four that a
+  field alone keeps (`FuncExpr`, `FromExpr`, `OnConflictExpr`, `Query`)
+  and `BitString`, which gram.y only stores inside an `A_Const`
+  (`makeBitStringConst`, gram.y L18831-L18840). For PostgreSQL 19, 4,300
+  parse, with 92,914 nodes of 217 of its 223 types. The sixth is
+  `PublicationAllObjSpec`, new in 19, which gram.y builds and then
+  reads into the statement's `for_all_tables`, `for_all_sequences` and
+  `pubobjects`, so that no tree keeps one
+  (`preprocess_pub_all_objtype_list`, gram.y L19882-L19918 at
+  REL_19_0).
+- An hour of the `parse` target with these checks, from the seeds on
+  the pinned nightly (D109), found nothing for either major: 9,668,166
+  inputs for PostgreSQL 18 and 9,814,667 for 19, about 2,700 a second
+  by the end of each. The reads add about 3,400 edges to what the seeds
+  reach: 43,139 for 18 and 43,604 for 19, against 39,756 and 40,178 in
+  D110's runs without them. The runs ended at 43,747 and 44,191.
+
+**Consequences.**
+
+- A new node type or field gets its read from the generator; a new
+  accessor written by hand in `src/view.rs` needs a line in
+  `read_hand_written`.
+- `FieldsRead` is public, `#[non_exhaustive]`, and only counts: it
+  promises nothing about the order of the reads.
+
 ## D115. The isolation tests' and the documentation's SQL blocks as corpus sets, each block cut out as its tool reads it and split as a script
 
 **Decision.**
