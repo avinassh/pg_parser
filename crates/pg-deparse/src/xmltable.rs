@@ -6,6 +6,7 @@ use pg_ast::{NodeTag, RangeTableFunc};
 
 use crate::machine::{Printer, R, Role, Sep, invalid};
 use crate::out::{Class, Punct};
+use crate::parts;
 use crate::prec::Ex;
 use crate::select::alias;
 
@@ -108,7 +109,7 @@ pub(crate) fn column<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     let ty = c
         .type_name()
         .ok_or_else(|| invalid(Some(tag), "a column without a type"))?;
-    p.node(NodeRef::TypeName(ty), Role::Type);
+    parts::typename(p, ty)?;
     if let Some(path) = c.colexpr() {
         p.kw("PATH");
         p.node(path, Role::Expr(Ex::B));
