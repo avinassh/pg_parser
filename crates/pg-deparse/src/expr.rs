@@ -1208,23 +1208,13 @@ fn call<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, FuncCall>, ex: E
         p.list(f.agg_order(), Sep::Comma, Role::Sort);
         p.p(Punct::Close);
     }
-    if let Some(filter) = f.agg_filter() {
-        p.kw("FILTER");
-        p.p(Punct::Open);
-        p.kw("WHERE");
-        p.node(filter, Role::Expr(Ex::TOP));
-        p.p(Punct::Close);
-    }
-    match null_treatment(f) {
-        0 => {}
-        1 => p.kw("IGNORE NULLS"),
-        2 => p.kw("RESPECT NULLS"),
+    let nulls = match null_treatment(f) {
+        0 => None,
+        1 => Some("IGNORE NULLS"),
+        2 => Some("RESPECT NULLS"),
         _ => return Err(invalid(Some(tag), "a null treatment gram.y does not set")),
-    }
-    if let Some(w) = f.over() {
-        over(p, w)?;
-    }
-    Ok(())
+    };
+    filter_and_over(p, f.agg_filter(), nulls, f.over())
 }
 
 /// `func_application` alone, as CALL takes it (gram.y L1150-L1157): a
@@ -1320,8 +1310,30 @@ fn arguments<'a>(p: &mut Printer<'a>, f: View<'a, FuncCall>) {
     p.p(Punct::Close);
 }
 
+/// The end of `func_expr` (gram.y L15747-L15795): `filter_clause`
+/// (L16367-L16370), the words of `null_treatment`, which PostgreSQL 18 and
+/// the JSON aggregates do not have, and `over_clause`.
+pub(crate) fn filter_and_over<'a>(
+    p: &mut Printer<'a>,
+    filter: Option<NodeRef<'a>>,
+    nulls: Option<&'static str>,
+    window: Option<View<'a, WindowDef>>,
+) -> R {
+    if let Some(filter) = filter {
+        p.kw("FILTER");
+        p.p(Punct::Open);
+        p.kw("WHERE");
+        p.node(filter, Role::Expr(Ex::TOP));
+        p.p(Punct::Close);
+    }
+    if let Some(nulls) = nulls {
+        p.kw(nulls);
+    }
+    window.map_or(Ok(()), |w| over(p, w))
+}
+
 /// `over_clause` (gram.y L16397-L16415).
-pub(crate) fn over<'a>(p: &mut Printer<'a>, w: View<'a, WindowDef>) -> R {
+fn over<'a>(p: &mut Printer<'a>, w: View<'a, WindowDef>) -> R {
     p.kw("OVER");
     match w.name() {
         Some(name) => {

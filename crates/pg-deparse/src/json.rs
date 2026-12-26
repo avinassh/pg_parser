@@ -24,7 +24,7 @@ use pg_ast::{
 };
 
 use crate::DeparseError;
-use crate::expr::{over, parens, wrap};
+use crate::expr::{filter_and_over, parens, wrap};
 use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
 use crate::out::{Class, Punct};
 use crate::parts;
@@ -305,7 +305,7 @@ fn object_agg<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, a: View<'a, JsonObject
     uniqueness(p, a.absent_on_null(), a.unique());
     returning(p, c.output())?;
     p.p(Punct::Close);
-    filter_and_over(p, c)
+    filter_and_over(p, c.agg_filter(), None, c.over())
 }
 
 /// `JSON_ARRAYAGG(value [ORDER BY ...] [NULL ON NULL] [RETURNING ...])`
@@ -333,7 +333,7 @@ fn array_agg<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, a: View<'a, JsonArrayAg
     }
     returning(p, c.output())?;
     p.p(Punct::Close);
-    filter_and_over(p, c)
+    filter_and_over(p, c.agg_filter(), None, c.over())
 }
 
 /// `JSON_QUERY`, `JSON_VALUE` and `JSON_EXISTS` (gram.y L16216-L16271):
@@ -687,22 +687,6 @@ fn aggregate_form(c: View<'_, JsonAggConstructor>) -> Form {
     } else {
         Form::FUNC
     }
-}
-
-/// `filter_clause` and `over_clause` (gram.y L16367-L16370,
-/// L16397-L16415).
-fn filter_and_over<'a>(p: &mut Printer<'a>, c: View<'a, JsonAggConstructor>) -> R {
-    if let Some(filter) = c.agg_filter() {
-        p.kw("FILTER");
-        p.p(Punct::Open);
-        p.kw("WHERE");
-        p.node(filter, Role::Expr(Ex::TOP));
-        p.p(Punct::Close);
-    }
-    if let Some(w) = c.over() {
-        over(p, w)?;
-    }
-    Ok(())
 }
 
 /// The null clause of JSON_OBJECT and JSON_OBJECTAGG, then their
