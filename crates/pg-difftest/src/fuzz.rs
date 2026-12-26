@@ -9,7 +9,8 @@
 //! [`parse`]), and the targets only call them, so that a test can run
 //! them on the committed inputs of every target (TODO.md item 25):
 //! `tests/fuzz_inputs.rs` replays each file of `fuzz/seeds/<target>/`
-//! and `fuzz/findings/<target>/`.
+//! and `fuzz/findings/<target>/`, and `pg-difftest fuzz-seeds` writes the
+//! inputs that the seeds were minimized from (`src/fuzz/seeds.rs`).
 //!
 //! The fuzzer must not run PostgreSQL in its own address space: the oracle
 //! longjmps out of its errors, keeps its state in process globals, and can
@@ -33,6 +34,8 @@
 //! A target that counts what it saw, as the `walk` target counts what
 //! PostgreSQL rejects, has to know when libFuzzer runs an input again
 //! ([`Reruns`], decision D98).
+
+pub(crate) mod seeds;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -635,6 +638,34 @@ fn flag_mode(flags: u8) -> RawParseMode {
     }
 }
 
+/// The first byte of a fuzz input that [`settings`] reads as `config`
+/// and `mode`: 0 for the default settings in the default parse mode. The
+/// seeds (`pg-difftest fuzz-seeds`) and the reduced findings (`reduce
+/// --fuzz-out`) are written with it.
+pub fn flags(config: LexConfig, mode: RawParseMode) -> u8 {
+    let mut flags = 0;
+    if !config.standard_conforming_strings {
+        flags |= 1;
+    }
+    flags |= match config.backslash_quote {
+        BackslashQuote::SafeEncoding => 0,
+        BackslashQuote::Off => 1 << 1,
+        BackslashQuote::On => 2 << 1,
+    };
+    if !config.escape_string_warning {
+        flags |= 8;
+    }
+    flags
+        | match mode {
+            RawParseMode::Default => 0,
+            RawParseMode::TypeName => 3 << 4,
+            RawParseMode::PlpgsqlExpr => 4 << 4,
+            RawParseMode::PlpgsqlAssign1 => 5 << 4,
+            RawParseMode::PlpgsqlAssign2 => 6 << 4,
+            RawParseMode::PlpgsqlAssign3 => 7 << 4,
+        }
+}
+
 /// The `lex` fuzz target's checks (`fuzz/fuzz_targets/lex.rs`) on one of
 /// its inputs; a check that fails panics. The first byte picks the
 /// scanner settings, bits 0-3 as [`settings`] reads them but in either
@@ -841,6 +872,28 @@ mod tests {
         assert_eq!(lex.escape_string_warning, !cfg!(feature = "pg18"));
         assert_eq!(settings(0x12).0.backslash_quote, BackslashQuote::Off);
         assert_eq!(settings(0x12).1, RawParseMode::Default);
+    }
+
+    #[test]
+    fn flags_writes_the_byte_that_the_targets_read() {
+        use RawParseMode::*;
+        assert_eq!(flags(LexConfig::default(), Default), 0);
+        for mode in [
+            Default,
+            TypeName,
+            PlpgsqlExpr,
+            PlpgsqlAssign1,
+            PlpgsqlAssign2,
+            PlpgsqlAssign3,
+        ] {
+            for bits in 0..16u8 {
+                let config = flag_settings(bits);
+                let byte = flags(config, mode);
+                assert_eq!((flag_settings(byte), flag_mode(byte)), (config, mode));
+                let (lex, read) = settings(byte);
+                assert_eq!((lex.backslash_quote, read), (config.backslash_quote, mode));
+            }
+        }
     }
 
     #[test]
