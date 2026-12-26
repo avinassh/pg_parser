@@ -305,6 +305,7 @@ mod tests {
             }),
             panic: None,
             crash: crash.then(|| "died".into()),
+            before: None,
         }
     }
 
