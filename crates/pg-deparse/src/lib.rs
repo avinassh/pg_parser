@@ -186,6 +186,10 @@ impl std::error::Error for DeparseError {}
 /// `Default` mode joined by `; `, the expression of `PlpgsqlExpr`, the
 /// assignment of `PlpgsqlAssign1`-`3`, or the type of `TypeName`.
 ///
+/// The ids must form a tree, as those of a parse do. The printer does not
+/// check it, and neither do the walks of [`pg_ast::walk`]: with a node that
+/// is its own descendant it runs until the memory ends.
+///
 /// # Errors
 ///
 /// If the printer sees that no parse builds the tree. It checks each id
