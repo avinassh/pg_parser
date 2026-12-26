@@ -11,7 +11,8 @@
 //! ARRAY` for `EMPTY`; `NESTED PATH` with its noise word; the default of
 //! an optional clause not at all, so that `JSON_ARRAY` prints `NULL ON
 //! NULL` and `JSON_OBJECT` `ABSENT ON NULL`, each the one that is not its
-//! default.
+//! default. One default prints where it must: the `WITHOUT UNIQUE KEYS` of
+//! an `IS JSON` that ends a query before a `WITH` (`Out::open_json`).
 
 use pg_ast::view::{ListRef, NodeRef, View, a_const};
 use pg_ast::{
@@ -49,21 +50,6 @@ pub(crate) fn expr<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, ex: Ex) -> R {
     }
 }
 
-/// How to print a query that a `WITH` follows: CREATE VIEW's `WITH CHECK
-/// OPTION` or CREATE TABLE AS's `WITH NO DATA` (gram.y L11354-L11359,
-/// L4853-L4857). An `IS JSON` without its uniqueness clause that ended the
-/// query's text would take the `WITH` as the start of that clause
-/// ([`WITH`]), so a query that holds one goes in parentheses, which
-/// `select_with_parens` drops (L12827-L12830). To know whether the
-/// predicate ends the text would take the SELECT printer's order of
-/// clauses, and the parentheses are harmless wherever it stands.
-pub(crate) fn query_before_with(query: NodeRef<'_>) -> Sel {
-    let open = query
-        .descendants()
-        .any(|n| matches!(n, NodeRef::JsonIsPredicate(j) if !j.unique_keys()));
-    if open { Sel::Parens } else { Sel::Plain }
-}
-
 /// `a_expr IS [NOT] json_predicate_type_constraint
 /// json_key_uniqueness_constraint_opt` (gram.y L15394-L15400,
 /// L15411-L15418; L17134-L17153). IS NOT is a NOT over the predicate
@@ -99,6 +85,8 @@ fn is_json<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, j: View<'a, JsonIsPredica
     });
     if j.unique_keys() {
         p.kw("WITH UNIQUE KEYS");
+    } else {
+        p.open_json();
     }
     Ok(())
 }

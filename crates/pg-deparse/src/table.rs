@@ -1238,14 +1238,7 @@ pub(crate) fn create_table_as_stmt<'a>(p: &mut Printer<'a>, s: View<'a, CreateTa
     tablespace(p, into.table_space_name())?;
     p.kw("AS");
     match query {
-        NodeRef::SelectStmt(_) => {
-            let sel = if into.skip_data() {
-                crate::json::query_before_with(query)
-            } else {
-                Sel::Plain
-            };
-            p.node(query, Role::Select(sel));
-        }
+        NodeRef::SelectStmt(_) => p.node(query, Role::Select(Sel::Plain)),
         NodeRef::ExecuteStmt(e) if s.objtype() == ObjectType::ObjectTable => execute(p, e)?,
         _ => {
             return Err(invalid(

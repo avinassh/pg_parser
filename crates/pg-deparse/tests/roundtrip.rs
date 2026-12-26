@@ -4095,7 +4095,7 @@ fn json_predicates_print_is_json_and_its_clauses() {
 }
 
 #[test]
-fn is_json_goes_in_parentheses_before_with() {
+fn is_json_takes_no_with_of_another_clause() {
     expect(&[
         // Without its WITH UNIQUE KEYS, IS JSON would take a WITH after
         // it as the start of that clause.
@@ -4107,11 +4107,11 @@ fn is_json_goes_in_parentheses_before_with() {
             "select json((x is json) with unique keys), json_objectagg(k : (v is json) with unique keys)",
             "SELECT JSON((x IS JSON) WITH UNIQUE KEYS), JSON_OBJECTAGG(k : (v IS JSON) WITH UNIQUE KEYS)",
         ),
-        // A statement that puts WITH after its query puts the query in
-        // parentheses when it holds such a predicate.
+        // At the end of a query, WITHOUT UNIQUE KEYS keeps it from the
+        // WITH. It says the same as no clause.
         (
             "create view v as select (x is json) with check option",
-            "CREATE VIEW v AS (SELECT x IS JSON) WITH CHECK OPTION",
+            "CREATE VIEW v AS SELECT x IS JSON WITHOUT UNIQUE KEYS WITH CHECK OPTION",
         ),
         (
             "create view v as select x is json with unique keys with local check option",
@@ -4119,11 +4119,28 @@ fn is_json_goes_in_parentheses_before_with() {
         ),
         (
             "create table t as select (x is json) with no data",
-            "CREATE TABLE t AS (SELECT x IS JSON) WITH NO DATA",
+            "CREATE TABLE t AS SELECT x IS JSON WITHOUT UNIQUE KEYS WITH NO DATA",
         ),
         (
             "create materialized view m as select 1 where (x is json) with no data",
-            "CREATE MATERIALIZED VIEW m AS (SELECT 1 WHERE x IS JSON) WITH NO DATA",
+            "CREATE MATERIALIZED VIEW m AS SELECT 1 WHERE x IS JSON WITHOUT UNIQUE KEYS WITH NO DATA",
+        ),
+        (
+            "create view v as select a union select b order by a and (b is not json array) with local check option",
+            "CREATE VIEW v AS SELECT a UNION SELECT b ORDER BY a AND b IS NOT JSON ARRAY WITHOUT UNIQUE KEYS WITH LOCAL CHECK OPTION",
+        ),
+        // Anywhere else in the query, and before no WITH, it stays out.
+        (
+            "create view v as select x is json from t where (x is json object) = y with check option",
+            "CREATE VIEW v AS SELECT x IS JSON FROM t WHERE x IS JSON OBJECT = y WITH CHECK OPTION",
+        ),
+        (
+            "create table t as select (select x is json), x is json as a with no data",
+            "CREATE TABLE t AS SELECT (SELECT x IS JSON), x IS JSON AS a WITH NO DATA",
+        ),
+        (
+            "create table t as select (x is json) with data",
+            "CREATE TABLE t AS SELECT x IS JSON",
         ),
     ]);
 }

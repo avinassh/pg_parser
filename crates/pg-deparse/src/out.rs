@@ -18,7 +18,8 @@
 //! writer sees both tokens, so it quotes the name: the second token if it
 //! is a name, else the first, which it quotes after the fact. It quotes
 //! the names that a window frame would take for its own syntax in the same
-//! way ([`frame_pair`]).
+//! way ([`frame_pair`]). For the same reason it is the writer that keeps an
+//! `IS JSON` apart from a `WITH` that is not its own ([`Out::open_json`]).
 
 use pg_lexer::keywords;
 use pg_lexer::{KeywordCategory, NAMEDATALEN};
@@ -168,6 +169,9 @@ enum Last {
     Start,
     /// A keyword, a name, a number, a string, a parameter, `*`.
     Word,
+    /// A keyword that ends an `IS JSON` without its uniqueness clause
+    /// ([`Out::open_json`]).
+    OpenJson,
     /// `(` or `[`: nothing follows with a space.
     Open,
     /// `)` or `]`.
@@ -341,6 +345,10 @@ impl Out {
     /// A keyword or several, as the printer spells them (upper case).
     pub(crate) fn kw(&mut self, kw: &str) {
         let first_word = kw.split(' ').next().unwrap_or(kw);
+        // The word would start that `IS JSON`'s uniqueness clause.
+        if self.last == Some(Last::OpenJson) && matches!(first_word, "WITH" | "WITHOUT") {
+            self.buf.push_str(" WITHOUT UNIQUE KEYS");
+        }
         let quote = match self.last_word() {
             Some((prev, w)) => w.name && filter_pair(prev, first_word),
             None => false,
@@ -360,6 +368,16 @@ impl Out {
             end: self.buf.len(),
             name: false,
         });
+    }
+
+    /// Says that the last word ends an `IS JSON` without its uniqueness
+    /// clause. A `WITH` or `WITHOUT` after it would start that clause
+    /// ([`WITH`](crate::prec::WITH)), and the `WITH CHECK OPTION` after a
+    /// view's query is not one. So [`Out::kw`] writes `WITHOUT UNIQUE KEYS`
+    /// before such a word, which builds the same tree as no clause (gram.y
+    /// L17150-L17152).
+    pub(crate) fn open_json(&mut self) {
+        self.last = Some(Last::OpenJson);
     }
 
     /// A name: bare when it reads back as itself in a position of `class`,
