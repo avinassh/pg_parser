@@ -40,7 +40,10 @@
 //! `'s'::pg_catalog.numeric(...)` for `numeric(...) 's'`, so a statement
 //! near the limit may print as a text past it (decision D101).
 //! [`stack_need`] measures the statement's need, as the driver counts its
-//! stack. Every other way a step can go wrong is a failure, the printer's
+//! stack. In the default sets, the statements too deep are a list,
+//! [`known_too_deep`], and a run fails when they are others. A statement
+//! of a script, `--corpus-file` or `--collected` may be too deep.
+//! Every other way a step can go wrong is a failure, the printer's
 //! refusal included, since it prints every node type that a parse builds
 //! (decision D102):
 //!
@@ -50,6 +53,7 @@
 //! | `invalid` | 3 | the printer says that no parse builds a tree that one built |
 //! | `panic` | 2-6 | the printer, or our parser on the printed text, panicked |
 //! | `text-rejected` | 4 | the text does not parse |
+//! | `too-deep` | 4 | a statement of the default sets is too deep and not a known one, or is a known one and not too deep ([`known_too_deep`]) |
 //! | `other-tree` | 4 | the text parses to another tree |
 //! | `unstable` | 5 | the new tree prints as another text |
 //! | `crash` | 6 | PostgreSQL's process died on the text, so nothing was compared |
@@ -92,6 +96,7 @@ use crate::check::{lex_config, number_arg, ours, path_arg, require_oracle};
 use crate::json::{self, object};
 use crate::paths;
 use crate::pool::{Oracle, Pool};
+use crate::sentences::Mode;
 
 /// How many failures the report prints unless `--limit` says otherwise.
 const LIMIT: usize = 20;
@@ -145,7 +150,9 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     if let Some(collection) = &read.collection {
         println!("{}", collection.summary());
     }
-    let results = pool.map(&read.list, round_trip);
+    let mut results = pool.map(&read.list, round_trip);
+    let regress = read.regress.as_ref().map_or(0, |c| c.statements.len());
+    check_too_deep(&read.list, regress, &mut results);
     let report = Report::new(&read.list, &results, only.as_deref(), limit);
     print!("{}", report.text);
     if let Some(path) = &failures {
@@ -210,6 +217,72 @@ fn class_names(classes: &[Class]) -> String {
     }
 }
 
+/// Hold the statements of the default sets against [`known_too_deep`]: one
+/// too deep that is not on the list fails, and so does one on the list
+/// that is not too deep. No default run reads scripts, `--collected`'s
+/// inputs or `--corpus-file`'s, so these keep their verdicts; the first
+/// `regress` inputs of set `corpus` are the regression corpus's, and the
+/// others `--corpus-file`'s.
+fn check_too_deep(inputs: &[Input], regress: usize, verdicts: &mut [Verdict]) {
+    let known = known_too_deep();
+    let mut corpus = 0;
+    for (input, verdict) in inputs.iter().zip(verdicts) {
+        let in_default_sets = match input.set {
+            "scripts" | "collected" => false,
+            "corpus" => {
+                corpus += 1;
+                corpus <= regress
+            }
+            _ => true,
+        };
+        if !in_default_sets {
+            continue;
+        }
+        let listed = known
+            .iter()
+            .any(|(mode, sql)| *mode == input.mode && *sql == input.sql);
+        let (class, detail) = match verdict {
+            Verdict::TooDeep { class, need } if !listed => (
+                *class,
+                format!("too deep (needs {need}), and not on the list `known_too_deep`"),
+            ),
+            Verdict::Passed { class, .. } if listed => (
+                *class,
+                "on the list `known_too_deep`, but not too deep: it passes".into(),
+            ),
+            Verdict::LeftOut if listed => (
+                classes::of_keywords(&input.sql, lex_config(input.gucs), input.mode),
+                "on the list `known_too_deep`, but not too deep: the oracle rejects it or dies on it"
+                    .into(),
+            ),
+            _ => continue,
+        };
+        *verdict = failed(class, Kind::TooDeep, None, detail);
+    }
+}
+
+/// The statements of the default sets that are too deep, with their parse
+/// modes, in every major (decision D101). All are of `sentences-depth`,
+/// the set that nests whatever gram.y can nest until Bison's stack is
+/// full, and nest something that the printer spells with more of the stack
+/// ([`TOO_DEEP_SOURCE`]). The set has the joins twice, as the deepest
+/// sentence of two of the automaton's states.
+fn known_too_deep() -> Vec<(Mode, String)> {
+    let nested = |open: &str, inner: &str, close: &str, n: usize| {
+        format!("{}{inner}{}", open.repeat(n), close.repeat(n))
+    };
+    let joins = nested("x join ", "x", " on $1", 4_994);
+    let mut known = vec![(Mode::Default, format!("select from {joins}"))];
+    for name in ["dec", "decimal", "numeric"] {
+        let open = format!("{name} ( ");
+        let literals = nested(&open, name, " ) 's'", 4_997);
+        known.push((Mode::Default, format!("select {literals}")));
+        let literals = nested(&open, "$1", " ) 's'", 4_996);
+        known.push((Mode::TypeName, format!("x ( {literals} )")));
+    }
+    known
+}
+
 /// What happened to one statement.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Verdict {
@@ -249,6 +322,7 @@ enum Kind {
     Invalid,
     Panic,
     TextRejected,
+    TooDeep,
     OtherTree,
     Unstable,
     Crash,
@@ -262,6 +336,7 @@ impl Kind {
             Kind::Invalid => "invalid",
             Kind::Panic => "panic",
             Kind::TextRejected => "text-rejected",
+            Kind::TooDeep => "too-deep",
             Kind::OtherTree => "other-tree",
             Kind::Unstable => "unstable",
             Kind::Crash => "crash",
@@ -795,7 +870,6 @@ fn failure_line(input: &Input, class: Class, failure: &Failure) -> String {
 mod tests {
     use super::*;
     use crate::pool::Crash;
-    use crate::sentences::Mode;
     use pg_oracle::Gucs;
 
     fn input(set: &'static str, sql: &str) -> Input {
@@ -924,6 +998,91 @@ mod tests {
                 printed * TOO_DEEP_SOURCE <= source * YYMAXDEPTH,
                 "{printed} for {source}: {}",
                 cut(&text)
+            );
+        }
+    }
+
+    #[test]
+    fn a_too_deep_statement_of_the_default_sets_must_be_known() {
+        let too_deep = Verdict::TooDeep {
+            class: Class::Dml,
+            need: 5_000,
+        };
+        // The second of set `corpus` is `--corpus-file`'s.
+        let inputs = ["golden", "corpus", "corpus", "scripts", "collected"]
+            .map(|set| input(set, "insert into t select 1"));
+        let mut verdicts = vec![too_deep.clone(); inputs.len()];
+        check_too_deep(&inputs, 1, &mut verdicts);
+        let detail = "too deep (needs 5000), and not on the list `known_too_deep`";
+        let fails = failed(Class::Dml, Kind::TooDeep, None, detail.into());
+        assert_eq!(
+            verdicts,
+            [
+                fails.clone(),
+                fails,
+                too_deep.clone(),
+                too_deep.clone(),
+                too_deep
+            ]
+        );
+    }
+
+    #[test]
+    fn a_known_too_deep_statement_must_be_too_deep() {
+        let too_deep = Verdict::TooDeep {
+            class: Class::Select,
+            need: 9_999,
+        };
+        let passed = Verdict::Passed {
+            class: Class::Select,
+            not_comparable: None,
+        };
+        let other = failed(Class::Select, Kind::Panic, None, "a panic".into());
+        let on_the_list = |why: &str| {
+            let detail = format!("on the list `known_too_deep`, but not too deep: {why}");
+            failed(Class::Select, Kind::TooDeep, None, detail)
+        };
+        for (mode, sql) in known_too_deep() {
+            let known = |set| Input {
+                mode,
+                ..input(set, &sql)
+            };
+            for (before, after) in [
+                (too_deep.clone(), too_deep.clone()),
+                (passed.clone(), on_the_list("it passes")),
+                (
+                    Verdict::LeftOut,
+                    on_the_list("the oracle rejects it or dies on it"),
+                ),
+                (other.clone(), other.clone()),
+            ] {
+                // In a script it may pass, or be rejected.
+                let inputs = [known("sentences-depth"), known("scripts")];
+                let mut verdicts = [before.clone(), before.clone()];
+                check_too_deep(&inputs, 0, &mut verdicts);
+                assert_eq!(verdicts, [after, before]);
+            }
+        }
+        // The text is known in its parse mode alone.
+        let (_, sql) = known_too_deep().swap_remove(2);
+        let mut verdicts = [passed.clone()];
+        check_too_deep(&[input("golden", &sql)], 0, &mut verdicts);
+        assert_eq!(verdicts, [passed]);
+    }
+
+    #[test]
+    fn the_known_too_deep_are_too_deep() {
+        for (mode, sql) in known_too_deep() {
+            let opts = ParseOptions {
+                mode: mode.parse_mode(),
+                ..ParseOptions::default()
+            };
+            let first = pg_parser::parse(&sql, &opts).expect("parses");
+            let again = reprint(&first, &sql, &opts);
+            assert!(
+                matches!(again, Err(Miss::TooDeep { .. })),
+                "{}: {again:?}",
+                cut(&sql)
             );
         }
     }
