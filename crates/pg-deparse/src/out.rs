@@ -23,10 +23,6 @@
 //! is a name, else the first, which it quotes after the fact. It quotes
 //! the names that a window frame would take for its own syntax in the same
 //! way ([`frame_pair`]).
-//!
-//! `is_op_char`, `is_operator` and [`Out::kw`] do without
-//! `str::contains`, `str::rsplit` and `String::insert`, which left calls
-//! that can panic in their compiled code (rule 6, decision D88).
 
 use pg_lexer::keywords;
 use pg_lexer::{KeywordCategory, NAMEDATALEN};
@@ -217,6 +213,8 @@ pub(crate) struct Out {
 /// An operator's characters (scan.l L367): two operators side by side
 /// would be read as one.
 fn is_op_char(c: char) -> bool {
+    // `str::contains`, here and in `is_operator`, would leave a call that
+    // can panic in the compiled code (rule 6, decision D88).
     "~!@#^&|`?+-*/%<>=".chars().any(|op| op == c)
 }
 
@@ -362,7 +360,8 @@ impl Out {
         if let Some(name) = quote {
             // The bare name before this keyword would make the filter turn
             // it into another token: quote it. It is plain lower case, so
-            // the quotes are all it needs.
+            // the quotes are all it needs. It is written again, since
+            // `String::insert` can panic (decision D88).
             for _ in name.chars() {
                 self.buf.pop();
             }
