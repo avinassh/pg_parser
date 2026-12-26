@@ -5991,7 +5991,11 @@ faults and 226 MB with copies.
   form fits where Bison shifts its first operator over the waiting rule
   and reduces its own last rule before the following token; otherwise
   it goes in parentheses. No pass looks down a chain, so printing stays
-  linear, and a left-deep chain prints without parentheses.
+  linear, and a left-deep chain prints without parentheses. A chain of
+  operators written as `OPERATOR(op)` is the exception: gram.y gives
+  each of these the level of `Op`, left associative, and the printer
+  writes it bare, where `=` is not associative and `+` is below `*`. So
+  `a OPERATOR(=) b OPERATOR(=) c` prints as `(a = b) = c`.
 - One spelling for each tree, the printer's own: keywords in upper
   case, one space between tokens only where they would otherwise run
   together, type names in the generic form that `SystemTypeName` builds
@@ -6051,9 +6055,20 @@ faults and 226 MB with copies.
   as too deep when the statement needs a third of that stack or more
   itself, which `stack_need` measures as the driver counts its stack;
   under a third it is a failure. Every other way a step can go wrong
-  is a failure, and the run fails on one. `--class NAME` counts one
-  class, and fails on an unsupported statement of it too: `deparse
-  --class NAME` passing is what "the round trip of class NAME is at
+  is a failure, and the run fails on one.
+
+  Each operator that the statement writes as `OPERATOR(op)` adds an
+  entry of the stack to what it needs; "Bison's stack has a limit",
+  below, says why. The statements too deep in the default sets are a
+  list, `known_too_deep` in `deparse.rs`: another one fails, and so
+  does one of the list that is not too deep. In step 6, a text on which
+  the oracle's process dies fails. One that the oracle accepts, and
+  whose tree it cannot print (54001), passes, and the report counts it
+  as not comparable, as `check`'s does.
+
+  `--class NAME` counts one class, and fails on an unsupported
+  statement of it too: `deparse --class NAME` passing is what "the
+  round trip of class NAME is at
   100%" means. `--failures FILE` writes each failure as a JSON line.
 - CI's oracle job runs `deparse` and `deparse --class select`, for each
   major.
@@ -6106,7 +6121,19 @@ faults and 226 MB with copies.
   the stack or more may print as a text past the limit. One that needs
   less should not, since no spelling measured takes more than 2.5 times
   its source's stack, so a text that fails below a third is a failure
-  to look at.
+  to look at. The exception is a long chain of operators written as
+  `OPERATOR(op)`, such as `a OPERATOR(=) b OPERATOR(=) c ...`: it needs
+  ten entries at any length, and its text one more for each operator,
+  for the parentheses, so that `SELECT a` with 9,995 `OPERATOR(=) a`
+  after it prints as a text past the limit. The tree does not say how
+  an operator was written, and the printer writes it bare, as people
+  do. So `pg-difftest deparse` adds an entry for each such operator to
+  what the statement needs. No operator costs more by itself: none did
+  in three million chains and nests of them and of the other forms of an
+  expression. What another form of a chain costs its text does not
+  count. The operators count wherever they stand, also side by side,
+  where they cost nothing: a script with 3,323 of them in a statement
+  can hide a failure, which the list rules out for the default sets.
 - No printer with every parenthesis, because each pair takes an entry
   of Bison's stack: the statements of the `depth` set, which sit next
   to its limit, would no longer parse, nor would a chain of terms as
@@ -6140,11 +6167,14 @@ faults and 226 MB with copies.
   prints, and so do XML's expressions. The other node types are
   unsupported for now: INSERT, UPDATE, DELETE, MERGE, every DDL and
   utility statement, SQL/JSON, XMLTABLE and JSON_TABLE.
-- The 8 too deep are the same for both majors, all of the `depth` set:
-  a typed literal of `dec`, `decimal` or `numeric` nested in its type's
-  modifiers, in the default mode and in the `TypeName` mode, and two
-  joins nested on the right. Each needs 9,998 or 9,999 of the 10,000
-  entries itself.
+- The 8 too deep are the same for both majors, all of the `depth` set
+  of sentences: a typed literal of `dec`, `decimal` or `numeric` nested
+  in its type's modifiers, in the default mode and in the `TypeName`
+  mode, and joins nested on the right, which the set has twice. Each
+  needs 9,998 or 9,999 of the 10,000 entries itself.
+- One statement that passes is not comparable, the same for both
+  majors: the chain of 1,000,000 `+` of `--depth`, whose tree is too
+  deep for PostgreSQL to print, so L2 has no answer.
 - TODO-TASKS.md item 10 stays open until every node type prints, and
   TODO.md item 22 until the round trip passes for every class and runs
   in the `parse` and `diff` fuzz targets. A printer for another class
@@ -6233,7 +6263,7 @@ and D102 run on every input set.
   (`walk::equal_except_locations`); and that tree prints as the same
   text. `deparse` runs the same steps through the same function. It
   gives the text, or `TooDeep` for a text that Bison's stack limit
-  stops when the input needs a third of that stack itself (D101), or
+  stops when the input needs a third of that stack, as D101 counts, or
   the failure as `deparse` reports one, with the input as a golden
   `INPUT` line.
 - A fuzz target, `deparse` (`fuzz/fuzz_targets/deparse.rs`), runs the
