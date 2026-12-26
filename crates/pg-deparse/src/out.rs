@@ -23,6 +23,10 @@
 //! is a name, else the first, which it quotes after the fact. It quotes
 //! the names that a window frame would take for its own syntax in the same
 //! way ([`frame_pair`]).
+//!
+//! `is_op_char`, `is_operator` and [`Out::kw`] do without
+//! `str::contains`, `str::rsplit` and `String::insert`, which left calls
+//! that can panic in their compiled code (rule 6, decision D88).
 
 use pg_lexer::keywords;
 use pg_lexer::{KeywordCategory, NAMEDATALEN};
@@ -213,7 +217,7 @@ pub(crate) struct Out {
 /// An operator's characters (scan.l L367): two operators side by side
 /// would be read as one.
 fn is_op_char(c: char) -> bool {
-    "~!@#^&|`?+-*/%<>=".contains(c)
+    "~!@#^&|`?+-*/%<>=".chars().any(|op| op == c)
 }
 
 /// Whether the scanner reads `op` back as one operator of that name
@@ -228,8 +232,7 @@ pub(crate) fn is_operator(op: &str) -> bool {
     !b.is_empty()
         && b.len() < NAMEDATALEN
         && op.chars().all(is_op_char)
-        && !op.contains("--")
-        && !op.contains("/*")
+        && !b.windows(2).any(|w| w == b"--" || w == b"/*")
         && !(b.len() > 1 && matches!(b.last(), Some(b'+' | b'-')) && !b.iter().any(unusual))
         && op != "!="
         && op != "=>"
@@ -353,21 +356,25 @@ impl Out {
             self.buf.push_str(" WITHOUT UNIQUE KEYS");
         }
         let quote = match self.last_word() {
-            Some((prev, w)) => w.name && filter_pair(prev, first_word),
-            None => false,
+            Some((prev, w)) if w.name && filter_pair(prev, first_word) => Some(prev.to_owned()),
+            _ => None,
         };
-        if let (true, Some(w)) = (quote, self.word) {
+        if let Some(name) = quote {
             // The bare name before this keyword would make the filter turn
             // it into another token: quote it. It is plain lower case, so
             // the quotes are all it needs.
-            self.buf.insert(w.start, '"');
+            for _ in name.chars() {
+                self.buf.pop();
+            }
+            self.buf.push('"');
+            self.buf.push_str(&name);
             self.buf.push('"');
         }
         self.space(Last::Word, kw.chars().next().unwrap_or(' '));
         self.buf.push_str(kw);
-        let last = kw.rsplit(' ').next().unwrap_or(kw);
+        let last_word = kw.bytes().rev().take_while(|&b| b != b' ').count();
         self.word = Some(LastWord {
-            start: self.buf.len() - last.len(),
+            start: self.buf.len() - last_word,
             end: self.buf.len(),
             name: false,
         });

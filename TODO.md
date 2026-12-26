@@ -573,6 +573,8 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   that input can come near them: a `RETURNS TABLE` column's type, which
   gram.y copies, makes four nodes per byte. So the parser now fails a
   parse with "out of memory" while 2^29 of each are still free.
+  pg-deparse, which came later, denies the lints too, and the probe
+  calls its functions: only allocation and formatting can fail in it.
 
 ### 11. Citation check (S)
 
