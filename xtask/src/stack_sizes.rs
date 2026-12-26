@@ -27,7 +27,9 @@ use std::process::Command;
 use crate::CmdResult;
 use crate::panics::{is_ours, llvm_tool};
 
-/// The nightly that builds the probe (decision D89).
+/// The nightly that builds the probe (decision D89), and that CI's fuzz
+/// job and fuzz.yml fuzz on (decision D109): a test below checks that
+/// they and the commands that run them name no other.
 pub const NIGHTLY: &str = "nightly-2026-12-20";
 
 /// How many of the largest frames the report lists by default.
@@ -159,6 +161,64 @@ fn parse_stack_sizes(text: &str) -> Vec<(u64, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The nightlies that a workflow installs or runs: each `+nightly...`
+    /// of a cargo command, `toolchain:` value and `rust-toolchain@...`.
+    fn nightlies(text: &str) -> Vec<&str> {
+        let word = |s: &str| -> usize {
+            s.find(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+                .unwrap_or(s.len())
+        };
+        let mut found = Vec::new();
+        for marker in ["+", "rust-toolchain@"] {
+            for (i, _) in text.match_indices(marker) {
+                let rest = &text[i + marker.len()..];
+                found.push(&rest[..word(rest)]);
+            }
+        }
+        for line in text.lines() {
+            if let Some(value) = line.trim().strip_prefix("toolchain:") {
+                found.push(value.trim().trim_matches('"'));
+            }
+        }
+        found.retain(|w| w.starts_with("nightly"));
+        found
+    }
+
+    /// CI's `stack` and `fuzz` jobs, fuzz.yml, the commands that AGENT.md
+    /// and the READMEs of fuzz/findings and fuzz/seeds give, and
+    /// scripts/fuzz-seeds.sh run the nightly that builds the probe, so
+    /// that one pin moves them all (decision D109).
+    #[test]
+    fn the_workflows_and_their_commands_run_the_pinned_nightly() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let read = |name: &str| std::fs::read_to_string(root.join(name)).unwrap();
+        for name in [
+            ".github/workflows/ci.yml",
+            ".github/workflows/fuzz.yml",
+            "AGENT.md",
+            "fuzz/findings/README.md",
+            "fuzz/seeds/README.md",
+        ] {
+            let text = read(name);
+            let found = nightlies(&text);
+            assert!(!found.is_empty(), "{name} runs no nightly");
+            for nightly in found {
+                assert_eq!(nightly, NIGHTLY, "{name} runs {nightly}, not {NIGHTLY}");
+            }
+        }
+        let script = read("scripts/fuzz-seeds.sh");
+        assert!(
+            script.contains(&format!("\nnightly=\"{NIGHTLY}\"\n")),
+            "scripts/fuzz-seeds.sh does not run {NIGHTLY}"
+        );
+        assert_eq!(
+            nightlies(
+                "dtolnay/rust-toolchain@nightly\ntoolchain: \"nightly-1\"\ncargo +nightly fuzz"
+            ),
+            ["nightly", "nightly", "nightly-1"]
+        );
+    }
 
     #[test]
     fn readobj_entries() {

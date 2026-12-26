@@ -49,6 +49,10 @@
 //! rest is the SQL, decoded with `String::from_utf8_lossy`. A corpus of
 //! one is a corpus of the other: `mkdir -p fuzz/corpus/cost`, then
 //! `cargo +nightly fuzz run cost fuzz/corpus/cost fuzz/corpus/diff -- ...`.
+//! CI's runs name the `diff` target's seeds, `fuzz/seeds/diff/`, second in
+//! the same way: this target has none of its own, and none of its
+//! findings is kept in `fuzz/findings/`, since a time is no check that a
+//! test can repeat (TODO.md item 25, decision D109).
 //!
 //! ## Leading libFuzzer to slow inputs
 //!

@@ -6018,3 +6018,136 @@ D101 is main's deparser, and D102 to D104 are taken by open branches
   fuzz-corpora walk-pg18.tar.gz`.
 - TODO.md item 25 seeds these corpora and replays them in `cargo
   test`.
+
+## D109. Each fuzz target starts from committed, minimized seeds and keeps its findings beside them; `cargo test` replays both; the fuzzing runs on the nightly that `stack-sizes` pins
+
+Main's decisions end at D100. D101 was main's deparser, which main no
+longer has, and D102 to D108 are taken by open branches (TODO-PROMPTS.md
+prompts 11, 3, 1a, 5, 26a, 15 and 12a), so this decision is D109.
+
+**Decision.**
+
+- The checks of the `lex` and `parse` targets are functions of the
+  workspace, `pg_difftest::fuzz::lex` and `parse`, beside the `diff`
+  target's comparison, and the targets only call them. What they check
+  did not change.
+- Each target has seeds, minimized inputs committed under
+  `fuzz/seeds/<target>/`, each in a file named by its SHA-1, as
+  libFuzzer names the inputs it keeps:
+  - `lex`, `parse` and `diff`: the golden inputs, the regression corpus
+    and the eight sets of sentences of PostgreSQL 18 and of 19, written
+    by `pg-difftest fuzz-seeds` in each target's format, a first byte
+    for the input's scanner settings and parse mode (0 for the defaults
+    and the default mode; `pg_difftest::fuzz::flags`) and then its text.
+    `parse` and `diff` read one format, so both start from the same
+    inputs. An input longer than 4,096 bytes is left out. `cargo fuzz
+    cmin` keeps the inputs that give each target's PostgreSQL 18 build
+    its coverage, and a merge with the 19 build (`-merge=1`) adds those
+    that give 19 more;
+  - `walk`: the minimized corpus of a ten-minute run of its own from
+    nothing, in PostgreSQL 18, since its bytes are choices, not text
+    (D93);
+  - `cost`: none. It reads the `diff` target's format, and every run of
+    it starts from the `diff` target's seeds (D97).
+
+  `scripts/fuzz-seeds.sh` writes them all again.
+- `fuzz/findings/<target>/` keeps minimized inputs that once failed,
+  each committed with its fix. It starts with a README that says how
+  each target's gets there: `pg-difftest reduce --artifact ...
+  --fuzz-out FILE` for a difference that `diff` finds (D91), which
+  writes the reduced text in the `diff` target's format, a first byte
+  for its settings and mode and then its text; `reduce --walk ...
+  --fuzz-out FILE` for one that `walk` finds, into `findings/diff/`,
+  since a reduced text is no longer a walk; `cargo fuzz tmin` for what
+  `lex` and `parse` find. A slow input that `cost` finds is kept as a
+  shape of `pg-difftest bench` or a test of its own, not here.
+- `crates/pg-difftest/tests/fuzz_inputs.rs` replays every file of
+  `fuzz/seeds/` and `fuzz/findings/` in the build's major, so every
+  `cargo test --workspace` runs it for both majors in CI: the `lex` and
+  `parse` targets' through their functions, and the `walk` target's
+  through the walker, which must walk each to the statement that its
+  tokens say. With the `oracle` feature, as CI's oracle job runs
+  pg-difftest's tests, the `diff` target's inputs and the walks are
+  compared with PostgreSQL too, and each must agree. It times nothing.
+- CI's `fuzz` job and `fuzz.yml` install and run one dated nightly,
+  `nightly-2026-12-20`, the one that `cargo xtask stack-sizes` pins
+  (D89), and xtask's `NIGHTLY` names it. A test of xtask fails when a
+  workflow, AGENT.md, the READMEs of `fuzz/findings/` and `fuzz/seeds/`
+  or `scripts/fuzz-seeds.sh` names another nightly.
+- Every run starts from the seeds: libFuzzer writes what it finds to an
+  empty `fuzz/corpus/<target>/` and reads `fuzz/seeds/<target>/`. Each
+  of `fuzz.yml`'s fuzz jobs gives it its kept corpus as the first
+  directory instead, and keeps what the run added, with no `cmin`.
+- `fuzz.yml` gets two jobs more:
+  - `minimize`, on Sundays at 09:43 UTC, or by hand with `-f
+    minimize=true`, which runs alone: for each target and major, `cargo
+    fuzz cmin` of the kept archive, uploaded again, in the fuzz job's
+    concurrency group;
+  - `issues`, after the fuzz and walks jobs, when one failed, on a
+    scheduled run or on the default branch: it downloads the run's
+    artifacts and files an issue for each finding that no issue's
+    title names yet, `fuzz: <file> from <target> (<major>)` or `fuzz:
+    the walks of <date> fail (<major>)`, with the run, the commands
+    that run it again, its first bytes and the fuzzer's report. It
+    alone has `permissions: issues: write`, and it checks out no code.
+
+**Why.**
+
+- A run from nothing spends its minutes finding what the tests already
+  know. CI's minute of the `parse` target from nothing ended at 5,412
+  coverage points; from the seeds it starts at 39,530, once it has read
+  them after 12 s, and ends at 39,729. The `walk` target starts from its
+  seeds at 32,698, about where the ten-minute run that they come from
+  ended. CI's minute per target now starts where the tests end, and so
+  does a run on a new machine, without the kept corpora.
+- In git, the seeds move with the code that reads them, are the same
+  for every run, and need nothing fetched. They are small once
+  minimized: 17,227 files and 1.7 MB in all (1,668,818 bytes), 1.6 MiB
+  once git packs them. A checkout spends 69 MB of disk on them, a block
+  for each file.
+- libFuzzer's longest input is the longest input of its corpora, or
+  4,096 bytes if none is longer, unless `-max_len` says otherwise. A
+  longer seed would make every run try longer inputs, fewer per second.
+  229 inputs of PostgreSQL 18 are longer, the 222 statements of the
+  `depth` set among them, whose nesting `check` covers.
+- One set of seeds serves both majors: most inputs give both the same
+  coverage, and the merge adds only what 19's build reaches and 18's
+  does not (6 inputs for `lex`, 88 for `parse`, 66 for
+  `diff`).
+- A seed that once passed and fails now is a regression, and a finding
+  committed with its fix keeps it fixed. Replaying them in `cargo test`
+  finds both on the push that causes them, not in the next night's
+  run, and on stable.
+- A replay that timed inputs would fail with the load of the machine
+  (D97).
+- A nightly moves the sanitizers, libFuzzer and the compiler's lints.
+  Pinned, a run that fails fails for the code, and moving the pin is a
+  change of its own, which moves `stack-sizes` with it.
+- TODO.md item 25 asks for a weekly minimization of the kept corpora.
+  Each run keeps only inputs that gave it new coverage, so a corpus
+  grows by what a week of runs found, and the weekly `cmin` drops what
+  later inputs cover. A `cmin` in each of the ten daily jobs took
+  minutes of each.
+- The job that files issues reads only what the fuzzing jobs uploaded,
+  and the jobs that run fuzzed inputs cannot write issues. The title
+  names the input's file, `crash-<sha1>` of its bytes, so the same
+  input is filed once, however many runs find it. A run by hand on
+  another branch files nothing, since what it finds may be in code
+  that is not merged.
+
+**Consequences.**
+
+- A change to a target's input format, or many new golden inputs or
+  sentences, calls for `scripts/fuzz-seeds.sh` again, about two hours on
+  4 CPUs. The replay keeps the old seeds valid as tests
+  either way: each must still pass.
+- A seed of `walk` walks to another statement once the tables or the
+  walker change, as D93 says of its corpus. The replay checks only that
+  it walks to a statement that passes.
+- A difference that the replay finds in the `diff` target's inputs, or
+  in the walks, fails CI's oracle job for that major, and its message
+  names the file. `pg-difftest reduce --artifact FILE` reduces it.
+- Moving the nightly means changing xtask's `NIGHTLY` and every file
+  that the test names, in one commit.
+- The decisions D102 to D109 of the open branches may need new numbers
+  when they merge, in the order they do.
