@@ -1,7 +1,8 @@
 //! Parser robustness: any input must parse or fail with one `PgError`,
 //! never panic or overflow the stack (nothing recurses over the input or
 //! the tree, decision D21), and a `Parser` that parsed one statement must
-//! parse the next as a new one does (TODO.md item 7).
+//! parse the next as a new one does (TODO.md item 7), with every field
+//! of every tree read through the view (item 8).
 //!
 //! The input is one statement text or two, split at its first 0xFF byte
 //! after the first byte: `flags text`, or `flags text 0xFF flags text`.
@@ -21,6 +22,10 @@
 //!   error, the notices, and the text the arena holds;
 //! * an accepted parse has statement spans inside the text and in order
 //!   (or at -1, for an empty PL/pgSQL expression) and a depth;
+//! * every accessor of every node of an accepted parse's trees runs
+//!   (TODO.md item 8): `NodeRef::descendants` walks each statement and
+//!   `NodeRef::read_fields` reads each node, and the nodes that a node's
+//!   accessors return are the ones the walk visits next;
 //! * an error's position, and every notice's, is inside the text, and its
 //!   cursor can be computed.
 //!
