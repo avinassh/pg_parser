@@ -1,18 +1,26 @@
 //! Parser robustness: any input must parse or fail with one `PgError`,
 //! never panic or overflow the stack (nothing recurses over the input or
-//! the tree, decision D21).
+//! the tree, decision D21), and a `Parser` that parsed one statement must
+//! parse the next as a new one does (TODO.md item 7).
 //!
-//! The first byte picks the scanner settings, as in the `lex` target (bits
-//! 0-3), and the `RawParseMode` (bits 4-6, the default mode most often);
-//! the rest is decoded with `String::from_utf8_lossy`. NUL bytes stay: the
-//! parser stops at the first one, as `raw_parser` does (decision D6).
+//! The input is one statement text or two, split at its first 0xFF byte
+//! after the first byte: `flags text`, or `flags text 0xFF flags text`.
+//! Each part's first byte picks the scanner settings, as in the `lex`
+//! target (bits 0-3), and the `RawParseMode` (bits 4-6, the default mode
+//! most often); the rest is decoded with `String::from_utf8_lossy`. NUL
+//! bytes stay: the parser stops at the first one, as `raw_parser` does
+//! (decision D6). An input that is one text, as every seed is (UTF-8 has
+//! no 0xFF byte), stands for that text twice.
 //!
 //! What must hold for every input, beyond not panicking:
 //!
+//! * one `Parser` parses the first text and gets its output back with
+//!   `Parser::recycle`; its parse of the second text then gives what
+//!   `pg_parser::parse`, a new parser, gives: the verdict, the node text
+//!   (`pg-node-text`, which walks every node), the statement spans, the
+//!   error, the notices, and the text the arena holds;
 //! * an accepted parse has statement spans inside the text and in order
-//!   (or at -1, for an empty PL/pgSQL expression), a depth, and a node
-//!   text (`pg-node-text`, which walks every node); parsing the same text
-//!   again with the recycled buffers gives the same node text;
+//!   (or at -1, for an empty PL/pgSQL expression) and a depth;
 //! * an error's position, and every notice's, is inside the text, and its
 //!   cursor can be computed.
 //!
