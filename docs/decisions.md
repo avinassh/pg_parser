@@ -5952,7 +5952,9 @@ faults and 226 MB with copies.
   prints the result list of a parse in its parse mode: the statements
   of the default mode joined by `; `, the expression of `PlpgsqlExpr`,
   the assignment of `PlpgsqlAssign1`-`3` or the type of `TypeName`.
-  `deparse_expr(ast, node)` prints one expression. A tree that it cannot
+  `deparse_stmt(ast, node)`, `deparse_expr(ast, node)` and
+  `deparse_type(ast, node)` print one statement, one expression or one
+  type of a tree that the caller only borrows. A tree that they cannot
   print gives a `DeparseError` with the node's tag: `Unsupported` for a
   node type that has no printer yet, and `Invalid` for a tree that no
   parse builds, where the printer can see that no text gives it back,
@@ -6108,6 +6110,12 @@ faults and 226 MB with copies.
   oracle and `Parser::parse` must give the printed text's tree back.
 - A crate of its own: turso can leave it out, and it needs nothing that
   the parser's crates do not already export.
+- turso prints parts of a tree, such as the query of a PREPARE. With
+  `deparse` alone, a caller must put a `RawStmt` and a list around the
+  node, for which it copies the arena if it only borrows it. There are
+  three functions and not one for any node, because the caller knows
+  what it wants to print, and what its place in a statement takes. A
+  node of another kind is then its mistake, and a refusal shows it.
 - Locations cannot survive a new text, and everything else must: a
   `CoercionForm` says whether the source wrote `ROW(a, b)` or `(a, b)`,
   and `funcformat` whether it wrote `substring(a, 1)` or `substring(a
