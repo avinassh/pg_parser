@@ -283,6 +283,12 @@ jobs:
       # known-differences/<major>.tsv explains what it lists (decision
       # D69), and an entry that explains nothing fails.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
+      # The same sets with one Parser per thread, which parses statement
+      # after statement and gets each output back with Parser::recycle
+      # (TODO.md item 7, decision D110). Its outcomes must still be
+      # PostgreSQL's; a failing statement names the one that the same
+      # parser parsed before it. About as long as the step above.
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --reuse
       # The rules of gram.y that Parser::parse reduces, the error sites of
       # the parser's C that it hits with PostgreSQL's message and site, the
       # keywords it sees in each position of their category, and the
@@ -355,6 +361,8 @@ jobs:
           cat "$collected/info"
           echo "COLLECTED=$collected" >> "$GITHUB_ENV"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED"
+      # The same with a reused Parser on each thread (TODO.md item 7).
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED" --reuse
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check --collected "$COLLECTED"
 
   clients:
@@ -420,6 +428,8 @@ jobs:
           cat "$collected/info"
           echo "COLLECTED=$collected" >> "$GITHUB_ENV"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED"
+      # The same with a reused Parser on each thread (TODO.md item 7).
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED" --reuse
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check --collected "$COLLECTED"
 
   c-coverage:
