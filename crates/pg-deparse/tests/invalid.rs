@@ -12,35 +12,38 @@ use pg_ast::{
     AlterSubscriptionType, AlterSystemStmt, AlterTableCmd, AlterTableSpaceOptionsStmt,
     AlterTableStmt, AlterTableType, AlterTsConfigType, AlterTsConfigurationStmt,
     AlterTsDictionaryStmt, AlterTypeStmt, AlterUserMappingStmt, Ast, AtAlterConstraint, BitString,
-    Boolean, CURSOR_OPT_FAST_PLAN, CallStmt, CmdType, CoercionContext, CoercionForm, CollateClause,
-    ColumnRef, ConstrType, Constraint, CopyStmt, CreateAmStmt, CreateCastStmt,
-    CreateConversionStmt, CreateEnumStmt, CreateExtensionStmt, CreateFunctionStmt,
-    CreateOpClassItem, CreateOpClassStmt, CreatePolicyStmt, CreatePublicationStmt, CreateRoleStmt,
-    CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt, CreateStmt, CreateSubscriptionStmt,
-    CreateTableSpaceStmt, CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DeallocateStmt,
-    DeclareCursorStmt, DefElem, DefineStmt, DoStmt, DropBehavior, DropRoleStmt, DropStmt,
-    DropUserMappingStmt, ExplainStmt, FETCH_ALL, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL,
-    FRAMEOPTION_BETWEEN, FRAMEOPTION_END_CURRENT_ROW, FRAMEOPTION_NONDEFAULT, FRAMEOPTION_ROWS,
+    Boolean, CURSOR_OPT_FAST_PLAN, CallStmt, CaseExpr, CmdType, CoalesceExpr, CoercionContext,
+    CoercionForm, CollateClause, ColumnRef, CommonTableExpr, ConstrType, Constraint, CopyStmt,
+    CreateAmStmt, CreateCastStmt, CreateConversionStmt, CreateEnumStmt, CreateExtensionStmt,
+    CreateFunctionStmt, CreateOpClassItem, CreateOpClassStmt, CreatePolicyStmt,
+    CreatePublicationStmt, CreateRoleStmt, CreateSchemaStmt, CreateSeqStmt, CreateStatsStmt,
+    CreateStmt, CreateSubscriptionStmt, CreateTableSpaceStmt, CreateTransformStmt, CreateTrigStmt,
+    CteCycleClause, CurrentOfExpr, DeallocateStmt, DeclareCursorStmt, DefElem, DefineStmt, DoStmt,
+    DropBehavior, DropRoleStmt, DropStmt, DropUserMappingStmt, ExplainStmt, FETCH_ALL,
+    FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL, FRAMEOPTION_BETWEEN,
+    FRAMEOPTION_END_CURRENT_ROW, FRAMEOPTION_NONDEFAULT, FRAMEOPTION_ROWS,
     FRAMEOPTION_START_CURRENT_ROW, FRAMEOPTION_START_OFFSET_FOLLOWING,
     FRAMEOPTION_START_OFFSET_PRECEDING, FRAMEOPTION_START_UNBOUNDED_FOLLOWING,
     FRAMEOPTION_START_UNBOUNDED_PRECEDING, FetchStmt, Float, FuncCall, FunctionParameter,
-    FunctionParameterMode, GrantRoleStmt, GrantStmt, GrantTargetType, ImportForeignSchemaStmt,
-    ImportForeignSchemaType, IndexStmt, InsertStmt, Integer, IntoClause, JsonAggConstructor,
-    JsonArgument, JsonArrayAgg, JsonArrayConstructor, JsonArrayQueryConstructor, JsonBehavior,
-    JsonBehaviorType, JsonEncoding, JsonExprOp, JsonFormat, JsonFormatType, JsonFuncExpr,
-    JsonIsPredicate, JsonKeyValue, JsonObjectAgg, JsonObjectConstructor, JsonOutput, JsonParseExpr,
-    JsonQuotes, JsonReturning, JsonScalarExpr, JsonSerializeExpr, JsonTable, JsonTableColumn,
-    JsonTableColumnType, JsonTablePathSpec, JsonValueExpr, JsonWrapper, List, ListId, ListRef,
-    ListenStmt, LoadStmt, LockStmt, MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef,
+    FunctionParameterMode, GrantRoleStmt, GrantStmt, GrantTargetType, GroupingFunc,
+    ImportForeignSchemaStmt, ImportForeignSchemaType, IndexStmt, InsertStmt, Integer, IntoClause,
+    JoinExpr, JsonAggConstructor, JsonArgument, JsonArrayAgg, JsonArrayConstructor,
+    JsonArrayQueryConstructor, JsonBehavior, JsonBehaviorType, JsonEncoding, JsonExprOp,
+    JsonFormat, JsonFormatType, JsonFuncExpr, JsonIsPredicate, JsonKeyValue, JsonObjectAgg,
+    JsonObjectConstructor, JsonOutput, JsonParseExpr, JsonQuotes, JsonReturning, JsonScalarExpr,
+    JsonSerializeExpr, JsonTable, JsonTableColumn, JsonTableColumnType, JsonTablePathSpec,
+    JsonValueExpr, JsonWrapper, List, ListId, ListRef, ListenStmt, LoadStmt, LockStmt,
+    MergeMatchKind, MergeStmt, MergeSupportFunc, MergeWhenClause, MinMaxExpr, MultiAssignRef,
     NodeId, NodeKind, NotifyStmt, OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs,
     OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind, PartitionBoundSpec,
     PartitionCmd, PartitionSpec, PgString, PlAssignStmt, PrepareStmt, PublicationObjSpec,
     PublicationObjSpecType, PublicationTable, RangeTableFunc, RangeTableFuncCol, RangeVar, RawStmt,
     ReassignOwnedStmt, RefreshMatViewStmt, ReindexObjectType, ReindexStmt, RenameStmt,
-    ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt,
-    StatsElem, SubLink, SubLinkType, TableLikeClause, TransactionStmt, TransactionStmtKind,
-    TruncateStmt, TypeName, VacuumRelation, VacuumStmt, Value, VariableSetKind, VariableSetStmt,
-    VariableShowStmt, ViewStmt, WindowDef, XmlSerialize,
+    ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RowExpr, RuleStmt, SecLabelStmt,
+    SelectStmt, SetToDefault, SqlValueFunction, StatsElem, SubLink, SubLinkType, TableLikeClause,
+    TransactionStmt, TransactionStmtKind, TruncateStmt, TypeName, VacuumRelation, VacuumStmt,
+    Value, VariableSetKind, VariableSetStmt, VariableShowStmt, ViewStmt, WindowDef, XmlExpr,
+    XmlOptionType, XmlSerialize,
 };
 use pg_deparse::{deparse, deparse_expr};
 use pg_parser::actions::support::{
@@ -453,6 +456,122 @@ fn an_escape_must_not_be_null() {
         out.ast.lists_mut().items_mut(args)[1] = None;
         refused(&out, &format!("{sql} with c NULL"));
     }
+}
+
+/// The name of a field, and a change of it.
+type Change<T> = (&'static str, fn(&mut T));
+
+/// Refuses `sql` with each of `fields` changed in its first node of type
+/// `T`.
+fn refused_fields<T: NodeKind>(sql: &str, fields: &[Change<T>]) {
+    for (field, change) in fields {
+        refused(
+            &with_nth::<T>(sql, 0, change),
+            &format!("{sql} with {field}"),
+        );
+    }
+}
+
+#[test]
+fn fields_that_gram_y_never_sets_must_be_empty() {
+    // Parse analysis fills these in, where gram.y leaves makeNode's 0 and
+    // NIL.
+    refused_fields::<SubLink>("SELECT (SELECT 1)", &[("subLinkId", |s| s.sub_link_id = 1)]);
+    refused_fields::<RowExpr>(
+        "SELECT ROW(a)",
+        &[
+            ("row_typeid", |r| r.row_typeid = 2249),
+            ("colnames", |r| r.colnames = r.args),
+        ],
+    );
+    refused_fields::<CaseExpr>(
+        "SELECT CASE WHEN a THEN b END",
+        &[
+            ("casetype", |c| c.casetype = 25),
+            ("casecollid", |c| c.casecollid = 100),
+        ],
+    );
+    refused_fields::<CoalesceExpr>(
+        "SELECT COALESCE(a)",
+        &[
+            ("coalescetype", |c| c.coalescetype = 25),
+            ("coalescecollid", |c| c.coalescecollid = 100),
+        ],
+    );
+    refused_fields::<MinMaxExpr>(
+        "SELECT GREATEST(a)",
+        &[
+            ("minmaxtype", |m| m.minmaxtype = 25),
+            ("minmaxcollid", |m| m.minmaxcollid = 100),
+            ("inputcollid", |m| m.inputcollid = 100),
+        ],
+    );
+    refused_fields::<SqlValueFunction>("SELECT CURRENT_DATE", &[("type", |f| f.r#type = 1082)]);
+    refused_fields::<GroupingFunc>(
+        "SELECT GROUPING(a)",
+        &[
+            ("refs", |g| g.refs = g.args),
+            ("cols", |g| g.cols = g.args),
+            ("agglevelsup", |g| g.agglevelsup = 1),
+        ],
+    );
+    // gram.y sets the type, to text (L16212).
+    refused_fields::<MergeSupportFunc>(
+        "SELECT MERGE_ACTION()",
+        &[
+            ("msftype", |m| m.msftype = 0),
+            ("msfcollid", |m| m.msfcollid = 100),
+        ],
+    );
+    refused_fields::<SetToDefault>(
+        "VALUES (DEFAULT)",
+        &[
+            ("typeId", |d| d.type_id = 25),
+            ("typeMod", |d| d.type_mod = -1),
+            ("collation", |d| d.collation = 100),
+        ],
+    );
+    refused_fields::<JoinExpr>(
+        "SELECT FROM a JOIN b ON c",
+        &[("rtindex", |j| j.rtindex = 3)],
+    );
+    let cte = "WITH t(a) AS (SELECT 1) CYCLE a SET c TO int '1' DEFAULT int '0' USING p SELECT";
+    refused_fields::<CommonTableExpr>(
+        cte,
+        &[
+            ("cterecursive", |c| c.cterecursive = true),
+            ("cterefcount", |c| c.cterefcount = 1),
+            ("ctecolnames", |c| c.ctecolnames = c.aliascolnames),
+            ("ctecoltypes", |c| c.ctecoltypes = c.aliascolnames),
+            ("ctecoltypmods", |c| c.ctecoltypmods = c.aliascolnames),
+            ("ctecolcollations", |c| c.ctecolcollations = c.aliascolnames),
+        ],
+    );
+    refused_fields::<CteCycleClause>(
+        cte,
+        &[
+            ("cycle_mark_type", |c| c.cycle_mark_type = 23),
+            ("cycle_mark_typmod", |c| c.cycle_mark_typmod = -1),
+            ("cycle_mark_collation", |c| c.cycle_mark_collation = 100),
+            ("cycle_mark_neop", |c| c.cycle_mark_neop = 518),
+        ],
+    );
+    // The first type is the mark's value's, which prints as `type 'text'`.
+    refused_fields::<TypeName>(cte, &[("typeOid", |t| t.type_oid = 23)]);
+}
+
+#[test]
+fn a_window_by_name_has_nothing_else() {
+    // `OVER ColId` (gram.y L16399-L16412).
+    let sql = "SELECT f(1) OVER w";
+    refused(
+        &with_other::<WindowDef, AConst>(sql, 0, |w, one| w.start_offset = Some(one.node())),
+        "OVER w with a frame's start",
+    );
+    refused(
+        &with_other::<WindowDef, AConst>(sql, 0, |w, one| w.end_offset = Some(one.node())),
+        "OVER w with a frame's end",
+    );
 }
 
 #[test]
@@ -2256,6 +2375,60 @@ fn a_statement_must_be_one() {
         .expect("a RawStmt");
     out.ast.get_mut(raw).stmt = Some(one);
     refused(&out, "a statement that is a constant");
+}
+
+#[test]
+fn xml_expressions_must_be_what_gram_y_builds() {
+    let sql = "SELECT XMLELEMENT(NAME e, XMLATTRIBUTES(a), b), XMLCONCAT(a), XMLFOREST(a), \
+               XMLPARSE(DOCUMENT a), XMLPI(NAME p), XMLROOT(a, VERSION NO VALUE), a IS DOCUMENT";
+    // The `n`th expression with a value in one field, XMLELEMENT's if it
+    // has one.
+    let with = |n: usize, field: &str| {
+        let mut out = parsed(sql);
+        let xml = |n| {
+            out.ast
+                .cast::<XmlExpr>(nth::<XmlExpr>(&out, n))
+                .expect("an XmlExpr")
+        };
+        let (id, element) = (xml(n), *out.ast.get(xml(0)));
+        let x = out.ast.get_mut(id);
+        match field {
+            "name" => x.name = element.name,
+            "named_args" => x.named_args = element.named_args,
+            "args" => x.args = element.args,
+            "xmloption" => x.xmloption = XmlOptionType::XmloptionContent,
+            "arg_names" => x.arg_names = element.args,
+            "indent" => x.indent = true,
+            "type" => x.r#type = 142,
+            "typmod" => x.typmod = -1,
+            _ => panic!("{field} is no field of an XmlExpr"),
+        }
+        out
+    };
+    // What each does not set, of the fields that another one sets
+    // (`makeXmlExpr`'s callers, gram.y L15355 and L16042-L16093).
+    for (n, others) in [
+        "xmloption",
+        "name named_args xmloption",
+        "name args xmloption",
+        "name named_args",
+        "named_args xmloption",
+        "name named_args xmloption",
+        "name named_args xmloption",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for field in others
+            .split(' ')
+            .chain(["arg_names", "indent", "type", "typmod"])
+        {
+            refused(
+                &with(n, field),
+                &format!("XmlExpr {n} of {sql} with {field}"),
+            );
+        }
+    }
 }
 
 #[test]
