@@ -25,7 +25,7 @@ use pg_parser::actions::support::interval_mask;
 use crate::DeparseError;
 use crate::expr;
 use crate::machine::{Printer, R, Role, Sep, invalid};
-use crate::out::{Class, Punct, is_float_text};
+use crate::out::{Class, Punct};
 use crate::prec::Ex;
 use crate::select::{self, PERMANENT};
 
@@ -159,23 +159,8 @@ pub(crate) fn def_arg<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
 /// as a Float.
 pub(crate) fn numeric_only<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     match node {
-        NodeRef::Integer(i) => {
-            if i.ival() == i32::MIN {
-                return Err(invalid(Some(NodeTag::Integer), "-2147483648 as an Integer"));
-            }
-            p.int(i64::from(i.ival()));
-            Ok(())
-        }
-        NodeRef::Float(f) => {
-            if !is_float_text(f.fval()) {
-                return Err(invalid(
-                    Some(NodeTag::Float),
-                    "a Float whose text is no number that the scanner keeps as text",
-                ));
-            }
-            p.num(f.fval());
-            Ok(())
-        }
+        NodeRef::Integer(i) => p.integer(i.ival(), NodeTag::Integer),
+        NodeRef::Float(f) => p.float(f.fval(), NodeTag::Float),
         _ => Err(invalid(
             Some(node.tag()),
             "a number that is neither Integer nor Float",
@@ -602,33 +587,10 @@ pub(crate) fn var_name<'a>(p: &mut Printer<'a>, name: &'a str, tag: NodeTag) -> 
     Ok(())
 }
 
-/// A signed number of `NumericOnly` (gram.y L5075-L5086) that
-/// `makeAConst` made an `A_Const` (L18854-L18876).
-fn signed_const<'a>(p: &mut Printer<'a>, val: Option<Val<'a>>, tag: NodeTag) -> R {
-    match val {
-        Some(Val::Ival(i)) => {
-            if i == i32::MIN {
-                return Err(invalid(Some(tag), "-2147483648 as an Integer"));
-            }
-            p.int(i64::from(i));
-        }
-        Some(Val::Fval(f)) => {
-            if !is_float_text(f) {
-                return Err(invalid(
-                    Some(tag),
-                    "a Float whose text is no number that the scanner keeps as text",
-                ));
-            }
-            p.num(f);
-        }
-        _ => return Err(invalid(Some(tag), "a value that is not a number")),
-    }
-    Ok(())
-}
-
 /// `var_value` (gram.y L1816-L1820): a string, for which every
 /// `opt_boolean_or_string` makes a string constant (`TRUE` the string
-/// `true`), or a signed number.
+/// `true`), or a signed number, `NumericOnly` (L5075-L5086), which
+/// `makeAConst` makes a constant (L18854-L18876).
 fn var_value<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>) -> R {
     let tag = NodeTag::AConst;
     let Some(NodeRef::AConst(c)) = node else {
@@ -642,7 +604,12 @@ fn var_value<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>) -> R {
             p.string(s);
             Ok(())
         }
-        val => signed_const(p, val, tag),
+        Some(Val::Ival(i)) => p.integer(i, tag),
+        Some(Val::Fval(f)) => p.float(f, tag),
+        _ => Err(invalid(
+            Some(tag),
+            "a setting's value that is neither a string nor a number",
+        )),
     }
 }
 
