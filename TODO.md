@@ -564,12 +564,12 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Done:** decision D88. The four crates deny the lints outside tests.
   `cargo xtask panics` (`xtask/src/panics.rs`) reads a release build of
   `crates/pg-parser/examples/panic_probe.rs`, which calls what turso
-  calls, and finds 5,229 calls that can panic in 164 places for
-  PostgreSQL 18, and 5,357 in 163 for 19. Each place matches a reason in
-  `xtask/panics.tsv`, which has 13 lines: one for allocation and one for
-  formatting, in every crate, and one for each of the 11 places that can
+  calls, and finds 5,253 calls that can panic in 174 places for
+  PostgreSQL 18, and 5,381 in 173 for 19. Each place matches a reason in
+  `xtask/panics.tsv`, which has 14 lines: one for allocation and one for
+  formatting, in every crate, and one for each of the 12 places that can
   panic otherwise. CI runs the scan for both majors. Checking the reason
-  for two of those 11, the `u32` ids of nodes and list cells, showed
+  for two of those 12, the `u32` ids of nodes and list cells, showed
   that input can come near them: a `RETURNS TABLE` column's type, which
   gram.y copies, makes four nodes per byte. So the parser now fails a
   parse with "out of memory" while 2^29 of each are still free.
