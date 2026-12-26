@@ -426,23 +426,29 @@ jobs:
       # known-differences/<major>.tsv explains what it lists (decision
       # D69), and an entry that explains nothing fails.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
+      # The same sets with one Parser per thread, which parses statement
+      # after statement and gets each output back with Parser::recycle
+      # (TODO.md item 7, decision D110). Its outcomes must still be
+      # PostgreSQL's; a failing statement names the one that the same
+      # parser parsed before it. About as long as the step above.
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --reuse
       # The same comparison on the four sets of sentences made for the
       # deparser (decision D101), which `check` reads only when a flag
       # names them: 562,518 statements for PostgreSQL 18 and 572,786 for
       # 19, in about 30 s. `deparse` below takes this step's word that
       # Parser::parse gives PostgreSQL's tree of each statement that it
-      # prints, as it takes the step above's for the other sets.
+      # prints, as it takes the first `check` step's for the other sets.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} --
           check --sentences accepted --sentences spellings
           --sentences operands --sentences chains
       # The deparser's round trip (TODO.md item 22, decisions D101 and
-      # D117): each statement of the sets of the two steps above that the
-      # oracle accepts is printed by pg_deparse and parsed again, by
-      # Parser::parse and by the oracle, and must give back its tree
-      # without the locations, and the same text when printed again. A
-      # failure fails the run, a tree that the printer refuses included.
-      # 35 to 70 s.
+      # D117): each statement of the sets of the first `check` step and of
+      # the step above that the oracle accepts is printed by pg_deparse and
+      # parsed again, by Parser::parse and by the oracle, and must give
+      # back its tree without the locations, and the same text when printed
+      # again. A failure fails the run, a tree that the printer refuses
+      # included. 35 to 70 s.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
       # The corpora of contrib's, the procedural languages' and
       # src/test/modules' scripts, and of the SQL blocks of the isolation
@@ -544,6 +550,8 @@ jobs:
           cat "$collected/info"
           echo "COLLECTED=$collected" >> "$GITHUB_ENV"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED"
+      # The same with a reused Parser on each thread (TODO.md item 7).
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED" --reuse
       # The deparser's round trip (decisions D101 and D117), which the oracle
       # job runs on the default sets of `check`: here on each statement of the
       # collection that the oracle accepts. A failure fails the run. A few
@@ -617,6 +625,8 @@ jobs:
           cat "$collected/info"
           echo "COLLECTED=$collected" >> "$GITHUB_ENV"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED"
+      # The same with a reused Parser on each thread (TODO.md item 7).
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED" --reuse
       # The deparser's round trip, as in the collected job.
       - name: deparse --collected
         run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse --collected "$COLLECTED"
