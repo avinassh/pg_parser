@@ -68,6 +68,14 @@ fn cases() -> Vec<(String, usize)> {
             1_248,
         ),
         (
+            format!(
+                "SELECT {}1{}",
+                "(SELECT ".repeat(3_000),
+                ").a".repeat(3_000)
+            ),
+            3_000,
+        ),
+        (
             format!("SELECT ARRAY{}1{}", "[".repeat(9_000), "]".repeat(9_000)),
             9_000,
         ),

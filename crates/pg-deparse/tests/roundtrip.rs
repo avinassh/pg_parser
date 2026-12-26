@@ -202,6 +202,25 @@ fn expressions_print_in_one_spelling() {
             "select (a).b, (t.*)[1], (a.b).c, (f(x))[1]",
             "SELECT (a).b, (t.*)[1], (a.b).c, (f(x))[1]",
         ),
+        // A scalar subquery has parentheses of its own, which are enough
+        // before an indirection. The other sublinks need a pair, and so
+        // does whatever holds the subquery.
+        (
+            "select (select 1).a, ((select 1)).*, (select 1)[1], (((select 1)))[1:2].b",
+            "SELECT (SELECT 1).a, (SELECT 1).*, (SELECT 1)[1], (SELECT 1)[1:2].b",
+        ),
+        (
+            "select (with x as (select 1) select 1).a, ((select 1 limit 1) union select 2).a, ((values (1)) order by 1).a",
+            "SELECT (WITH x AS (SELECT 1) SELECT 1).a, ((SELECT 1 LIMIT 1) UNION SELECT 2).a, (VALUES (1) ORDER BY 1).a",
+        ),
+        (
+            "select (exists (select 1)).a, (array(select 1))[1], (a in (select 1)).b, (a = any (select 1)).b",
+            "SELECT (EXISTS (SELECT 1)).a, (ARRAY(SELECT 1))[1], (a IN (SELECT 1)).b, (a = ANY (SELECT 1)).b",
+        ),
+        (
+            "select ((select 1)::x).a, ((select 1).a).b, ((select 1) + 1)[1], a in ((select 1).a), a = any ((select 1).a)",
+            "SELECT ((SELECT 1)::x).a, ((SELECT 1).a).b, ((SELECT 1) + 1)[1], a IN ((SELECT 1).a), a = ANY ((SELECT 1).a)",
+        ),
         (
             "select row(1), (1, 2), row()",
             "SELECT ROW(1), (1, 2), ROW()",
@@ -4171,6 +4190,12 @@ fn other_parse_modes() {
         ),
         (RawParseMode::PlpgsqlExpr, "", ""),
         (RawParseMode::PlpgsqlAssign1, "a := b + 1", "a := b + 1"),
+        (
+            RawParseMode::PlpgsqlAssign1,
+            "a := (select 1)[1]",
+            "a := (SELECT 1)[1]",
+        ),
+        (RawParseMode::PlpgsqlExpr, "((select 1)).a", "(SELECT 1).a"),
         (RawParseMode::PlpgsqlAssign2, "a.b[1] = 2", "a.b[1] := 2"),
         (RawParseMode::PlpgsqlAssign1, "$1 := 2", "\"$1\" := 2"),
     ];
