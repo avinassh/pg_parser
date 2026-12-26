@@ -43,6 +43,8 @@ pub(crate) mod seeds;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use pg_ast::FieldsRead;
+use pg_ast::view::NodeRef;
 use pg_lexer::dump::write_input;
 use pg_lexer::{BackslashQuote, Filter, LexConfig, Lexer, Sink, StrSpan, TokenSource, TokenValue};
 use pg_oracle::{Gucs, ParseVerdict};
@@ -861,7 +863,8 @@ fn lex_to_the_end(text: &str, mut tokens: impl TokenSource) {
 /// spans, the error, the notices, and the text that the arena holds
 /// (TODO.md item 7). On each parse, an accepted one has statement spans
 /// inside the text and in order (or at -1, for an empty PL/pgSQL
-/// expression) and a depth, and a rejected one's error has a position
+/// expression) and a depth, every accessor of every node of its trees
+/// runs ([`read_view`], TODO.md item 8), and a rejected one's error has a position
 /// inside the text, whose cursor can be computed; every notice's position
 /// is inside the text. Equality with PostgreSQL is the `diff` target's
 /// job and `check`'s.
@@ -941,6 +944,43 @@ enum Parsed {
     },
 }
 
+/// Read every node of `out`'s trees through the view, and give each with
+/// what it read to `each` (TODO.md item 8, decision D111): a walk of each
+/// statement with [`NodeRef::descendants`] calls
+/// [`NodeRef::read_fields`], which calls every accessor of one node, on
+/// every node it visits. Returns how many it visited.
+///
+/// The nodes that a node's accessors return are the ones that the walk
+/// goes to next, through `pg_ast::walk`'s list of each type's children.
+/// So over each statement, the nodes that the accessors returned are one
+/// fewer than the nodes visited: else the view and the walk disagree
+/// about a field, or an id names a node of another type than its field's,
+/// which the walk follows and the field's accessor does not. That panics,
+/// as a fuzz target reports a finding.
+pub fn read_view(
+    out: &pg_parser::ParseOutput,
+    mut each: impl FnMut(NodeRef<'_>, FieldsRead),
+) -> usize {
+    let mut visited = 0;
+    for statement in out.statements() {
+        let (mut nodes, mut returned) = (0usize, 0usize);
+        for node in NodeRef::from(statement).descendants() {
+            let read = node.read_fields();
+            nodes += 1;
+            returned += read.nodes;
+            each(node, read);
+        }
+        assert_eq!(
+            returned + 1,
+            nodes,
+            "the accessors of the {nodes} nodes of statement {:?} return {returned} nodes",
+            statement.text()
+        );
+        visited += nodes;
+    }
+    visited
+}
+
 /// Check one parse of `text`, as [`parse`] says, and say what it gave.
 fn parsed(text: &str, result: &Result<pg_parser::ParseOutput, pg_parser::ParseFailure>) -> Parsed {
     // What the parser reads: the text up to the first NUL.
@@ -974,6 +1014,7 @@ fn parsed(text: &str, result: &Result<pg_parser::ParseOutput, pg_parser::ParseFa
                 previous = start;
             }
             let _ = out.max_depth();
+            read_view(out, |_, _| {});
             Parsed::Accept {
                 source: out.ast.source().to_owned(),
                 node_text: pg_node_text::list_to_string(&out.ast, out.stmts),
@@ -1142,6 +1183,49 @@ mod tests {
         assert_eq!(lex.escape_string_warning, !cfg!(feature = "pg18"));
         assert_eq!(settings(0x12).0.backslash_quote, BackslashQuote::Off);
         assert_eq!(settings(0x12).1, RawParseMode::Default);
+    }
+
+    /// TODO.md item 8: every accessor of every node of the trees that the
+    /// golden inputs and `inputs/recognizer.txt` give, with
+    /// `inputs/modes.txt`'s statements in the other parse modes, through
+    /// [`read_view`]. A generated type's `read_fields` reads each field
+    /// that `NODES` lists, and a `RawStmt`'s its text as well.
+    #[test]
+    fn every_field_of_the_golden_and_chosen_trees_reads() {
+        use crate::check::inputs::{self, Selection};
+        use pg_ast::NodeTag;
+        use std::collections::BTreeSet;
+
+        let selection = Selection {
+            golden: true,
+            inputs: true,
+            ..Selection::default()
+        };
+        let inputs = inputs::read(&selection, None).expect("the golden and chosen inputs");
+        let (mut accepted, mut nodes, mut fields) = (0, 0, 0);
+        let mut types = BTreeSet::new();
+        for input in &inputs.list {
+            let Ok(out) = pg_parser::parse(&input.sql, &input.parse_options()) else {
+                continue;
+            };
+            accepted += 1;
+            nodes += read_view(&out, |node, read| {
+                let tag = node.tag();
+                let listed = tag.meta().fields.len();
+                if listed > 0 {
+                    let text = usize::from(tag == NodeTag::RawStmt);
+                    assert_eq!(read.fields, listed + text, "{tag:?} in {}", input.label);
+                }
+                fields += read.fields;
+                types.insert(tag as usize);
+            });
+        }
+        eprintln!(
+            "{} inputs, {accepted} accepted: {nodes} nodes of {} types, {fields} fields read",
+            inputs.list.len(),
+            types.len()
+        );
+        assert!(accepted > 0 && types.contains(&(NodeTag::AConst as usize)));
     }
 
     /// The `parse` target's input: one text, read twice, or two texts
