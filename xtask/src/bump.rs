@@ -675,6 +675,7 @@ fn next_steps(pin: &Pin, cmd: &str, states: Option<&str>) -> String {
         format!("cargo run --release -p pg-difftest{oracle} -- sentences --set contexts --check"),
         format!("cargo run --release -p pg-difftest{oracle} -- sentences --set walks --check"),
         format!("cargo run --release -p pg-difftest{oracle} -- check"),
+        format!("cargo run --release -p pg-difftest{oracle} -- deparse"),
         format!("cargo run --release -p pg-difftest{oracle} -- server-check"),
     ];
     let coverage = if features.is_empty() {
@@ -695,8 +696,8 @@ fn next_steps(pin: &Pin, cmd: &str, states: Option<&str>) -> String {
         steps.insert(
             0,
             format!(
-                "the hand-written side: AGENT.md, \"Adding a PostgreSQL major\" ({} features, \
-                 pg{major}.rs wrappers, golden files, ports)",
+                "the hand-written side: AGENT.md, \"A new major\" ({} features, \
+                 pg{major}.rs wrappers, golden files, ports, printers)",
                 pin.feature
             ),
         );
