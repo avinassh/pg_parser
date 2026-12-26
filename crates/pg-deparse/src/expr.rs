@@ -835,7 +835,8 @@ fn like<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, e: View<'a, AExpr>, ex: Ex) 
         .ok_or_else(|| invalid(Some(tag), "LIKE without a pattern"))?;
     // gram.y puts an ESCAPE into `like_escape(pattern, escape)`, and every
     // SIMILAR TO pattern into `similar_to_escape(pattern[, escape])`, both
-    // plain calls.
+    // plain calls without named arguments. Any other call of `like_escape`
+    // is a pattern that the statement itself wrote.
     let escape_fn = if kind == "similar" {
         "similar_to_escape"
     } else {
@@ -874,7 +875,8 @@ fn like<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, e: View<'a, AExpr>, ex: Ex) 
 }
 
 /// The arguments of `node` if it is a call of `pg_catalog.name` in the
-/// given form, with nothing else set.
+/// given form, with nothing else set and no argument by name, which the
+/// syntax that builds such a call cannot spell.
 fn system_call<'a>(node: NodeRef<'a>, name: &str, form: CoercionForm) -> Option<ListRef<'a>> {
     let NodeRef::FuncCall(f) = node else {
         return None;
@@ -882,7 +884,11 @@ fn system_call<'a>(node: NodeRef<'a>, name: &str, form: CoercionForm) -> Option<
     if f.funcformat() != form || !plain_call(f) || system_name(f.funcname()) != Some(name) {
         return None;
     }
-    Some(f.args())
+    let args = f.args();
+    let by_name = args
+        .iter()
+        .any(|a| matches!(a, Some(NodeRef::NamedArgExpr(_))));
+    (!by_name).then_some(args)
 }
 
 /// The name of a `SystemFuncName` (`pg_catalog.name`, gram.y L19121-L19124).
