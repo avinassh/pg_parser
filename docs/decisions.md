@@ -6095,14 +6095,18 @@ faults and 226 MB with copies.
   `SUBSTRING(...)` and `JSON_OBJECT(...)` as the keyword calls whose
   trees they share with `"overlay"(...)` and the others, the same for
   each level and an entry or two less in all (4,997 nested
-  `SUBSTRING(x)` parse, and as many `"substring"(x)` do not). Two of
+  `SUBSTRING(x)` parse, and as many `"substring"(x)` do not). A scalar
+  subquery before an indirection has its own parentheses and no more,
+  `(SELECT x).a`, and a SUBSTRING with a length and no start prints as
+  `SUBSTRING(a FOR x)`, without the start 1 and the cast to `int4` that
+  gram.y adds: one entry less and two less for each level. But some of
   the printer's spellings take more than gram.y's least, so that the
   common case prints as people write it: a typed literal with type
   modifiers prints as a cast, `'1'::pg_catalog.numeric(10)`, not as
   the generic typed literal `pg_catalog.numeric(10) '1'`, and a join
   nested on the right prints in parentheses, which gram.y does without
   when the join around it has `ON` or `USING` (`a JOIN b JOIN c ON x
-  ON y`).
+  ON y`). These are two examples; the table under "Why" has more.
 - `pg-difftest deparse` checks the round trip on `check`'s input sets,
   all of them without flags (TODO.md item 22). For each statement:
   1. the oracle parses it, and a statement that it rejects, or cannot
@@ -6193,13 +6197,33 @@ faults and 226 MB with copies.
 - Bison's stack has a limit of 10,000 entries, and the sentences of the
   `depth` set sit on each side of it for every cycle of nesting that
   gram.y has. A spelling that takes more of the stack than the source's
-  turns a statement that parses into a text that does not. The two
-  spellings that take more than they must do so by a factor, measured
-  by the unit tests of `deparse.rs`: the cast that a typed literal with
-  type modifiers prints as (`dec(10) '1'` as
-  `'1'::pg_catalog.numeric(10)`), nested in its own modifiers, takes
-  2.5 times the source's stack, and a join nested on the right, in
-  parentheses, 1.5 times. Only the `depth` set nests them so deep:
+  turns a statement that parses into a text that does not. These
+  spellings take more than they must, by a factor that a unit test of
+  `deparse.rs` measures, with each form nested in itself:
+
+  | Form, with `x` as the next level | Its text | Entries for each level | In its text |
+  |---|---|---|---|
+  | `dec(x) '1'` | `'1'::pg_catalog.numeric(x)` | 2 | 5 |
+  | `s.t(x) '1'` | `'1'::s.t(x)` | 2 | 5 |
+  | `t(x) '1'` | `'1'::t(x)` | 2 | 4 |
+  | `a::dec(x)` | `a::pg_catalog.numeric(x)` | 4 | 5 |
+  | `XMLEXISTS((x::t) PASSING a)` | `XMLEXISTS(CAST(x AS t) PASSING a)` | 3 | 4 |
+  | `XMLEXISTS(dec(x) '1' PASSING a)` | `XMLEXISTS(CAST('1' AS pg_catalog.numeric(x)) PASSING a)` | 4 | 9 |
+  | `(SELECT 1 ORDER BY 1 FETCH FIRST (x::t) ROWS WITH TIES)` | `(SELECT 1 ORDER BY 1 FETCH FIRST CAST(x AS t) ROWS WITH TIES)` | 6 | 7 |
+  | `TRIM(x, a)` | `TRIM(a FROM x)` | 2 | 4 |
+  | `TRIM(LEADING x, a)` | `TRIM(LEADING a FROM x)` | 3 | 5 |
+  | `SUBSTRING(a FOR x FROM b)` | `SUBSTRING(a FROM b FOR x)` | 4 | 6 |
+  | `a LIKE NOT x ESCAPE b` | `a LIKE (NOT x) ESCAPE b` | 3 | 4 |
+  | `a JOIN x ON b` | `a JOIN (x) ON b` | 2 | 3 |
+  | `a LEFT JOIN x ON b` | `a LEFT JOIN (x) ON b` | 3 | 4 |
+
+  Variants of these forms, such as `bit varying(x) '1'`, `a JOIN x
+  USING (b)` and `a NOT ILIKE NOT x ESCAPE b`, take more than they must
+  too. The typed literal with type modifiers takes the most, 2.5 times
+  its source, and no two of the forms nested in each other in turn take
+  more. What does not nest adds a few entries, once: `TABLE t` needs 3,
+  and its text, `SELECT * FROM t`, 10. Only the `depth` set nests typed
+  literals and joins so deep that the text does not parse:
   printing every such cast as a typed literal, and joins without the
   parentheses that show their nesting, would buy those few statements
   at the cost of every other. A statement that needs a third of
