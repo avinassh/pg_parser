@@ -890,11 +890,9 @@ fn like<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, e: View<'a, AExpr>, ex: Ex) 
     };
     let (pattern, escape) = match system_call(rexpr, escape_fn, CoercionForm::CoerceExplicitCall) {
         Some(args) if kind == "similar" && (args.len() == 1 || args.len() == 2) => {
-            (args.get(0).flatten(), args.get(1).flatten())
+            (args.get(0).flatten(), args.get(1))
         }
-        Some(args) if kind != "similar" && args.len() == 2 => {
-            (args.get(0).flatten(), args.get(1).flatten())
-        }
+        Some(args) if kind != "similar" && args.len() == 2 => (args.get(0).flatten(), args.get(1)),
         _ if kind == "similar" => {
             return Err(invalid(
                 Some(tag),
@@ -913,7 +911,7 @@ fn like<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, e: View<'a, AExpr>, ex: Ex) 
         Some(escape) => {
             p.node(pattern, Role::Expr(ex.at(LIKE, ESCAPE)));
             p.kw("ESCAPE");
-            p.node(escape, Role::Expr(ex.at(LIKE, ex.right)));
+            p.req(escape, tag, Role::Expr(ex.at(LIKE, ex.right)))?;
         }
         None => p.node(pattern, Role::Expr(ex.at(LIKE, ex.right))),
     }
@@ -1352,6 +1350,20 @@ pub(crate) fn window_spec<'a>(p: &mut Printer<'a>, w: View<'a, WindowDef>) -> R 
             return Err(invalid(Some(tag), "a default frame with options"));
         }
     } else {
+        // `frame_extent` raises an error for these (gram.y L16493-L16549).
+        // A bound alone has the current row as its end.
+        if matches!(
+            (o & frame::START, (o & frame::END) >> 1),
+            (frame::START_UNBOUNDED_FOLLOWING, _)
+                | (_, frame::START_UNBOUNDED_PRECEDING)
+                | (
+                    frame::START_CURRENT_ROW | frame::START_OFFSET_FOLLOWING,
+                    frame::START_OFFSET_PRECEDING
+                )
+                | (frame::START_OFFSET_FOLLOWING, frame::START_CURRENT_ROW)
+        ) {
+            return Err(invalid(Some(tag), "frame bounds that gram.y refuses"));
+        }
         p.kw(match o & (frame::RANGE | frame::ROWS | frame::GROUPS) {
             frame::RANGE => "RANGE",
             frame::ROWS => "ROWS",
