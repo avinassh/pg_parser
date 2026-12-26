@@ -12,7 +12,9 @@
 //! ```
 //!
 //! Each statement of `check`'s input sets, all of them without flags,
-//! goes through six steps:
+//! goes through six steps. Four of the sets of sentences are for this
+//! command, and `check` reads them only when a flag names them
+//! ([`inputs`]).
 //!
 //! 1. The oracle parses it. A statement that it rejects, or cannot answer
 //!    (its process died), is left out: there is no tree to print.
@@ -163,7 +165,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             keywords: true,
             depth: true,
             corpus: true,
-            sentences: inputs::SENTENCES.to_vec(),
+            sentences: inputs::ALL_SENTENCES.to_vec(),
             ..Selection::default()
         };
     }

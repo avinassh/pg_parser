@@ -20,8 +20,12 @@
 //! | `sentences-operands` | `--sentences operands` | each form of an expression, in parentheses, in place of `$1` in other sentences (`sentences --set operands`), each in its parse mode |
 //! | `sentences-chains` | `--sentences chains` | a chain of 10,000 links of each left-recursive rule that makes one (`sentences --set chains`), each in its parse mode |
 //!
-//! `--sentences all` names the twelve sets of sentences; without flags, the
-//! commands read the first eight ([`SENTENCES`]). Every statement but the
+//! `--sentences all` names the twelve sets of sentences. Without flags,
+//! `pg-difftest deparse` reads all twelve, and the commands that test the
+//! parser the first eight ([`SENTENCES`]): the last four vary what a
+//! printer can get wrong. To the parser they say little that is new, since
+//! a keyword in quotes is an `IDENT` as `x` is, and `deparse` compares it
+//! with PostgreSQL on each text that it prints. Every statement but the
 //! sentences, `inputs/modes.txt`'s and the collected inputs is parsed in
 //! the default mode.
 
@@ -63,8 +67,8 @@ pub const SETS: [&str; 19] = [
     "sentences-chains",
 ];
 
-/// The sets of sentences that `check` and the commands that read its sets
-/// take without flags.
+/// The sets of sentences that `check`, `stack` and `server-check` read
+/// without flags.
 pub const SENTENCES: [Set; 8] = [
     Set::Rules,
     Set::Actions,
@@ -76,7 +80,8 @@ pub const SENTENCES: [Set; 8] = [
     Set::Walks,
 ];
 
-/// Every set of sentences, in [`SETS`] order: `--sentences all`.
+/// Every set of sentences, in [`SETS`] order: `--sentences all`, and what
+/// `deparse` reads without flags.
 pub const ALL_SENTENCES: [Set; 12] = [
     Set::Rules,
     Set::Actions,
