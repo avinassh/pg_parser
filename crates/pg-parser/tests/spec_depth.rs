@@ -72,6 +72,18 @@ fn nested_subselects(n: usize) -> String {
     format!("SELECT {}1{}", "(SELECT ".repeat(n), ")".repeat(n))
 }
 
+/// A multi-column `SET` whose row comes from a query with a CTE that has the
+/// next one, `n` deep. gram.y gives both columns the same source node
+/// (`set_clause`, L12520-L12547), so 2^`n` paths lead to the innermost
+/// query, which comes first in the text.
+fn nested_sets(n: usize) -> String {
+    let mut query = "SELECT 1, 1".to_owned();
+    for _ in 1..n {
+        query = format!("WITH w AS (UPDATE t SET (a, b) = ({query}) RETURNING 1) SELECT 1, 1");
+    }
+    format!("UPDATE t SET (a, b) = ({query})")
+}
+
 fn assert_accepts(sql: &str) {
     if let Err(f) = parse(sql, &ParseOptions::default()) {
         panic!("expected accept at {} bytes, got {}", sql.len(), f.error);
@@ -117,6 +129,31 @@ fn minus_exhausts_at_9996() {
     assert_accepts(&minuses(9_995));
     assert_exhausted(&minuses(9_996), "1", 20_000);
     assert_exhausted(&minuses(10_000), "-", 20_000);
+}
+
+/// What `f` returns, or a panic if it takes longer than ten seconds.
+fn within_ten_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || send.send(f()));
+    let result = receive.recv_timeout(std::time::Duration::from_secs(10));
+    result.expect("an answer within ten seconds")
+}
+
+/// A walk that takes each path to a shared node would need years for the
+/// last of these, a statement of 3.6 KB.
+#[test]
+fn nested_multi_column_sets_are_measured_at_once() {
+    for n in [1, 2, 3, 60] {
+        let depth = within_ten_seconds(move || {
+            let out = parse(&nested_sets(n), &ParseOptions::default()).expect("accepted");
+            out.max_depth()
+        });
+        // RawStmt; UpdateStmt, targetList, ResTarget, MultiAssignRef,
+        // SubLink, SelectStmt, WithClause, ctes and CommonTableExpr for each
+        // SET but the last, whose SelectStmt has a targetList, a ResTarget
+        // and an A_Const.
+        assert_eq!(depth, 1 + 9 * n, "{n} deep");
+    }
 }
 
 /// Nothing may recurse per tree level: parse, measure, walk, write and drop
