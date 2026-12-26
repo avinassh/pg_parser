@@ -14,7 +14,9 @@
 //!
 //! A name is written bare when the scanner and the grammar read it back
 //! as the same name in its position ([`Class`]), and in double quotes
-//! otherwise. One more rule comes from the lookahead filter
+//! otherwise. A name with a `$` or a byte outside ASCII is quoted all the
+//! same, as `quote_identifier` does. One more rule comes from the
+//! lookahead filter
 //! (`base_yylex`, parser.c L111-L324, ported in pg-lexer's `filter.rs`):
 //! it turns `FORMAT`, `NOT`, `NULLS`, `WITH` and `WITHOUT` into other
 //! tokens when the next token is one of a few keywords, so a name that
@@ -84,7 +86,7 @@ impl Class {
     }
 }
 
-/// Whether `name` reads back as itself without quotes in a position of
+/// Whether the printer writes `name` without quotes in a position of
 /// `class`: it is a lower-case identifier (`quote_identifier`'s test,
 /// ruleutils.c L13161-L13236 at the pin, not vendored, which also quotes
 /// `$` and every byte outside ASCII), and no keyword that the position

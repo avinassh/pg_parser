@@ -34,7 +34,8 @@
 //!
 //! A left-deep chain such as `1 + 1 + ... + 1` prints without
 //! parentheses, so its text needs no deeper parser stack than the input
-//! did (decision D101).
+//! did (decision D101). A chain of operators written as `OPERATOR(op)` is
+//! the exception: `a OPERATOR(=) b OPERATOR(=) c` prints as `(a = b) = c`.
 
 /// A level of gram.y's precedence declarations, lowest first; 0 is none.
 pub(crate) type Level = u8;
