@@ -95,14 +95,15 @@ use std::time::Instant;
 use pg_ast::meta::FieldKind;
 use pg_ast::view::NodeRef;
 use pg_ast::walk::{self, Child, equal_except_locations};
-use pg_ast::{AExprKind, ListRef, NodeId};
+use pg_ast::{AExprKind, Ast, ListId, ListRef, NodeId};
+use pg_deparse::DeparseError;
 use pg_grammar_tables::Active;
 use pg_lexer::dump::{write_error, write_input};
 use pg_lexer::{Filter, LexConfig, Lexer, PgResult, Sink, Token};
 use pg_oracle::ParseVerdict;
 use pg_parser::driver::{self, Recognizer, Reducer, Stacks, YYMAXDEPTH};
 use pg_parser::slot::Slot;
-use pg_parser::{ParseFailure, ParseOptions, ParseOutput, Parser};
+use pg_parser::{ParseFailure, ParseOptions, ParseOutput, Parser, RawParseMode};
 
 use crate::check::classes::{self, Class};
 use crate::check::compare::{self, Level, Outcome, Status};
@@ -110,7 +111,7 @@ use crate::check::inputs::{self, Input, Selection};
 use crate::check::{lex_config, number_arg, ours, path_arg, require_oracle};
 use crate::json::{self, object};
 use crate::paths;
-use crate::pool::{Oracle, Pool};
+use crate::pool::{Crash, Oracle, Pool};
 use crate::sentences::Mode;
 
 /// How many failures the report prints unless `--limit` says otherwise.
@@ -361,18 +362,32 @@ fn failed(class: Class, kind: Kind, text: Option<&str>, detail: String) -> Verdi
     }
 }
 
+/// What prints a tree: [`pg_deparse::deparse`], and in the tests also
+/// printers that are wrong.
+type Print = fn(&Ast, ListId, RawParseMode) -> Result<String, DeparseError>;
+
 /// The six steps of the module docs, for one statement.
 fn round_trip(oracle: &mut Oracle, input: &Input) -> Verdict {
+    round_trip_with(
+        pg_deparse::deparse,
+        |sql| oracle.parse(sql, input.mode.oracle(), input.gucs),
+        input,
+    )
+}
+
+/// [`round_trip`] with the printer `print`, and `ask` for the oracle.
+fn round_trip_with(
+    print: Print,
+    mut ask: impl FnMut(&str) -> Result<ParseVerdict, Crash>,
+    input: &Input,
+) -> Verdict {
     // Step 1.
-    let accepted = matches!(
-        oracle.parse(&input.sql, input.mode.oracle(), input.gucs),
-        Ok(ParseVerdict::Accept { .. })
-    );
+    let accepted = matches!(ask(&input.sql), Ok(ParseVerdict::Accept { .. }));
     if !accepted {
         return Verdict::LeftOut;
     }
     // Steps 2-5 run our code alone: a panic in it is a failure.
-    let (class, text) = match ours::catching(|| print_and_reparse(input)) {
+    let (class, text) = match ours::catching(|| print_and_reparse(print, input)) {
         Ok(Ok(done)) => done,
         Ok(Err(verdict)) => return verdict,
         Err(message) => {
@@ -388,7 +403,7 @@ fn round_trip(oracle: &mut Oracle, input: &Input) -> Verdict {
         gucs: input.gucs,
         mode: input.mode,
     };
-    let verdict = oracle.parse(&printed.sql, printed.mode.oracle(), printed.gucs);
+    let verdict = ask(&printed.sql);
     let ours = ours::parse(&printed, compare::wants_text(&verdict));
     let outcome = match ours::catching(|| compare::outcome(&printed, &verdict, ours)) {
         Ok(outcome) => outcome,
@@ -439,14 +454,14 @@ fn judge(class: Class, text: &str, outcome: &Outcome) -> Verdict {
 }
 
 /// Steps 2-5: `Ok` holds the class and the printed text.
-fn print_and_reparse(input: &Input) -> Result<(Class, String), Verdict> {
+fn print_and_reparse(print: Print, input: &Input) -> Result<(Class, String), Verdict> {
     let opts = input.parse_options();
     let first = Parser::new().parse(&input.sql, &opts).map_err(|f| {
         let class = classes::of_keywords(&input.sql, lex_config(input.gucs), input.mode);
         failed(class, Kind::OursRejects, None, error_line(&f, &input.sql))
     })?;
     let class = classes::of_tree(&first.ast, first.stmts);
-    match reprint(&first, &input.sql, &opts) {
+    match reprint_with(print, &first, &input.sql, &opts) {
         Ok(text) => Ok((class, text)),
         Err(Miss::TooDeep { need }) => Err(Verdict::TooDeep { class, need }),
         Err(Miss::Failed(failure)) => Err(Verdict::Failed {
@@ -471,6 +486,16 @@ pub(crate) enum Miss {
 /// under `opts`, which need no oracle: `Ok` holds the printed text. The
 /// `deparse` fuzz target runs them too (`crate::fuzz::reprint`).
 pub(crate) fn reprint(first: &ParseOutput, sql: &str, opts: &ParseOptions) -> Result<String, Miss> {
+    reprint_with(pg_deparse::deparse, first, sql, opts)
+}
+
+/// [`reprint`] with the printer `print`.
+fn reprint_with(
+    print: Print,
+    first: &ParseOutput,
+    sql: &str,
+    opts: &ParseOptions,
+) -> Result<String, Miss> {
     let mode = opts.mode;
     let fail = |kind: Kind, text: Option<&str>, detail: String| {
         Miss::Failed(Failure {
@@ -479,7 +504,7 @@ pub(crate) fn reprint(first: &ParseOutput, sql: &str, opts: &ParseOptions) -> Re
             detail,
         })
     };
-    let text = pg_deparse::deparse(&first.ast, first.stmts, mode)
+    let text = print(&first.ast, first.stmts, mode)
         .map_err(|e| fail(Kind::Invalid, None, e.to_string()))?;
     let reparse = |lex: LexConfig| -> Result<ParseOutput, Miss> {
         let second = Parser::new()
@@ -515,7 +540,7 @@ pub(crate) fn reprint(first: &ParseOutput, sql: &str, opts: &ParseOptions) -> Re
         reparse(LexConfig::default())?;
     }
     // Step 5.
-    match pg_deparse::deparse(&second.ast, second.stmts, mode) {
+    match print(&second.ast, second.stmts, mode) {
         Ok(again) if again == text => Ok(text),
         Ok(again) => Err(fail(
             Kind::Unstable,
@@ -1100,6 +1125,118 @@ mod tests {
         let at = tree_difference(&a, &b);
         assert!(at.starts_with("the trees differ at "), "{at}");
         assert!(same_trees(&a, &parse("select   a+b")));
+    }
+
+    #[test]
+    fn each_way_to_fail_is_found() {
+        use pg_deparse::deparse;
+        type Ask = fn(&str) -> Result<ParseVerdict, Crash>;
+
+        /// An oracle that accepts everything, with our tree if we have one.
+        fn accepts(sql: &str) -> Result<ParseVerdict, Crash> {
+            let ours = pg_parser::parse(sql, &ParseOptions::default()).ok();
+            let tree = ours.map(|out| pg_node_text::list_to_string(&out.ast, out.stmts));
+            Ok(ParseVerdict::Accept {
+                node_text: Ok(tree.unwrap_or_default()),
+                stmts: vec![(0, 0)],
+                notices: vec![],
+            })
+        }
+
+        /// An oracle that accepts a statement, but no text that the
+        /// printer writes.
+        fn rejects(sql: &str) -> Result<ParseVerdict, Crash> {
+            if sql.starts_with("select") {
+                return accepts(sql);
+            }
+            Ok(ParseVerdict::Reject {
+                error: compare::message("ERROR", "42601", "syntax error", 1),
+                notices: vec![],
+            })
+        }
+
+        let cases: [(&str, Print, Ask, &str); 9] = [
+            ("select a + b", deparse, accepts, "passes"),
+            (
+                "select a +",
+                deparse,
+                accepts,
+                "ours-rejects, -, ERROR 42601 \"syntax error at end of input\"",
+            ),
+            (
+                "select a + b",
+                |ast, stmts, _| deparse(ast, stmts, RawParseMode::TypeName),
+                accepts,
+                "invalid, -, invalid tree: RawStmt: ",
+            ),
+            (
+                "select a + b",
+                |_, _, _| panic!("a wrong printer"),
+                accepts,
+                "panic, -, a wrong printer at ",
+            ),
+            (
+                "select a + b",
+                |ast, stmts, mode| Ok(deparse(ast, stmts, mode)?.replace("+ b", "+")),
+                accepts,
+                "text-rejected, SELECT a +, ERROR 42601 \"syntax error at end of input\"",
+            ),
+            (
+                "select a + b",
+                |ast, stmts, mode| Ok(deparse(ast, stmts, mode)?.replace('+', "-")),
+                accepts,
+                "other-tree, SELECT a - b, the trees differ at ",
+            ),
+            (
+                "select a + b",
+                |ast, _, _| Ok(format!("{} ", ast.source())),
+                accepts,
+                "unstable, select a + b , it prints again as select a + b  ",
+            ),
+            (
+                "select a + b",
+                // It refuses its own text.
+                |ast, stmts, mode| match ast.source() {
+                    "select a + b" => deparse(ast, stmts, mode),
+                    _ => deparse(ast, stmts, RawParseMode::TypeName),
+                },
+                accepts,
+                "unstable, SELECT a + b, it does not print again: invalid tree: RawStmt: ",
+            ),
+            (
+                "select a + b",
+                deparse,
+                rejects,
+                "oracle, SELECT a + b, L0: the oracle gives ERROR 42601 \"syntax error\"",
+            ),
+        ];
+        let input = |sql: &str| Input {
+            set: "scripts",
+            label: "test".into(),
+            sql: sql.into(),
+            gucs: pg_oracle::Gucs::default(),
+            mode: crate::sentences::Mode::Default,
+        };
+        let inputs = cases.map(|(sql, ..)| input(sql));
+        let verdicts: Vec<Verdict> = std::iter::zip(cases, &inputs)
+            .map(|((_, print, ask, _), input)| round_trip_with(print, ask, input))
+            .collect();
+        for ((.., expected), verdict) in std::iter::zip(cases, &verdicts) {
+            let said = match verdict {
+                Verdict::Passed { .. } => "passes".into(),
+                Verdict::Failed { failure, .. } => format!(
+                    "{}, {}, {}",
+                    failure.kind.name(),
+                    failure.text.as_deref().unwrap_or("-"),
+                    failure.detail
+                ),
+                other => format!("{other:?}"),
+            };
+            assert!(said.starts_with(expected), "{said}");
+        }
+        // Each of them makes the run fail.
+        let report = Report::new(&inputs, &verdicts, None, LIMIT);
+        assert_eq!((report.total.passed, report.total.failing), (1, 8));
     }
 
     #[test]
