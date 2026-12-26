@@ -125,10 +125,11 @@
 //! ## Text instead of deparse
 //!
 //! turso turns parts of a tree back into SQL with pg_query.rs's `deparse`
-//! in three places. None of them needs a deparser: the text is in the
-//! source, found with the statement's span, pg-lexer's tokens and node
-//! locations. pg-parser's `tests/turso_slices.rs` does each one that way
-//! (decision D54).
+//! in five places. Three need no deparser: their text is in the source,
+//! found with the statement's span, pg-lexer's tokens and node locations.
+//! pg-parser's `tests/turso_slices.rs` does each one that way (decision
+//! D54). The other two print a tree that they changed (AGENT.md, open
+//! question 12).
 //!
 //! ## Statements and tokens
 //!
