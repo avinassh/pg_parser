@@ -190,6 +190,10 @@ impl std::error::Error for DeparseError {}
 /// check it, and neither do the walks of [`pg_ast::walk`]: with a node that
 /// is its own descendant it runs until the memory ends.
 ///
+/// The keywords of this build's major decide which names print bare. A
+/// later major can reserve a word that this one does not, so print a text
+/// with the build of the major that reads it.
+///
 /// # Errors
 ///
 /// If the printer sees that no parse builds the tree. It checks each id
