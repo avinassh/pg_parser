@@ -507,6 +507,59 @@ mod tests {
         assert!(!equal_exact(&c, s, &c, t));
     }
 
+    #[test]
+    fn an_id_that_the_arena_does_not_have_equals_only_itself() {
+        let target = |ast: &mut Ast, val, indirection, name| {
+            let t = ResTarget {
+                val,
+                indirection,
+                name,
+                ..ResTarget::default()
+            };
+            ast.alloc(t).node()
+        };
+        let nil = ListId::NIL;
+        let foreign = NodeId::from_index(1 << 20);
+        // A node, a list, an element of a list and a string.
+        let dangling = |ast: &mut Ast| {
+            let element = ast.lists_mut().list_make(&[Some(foreign)]);
+            [
+                target(ast, Some(foreign), nil, None),
+                target(ast, None, ListId::from_raw(1 << 20), None),
+                target(ast, None, element, None),
+                target(ast, None, nil, StrId::from_raw(1 << 20)),
+            ]
+        };
+        let (mut a, mut b) = (Ast::new(""), Ast::new(""));
+        let (x, y, z) = (dangling(&mut a), dangling(&mut a), dangling(&mut b));
+        // What the arena has in their place: also a NULL element and an
+        // empty string, as which the view reads such ids.
+        let one = a.alloc(Integer { ival: 1 }).node();
+        let null = a.lists_mut().list_make(&[None]);
+        let empty = a.strs_mut().push("").unwrap();
+        let held = [
+            target(&mut a, Some(one), nil, None),
+            target(&mut a, None, null, None),
+            target(&mut a, None, null, None),
+            target(&mut a, None, nil, Some(empty)),
+        ];
+        let unset = target(&mut a, None, nil, None);
+        for eq in [equal, equal_except_locations, equal_exact] {
+            assert!(eq(&a, foreign, &a, foreign));
+            assert!(!eq(&a, foreign, &b, foreign));
+            assert!(!eq(&a, foreign, &a, one) && !eq(&a, one, &a, foreign));
+            for i in 0..x.len() {
+                // The same id in two nodes of one arena, and in two arenas.
+                assert!(eq(&a, x[i], &a, y[i]));
+                assert!(!eq(&a, x[i], &b, z[i]) && !eq(&b, z[i], &a, x[i]));
+                for other in [held[i], unset] {
+                    assert!(!eq(&a, x[i], &a, other) && !eq(&a, other, &a, x[i]));
+                    assert!(!eq(&b, z[i], &a, other) && !eq(&a, other, &b, z[i]));
+                }
+            }
+        }
+    }
+
     fn first_target(ast: &Ast, s: NodeId) -> NodeId {
         ast.lists()
             .nth(ast.get(ast.cast::<SelectStmt>(s).unwrap()).target_list, 0)
