@@ -1837,7 +1837,9 @@ fn render_view(m: &Model) -> String {
     out.push_str("#[allow(unused_imports)]\nuse super::enums::*;\n");
     out.push_str("use super::node_enum::{Node, NodeTag};\nuse super::nodes::*;\n");
     out.push_str("use crate::ast::Ast;\nuse crate::ids::NodeId;\nuse crate::values::*;\n");
-    out.push_str("use crate::view::{ListRef, View, node_ref, node_view, str_of};\n\n");
+    out.push_str(
+        "use crate::view::{FieldsRead, ListRef, View, node_ref, node_view, read_hand_written, str_of};\n\n",
+    );
 
     out.push_str(
         "/// A node of any type: one variant per node type, named as pg_query.rs's\n\
@@ -1900,7 +1902,9 @@ fn render_view(m: &Model) -> String {
             v = n.variant
         );
     }
-    out.push_str("        }\n    }\n}\n");
+    out.push_str("        }\n    }\n\n");
+    render_read_fields(m, &mut out);
+    out.push_str("}\n");
 
     for n in &m.nodes {
         let _ = write!(
@@ -1941,28 +1945,18 @@ fn render_view(m: &Model) -> String {
                 );
                 continue;
             };
-            let (ret, body) = match &n.fields[i].kind {
-                FieldKind::Node => (
-                    "Option<NodeRef<'a>>".to_owned(),
-                    format!("node_ref(self.ast(), self.raw().{name})"),
-                ),
-                FieldKind::NodeOf(t) => (
-                    format!("Option<View<'a, {}>>", m.rust_name_of(t)),
-                    format!("node_view(self.ast(), self.raw().{name})"),
-                ),
-                FieldKind::List => (
-                    "ListRef<'a>".to_owned(),
-                    format!("ListRef::new(self.ast(), self.raw().{name})"),
-                ),
-                FieldKind::Str => (
-                    "Option<&'a str>".to_owned(),
-                    format!("str_of(self.ast(), self.raw().{name})"),
-                ),
-                FieldKind::Loc => ("i32".to_owned(), format!("self.raw().{name}.0")),
+            let kind = &n.fields[i].kind;
+            let ret = match kind {
+                FieldKind::Node => "Option<NodeRef<'a>>".to_owned(),
+                FieldKind::NodeOf(t) => format!("Option<View<'a, {}>>", m.rust_name_of(t)),
+                FieldKind::List => "ListRef<'a>".to_owned(),
+                FieldKind::Str => "Option<&'a str>".to_owned(),
+                FieldKind::Loc => "i32".to_owned(),
                 FieldKind::Bool | FieldKind::Scalar(_) | FieldKind::Enum(_) => {
-                    (mem.rust_type.clone(), format!("self.raw().{name}"))
+                    mem.rust_type.clone()
                 }
             };
+            let body = accessor_body(kind, "self.ast()", &format!("self.raw().{name}"));
             let _ = writeln!(out, "    /// {}", mem.doc);
             let _ = writeln!(
                 out,
@@ -1972,6 +1966,81 @@ fn render_view(m: &Model) -> String {
         out.push_str("}\n");
     }
     out
+}
+
+/// What a field's accessor returns, given the tree (`ast`) and the stored
+/// field (`place`).
+fn accessor_body(kind: &FieldKind, ast: &str, place: &str) -> String {
+    match kind {
+        FieldKind::Node => format!("node_ref({ast}, {place})"),
+        FieldKind::NodeOf(_) => format!("node_view({ast}, {place})"),
+        FieldKind::List => format!("ListRef::new({ast}, {place})"),
+        FieldKind::Str => format!("str_of({ast}, {place})"),
+        FieldKind::Loc => format!("{place}.0"),
+        FieldKind::Bool | FieldKind::Scalar(_) | FieldKind::Enum(_) => place.to_owned(),
+    }
+}
+
+/// `NodeRef::read_fields`: every accessor of one node, in member order
+/// (TODO.md item 8, decision D111). The supertype's accessor returns the
+/// stored struct, whose fields are read as their own accessors would
+/// return them. `src/view.rs`'s `read_hand_written` reads the accessors
+/// written there.
+fn render_read_fields(m: &Model, out: &mut String) {
+    out.push_str(
+        "    /// Call every accessor of the node, iterate every list that one\n\
+         \x20   /// returns, and count what they return. It does not descend: the\n\
+         \x20   /// nodes it counts are the ones [`NodeRef::descendants`] visits next.\n\
+         \x20   /// The supertype's fields (`CreateForeignTableStmt.base`) are read\n\
+         \x20   /// from the struct its accessor returns, and the accessors written\n\
+         \x20   /// in `src/view.rs` are called too (module docs of [`crate::view`],\n\
+         \x20   /// \"Reading every field\").\n",
+    );
+    out.push_str("    pub fn read_fields(self) -> FieldsRead {\n");
+    out.push_str("        let mut r = FieldsRead::default();\n        match self {\n");
+    for n in &m.nodes {
+        if n.hand_written || n.members.is_empty() {
+            let _ = writeln!(out, "            NodeRef::{}(_) => {{}}", n.variant);
+            continue;
+        }
+        let _ = writeln!(out, "            NodeRef::{}(v) => {{", n.variant);
+        for mem in &n.members {
+            let name = &mem.rust_name;
+            if let Some(i) = mem.field {
+                let value = format!("v.{name}()");
+                let _ = writeln!(
+                    out,
+                    "                {};",
+                    read_call(&n.fields[i].kind, &value)
+                );
+                continue;
+            }
+            let _ = writeln!(
+                out,
+                "                let (ast, {name}) = (v.ast(), v.{name}());"
+            );
+            let prefix = format!("{name}.");
+            for f in n.fields.iter().filter(|f| f.rust_path.starts_with(&prefix)) {
+                let value = accessor_body(&f.kind, "ast", &f.rust_path);
+                let _ = writeln!(out, "                {};", read_call(&f.kind, &value));
+            }
+        }
+        out.push_str("            }\n");
+    }
+    out.push_str("        }\n        read_hand_written(self, &mut r);\n        r\n    }\n");
+}
+
+/// The call of `FieldsRead` that counts `value`, a field of kind `kind`.
+fn read_call(kind: &FieldKind, value: &str) -> String {
+    match kind {
+        FieldKind::Node => format!("r.node({value})"),
+        FieldKind::NodeOf(_) => format!("r.view({value})"),
+        FieldKind::List => format!("r.list({value})"),
+        FieldKind::Str => format!("r.str({value})"),
+        FieldKind::Loc | FieldKind::Bool | FieldKind::Scalar(_) | FieldKind::Enum(_) => {
+            format!("r.value({value})")
+        }
+    }
 }
 
 #[cfg(test)]
