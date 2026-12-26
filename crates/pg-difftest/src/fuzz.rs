@@ -218,8 +218,8 @@ fn input(sql: &str, mode: RawParseMode, config: LexConfig) -> Input {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reprint {
     /// The tree prints as this text, which parses back to the same tree,
-    /// under the input's settings and under the defaults, and whose tree
-    /// prints as the same text.
+    /// under every setting of the scanner, and whose tree prints as the
+    /// same text.
     Passed(String),
     /// The limit of Bison's stack stops the printed text, and the input
     /// needs a third of that stack or more itself, with a third of an entry
@@ -234,12 +234,11 @@ pub enum Reprint {
 /// The deparser's round trip on `first`, the tree that `Parser::parse`
 /// gives for `sql` under `opts` (TODO.md item 22, decisions D101 and
 /// D103): steps 3-5 of `pg-difftest deparse`, which need no oracle. The
-/// tree prints with `pg_deparse::deparse`; the text parses, under the
-/// input's settings and, when they are not the defaults, under the
-/// defaults too, to a tree equal to the first but for its locations
-/// (`walk::equal_except_locations`); and that tree prints as the same
-/// text. [`Diff::round_trip`] runs it before it compares the text with
-/// PostgreSQL.
+/// tree prints with `pg_deparse::deparse`; the text parses, under every
+/// setting of the scanner, to a tree equal to the first but for its
+/// locations (`walk::equal_except_locations`); and that tree prints as
+/// the same text. [`Diff::round_trip`] runs it before it compares the
+/// text with PostgreSQL.
 pub fn reprint(first: &ParseOutput, sql: &str, opts: &ParseOptions) -> Reprint {
     let sql = sql.split('\0').next().unwrap_or("");
     match deparse::reprint(first, sql, opts) {
@@ -742,8 +741,7 @@ mod tests {
             reprint(&parse(sql, &opts), sql, &opts),
             Reprint::Passed("SELECT a + b FROM t".into())
         );
-        // Under settings that are not the defaults, the text parses back
-        // under them and under the defaults.
+        // The input's settings need not be the defaults.
         let other = ParseOptions {
             lex: LexConfig {
                 backslash_quote: BackslashQuote::Off,

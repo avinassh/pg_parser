@@ -591,8 +591,8 @@ jobs:
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
       # The deparser's round trip on fuzzed text: each tree that the parser
-      # gives prints, parses back to the same tree under the input's
-      # settings and under the defaults, and prints again as the same
+      # gives prints, parses back to the same tree under every setting of
+      # the scanner, and prints again as the same
       # text, and the worker's raw_parser reads the text as ours does. Its
       # input and its mutations are diff's, and what the parser rejects
       # stays out of its corpus (fuzz/fuzz_targets/deparse.rs).

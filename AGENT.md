@@ -313,7 +313,7 @@ The `deparse` target runs the deparser's round trip on fuzzed text
 (decision D103), with the same worker, and reads and mutates its input
 as the `diff` target does. Each input that our parser accepts prints
 with `pg_deparse::deparse`; the text must parse back to the same tree,
-under the input's settings and under the defaults, and print again as
+under every setting of the scanner, and print again as
 the same text, and the oracle's parse of the text must equal ours. An
 input that our parser rejects stays out of its corpus.
 `fuzz/fuzz_targets/deparse.rs` says how to start its corpus from the
@@ -697,8 +697,8 @@ cargo run --release -p pg-difftest --features oracle -- check
 Print each statement of `check`'s sets that the oracle accepts with
 `pg_deparse::deparse`, and parse the text again (TODO.md item 22,
 decision D101). `Parser::parse` must give back the same tree, every
-field but the locations (`walk::equal_except_locations`), under the
-statement's settings and under the defaults; the new tree must print
+field but the locations (`walk::equal_except_locations`), under every
+setting of the scanner; the new tree must print
 as the same text; and the oracle's parse of the text must equal ours at
 every level. It takes `check`'s set flags and scripts, `--class NAME`
 (one or several, comma-separated), `--limit N` and `--failures FILE`,

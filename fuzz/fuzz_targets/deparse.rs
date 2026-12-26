@@ -1,7 +1,7 @@
 //! The deparser's round trip on fuzzed input (TODO.md item 22, decisions
 //! D101 and D103). Each input that our `Parser::parse` accepts prints with
-//! `pg_deparse::deparse`; the text parses, under the input's settings and,
-//! when they are not the defaults, under the defaults too, each time to a
+//! `pg_deparse::deparse`; the text parses, under every setting of the
+//! scanner that the major has, each time to a
 //! tree equal to the first but for its locations; that tree prints as the
 //! same text; and the oracle's parse of the text equals ours, compared as
 //! the `diff` target compares its input (decision D48), at levels L0-L3

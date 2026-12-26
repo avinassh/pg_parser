@@ -18,9 +18,9 @@
 //! 2. `Parser::parse` parses it, in its parse mode and under its scanner
 //!    settings; `check` shows that this gives the oracle's tree.
 //! 3. [`pg_deparse::deparse`] prints the tree.
-//! 4. `Parser::parse` parses the text in the same mode, under the
-//!    statement's settings and, when they are not the defaults, under the
-//!    defaults too, and each tree must equal the first under
+//! 4. `Parser::parse` parses the text in the same mode, under every
+//!    combination of the scanner's settings, 12 in PostgreSQL 18 and 3 in
+//!    19, and each tree must equal the first under
 //!    [`walk::equal_except_locations`](pg_ast::walk::equal_except_locations).
 //! 5. Printing the new tree gives the same text: printing is stable.
 //! 6. The oracle parses the text, and `check`'s comparison of it with
@@ -99,7 +99,7 @@ use pg_ast::{AExprKind, Ast, ListId, ListRef, NodeId};
 use pg_deparse::DeparseError;
 use pg_grammar_tables::Active;
 use pg_lexer::dump::{write_error, write_input};
-use pg_lexer::{Filter, LexConfig, Lexer, PgResult, Sink, Token};
+use pg_lexer::{BackslashQuote, Filter, LexConfig, Lexer, PgResult, Sink, Token};
 use pg_oracle::ParseVerdict;
 use pg_parser::driver::{self, Recognizer, Reducer, Stacks, YYMAXDEPTH};
 use pg_parser::slot::Slot;
@@ -506,14 +506,19 @@ fn reprint_with(
     };
     let text = print(&first.ast, first.stmts, mode)
         .map_err(|e| fail(Kind::Invalid, None, e.to_string()))?;
+    // The settings, where they are not the statement's.
+    let under = |lex: LexConfig| {
+        if lex == opts.lex {
+            String::new()
+        } else {
+            format!(" (under {lex:?})")
+        }
+    };
     let reparse = |lex: LexConfig| -> Result<ParseOutput, Miss> {
         let second = Parser::new()
             .parse(&text, &ParseOptions { mode, lex })
             .map_err(|f| {
-                let mut detail = error_line(&f, &text);
-                if lex != opts.lex {
-                    detail.push_str(" (under the default settings)");
-                }
+                let mut detail = error_line(&f, &text) + &under(lex);
                 if f.error.message.starts_with("memory exhausted") {
                     let need = Need::of(sql, opts);
                     if need.at_least_a_third() {
@@ -530,14 +535,14 @@ fn reprint_with(
             return Err(fail(
                 Kind::OtherTree,
                 Some(&text),
-                tree_difference(first, &second),
+                tree_difference(first, &second) + &under(lex),
             ));
         }
         Ok(second)
     };
     let second = reparse(opts.lex)?;
-    if opts.lex != LexConfig::default() {
-        reparse(LexConfig::default())?;
+    for lex in every_setting().filter(|lex| *lex != opts.lex) {
+        reparse(lex)?;
     }
     // Step 5.
     match print(&second.ast, second.stmts, mode) {
@@ -738,6 +743,22 @@ fn error_line(failure: &ParseFailure, sql: &str) -> String {
     let mut line = String::new();
     write_error(&mut line, &failure.error, source);
     line
+}
+
+/// Every combination of the scanner's settings: 12 in PostgreSQL 18, of
+/// which the first three differ in `backslash_quote` alone, the one setting
+/// that PostgreSQL 19's scanner reads (decision D70).
+fn every_setting() -> impl Iterator<Item = LexConfig> {
+    let count = if cfg!(feature = "pg18") { 12 } else { 3 };
+    (0..count).map(|n| LexConfig {
+        backslash_quote: match n % 3 {
+            0 => BackslashQuote::SafeEncoding,
+            1 => BackslashQuote::On,
+            _ => BackslashQuote::Off,
+        },
+        standard_conforming_strings: n / 3 % 2 == 0,
+        escape_string_warning: n < 6,
+    })
 }
 
 /// Two parses' result lists, equal but for the locations.
@@ -1155,7 +1176,7 @@ mod tests {
             })
         }
 
-        let cases: [(&str, Print, Ask, &str); 9] = [
+        let cases: [(&str, Print, Ask, &str); 10] = [
             ("select a + b", deparse, accepts, "passes"),
             (
                 "select a +",
@@ -1180,6 +1201,13 @@ mod tests {
                 |ast, stmts, mode| Ok(deparse(ast, stmts, mode)?.replace("+ b", "+")),
                 accepts,
                 "text-rejected, SELECT a +, ERROR 42601 \"syntax error at end of input\"",
+            ),
+            (
+                "select 'it''s'",
+                // Not a string under every setting of the scanner.
+                |_, _, _| Ok(r"SELECT E'it\'s'".into()),
+                accepts,
+                r#"text-rejected, SELECT E'it\'s', ERROR 22P06 "unsafe use of \\' in a string literal""#,
             ),
             (
                 "select a + b",
@@ -1236,7 +1264,16 @@ mod tests {
         }
         // Each of them makes the run fail.
         let report = Report::new(&inputs, &verdicts, None, LIMIT);
-        assert_eq!((report.total.passed, report.total.failing), (1, 8));
+        assert_eq!((report.total.passed, report.total.failing), (1, 9));
+    }
+
+    #[test]
+    fn every_setting_comes_once() {
+        let all: Vec<LexConfig> = every_setting().collect();
+        assert_eq!(all.len(), if cfg!(feature = "pg18") { 12 } else { 3 });
+        for (i, lex) in all.iter().enumerate() {
+            assert!(!all[..i].contains(lex), "{lex:?} comes twice");
+        }
     }
 
     #[test]
