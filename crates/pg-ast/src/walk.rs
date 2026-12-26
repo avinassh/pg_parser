@@ -800,6 +800,86 @@ mod tests {
         assert!((0..501).any(|_| visits.show_sharing(nodes[0])));
     }
 
+    /// `levels` levels of `width` equal nodes. Each node refers to the first
+    /// and to the last of the next level, and the last level's to constants.
+    fn mesh(ast: &mut Ast, levels: usize, width: usize) -> NodeId {
+        let one = AExpr::default();
+        let mut next: Vec<NodeId> = (0..width).map(|_| ast.alloc(one).node()).collect();
+        for _ in 0..levels {
+            let e = AExpr {
+                lexpr: next.first().copied(),
+                rexpr: next.last().copied(),
+                ..AExpr::default()
+            };
+            next = next.iter().map(|_| ast.alloc(e).node()).collect();
+        }
+        next[0]
+    }
+
+    #[test]
+    fn equal_compares_two_nodes_once() {
+        type Build = fn(&mut Ast) -> NodeId;
+        let field: Build = |ast| ladder(ast, 64, false);
+        let list: Build = |ast| ladder(ast, 64, true);
+        // Each node of `one` has two of `two` in its place, in turn.
+        let one: Build = |ast| mesh(ast, 64, 1);
+        let two: Build = |ast| mesh(ast, 64, 2);
+        for (x, y, same) in [
+            (field, field, true),
+            (list, list, true),
+            (field, list, false),
+            (one, two, true),
+            (two, one, true),
+        ] {
+            let answers = within_ten_seconds(move || {
+                let (mut a, mut b) = (Ast::new(""), Ast::new(""));
+                let (x, y) = (x(&mut a), y(&mut b));
+                (equal(&a, x, &b, y), equal_exact(&a, x, &b, y))
+            });
+            assert_eq!(answers, (same, same));
+        }
+    }
+
+    #[test]
+    fn equal_remembers_pairs_and_not_single_nodes() {
+        // One constant 1,000 times, and the same with another one at an end.
+        let list = |other: Option<usize>| {
+            let mut ast = Ast::new("");
+            let one = ast.alloc(Integer { ival: 1 }).node();
+            let mut items = vec![Some(one); 1000];
+            if let Some(i) = other {
+                items[i] = Some(ast.alloc(Integer { ival: 2 }).node());
+            }
+            let items = ast.lists_mut().new_list(&items).unwrap();
+            let root = ast.alloc(List { items }).node();
+            (ast, root)
+        };
+        let (a, x) = list(None);
+        for i in [0, 999] {
+            let (b, y) = list(Some(i));
+            assert!(!equal(&a, x, &b, y) && !equal(&b, y, &a, x));
+            assert!(!equal_exact(&a, x, &b, y) && !equal_exact(&b, y, &a, x));
+        }
+    }
+
+    #[test]
+    fn equal_finds_a_difference_below_shared_nodes() {
+        for seed in 1..=300 {
+            let n = 1 + seed as usize % 20;
+            let (mut a, mut b) = (Ast::new(""), Ast::new(""));
+            let (x, y) = (graph(&mut a, n, seed), graph(&mut b, n, seed));
+            let changed = y[seed as usize / 20 % n];
+            let e = b.cast::<AExpr>(changed).unwrap();
+            b.get_mut(e).kind = AExprKind::AexprLike;
+            for (&x, &y) in x.iter().zip(&y) {
+                let mut same = true;
+                preorder(&b, y, &mut |id| same &= id != changed);
+                assert_eq!(equal(&a, x, &b, y), same, "seed {seed}");
+                assert_eq!(equal_exact(&a, x, &b, y), same, "seed {seed}");
+            }
+        }
+    }
+
     #[test]
     fn lists_in_node_fields() {
         let mut ast = Ast::new("");
