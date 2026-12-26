@@ -796,6 +796,38 @@ mod tests {
         assert_eq!(reprint(&parse(&sql, &opts), &sql, &opts), Reprint::TooDeep);
     }
 
+    /// A printer of `pg-deparse` reads the fields that it knows, and nothing
+    /// compares them with the fields that its node has. So when a new major
+    /// adds a clause, the printer drops it and returns `Ok`, and only a tree
+    /// that does not come back shows it.
+    #[test]
+    fn a_statement_for_each_rule_of_gram_y_prints_and_comes_back() {
+        let (mut printed, mut failures) = (0, Vec::new());
+        for s in &crate::sentences::fixture::rules().sentences {
+            let opts = ParseOptions {
+                mode: s.mode.parse_mode(),
+                ..ParseOptions::default()
+            };
+            // An action raises an error on some, and the tables reject one.
+            let Ok(out) = Parser::new().parse(&s.sql, &opts) else {
+                continue;
+            };
+            printed += 1;
+            if let Reprint::Fails(report) = reprint(&out, &s.sql, &opts) {
+                failures.push(report);
+            }
+        }
+        assert!(printed > 2_500, "only {printed} statements parse");
+        assert!(
+            failures.is_empty(),
+            "{} of {printed} statements do not come back from the text that they print as. \
+             A printer in crates/pg-deparse/src does not print the node or the field that a \
+             report names last: extend that printer.\n{}",
+            failures.len(),
+            failures.concat()
+        );
+    }
+
     #[test]
     fn the_first_byte_picks_the_settings_and_the_mode() {
         assert_eq!(settings(0), (LexConfig::default(), RawParseMode::Default));
