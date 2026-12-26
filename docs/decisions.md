@@ -4004,11 +4004,12 @@ parser's remaining allocations come from, per text:
   three table lookups of `wrapper.rs`, and the two capacities,
   `ids.rs`'s `from_index` and `list.rs`'s `to_u32`.
 - With pg-deparse, which came later (D101), the scan finds 6,724 calls
-  in 203 places in PostgreSQL 18 and 6,879 in 203 in 19: the same 11 of
-  class `panic`, 167 `alloc` and 25 `fmt`. pg-deparse has 34 of the
-  places, 35 in 19, all `alloc` or `fmt`. The first scan found three
-  more, of class `panic`, in calls of `str::contains`, `str::rsplit` and
-  `String::insert`, which the lints do not see. They became total.
+  in 203 places in PostgreSQL 18 and 6,879 in 203 in 19, with Rust
+  1.100.1: the same 11 of class `panic`, 167 `alloc` and 25 `fmt`.
+  pg-deparse has 34 of the places, 35 in 19, all `alloc` or `fmt`. The
+  first scan found three more, of class `panic`, in calls of
+  `str::contains`, `str::rsplit` and `String::insert`, which the lints
+  do not see. They became total.
 - GNU addr2line 2.42 gives no line for some of rustc's code, so the
   scan uses LLVM's (Ubuntu's `llvm` package; `LLVM_ADDR2LINE` names
   another).
@@ -4088,8 +4089,9 @@ parser's remaining allocations come from, per text:
 **Decision.**
 
 - `pg-difftest stack` measures the most native stack that the parser's
-  entry points use, on every input set of `check` and on fuzz corpora
-  given with `--fuzz DIR` (TODO.md item 9). It measures three engines:
+  entry points and pg-deparse's use, on every input set of `check` and
+  on fuzz corpora given with `--fuzz DIR` (TODO.md item 9). It measures
+  four engines:
   - `parse`: `pg_parser::parse`, then what turso reads from the output
     (each statement's text, a walk of its tree through the view,
     `max_depth` and a clone of the arena, D77), or from the error (its
@@ -4097,7 +4099,11 @@ parser's remaining allocations come from, per text:
   - `reused`: the same through one `Parser` that the worker builds
     before the measure starts and keeps from one input to the next,
     `recycle` included;
-  - `scan`: `pg_lexer::scan` (D61) and each token's keyword.
+  - `scan`: `pg_lexer::scan` (D61) and each token's keyword;
+  - `deparse`: `pg_deparse::deparse` (D101) on the input's tree, then
+    `deparse_stmt`, `deparse_expr` and `deparse_type`, each on the
+    tree's nodes in turn until it prints one. The worker parses its
+    inputs before the measure starts, on its main thread.
 - The method (`crates/pg-difftest/src/stack.rs`):
   - A worker process, `pg-difftest stack-worker ENGINE SIZE [--floor]`,
     reads a batch of inputs on its standard input and runs the engine on
@@ -4108,7 +4114,7 @@ parser's remaining allocations come from, per text:
     page, and Rust aborts the process: the batch fails at that size.
   - The engine's floor is the smallest SIZE on which the worker runs it
     with a stand-in in place of the entry point, which returns at once a
-    constant, an error that owns nothing (`--floor`). The engine's own
+    constant that owns nothing (`--floor`). The engine's own
     frame is in both runs, so SIZE less the floor is what runs below
     that frame: the entry point, its own frame included, or the reads
     after it, whichever needs more, short only by the stand-in's own
@@ -4189,9 +4195,17 @@ parser's remaining allocations come from, per text:
   | `parse` | 4,416 (4,544) | 4,480 (4,544) | 95,936 | 97,472 |
   | `reused` | 3,136 (3,264) | 3,264 (3,328) | 93,632 | 95,168 (95,296) |
   | `scan` | 1,792 | 1,664 | 5,440 | 5,440 |
+  | `deparse` | 3,072 | 3,136 | 33,472 | 33,536 |
+
+  The `deparse` row came later than the others, from CI's `stack` job,
+  without the fuzz corpora, on the 569,932 and 582,293 inputs that
+  `check` had by then. In the same runs, the other engines needed at most
+  64 bytes more than above in release and 192 more in debug.
 
   A run of `check`'s sets takes 27 s in a release build and 3.8 minutes
   in a debug one (4 CPUs, 18), and the fuzz corpora add 4 to 8 seconds.
+  That was without `deparse`, which adds about half of that run's CPU
+  time in a release build and a third in a debug one.
   The debug parser is ten times slower on the deep inputs, which each
   round that cannot drop them parses again.
 - The deepest paths, from gdb on a worker given a step less:
@@ -4215,6 +4229,13 @@ parser's remaining allocations come from, per text:
     per action, and a debug build keeps separate slots for each call. A
     table of functions in its place would make one call of them all, if
     a debug build ever needs to use less.
+  - the deparser, in release: `select $1 operator ( x . || ) any ( $1 )`,
+    whose `qualified_op` (144 bytes) and `any_op` (176) are below
+    `expr::expr` (1,744 in 19), `Printer::finish` (192) and `deparse`
+    (384), and which grows the printer's stack of work, through
+    `realloc`, into `_int_malloc`. In debug, `select group by $1 at
+    local`: most of it is three frames, `expr::expr`, `sql_syntax` and,
+    below them, `NodeRef::id`, a `match` over every node type.
 - turso's release profile (thin LTO, four codegen units, `panic =
   "abort"`) needs 4,864 bytes for `parse`, 3,520 for `reused` and 1,920
   for `scan`, in PostgreSQL 18 with the fuzz corpora, on the same
@@ -4245,10 +4266,10 @@ parser's remaining allocations come from, per text:
   other frames, and other C libraries have another `malloc`: they are
   not measured. WebAssembly, whose stack is small, waits for item 16's
   row.
-- The `stack` job takes about eight minutes, beside the oracle job, as
+- The `stack` job takes about ten minutes, beside the oracle job, as
   long as an aborted worker costs nothing. Each size too small for an
-  input aborts one: on `check`'s sets, about 3,900 of 13,000 workers in a
-  release build and 13,500 of 25,000 in a debug one. ubuntu-24.04 pipes
+  input aborts one: on `check`'s sets, about 7,300 of 22,000 workers in a
+  release build and 21,000 of 37,000 in a debug one. ubuntu-24.04 pipes
   core dumps to systemd-coredump, which starts a service for each, about
   0.1 s, and the job's first runs took 28 and 33 minutes. So the job has
   the kernel write core dumps as files (`kernel.core_pattern=core`),

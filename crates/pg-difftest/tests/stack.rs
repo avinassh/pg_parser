@@ -3,8 +3,8 @@
 //! reads of their output, and pg-deparse's functions use below their
 //! caller, by bisection over the stack of a worker's thread, on the
 //! golden inputs.
-//! The full run, every input set of `check`, takes about 30 s in a release
-//! build and four minutes in a debug one:
+//! The full run, every input set of `check`, takes about 40 s in a release
+//! build and five minutes in a debug one:
 //! `cargo run --release -p pg-difftest --features oracle -- stack`.
 //!
 //! `cargo test -p pg-difftest --test stack`
