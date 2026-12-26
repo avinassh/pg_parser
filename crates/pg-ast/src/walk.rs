@@ -18,7 +18,8 @@
 //! depths skip them, [`equal`] matches one only with another NULL, and
 //! copies keep them in place, as C's `equal()` and `copyObject()` do.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
+use std::hash::{BuildHasherDefault, DefaultHasher};
 
 use crate::ast::{ArenaRoom, Ast};
 use crate::ids::{ListId, NodeId, StrId};
@@ -295,6 +296,8 @@ pub(crate) enum Pair {
 
 fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, exact: bool) -> bool {
     let same_arena = std::ptr::eq(a, b);
+    let mut visits = Visits::new();
+    let mut compared = Compared::default();
     let mut pairs = vec![Pair::Nodes(Some(x), Some(y))];
     while let Some(pair) = pairs.pop() {
         match pair {
@@ -303,6 +306,9 @@ fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, exact: bool) -> bool {
             // `if (a == NULL || b == NULL) return false;`.
             Pair::Nodes(None, None) => {}
             Pair::Nodes(Some(x), Some(y)) if same_arena && x == y => {}
+            // Compared before: their children are equal, or still in `pairs`.
+            Pair::Nodes(Some(x), Some(y))
+                if visits.show_sharing(x) && compared_before(&mut compared, x, y) => {}
             Pair::Nodes(Some(x), Some(y)) => {
                 let (nx, ny) = (a.node(x), b.node(y));
                 if nx.tag() != ny.tag() || !equal_node(a, nx, b, ny, exact, &mut pairs) {
@@ -323,6 +329,20 @@ fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, exact: bool) -> bool {
         }
     }
     true
+}
+
+/// The pairs of nodes that [`equal_trees`] compared. The hasher is the
+/// standard one with fixed keys. `HashSet::new()` would ask the system for
+/// random keys, and panic if it got none. They protect a set whose entries an
+/// input can choose, and an input does not choose ids.
+type Compared = HashSet<(NodeId, NodeId), BuildHasherDefault<DefaultHasher>>;
+
+/// Whether [`equal_trees`] compared `x` with `y` before; now it has. Out of
+/// line: only a tree that shares nodes needs it, and its code in the loop
+/// would make each other comparison slower.
+#[cold]
+fn compared_before(compared: &mut Compared, x: NodeId, y: NodeId) -> bool {
+    !compared.insert((x, y))
 }
 
 /// `equalstr` (equalfuncs.c): both NULL, or the same bytes.
