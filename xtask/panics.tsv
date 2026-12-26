@@ -21,6 +21,7 @@ crates/pg-ast/src/ids.rs	from_index	panic	capacity: an arena holds 2^32 - 1 node
 crates/pg-ast/src/list.rs	to_u32	panic	capacity: the list pool's positions are u32s, and pg-parser keeps 2^29 cells free after every action and checks a copy before it makes it (decision D88)
 crates/pg-ast/src/strs.rs	clone	panic	capacity: hashbrown's capacity overflow, in the derived Clone of the map of interned constants, which holds the fewer than 600 constants that the parser names
 crates/pg-ast/src/strs.rs	intern	panic	documented: the constants' reserve of 64 KiB, which gen-actions checks that the parser's constants fit (4,074 bytes in PostgreSQL 18, 4,100 in 19), and hashbrown's capacity overflow in their map
+crates/pg-ast/src/walk.rs	compared_before	panic	capacity: hashbrown's capacity overflow, in the set of the pairs of nodes that equal() compared, which needs more than isize::MAX bytes of pairs
 
 # The driver and its tables.
 crates/pg-grammar-tables/src/wrapper.rs	pact	panic	in bounds on every input: pg-grammar-tables/tests/safety.rs checks every index the driver can compute (TODO.md item 32)

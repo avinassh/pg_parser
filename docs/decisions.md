@@ -3986,10 +3986,10 @@ parser's remaining allocations come from, per text:
 
   | | PostgreSQL 18 | PostgreSQL 19 |
   |---|---|---|
-  | calls that can panic | 5,229 | 5,357 |
-  | places (file, function, class) | 164 | 163 |
-  | class `panic` | 11 | 11 |
-  | class `alloc` | 130 | 129 |
+  | calls that can panic | 5,253 | 5,381 |
+  | places (file, function, class) | 174 | 173 |
+  | class `panic` | 12 | 12 |
+  | class `alloc` | 139 | 138 |
   | class `fmt` | 23 | 23 |
 
   The `alloc` and `fmt` places share two lines of the list, one for each
@@ -3997,9 +3997,10 @@ parser's remaining allocations come from, per text:
   all Rust code, and a capacity overflow needs a vector of more than
   `isize::MAX` bytes. Formatting into a `String` fails only when a
   `Display` impl returns an error, and neither the standard library's
-  nor ours does. The 11 `panic` places have a line each: the three
-  documented preconditions of `ast.rs`, `intern` and the derived `Clone`
-  of its map (hashbrown's capacity overflow), the driver's stacks and the
+  nor ours does. The 12 `panic` places have a line each: the three
+  documented preconditions of `ast.rs`, `intern`, the derived `Clone` of
+  its map and `walk.rs`'s `compared_before` (hashbrown's capacity
+  overflow), the driver's stacks and the
   three table lookups of `wrapper.rs`, and the two capacities,
   `ids.rs`'s `from_index` and `list.rs`'s `to_u32`.
 - GNU addr2line 2.42 gives no line for some of rustc's code, so the
