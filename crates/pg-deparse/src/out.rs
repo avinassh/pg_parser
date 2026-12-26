@@ -2,9 +2,10 @@
 //! quotes a name needs.
 //!
 //! Spaces only keep tokens apart: two words, two operators, a word and a
-//! string, a prefix operator and a number that starts with `-` would
-//! otherwise run together into another token (`e` and `'x'` into
-//! `e'x'`, `-` and `-1` into a comment). Everything else is a matter of
+//! string, a prefix operator and a number that starts with `-`, or a
+//! slice's colon and an operator that starts with `=` would otherwise run
+//! together into another token (`e` and `'x'` into `e'x'`, `-` and `-1`
+//! into a comment, `:` and `=@` into `:=`). Everything else is a matter of
 //! taste, and the printers say only what each token is.
 //!
 //! A name is written bare when the scanner and the grammar read it back
@@ -167,8 +168,11 @@ enum Last {
     /// `)` or `]`.
     Close,
     Comma,
-    /// `.`, `::` or the `:` of a slice: they bind on both sides.
+    /// `.`, `::` or the `%` of `%TYPE`: they bind on both sides.
     Glue,
+    /// The `:` of a slice. It binds on both sides too, but not to a `=`:
+    /// `:=` is one token (scan.l L340).
+    Colon,
     /// A binary operator.
     Op,
     /// A prefix operator.
@@ -310,8 +314,9 @@ impl Out {
         let last = self.last.unwrap_or(Last::Start);
         let space = match (last, next) {
             (Last::Start, _) => false,
-            (_, Last::Close | Last::Comma | Last::Glue | Last::Semi) => false,
+            (_, Last::Close | Last::Comma | Last::Glue | Last::Colon | Last::Semi) => false,
             (Last::Open | Last::Glue, _) => false,
+            (Last::Colon, _) => first == '=',
             (Last::Prefix, _) => is_op_char(first),
             _ => true,
         };
@@ -451,7 +456,7 @@ impl Out {
             Punct::Comma => (Last::Comma, ","),
             Punct::Dot => (Last::Glue, "."),
             Punct::Cast => (Last::Glue, "::"),
-            Punct::Colon => (Last::Glue, ":"),
+            Punct::Colon => (Last::Colon, ":"),
             Punct::Semi => (Last::Semi, ";"),
             Punct::Star => (Last::Word, "*"),
             Punct::Percent => (Last::Glue, "%"),
