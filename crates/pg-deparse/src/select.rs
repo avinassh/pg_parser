@@ -27,11 +27,11 @@ use crate::out::{Class, Punct};
 use crate::parts;
 use crate::prec::Ex;
 
-/// `RELPERSISTENCE_PERMANENT`, `_UNLOGGED` and `_TEMP` (pg_class.h
-/// L178-L180).
-pub(crate) const PERMANENT: u8 = b'p';
-pub(crate) const UNLOGGED: u8 = b'u';
-pub(crate) const TEMP: u8 = b't';
+// `RangeVar.relpersistence` (pg_class.h L178-L180).
+pub(crate) use pg_parser::actions::support::{
+    RELPERSISTENCE_PERMANENT as PERMANENT, RELPERSISTENCE_TEMP as TEMP,
+    RELPERSISTENCE_UNLOGGED as UNLOGGED,
+};
 
 /// The level of a set operation (gram.y L825-L826): UNION and EXCEPT bind
 /// less tightly than INTERSECT, and all three are `%left`. A SELECT that

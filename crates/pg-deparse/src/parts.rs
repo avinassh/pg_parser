@@ -15,10 +15,12 @@
 
 use pg_ast::view::{ListRef, NodeRef, View, a_const::Val};
 use pg_ast::{
-    Ast, DefElem, DefElemAction, DropBehavior, NodeId, NodeKind, NodeTag, RangeVar, RoleSpecType,
-    SortByDir, SortByNulls, TypeName, VariableSetKind as Kind, VariableSetStmt,
+    Ast, DefElem, DefElemAction, DropBehavior, HOUR, INTERVAL_FULL_RANGE, MINUTE, NodeId, NodeKind,
+    NodeTag, RangeVar, RoleSpecType, SortByDir, SortByNulls, TypeName, VariableSetKind as Kind,
+    VariableSetStmt,
 };
 use pg_lexer::NAMEDATALEN;
+use pg_parser::actions::support::interval_mask;
 
 use crate::DeparseError;
 use crate::expr;
@@ -686,18 +688,14 @@ fn zone_value<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>) -> R {
         },
         _ => None,
     };
-    // `INTERVAL_MASK(b)` is `1 << b` (timestamp.h L73), and `HOUR` and
-    // `MINUTE` are 10 and 11 (datetime.h L100-L101).
-    const HOUR: i32 = 1 << 10;
-    const MINUTE: i32 = 1 << 11;
-    const FULL_RANGE: i32 = 0x7FFF;
+    let (hour, minute) = (interval_mask(HOUR), interval_mask(MINUTE));
     let typmods = t.typmods();
     let fields = match (typmods.len(), int(typmods.first().flatten())) {
         (0, _) => None,
-        (1, Some(HOUR)) => Some("HOUR"),
-        (1, Some(MINUTE)) => Some("MINUTE"),
-        (1, Some(m)) if m == HOUR | MINUTE => Some("HOUR TO MINUTE"),
-        (2, Some(FULL_RANGE)) => {
+        (1, Some(m)) if m == hour => Some("HOUR"),
+        (1, Some(m)) if m == minute => Some("MINUTE"),
+        (1, Some(m)) if m == hour | minute => Some("HOUR TO MINUTE"),
+        (2, Some(INTERVAL_FULL_RANGE)) => {
             let precision = typmods
                 .get(1)
                 .and_then(int)

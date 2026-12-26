@@ -18,7 +18,8 @@ pg19 = ["pg-ast/pg19", "pg-lexer/pg19", "pg-parser/pg19"]
 pg-ast = { workspace = true }
 # The keyword table, which decides where a name needs quotes.
 pg-lexer = { workspace = true }
-# `RawParseMode`, the parse mode whose result a text is printed for.
+# `RawParseMode`, the parse mode whose result a text is printed for, and
+# the constants of PostgreSQL's headers that the actions put in a tree.
 pg-parser = { workspace = true }
 
 [lints]
