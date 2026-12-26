@@ -164,7 +164,7 @@ use crate::out::Punct;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct DeparseError {
-    /// The node whose printer stopped, if it got to one.
+    /// The node that the printer stopped at, if it got to one.
     pub node: Option<NodeId>,
     /// The type of the node at fault: `node`'s, or that of a node below it,
     /// which `node`'s printer reads itself. For a NULL, or for a node of
@@ -271,8 +271,8 @@ fn raw_stmt(node: NodeRef<'_>) -> Result<NodeRef<'_>, DeparseError> {
 /// L920).
 fn type_name<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     match node {
-        NodeRef::TypeName(t) => parts::typename(p, t),
-        _ => Err(invalid(Some(node.tag()), "a type that is not a TypeName")),
+        NodeRef::TypeName(t) => p.print(node, |p| parts::typename(p, t)),
+        _ => Err(invalid(None, "a type that is not a TypeName").at(node)),
     }
 }
 
