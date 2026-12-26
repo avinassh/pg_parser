@@ -129,10 +129,10 @@ pub fn equal(a: &Ast, x: NodeId, b: &Ast, y: NodeId) -> bool {
 /// fields and `A_Const`'s): `CoercionForm` fields and those marked
 /// `equal_ignore` too. Two parses of texts that differ only in spacing,
 /// in how names are quoted or in parentheses that change nothing are
-/// equal this way, and `substring(a, 1)` is not equal to `substring(a
-/// FROM 1)`, whose `FuncCall` says that it was written in SQL's syntax
-/// (`funcformat`). A deparsed text must parse back to a tree that is
-/// equal to its own this way.
+/// equal this way, and `pg_catalog.substring(a, 1)` is not equal to
+/// `substring(a FROM 1)`, whose `FuncCall` says that it was written in
+/// SQL's syntax (`funcformat`). A deparsed text must parse back to a tree
+/// that is equal to its own this way.
 pub fn equal_except_locations(a: &Ast, x: NodeId, b: &Ast, y: NodeId) -> bool {
     equal_trees(a, x, b, y, EqualMode::ExceptLocations)
 }
@@ -460,12 +460,14 @@ mod tests {
 
     #[test]
     fn equal_except_locations_compares_coercion_forms_but_not_locations() {
-        // `substring(x, 1)` and `substring(x FROM 1)`: one `FuncCall`, with
-        // `COERCE_EXPLICIT_CALL` and `COERCE_SQL_SYNTAX`.
+        // `pg_catalog.substring(x, 1)` and `substring(x FROM 1)`: one
+        // `FuncCall`, with `COERCE_EXPLICIT_CALL` and `COERCE_SQL_SYNTAX`.
         fn call(ast: &mut Ast, form: CoercionForm, at: i32) -> NodeId {
-            let name = ast.strs_mut().push("substring").unwrap();
-            let name = ast.alloc(PgString { sval: name }).node();
-            let funcname = ast.lists_mut().list_make(&[Some(name)]);
+            let name = ["pg_catalog", "substring"].map(|part| {
+                let sval = ast.strs_mut().push(part).unwrap();
+                Some(ast.alloc(PgString { sval }).node())
+            });
+            let funcname = ast.lists_mut().list_make(&name);
             ast.alloc(FuncCall {
                 funcname,
                 funcformat: form,
