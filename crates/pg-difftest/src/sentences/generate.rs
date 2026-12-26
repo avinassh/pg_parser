@@ -157,6 +157,8 @@ pub enum Target {
     /// Walk `index` of seed `seed`: a statement that the walk's bytes chose
     /// in gram.y's tables (`super::walks`, [`crate::walk`]).
     Walk { seed: u64, index: u32 },
+    /// The statement on this line of `inputs/accepted.txt`.
+    Accepted(u32),
 }
 
 /// One generated statement.
@@ -213,6 +215,10 @@ pub enum Set {
     /// time among those the tables shift next. `super::walks` makes them;
     /// the [`Generator`] has none.
     Walks,
+    /// Statements written by hand that PostgreSQL accepts, for the rules
+    /// whose sentence in [`Set::Rules`] an action rejects. `super::source`
+    /// reads them; the [`Generator`] has none.
+    Accepted,
 }
 
 impl Set {
@@ -227,6 +233,7 @@ impl Set {
             Set::Errors => "errors",
             Set::Contexts => "contexts",
             Set::Walks => "walks",
+            Set::Accepted => "accepted",
         }
     }
 }
@@ -498,10 +505,14 @@ impl<'a> Generator<'a> {
     /// Generates the set, deterministically, in target order. Nothing for
     /// [`Set::Mutations`] and [`Set::Splices`], which `super::mutate` and
     /// `super::splices` make from the corpus, nor for [`Set::Walks`],
-    /// which `super::walks` makes.
+    /// which `super::walks` makes, nor for the sets that start from the
+    /// sentences of these ([`Set::Accepted`] and those after it).
     pub fn generate(&self, set: Set) -> Generated {
         let mut out = Generated::default();
-        if matches!(set, Set::Mutations | Set::Splices | Set::Walks) {
+        if !matches!(
+            set,
+            Set::Rules | Set::Actions | Set::Depth | Set::Errors | Set::Contexts
+        ) {
             return out;
         }
         if set == Set::Depth {

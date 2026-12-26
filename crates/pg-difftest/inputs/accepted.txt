@@ -1,0 +1,157 @@
+# The set `accepted` of `pg-difftest sentences`
+# (crates/pg-difftest/src/sentences/source.rs), for `pg-difftest deparse`.
+#
+# `sentences --set rules` derives a statement for each rule of gram.y from
+# the tables, with `x` for each IDENT. For the rules below, an action of
+# gram.y rejects that statement: `create group x x` has no role option
+# called `x`, and `call x [ $1 ] ( )` subscripts a procedure. So `rules`
+# has no tree of what such a rule builds. These statements are written by
+# hand, one or more for each such rule, and `spellings`, `operands` and
+# `chains` write them again as they do the derived ones. The four sections
+# that start with "For" are not for a rule; each says what it is for.
+#
+# The format is that of recognizer.txt, without settings. PostgreSQL
+# accepts every statement; one is for a rule that 18 does not have, and
+# says so.
+
+# Roles: a list of two options (OptRoleList, AlterOptRoleList), some of
+# which are names that the action knows (AlterOptRoleElem: IDENT)
+INPUT "CREATE ROLE app LOGIN NOSUPERUSER CONNECTION LIMIT 5"
+INPUT "ALTER ROLE app CREATEDB NOLOGIN"
+
+# Partitions: PARTITION BY's strategy is one of three names, and a hash
+# partition's bound (hash_partbound) one MODULUS and one REMAINDER
+INPUT "CREATE TABLE sales (city int, region text, sold date) PARTITION BY RANGE (sold, city int4_ops, (city + 1) int4_ops, lower(region) COLLATE \"C\" text_ops, region)"
+INPUT "CREATE TABLE sales_0 PARTITION OF sales FOR VALUES WITH (MODULUS 4, REMAINDER 0)"
+
+# Constraints: UNIQUE with NULLS [NOT] DISTINCT, which the UNIQUE
+# predicate has too, and NOT VALID, which a table's CHECK takes
+INPUT "CREATE TABLE item (id int UNIQUE NULLS DISTINCT, code text, UNIQUE NULLS NOT DISTINCT (code))"
+INPUT "ALTER TABLE item ADD CONSTRAINT positive CHECK (id > 0) NOT VALID"
+
+# A trigger for more than one event (TriggerEvents), a policy that names
+# one of two kinds, and a function's OUT, INOUT and IN OUT arguments
+INPUT "CREATE TRIGGER audit BEFORE INSERT OR UPDATE OF id, code OR DELETE ON item FOR EACH ROW EXECUTE FUNCTION log_change()"
+INPUT "CREATE POLICY own_rows ON item AS RESTRICTIVE USING (owner = current_user)"
+INPUT "CREATE FUNCTION split(IN whole text, OUT head text, INOUT tail text, IN OUT rest int) LANGUAGE sql AS 'SELECT 1'"
+
+# Publications: a list that starts with TABLE or TABLES IN SCHEMA, which
+# says what the names after it are (PublicationObjSpec)
+INPUT "CREATE PUBLICATION pub FOR TABLE item (id, code) WHERE (id > 10), city, shop.city, sales *, ONLY sales_0 (sold), price (id) WITH (publish = 'insert')"
+INPUT "CREATE PUBLICATION pub FOR TABLES IN SCHEMA shop, CURRENT_SCHEMA"
+INPUT "ALTER PUBLICATION pub ADD TABLE item"
+INPUT "ALTER PUBLICATION pub SET TABLE item, city"
+INPUT "ALTER PUBLICATION pub DROP TABLE city"
+
+# Two kinds of all objects (pub_all_obj_type_list): PostgreSQL 19 only.
+# 18's grammar has no ALL SEQUENCES, so 18 rejects this one.
+INPUT "CREATE PUBLICATION pub FOR ALL TABLES, ALL SEQUENCES"
+
+# FETCH FIRST with WITH TIES, which needs an ORDER BY
+INPUT "SELECT id FROM item ORDER BY id FETCH FIRST 10 ROWS WITH TIES"
+INPUT "SELECT id FROM item ORDER BY id FETCH NEXT ROW WITH TIES"
+
+# JSON_TABLE, whose path must be a string constant, with each kind of
+# column; XMLTABLE's columns, whose options are PATH, given as a name, and
+# DEFAULT and NOT NULL; and JSON's encodings, three names
+INPUT "SELECT * FROM JSON_TABLE(doc, '$.items[*]' AS items PASSING 1 AS n COLUMNS (row_no FOR ORDINALITY, id int PATH '$.id', body jsonb FORMAT JSON PATH '$.body' WITH WRAPPER, found bool EXISTS PATH '$.x', NESTED PATH '$.tags[*]' COLUMNS (tag text), NESTED '$.sizes[*]' AS sizes COLUMNS (size int))) AS t"
+INPUT "SELECT * FROM item, LATERAL JSON_TABLE(item.doc, '$' COLUMNS (id int)) AS t"
+INPUT "SELECT * FROM XMLTABLE('/rows/row' PASSING doc COLUMNS id int PATH '@id' NOT NULL, name text \"path\" 'name' DEFAULT 'none')"
+INPUT "SELECT JSON('{}' FORMAT JSON ENCODING UTF8)"
+
+# OVERLAPS, whose rows have two expressions each, and a window frame that
+# ends after the row
+INPUT "SELECT (a, b) OVERLAPS (c, d), ROW(a, b) OVERLAPS ROW(c, d) FROM span"
+INPUT "SELECT sum(x) OVER (ORDER BY y ROWS BETWEEN 1 PRECEDING AND 2 FOLLOWING), sum(x) OVER (ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) FROM t"
+
+# Indirection: a field, every field, an element, and a slice with and
+# without each of its bounds. A bound can start with an operator, and the
+# colon before one that starts with `=` must not touch it: `:=` is a token.
+INPUT "SELECT t.*, (r).*, ($1).id, a[1], a[2 : 3], a[: n], a[n :], a[:] FROM t"
+INPUT "SELECT a[1 : =@ b] FROM t"
+
+# An option's value (def_arg) that is a type called `operator`. Without
+# its quotes, the word starts another value there, `OPERATOR(...)`.
+INPUT "CREATE TYPE float_range AS RANGE (subtype = \"operator\"(10, 2))"
+INPUT "CREATE AGGREGATE total(int) (sfunc = add, stype = \"operator\"(8))"
+
+# For `spellings`: positions in a rule that have no name, or only a
+# keyword, in the other statements that it writes again. The first item of
+# a list in SET, in an option and in a trigger's arguments, and an
+# operator class
+INPUT "SET search_path = app, shop"
+INPUT "COPY item FROM '/tmp/item.csv' (FORCE_NULL (id, code))"
+INPUT "CREATE TRIGGER audit AFTER DELETE ON item EXECUTE FUNCTION log_change(id, code)"
+INPUT "CREATE INDEX ON item (code text_ops DESC, (lower(code)) text_ops)"
+
+# For `spellings` too: names from a rule with several uses, each of which a
+# printer may write in a place of its own, while `spellings` takes only
+# some of the statements that have the rule. The columns of a privilege, of
+# COPY and its old options, of a foreign key's SET NULL, of ANALYZE and of
+# CREATE TABLE AS; the kinds of statistics; a table's name of three parts;
+# the collation of a column and of its new type; and the types of CYCLE's
+# constants
+INPUT "GRANT SELECT (id), UPDATE (code) ON item TO app"
+INPUT "COPY item (id, code) FROM '/tmp/item.csv' CSV HEADER FORCE NOT NULL id, code"
+INPUT "CREATE TABLE item (city int REFERENCES city ON DELETE SET NULL (city))"
+INPUT "ANALYZE item (id, code)"
+INPUT "CREATE TABLE item (id, code) AS SELECT 1, 2"
+INPUT "CREATE STATISTICS (ndistinct, mcv) ON id, code FROM item"
+INPUT "SELECT code FROM db.shop.item"
+INPUT "CREATE TABLE city (name text COLLATE \"C\")"
+INPUT "ALTER TABLE city ALTER name TYPE text COLLATE \"C\""
+INPUT "WITH t AS (SELECT 1 AS id) CYCLE id SET found TO shop.flag '1' DEFAULT flag '0' USING seen SELECT id FROM t"
+
+# For `operands`: `$1` in places that take an expression, and have none, or
+# none alone, in `rules` or in a statement above
+INPUT "SELECT $1"
+INPUT "SELECT $1[$1], $1[$1 : $1], $1[$1 :], $1[: $1]"
+INPUT "SELECT POSITION($1 IN $1), SUBSTRING($1), JSON($1 FORMAT JSON), ($1, $1) OVERLAPS ($1, $1)"
+INPUT "SELECT sum(x) OVER (ROWS BETWEEN $1 PRECEDING AND $1 FOLLOWING) FROM t"
+INPUT "SELECT FROM t ORDER BY id FETCH FIRST $1 ROWS WITH TIES"
+INPUT "SELECT FROM JSON_TABLE($1, '$' COLUMNS (id int)), XMLTABLE('/rows' PASSING doc COLUMNS id int \"path\" $1)"
+INPUT "CREATE TABLE sales_1 (city int) PARTITION BY LIST (($1))"
+INPUT "CREATE PUBLICATION pub FOR TABLE item WHERE ($1)"
+
+# For `deparse` itself: each shows a wrong decision of a printer that no
+# other statement of the sets shows. An operand that needs its parentheses
+# only for an operator two levels up, where `operands` has one form for
+# each pair of an operand and the form around it:
+INPUT "SELECT a = (b IS NULL) IN (c)"
+INPUT "SELECT a = (b IS NULL) IN (SELECT 1)"
+INPUT "SELECT a = (b IS JSON) IN (c)"
+INPUT "SELECT a > (b = ANY (c)) BETWEEN d AND e"
+INPUT "SELECT a BETWEEN b AND (NOT c) IS NOT NULL"
+# OPERATOR(...), which binds as `||` does whatever operator it names, and
+# whose minus is not the sign of the constant after it:
+INPUT "SELECT (OPERATOR(pg_catalog.-) a) + b, a || (b OPERATOR(pg_catalog.^) ANY (c))"
+INPUT "SELECT OPERATOR(-) 1, OPERATOR(-) 1.5"
+# Two operators that are one without the space between them:
+INPUT "SELECT ~ - a, a & - b"
+# A name that needs its quotes only for the word beside it, which
+# `spellings` does not pair with each keyword:
+INPUT "SELECT a.\"not\" IN (1)"
+INPUT "CREATE TABLE t (nulls \"first\")"
+INPUT "SELECT * FROM JSON_TABLE(x, '$' COLUMNS (\"nested\" path))"
+# IS JSON before a WITH that is not its own, an index after `.*`, and an
+# array in an ARRAY[...] that also has an element that is none:
+INPUT "CREATE TABLE t AS SELECT (x IS JSON) WITH NO DATA"
+INPUT "SELECT (t.*)[1], ARRAY[ARRAY[1], x]"
+
+# No statement that PostgreSQL accepts reduces one of these rules. The
+# action of each of the first nine raises an error whatever the statement:
+#
+#   AlterOptRoleElem: UNENCRYPTED PASSWORD Sconst
+#   set_rest_more: CATALOG_P Sconst
+#   key_match: MATCH PARTIAL
+#   create_extension_opt_item: FROM NonReservedWord_or_Sconst
+#   CreateAssertionStmt: CREATE ASSERTION any_name CHECK ( a_expr ) ...
+#   AlterEnumStmt: ALTER TYPE_P any_name DROP VALUE_P Sconst
+#   oper_argtypes: ( Typename )
+#   limit_clause: LIMIT select_limit_value , select_offset_value
+#   a_expr: UNIQUE opt_unique_null_treatment select_with_parens
+#
+# and `stmt: CreateAssertionStmt` comes after the fifth. `row: ROW ( )`
+# stands only in an OVERLAPS, which takes rows of two. The filter makes
+# WITH_LA only before TIME and ORDINALITY, and the tables reject both
+# after `opt_with: WITH_LA`.

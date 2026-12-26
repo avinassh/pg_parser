@@ -5,7 +5,8 @@
 //! cargo run --release -p pg-difftest --features oracle -- server-check
 //!     [--user NAME] [--golden] [--inputs] [--keywords] [--depth] [--multibyte]
 //!     [--corpus] [--corpus-file FILE] [--collected DIR]
-//!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all]
+//!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
+//!                  accepted|all]
 //!     [--count N] [--seed N] [--timeout SECONDS] [--jobs N] [SCRIPT...]
 //! ```
 //!
