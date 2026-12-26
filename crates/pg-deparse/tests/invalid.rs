@@ -2454,6 +2454,64 @@ fn a_statement_must_be_one() {
     refused(&out, "a statement that is a constant");
 }
 
+/// The id of a node that no tree here has: each has fewer.
+fn elsewhere() -> Option<NodeId> {
+    Some(NodeId::from_index(1 << 20))
+}
+
+#[test]
+fn a_copy_that_names_a_node_of_another_tree_is_refused() {
+    // gram.y gives the columns of a group one node as their value, and
+    // `extractArgTypes` the types of a signature's parameters to it a
+    // second time. In a tree read back from text each is a node of its
+    // own, so the printer compares them.
+    for sql in [
+        "UPDATE t SET (a, b) = ROW(x, y)",
+        "INSERT INTO t VALUES (1) ON CONFLICT (a) DO UPDATE SET (a, b) = ROW(x, y)",
+        "MERGE INTO t USING s ON TRUE WHEN MATCHED THEN UPDATE SET (a, b) = ROW(x, y)",
+    ] {
+        let mut out = parsed(sql);
+        let second = out
+            .ast
+            .cast::<MultiAssignRef>(nth::<MultiAssignRef>(&out, 1))
+            .expect("a MultiAssignRef");
+        let value = out.ast.get(second).source.expect("a value");
+        let copy = out.ast.copy_subtree(value).expect("room for the copy");
+        out.ast.get_mut(second).source = Some(copy);
+        assert_eq!(printed(&out).as_deref(), Ok(sql));
+        let row = out.ast.cast::<pg_ast::RowExpr>(copy).expect("a RowExpr");
+        let args = out.ast.get(row).args;
+        out.ast.lists_mut().items_mut(args)[1] = elsewhere();
+        refused(&out, sql);
+    }
+    for sql in [
+        "COMMENT ON FUNCTION f(a t(x)) IS 'c'",
+        "ALTER FUNCTION f(a t(x)) STRICT",
+        "DROP PROCEDURE p(IN a t(x))",
+    ] {
+        let mut out = parsed(sql);
+        let signature = out
+            .ast
+            .cast::<ObjectWithArgs>(nth::<ObjectWithArgs>(&out, 0))
+            .expect("an ObjectWithArgs");
+        let types = out.ast.get(signature).objargs;
+        let ty = out.ast.lists().items(types)[0].expect("a type");
+        let copy = out.ast.copy_subtree(ty).expect("room for the copy");
+        out.ast.lists_mut().items_mut(types)[0] = Some(copy);
+        assert_eq!(printed(&out).as_deref(), Ok(sql));
+        let ty = out.ast.cast::<TypeName>(copy).expect("a TypeName");
+        let typmods = out.ast.get(ty).typmods;
+        out.ast.lists_mut().items_mut(typmods)[0] = elsewhere();
+        refused(&out, sql);
+    }
+    // RETURNS TABLE returns a copy of its one column's type.
+    let sql = "CREATE FUNCTION f() RETURNS TABLE (a numeric(1 + 2)) AS 'x'";
+    for n in 0..2 {
+        let out = with_nth::<pg_ast::AExpr>(sql, n, |e| e.rexpr = elsewhere());
+        refused(&out, sql);
+    }
+}
+
 #[test]
 fn xml_expressions_must_be_what_gram_y_builds() {
     let sql = "SELECT XMLELEMENT(NAME e, XMLATTRIBUTES(a), b), XMLCONCAT(a), XMLFOREST(a), \
