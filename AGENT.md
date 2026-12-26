@@ -1602,9 +1602,10 @@ crates/
                             (pg18-regress.tsv, pg18-coverage.txt, pg18-c-coverage.tsv, ...;
                             baselines/README.md describes each), known-differences/ each
                             major's known differences (pg18.tsv, pg19.tsv), and inputs/ the
-                            statements every major shares: the chosen ones (recognizer.txt) and
-                            those in the other parse modes (modes.txt); paths.rs names each
-                            major's files (D69)
+                            statements every major shares: the chosen ones (recognizer.txt),
+                            those in the other parse modes (modes.txt) and those written by hand
+                            for the deparser's round trip (accepted.txt, D101); paths.rs names
+                            each major's files (D69)
   alloc-count/              counting global allocator: allocation tests, and pg-difftest's
                             `count-allocations` build of `bench` (D83)
 xtask/                      generators (gen_*.rs, all done; gen_actions/ holds the action
