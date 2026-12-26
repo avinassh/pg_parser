@@ -707,7 +707,7 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   - each command that runs on the oracle pool fails when more of its
     inputs are not comparable than the set expects: in `check`, the
     crashes that a `crash` entry explains and the trees too deep for the
-    oracle to print; elsewhere, none;
+    oracle to print; in `deparse`, the same; elsewhere, none;
   - item 6's target checks that the oracle accepts at least a fixed
     share of the statements that it writes.
 - **Why:** a harness can stop testing and still pass. OSS-Fuzz's

@@ -776,6 +776,7 @@ Goal: a run that stops checking must fail.
    - in `check`, only the crashes that a `crash` entry of the known
      differences explains, and the trees too deep for the oracle to
      print;
+   - in `deparse`, the same;
    - elsewhere, none.
    Each report says how many inputs were not comparable, and why.
 3. Tests:
