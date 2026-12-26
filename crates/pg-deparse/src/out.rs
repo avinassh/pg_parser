@@ -538,6 +538,8 @@ pub(crate) enum Punct {
 
 #[cfg(test)]
 mod tests {
+    use pg_lexer::{Filter, LexConfig, Lexer, Sink};
+
     use super::*;
 
     #[test]
@@ -658,6 +660,28 @@ mod tests {
         out.name("y", Class::ColId);
         out.punct(Punct::RBracket);
         assert_eq!(out.into_string(), "x[1: =@2][:-y]");
+    }
+
+    #[test]
+    fn the_filters_pairs_are_pg_lexers() {
+        // Its filter gives the first keyword of a pair another token.
+        for first in keywords::all() {
+            for second in keywords::all() {
+                let sql = format!("{} {}", first.name, second.name);
+                let mut filter = Filter::new(Lexer::new(&sql, LexConfig::default()));
+                let token = filter
+                    .next_token(&mut Sink {
+                        buf: &mut Vec::new(),
+                        notices: &mut Vec::new(),
+                    })
+                    .expect("keywords");
+                assert_eq!(
+                    filter_pair(first.name, second.name),
+                    token.code != first.token,
+                    "{sql}"
+                );
+            }
+        }
     }
 
     #[test]
