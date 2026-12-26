@@ -1119,29 +1119,68 @@ mod tests {
     }
 
     #[test]
-    fn printed_texts_need_at_most_three_times_their_statements_stack() {
-        // The spellings that need more of the stack than their source:
-        // a typed literal's modifiers, which print as a cast, and joins
-        // nested on the right, which print in parentheses. Three times is
-        // what TOO_DEEP_SOURCE allows.
-        let opts = ParseOptions::default();
-        for sql in [
-            format!("SELECT {}1{}", "dec(".repeat(1_000), ") 's'".repeat(1_000)),
-            format!(
-                "SELECT FROM x{}{}",
-                " JOIN x".repeat(1_000),
-                " ON $1".repeat(1_000)
+    fn printed_texts_need_at_most_two_and_a_half_times_their_statements_stack() {
+        // The table of decision D101, the forms whose text takes more of the
+        // stack than they do: what a nest of the form stands in, the form
+        // with `@` for the next level, and the entries that each level takes
+        // in the statement and in its text.
+        let forms = [
+            // A typed literal with type modifiers prints as a cast, and a
+            // type by its full name.
+            ("SELECT ", "dec(@) '1'", 2, 5),
+            ("SELECT ", "s.t(@) '1'", 2, 5),
+            ("SELECT ", "t(@) '1'", 2, 4),
+            ("SELECT ", "a::dec(@)", 4, 5),
+            // Where only a c_expr fits, a cast prints as CAST(... AS ...).
+            ("SELECT ", "XMLEXISTS((@::t) PASSING a)", 3, 4),
+            ("SELECT ", "XMLEXISTS(dec(@) '1' PASSING a)", 4, 9),
+            (
+                "SELECT ",
+                "(SELECT 1 ORDER BY 1 FETCH FIRST (@::t) ROWS WITH TIES)",
+                6,
+                7,
             ),
-        ] {
+            // TRIM prints its last argument before FROM and the others after
+            // it, and SUBSTRING its start before its length.
+            ("SELECT ", "TRIM(@, a)", 2, 4),
+            ("SELECT ", "TRIM(LEADING @, a)", 3, 5),
+            ("SELECT ", "SUBSTRING(a FOR @ FROM b)", 4, 6),
+            // A pattern that binds less than LIKE prints in parentheses, and
+            // before ESCAPE gram.y needs none.
+            ("SELECT ", "a LIKE NOT @ ESCAPE b", 3, 4),
+            // A join nested on the right prints in parentheses.
+            ("SELECT FROM ", "a JOIN @ ON b", 2, 3),
+            ("SELECT FROM ", "a LEFT JOIN @ ON b", 3, 4),
+        ];
+        let opts = ParseOptions::default();
+        // The entries that a nest of `levels` of the forms in `cycle`, each
+        // in the one before it, takes in a statement and in its text.
+        let needs = |head: &str, cycle: &[&str], levels: usize| {
+            let (mut open, mut close) = (String::new(), String::new());
+            for form in cycle {
+                let (before, after) = form.split_once('@').expect("a next level");
+                open.push_str(before);
+                close.insert_str(0, after);
+            }
+            let sql = format!("{head}{}x{}", open.repeat(levels), close.repeat(levels));
             let out = pg_parser::parse(&sql, &opts).expect("parses");
-            let text = pg_deparse::deparse(&out.ast, out.stmts, opts.mode).expect("prints");
-            let (source, printed) = (stack_need(&sql, &opts), stack_need(&text, &opts));
-            assert!(printed < YYMAXDEPTH, "{printed} for {}", cut(&text));
-            assert!(
-                printed * TOO_DEEP_SOURCE <= source * YYMAXDEPTH,
-                "{printed} for {source}: {}",
-                cut(&text)
-            );
+            let printed = pg_deparse::deparse(&out.ast, out.stmts, opts.mode).expect("prints");
+            (stack_need(&sql, &opts), stack_need(&printed, &opts))
+        };
+        for (head, form, source, text) in forms {
+            let (few, many) = (needs(head, &[form], 100), needs(head, &[form], 1_000));
+            let grown = (many.0 - few.0, many.1 - few.1);
+            assert_eq!(grown, (900 * source, 900 * text), "{form}");
+            // With the entries that do not grow.
+            assert!(2 * many.1 <= 5 * many.0, "{form}: {many:?}");
+        }
+        // Two forms in turn, an expression in an expression or a join in a
+        // join.
+        for (head, a, ..) in forms {
+            for (_, b, ..) in forms.iter().filter(|other| other.0 == head) {
+                let need = needs(head, &[a, b], 100);
+                assert!(2 * need.1 <= 5 * need.0, "{a} and {b}: {need:?}");
+            }
         }
     }
 
