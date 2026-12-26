@@ -389,9 +389,9 @@ fn default_or_name<'a>(p: &mut Printer<'a>, name: &'a str) -> R {
 
 /// `TableLikeClause` (gram.y L4154-L4183): `LIKE table` and the options,
 /// whose bits INCLUDING sets and EXCLUDING clears. ALL sets every bit
-/// that an `int` has, so the bits above the nine options are all set or
-/// all clear: `INCLUDING` each option, or `INCLUDING ALL` and
-/// `EXCLUDING` each option that is clear.
+/// of an `int` but the sign (`PG_INT32_MAX`), so the bits between the
+/// nine options and the sign are all set or all clear: `INCLUDING` each
+/// option, or `INCLUDING ALL` and `EXCLUDING` each option that is clear.
 fn like<'a>(p: &mut Printer<'a>, l: View<'a, TableLikeClause>) -> R {
     let tag = NodeTag::TableLikeClause;
     const OPTIONS: [(TableLikeOption, &str); 9] = [

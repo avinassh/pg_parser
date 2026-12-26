@@ -792,7 +792,7 @@ fn create_statements_must_be_what_gram_y_builds() {
     let pct = with_nth::<TypeName>("CREATE TABLE t (a int)", 0, |t| t.pct_type = true);
     refused(&pct, "a column of %TYPE");
     // INCLUDING and EXCLUDING set and clear the options' bits, and ALL
-    // sets every bit of an int32 (`TableLikeOptionList`, L4166-L4170).
+    // sets every bit but the sign (`TableLikeOptionList`, L4166-L4170).
     let like = with_nth::<TableLikeClause>("CREATE TABLE t (LIKE u)", 0, |l| l.options = 1 << 9);
     refused(&like, "LIKE with a bit of no option");
     // A hash partition's modulus is an `Iconst`.
@@ -2207,7 +2207,7 @@ fn maintenance_statements_must_be_what_gram_y_builds() {
     let schema =
         with_nth::<ReindexStmt>(sql, 0, |s| s.kind = ReindexObjectType::ReindexObjectSchema);
     refused(&schema, "REINDEX SCHEMA without a name");
-    // LOCK's modes are lockdefs.h's eight, not NoLock (L12465-L12477).
+    // LOCK's modes are lockdefs.h's eight, not NoLock (gram.y L12465-L12477).
     let no_lock = with_nth::<LockStmt>("LOCK t", 0, |s| s.mode = 0);
     refused(&no_lock, "LOCK in NoLock's mode");
     let nine = with_nth::<LockStmt>("LOCK t", 0, |s| s.mode = 9);

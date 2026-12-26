@@ -1034,7 +1034,7 @@ fn create_table_prints_its_columns_and_constraints() {
             "create global temporary table t (a int)",
             "CREATE TEMPORARY TABLE t (a pg_catalog.int4)",
         ),
-        // INCLUDING ALL sets every bit, EXCLUDING clears its own, and
+        // INCLUDING ALL sets every option, EXCLUDING clears its own, and
         // WITHOUT OIDS leaves no trace.
         (
             "create table s.t (like u including all excluding indexes excluding comments, like v excluding comments, like w including all excluding all including defaults, constraint k unique nulls distinct (a, b) include (c) with (fillfactor=70) using index tablespace ts) inherits (p, q.r) without oids",

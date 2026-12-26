@@ -44,7 +44,8 @@ fn cases() -> Vec<(String, usize)> {
             format!("SELECT FROM a{}", " JOIN a ON TRUE".repeat(20_000)),
             20_000,
         ),
-        // Right-nested: as deep as gram.y's stack allows.
+        // Right-nested: first pg-parser's four, of which the one of NOT is
+        // as deep as Bison's stack allows, then nestings near that limit.
         (format!("SELECT {}-x", "- ".repeat(8_999)), 9_000),
         (format!("SELECT {}TRUE", "NOT ".repeat(9_995)), 9_995),
         (

@@ -18,9 +18,11 @@
 //!
 //! A node's children wait on the stack while its first child prints, so
 //! the stack holds about two items per level of a left-deep chain, such
-//! as `1 + 1 + ... + 1`, and one per level of nesting elsewhere. A list
-//! is one item however long it is: it pushes its next element and itself
-//! again.
+//! as `1 + 1 + ... + 1`. Elsewhere a level holds what its node prints
+//! after the child: nothing for `NOT NOT ...`, two items for `f(f(...))`,
+//! four for a CASE in the condition of another (six if each has an ELSE),
+//! about twenty for a subquery with every clause. A list is one item
+//! however long it is: it pushes its next element and itself again.
 
 use pg_ast::view::{ListRef, NodeRef};
 use pg_ast::{Ast, ListId, NodeId, NodeTag};
