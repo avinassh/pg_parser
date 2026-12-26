@@ -167,26 +167,6 @@ fn bit_strings_and_strings_must_read_back_whole() {
 }
 
 #[test]
-fn names_must_survive_the_scanner() {
-    // The scanner cuts a name to 63 bytes.
-    let long = "n".repeat(64);
-    refused(&with_string("SELECT abc", "abc", &long), "64 bytes");
-    refused(&with_string("SELECT abc", "abc", "a\0b"), "a NUL");
-    refused(&with_string("SELECT abc", "abc", ""), "empty");
-    let fits = "n".repeat(63);
-    let out = with_string("SELECT abc", "abc", &fits);
-    assert_eq!(printed(&out).expect("prints"), format!("SELECT {fits}"));
-}
-
-#[test]
-fn a_column_definition_list_takes_typenames() {
-    // A function's columns in FROM are TableFuncElements, whose type is
-    // a Typename, which takes no %TYPE (gram.y L14111-L14130).
-    let pct = with_nth::<TypeName>("SELECT * FROM f() AS (a int)", 0, |t| t.pct_type = true);
-    refused(&pct, "a column's type with %TYPE");
-}
-
-#[test]
 fn is_normalized_must_be_what_gram_y_builds() {
     for sql in [
         "SELECT x IS NFC NORMALIZED",
@@ -207,6 +187,26 @@ fn is_normalized_must_be_what_gram_y_builds() {
         let out = with_const(sql, "NFKD", string);
         assert_eq!(printed(&out).expect("prints"), sql.replace("NFC", "NFKD"));
     }
+}
+
+#[test]
+fn names_must_survive_the_scanner() {
+    // The scanner cuts a name to 63 bytes.
+    let long = "n".repeat(64);
+    refused(&with_string("SELECT abc", "abc", &long), "64 bytes");
+    refused(&with_string("SELECT abc", "abc", "a\0b"), "a NUL");
+    refused(&with_string("SELECT abc", "abc", ""), "empty");
+    let fits = "n".repeat(63);
+    let out = with_string("SELECT abc", "abc", &fits);
+    assert_eq!(printed(&out).expect("prints"), format!("SELECT {fits}"));
+}
+
+#[test]
+fn a_column_definition_list_takes_typenames() {
+    // A function's columns in FROM are TableFuncElements, whose type is
+    // a Typename, which takes no %TYPE (gram.y L14111-L14130).
+    let pct = with_nth::<TypeName>("SELECT * FROM f() AS (a int)", 0, |t| t.pct_type = true);
+    refused(&pct, "a column's type with %TYPE");
 }
 
 #[test]
