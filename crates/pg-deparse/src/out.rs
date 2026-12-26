@@ -15,7 +15,9 @@
 //! tokens when the next token is one of a few keywords, so a name that
 //! spells one of the two must not stand bare next to the other. The
 //! writer sees both tokens, so it quotes the name: the second token if it
-//! is a name, else the first, which it quotes after the fact.
+//! is a name, else the first, which it quotes after the fact. It quotes
+//! the names that a window frame would take for its own syntax in the same
+//! way ([`frame_pair`]).
 
 use pg_lexer::keywords;
 use pg_lexer::{KeywordCategory, NAMEDATALEN};
@@ -116,6 +118,35 @@ fn filter_pair(first: &str, second: &str) -> bool {
     } else {
         false
     }
+}
+
+/// Whether a window frame would take the bare `name` for its own syntax,
+/// where `text` is all that stands before it.
+///
+/// After the frame's keyword, `between` is the frame's (`frame_extent`,
+/// gram.y L16493-L16549). Bison could still read that BETWEEN as a column's
+/// name, so precedence decides on the word after it: one of BETWEEN's own
+/// level is an error (gram.y L832), and one of a lower level makes BETWEEN
+/// the column (L830).
+///
+/// After an expression's BETWEEN all of them are names. Only the frame's
+/// has `ROWS`, `RANGE` or `GROUPS` before it, as a bare name is in lower
+/// case.
+///
+/// `unbounded` is the frame's only when it is the whole offset, and
+/// `frame_bound` (expr.rs) puts it in parentheses then.
+fn frame_pair(text: &str, name: &str) -> bool {
+    let between = text.strip_suffix(" BETWEEN");
+    let frame = between.unwrap_or(text);
+    ["RANGE", "ROWS", "GROUPS"]
+        .iter()
+        .any(|k| frame.ends_with(k))
+        && (name == "between"
+            || between.is_some()
+                && matches!(
+                    name,
+                    "ilike" | "is" | "isnull" | "like" | "notnull" | "similar"
+                ))
 }
 
 /// What the last token was, for the space before the next one.
@@ -323,7 +354,8 @@ impl Out {
         let bare = is_bare(name, class)
             && !self
                 .last_word()
-                .is_some_and(|(prev, _)| filter_pair(prev, name));
+                .is_some_and(|(prev, _)| filter_pair(prev, name))
+            && !frame_pair(&self.buf, name);
         self.space(Last::Word, if bare { 'a' } else { '"' });
         let start = self.buf.len();
         if bare {
