@@ -619,12 +619,16 @@ impl StrHeap {
     /// The bytes of `id`, in either state, without a UTF-8 check. Empty
     /// for an id from another heap, after a debug assertion.
     pub fn bytes(&self, id: StrId) -> &[u8] {
-        let b = self
-            .entries
-            .get(id.index())
-            .and_then(|&span| self.span_bytes(span));
+        let b = self.try_bytes(id);
         debug_assert!(b.is_some(), "string {id:?} is not in this heap");
         b.unwrap_or_default()
+    }
+
+    /// The bytes of `id`, or `None` if this heap has no string `id`;
+    /// [`StrHeap::bytes`] otherwise. The comparisons of [`crate::walk`]
+    /// read strings through this.
+    pub(crate) fn try_bytes(&self, id: StrId) -> Option<&[u8]> {
+        self.span_bytes(*self.entries.get(id.index())?)
     }
 
     /// Check the text as UTF-8, once, after a successful parse: the source

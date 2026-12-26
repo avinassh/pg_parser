@@ -466,8 +466,9 @@ impl ListPool {
     }
 
     /// The elements of `list`, empty for NIL, or `None` if this pool has no
-    /// list `list` (an id from another pool). The view reads lists through
-    /// this, so that it can tell such an id from NIL.
+    /// list `list` (an id from another pool). The view and
+    /// [`crate::walk::equal`] read lists through this, so that they can
+    /// tell such an id from NIL.
     pub(crate) fn try_items(&self, list: ListId) -> Option<&[Option<NodeId>]> {
         if list.is_nil() {
             return Some(&[]);
