@@ -5,7 +5,7 @@
 
 use pg_ast::walk::preorder;
 use pg_ast::{
-    AConst, AStar, AccessPriv, AlterDatabaseSetStmt, AlterDomainStmt, AlterEnumStmt,
+    AConst, AIndirection, AStar, AccessPriv, AlterDatabaseSetStmt, AlterDomainStmt, AlterEnumStmt,
     AlterEventTrigStmt, AlterExtensionContentsStmt, AlterExtensionStmt, AlterFdwStmt,
     AlterForeignServerStmt, AlterFunctionStmt, AlterOpFamilyStmt, AlterPublicationAction,
     AlterPublicationStmt, AlterRoleStmt, AlterSeqStmt, AlterSubscriptionStmt,
@@ -31,14 +31,14 @@ use pg_ast::{
     MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind, NotifyStmt,
     OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction,
     OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString,
-    PrepareStmt, PublicationObjSpec, PublicationObjSpecType, PublicationTable, RangeTableFunc,
-    RangeTableFuncCol, RangeVar, RawStmt, ReassignOwnedStmt, RefreshMatViewStmt, ReindexObjectType,
-    ReindexStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt,
-    SecLabelStmt, SelectStmt, StatsElem, SubLink, SubLinkType, TableLikeClause, TransactionStmt,
-    TransactionStmtKind, TruncateStmt, TypeName, VacuumRelation, VacuumStmt, Value,
-    VariableSetKind, VariableSetStmt, VariableShowStmt, ViewStmt, XmlSerialize,
+    PlAssignStmt, PrepareStmt, PublicationObjSpec, PublicationObjSpecType, PublicationTable,
+    RangeTableFunc, RangeTableFuncCol, RangeVar, RawStmt, ReassignOwnedStmt, RefreshMatViewStmt,
+    ReindexObjectType, ReindexStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt,
+    RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, StatsElem, SubLink, SubLinkType, TableLikeClause,
+    TransactionStmt, TransactionStmtKind, TruncateStmt, TypeName, VacuumRelation, VacuumStmt,
+    Value, VariableSetKind, VariableSetStmt, VariableShowStmt, ViewStmt, XmlSerialize,
 };
-use pg_deparse::deparse;
+use pg_deparse::{deparse, deparse_expr};
 use pg_parser::actions::support::{
     ATTRIBUTE_IDENTITY_BY_DEFAULT, REPLICA_IDENTITY_FULL, TRIGGER_TYPE_BEFORE, TRIGGER_TYPE_INSERT,
 };
@@ -254,6 +254,101 @@ fn any_all_and_in_take_no_scalar_subquery() {
         let scalar = with_nth::<SubLink>(sql, 0, |s| s.sub_link_type = SubLinkType::ExprSublink);
         refused(&scalar, sql);
     }
+}
+
+/// Puts a `*` in the place of the first item of `list`.
+fn star_first(out: &mut ParseOutput, list: ListId) {
+    let star = NodeId::from(out.ast.alloc(AStar {}));
+    out.ast.lists_mut().items_mut(list)[0] = Some(star);
+}
+
+/// `sql` with a `*` alone in the place of its first `ColumnRef`, which is
+/// one name.
+fn with_star(sql: &str) -> ParseOutput {
+    let mut out = parsed(sql);
+    let column = out
+        .ast
+        .cast::<ColumnRef>(nth::<ColumnRef>(&out, 0))
+        .expect("a ColumnRef");
+    let fields = out.ast.get(column).fields;
+    star_first(&mut out, fields);
+    out
+}
+
+#[test]
+fn a_star_alone_is_a_target() {
+    // `columnref` starts with a name (gram.y L16928-L16936), so no
+    // expression is a `*` or has one as its operand. `f(*)` is a call
+    // without arguments (L15716-L15734).
+    for sql in [
+        "SELECT x + 1",
+        "SELECT 1 = ANY (x)",
+        "SELECT NOT x",
+        "SELECT x IS NULL",
+        "SELECT x IS JSON",
+        "SELECT x::int",
+        "SELECT (x).a",
+        "SELECT (ARRAY[1])[x]",
+        "SELECT ARRAY[x]",
+        "SELECT ROW(x)",
+        "SELECT CASE WHEN x THEN 1 END",
+        "SELECT f(x)",
+        "SELECT f(1, a => x)",
+        "SELECT f(1 ORDER BY x)",
+        "SELECT f(1) OVER (ORDER BY 1 ROWS x PRECEDING)",
+        "SELECT XMLFOREST(x)",
+        "SELECT JSON_ARRAY(x)",
+        "SELECT 1 FROM f(x)",
+        "SELECT 1 WHERE x",
+        "SELECT 1 GROUP BY x",
+        "SELECT 1 ORDER BY x",
+        "SELECT 1 LIMIT x",
+        "SELECT DISTINCT ON (x) 1",
+        "VALUES (x)",
+        "UPDATE t SET a = x",
+        "CALL p(x)",
+        "EXECUTE p (x)",
+    ] {
+        refused(&with_star(sql), &format!("{sql} with x a *"));
+    }
+    for (sql, text) in [
+        ("SELECT 1, x", "SELECT 1, *"),
+        ("DELETE FROM t RETURNING x", "DELETE FROM t RETURNING *"),
+    ] {
+        assert_eq!(printed(&with_star(sql)).expect("prints"), text);
+    }
+    // deparse_expr prints it, for a caller that has one target.
+    let out = parsed("SELECT *");
+    let star = nth::<ColumnRef>(&out, 0);
+    assert_eq!(deparse_expr(&out.ast, star).expect("prints"), "*");
+}
+
+#[test]
+fn an_indirection_has_a_star_only_at_its_end() {
+    // `check_indirection` (gram.y L18932-L18946).
+    for sql in ["SELECT (a).b.c", "SELECT (a).b[1]", "SELECT $1.b.c"] {
+        let mut out = parsed(sql);
+        let i = out
+            .ast
+            .cast::<AIndirection>(nth::<AIndirection>(&out, 0))
+            .expect("an A_Indirection");
+        let indirection = out.ast.get(i).indirection;
+        star_first(&mut out, indirection);
+        refused(&out, &format!("{sql} with b a *"));
+    }
+    let opts = ParseOptions {
+        mode: RawParseMode::PlpgsqlAssign1,
+        ..ParseOptions::default()
+    };
+    let mut out = parse("a.b.c := 1", &opts).expect("an assignment");
+    let a = out
+        .ast
+        .cast::<PlAssignStmt>(nth::<PlAssignStmt>(&out, 0))
+        .expect("a PLAssignStmt");
+    let indirection = out.ast.get(a).indirection;
+    star_first(&mut out, indirection);
+    let text = deparse(&out.ast, out.stmts, opts.mode);
+    assert!(text.is_err(), "an assignment to a.*.c printed as {text:?}");
 }
 
 #[test]
