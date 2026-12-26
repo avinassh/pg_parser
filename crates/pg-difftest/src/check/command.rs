@@ -34,6 +34,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     let mut limit = LIMIT;
     let mut failures = None;
     let mut jobs = Pool::default_jobs();
+    let mut reuse = false;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         if selection.take(arg, &mut args)? {
@@ -52,6 +53,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             "--limit" => limit = number_arg(&mut args, "--limit")?,
             "--failures" => failures = Some(path_arg(&mut args, "--failures")?),
             "--jobs" => jobs = number_arg(&mut args, "--jobs")?,
+            "--reuse" => reuse = true,
             other if other.starts_with("--") => {
                 return Err(format!("check: unknown argument {other:?}"));
             }
@@ -82,7 +84,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         println!("{multi}");
     }
     let inputs = &read.list;
-    let (outcomes, times, oracle_lines) = check_sets(&pool, &read);
+    let (outcomes, times, oracle_lines) = check_sets(&pool, &read, reuse);
     let (explained, uses) = known::explain(&entries, inputs, &outcomes);
     let options = Options {
         failing,
@@ -117,9 +119,14 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         );
     }
     println!(
-        "check: {} statements in {:.1?}; {} failing, {} panicked{}",
+        "check: {} statements in {:.1?}{}; {} failing, {} panicked{}",
         inputs.len(),
         started.elapsed(),
+        if reuse {
+            ", a reused Parser on each thread"
+        } else {
+            ""
+        },
         summary.failing,
         summary.panicked,
         if full {
@@ -141,8 +148,14 @@ pub fn run(args: &[String]) -> crate::CmdResult {
 
 /// Check the inputs set by set, so that each is timed. Also returns the
 /// oracle's outcomes on each corpus of `read.corpora` as `baseline`
-/// writes them, for [`against_baseline`].
-fn check_sets(pool: &Pool, read: &inputs::Inputs) -> (Vec<Outcome>, Vec<SetTime>, Vec<String>) {
+/// writes them, for [`against_baseline`]. With `reuse`, each thread of
+/// the pool parses its inputs with one [`ours::Reused`] parser, for the
+/// set.
+fn check_sets(
+    pool: &Pool,
+    read: &inputs::Inputs,
+    reuse: bool,
+) -> (Vec<Outcome>, Vec<SetTime>, Vec<String>) {
     let mut outcomes = Vec::with_capacity(read.list.len());
     let mut times = Vec::new();
     let mut oracle_lines = vec![String::new(); read.corpora.len()];
@@ -158,9 +171,13 @@ fn check_sets(pool: &Pool, read: &inputs::Inputs) -> (Vec<Outcome>, Vec<SetTime>
             .iter()
             .zip(statements.iter().map(Some).chain(std::iter::repeat(None)))
             .collect();
-        let results = pool.map(&work, |oracle, &(input, statement)| {
-            check_one(oracle, input, statement)
-        });
+        let results = pool.map_with(
+            &work,
+            || reuse.then(ours::Reused::default),
+            |oracle, reused, &(input, statement)| {
+                check_one(oracle, reused.as_mut(), input, statement)
+            },
+        );
         for (outcome, line) in results {
             outcomes.push(outcome);
             if let (Some(line), Some(i)) = (line, corpus) {
@@ -178,12 +195,13 @@ fn check_sets(pool: &Pool, read: &inputs::Inputs) -> (Vec<Outcome>, Vec<SetTime>
     (outcomes, times, oracle_lines)
 }
 
-/// One statement: the oracle in its worker process, then our parser here.
-/// For a statement of a corpus, also the oracle's outcome as a line of
-/// `baseline`'s JSON lines.
-fn check_one(
+/// One statement: the oracle in its worker process, then our parser here,
+/// a new one or `reused`. For a statement of a corpus, also the oracle's
+/// outcome as a line of `baseline`'s JSON lines.
+fn check_one<'a>(
     oracle: &mut Oracle,
-    input: &Input,
+    reused: Option<&mut ours::Reused<'a>>,
+    input: &'a Input,
     statement: Option<&Statement>,
 ) -> (Outcome, Option<String>) {
     let verdict = oracle.parse(&input.sql, input.mode.oracle(), input.gucs);
@@ -192,13 +210,20 @@ fn check_one(
         json::write(&mut line, &outcome_json(s, &verdict));
         line
     });
-    let ours = ours::parse(input, compare::wants_text(&verdict));
+    let want_text = compare::wants_text(&verdict);
+    let (ours, before) = match reused {
+        Some(reused) => reused.parse(input, want_text),
+        None => (ours::parse(input, want_text), None),
+    };
     // The comparison runs our code too (the node-text reader, for the
     // class): a panic there is ours as well.
-    let outcome = match ours::catching(|| compare::outcome(input, &verdict, ours)) {
+    let mut outcome = match ours::catching(|| compare::outcome(input, &verdict, ours)) {
         Ok(outcome) => outcome,
         Err(message) => compare::panicked(input, &verdict, format!("comparing: {message}")),
     };
+    if outcome.differs() {
+        outcome.before = before.map(|input| Box::new(input.clone()));
+    }
     (outcome, line)
 }
 
