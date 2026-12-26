@@ -120,7 +120,6 @@ use pg_parser::RawParseMode;
 
 use crate::machine::{Printer, Role, Sel, invalid};
 use crate::out::Punct;
-use crate::prec::Ex;
 
 /// A tree that [`deparse`] cannot print: no parse builds it, and no text
 /// gives it back.
@@ -197,10 +196,41 @@ fn raw_stmt(node: NodeRef<'_>) -> Result<NodeRef<'_>, DeparseError> {
     }
 }
 
-/// Prints the expression `node` alone, as a WHERE clause would hold it.
+/// Prints the expression `node` alone, as a WHERE clause would hold it:
+/// an expression from anywhere in the tree, or the `CURRENT OF c` of an
+/// UPDATE or a DELETE.
+///
+/// ```
+/// use pg_ast::view::NodeRef;
+/// use pg_parser::{ParseOptions, parse};
+///
+/// let sql = "create policy p on t using (a > 0 or b)";
+/// let out = parse(sql, &ParseOptions::default()).unwrap();
+/// let stmt = out.statements().next().unwrap().stmt();
+/// let Some(NodeRef::CreatePolicyStmt(policy)) = stmt else {
+///     panic!("{stmt:?}");
+/// };
+/// let condition = policy.qual().unwrap().id();
+/// let text = pg_deparse::deparse_expr(&out.ast, condition).unwrap();
+/// assert_eq!(text, "a > 0 OR b");
+/// ```
+///
+/// The text has no parentheses around it. Write them where gram.y takes
+/// less than an `a_expr`: around an operand, a cast's argument, or a
+/// column's DEFAULT, which is a `b_expr` (gram.y L4005), as in `DEFAULT
+/// (a AND b)`. Write them too where gram.y would read the next word
+/// together with the text, as in `JSON((a IS JSON) WITH UNIQUE KEYS)` and
+/// `OVER (ROWS (unbounded) PRECEDING)`: without them, both parse as
+/// another tree. A function in FROM or CALL and a value of SET take no
+/// parentheses, and need none.
+///
 /// A target that is a lone `*` prints as `*`, though a WHERE clause does
 /// not take it, so that a caller can print a target list one value at a
 /// time.
+///
+/// A node that is no expression by itself is refused: a statement, a
+/// type, or a node that holds an expression, such as a `ResTarget` or a
+/// function's `NamedArgExpr`.
 pub fn deparse_expr(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
     let node = ast
         .view(node)
@@ -211,7 +241,7 @@ pub fn deparse_expr(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
     if expr::is_star(node) {
         p.p(Punct::Star);
     } else {
-        p.node(node, Role::Expr(Ex::TOP));
+        dml::condition(&mut p, node)?;
     }
     p.finish()
 }

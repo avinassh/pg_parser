@@ -123,6 +123,22 @@ fn an_expression_reads_back_where_it_stood() {
     }
 }
 
+/// The place takes an `a_expr`, but the word after it belongs to the text
+/// when it stands there without parentheses.
+#[test]
+fn an_expression_can_need_parentheses_before_a_word() {
+    for (place, text) in [
+        ("SELECT JSON({} WITH UNIQUE KEYS)", "a IS JSON"),
+        ("SELECT sum(1) OVER (ROWS {} PRECEDING)", "unbounded"),
+    ] {
+        let out = parsed(&place.replace("{}", &format!("({text})")));
+        let mut texts = nodes(&out).map(|n| deparse_expr(&out.ast, n.id()));
+        assert!(texts.any(|t| t.as_deref() == Ok(text)), "{text:?} alone");
+        let bare = parsed(&place.replace("{}", text));
+        assert!(!same(&out, &bare), "{text:?} needs none in {place:?}");
+    }
+}
+
 /// Every expression of the statements, however deep in one, prints alone.
 #[test]
 fn every_expression_in_a_statement_prints_alone() {

@@ -274,12 +274,21 @@ pub(crate) fn set_target<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
     Ok(())
 }
 
-/// `where_or_current_clause` (gram.y L14080-L14092): `WHERE expression`
-/// or `WHERE CURRENT OF cursor`.
+/// `where_or_current_clause` (gram.y L14080-L14092): `WHERE` and its
+/// [`condition`].
 pub(crate) fn where_or_current<'a>(p: &mut Printer<'a>, w: Option<NodeRef<'a>>) -> R {
-    match w {
-        None => {}
-        Some(NodeRef::CurrentOfExpr(c)) => {
+    if let Some(w) = w {
+        p.kw("WHERE");
+        condition(p, w)?;
+    }
+    Ok(())
+}
+
+/// What `where_or_current_clause` takes after `WHERE`: an expression, or
+/// `CURRENT OF cursor`.
+pub(crate) fn condition<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
+    match node {
+        NodeRef::CurrentOfExpr(c) => {
             let tag = NodeTag::CurrentOfExpr;
             if c.cvarno() != 0 || c.cursor_param() != 0 {
                 return Err(invalid(
@@ -287,13 +296,10 @@ pub(crate) fn where_or_current<'a>(p: &mut Printer<'a>, w: Option<NodeRef<'a>>) 
                     "a cursor's table or parameter, which gram.y leaves 0",
                 ));
             }
-            p.kw("WHERE CURRENT OF");
+            p.kw("CURRENT OF");
             p.req_name(c.cursor_name(), tag, Class::ColId)?;
         }
-        Some(w) => {
-            p.kw("WHERE");
-            p.node(w, Role::Expr(Ex::TOP));
-        }
+        _ => p.node(node, Role::Expr(Ex::TOP)),
     }
     Ok(())
 }
