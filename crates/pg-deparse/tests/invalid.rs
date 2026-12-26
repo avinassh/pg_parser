@@ -953,6 +953,20 @@ fn signatures_must_be_what_gram_y_builds() {
 }
 
 #[test]
+fn the_type_name_mode_takes_a_typename() {
+    // `MODE_TYPE_NAME Typename` (gram.y L920). A function's argument is a
+    // `func_type`, which alone has %TYPE (L8595-L8609).
+    let sql = "CREATE FUNCTION f(a s.t) RETURNS int";
+    for (pct_type, printed) in [(false, Some("s.t")), (true, None)] {
+        let mut out = with_nth::<TypeName>(sql, 0, |t| t.pct_type = pct_type);
+        let argument = nth::<TypeName>(&out, 0);
+        let list = out.ast.lists_mut().list_make(&[Some(argument)]);
+        let text = deparse(&out.ast, list, RawParseMode::TypeName);
+        assert_eq!(text.ok().as_deref(), printed);
+    }
+}
+
+#[test]
 fn functions_must_be_what_gram_y_builds() {
     use FunctionParameterMode::{FuncParamDefault, FuncParamOut};
     // RETURNS TABLE's columns come last, each with a name, after
