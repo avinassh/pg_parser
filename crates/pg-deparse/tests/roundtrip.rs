@@ -277,6 +277,54 @@ fn expressions_print_in_one_spelling() {
     ]);
 }
 
+/// gram.y builds `LIKE b ESCAPE c` as `LIKE pg_catalog.like_escape(b, c)`
+/// (L15028-L15078), so that call prints as ESCAPE, but only where ESCAPE
+/// can spell all of it: it has no place for an argument's name.
+#[test]
+fn like_escape_prints_as_escape_without_named_arguments() {
+    expect(&[
+        (
+            "select a like pg_catalog.like_escape(b, c)",
+            "SELECT a LIKE b ESCAPE c",
+        ),
+        (
+            "select a like pg_catalog.like_escape(b, x => c)",
+            "SELECT a LIKE pg_catalog.like_escape(b, x => c)",
+        ),
+        (
+            "select a not like pg_catalog.like_escape(x => b, c)",
+            "SELECT a NOT LIKE pg_catalog.like_escape(x => b, c)",
+        ),
+        (
+            "select a ilike pg_catalog.like_escape(x := b, y := c)",
+            "SELECT a ILIKE pg_catalog.like_escape(x => b, y => c)",
+        ),
+        (
+            "select a not ilike pg_catalog.like_escape(b, x := c)",
+            "SELECT a NOT ILIKE pg_catalog.like_escape(b, x => c)",
+        ),
+        // Another name, another number of arguments or a clause: no ESCAPE
+        // builds these either.
+        (
+            "select a like like_escape(b, c), a like s.like_escape(b, c)",
+            "SELECT a LIKE like_escape(b, c), a LIKE s.like_escape(b, c)",
+        ),
+        (
+            "select a like pg_catalog.like_escape(b), a like pg_catalog.like_escape(b, c, d)",
+            "SELECT a LIKE pg_catalog.like_escape(b), a LIKE pg_catalog.like_escape(b, c, d)",
+        ),
+        (
+            "select a like pg_catalog.like_escape(b, variadic c), a like pg_catalog.like_escape(distinct b, c)",
+            "SELECT a LIKE pg_catalog.like_escape(b, VARIADIC c), a LIKE pg_catalog.like_escape(DISTINCT b, c)",
+        ),
+        // SIMILAR TO puts its whole pattern into a call of its own.
+        (
+            "select a similar to pg_catalog.similar_to_escape(b, x => c) escape d",
+            "SELECT a SIMILAR TO pg_catalog.similar_to_escape(b, x => c) ESCAPE d",
+        ),
+    ]);
+}
+
 #[test]
 fn calls_print_their_clauses() {
     expect(&[
