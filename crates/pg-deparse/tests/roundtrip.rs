@@ -271,6 +271,10 @@ fn expressions_print_in_one_spelling() {
             "SELECT XMLSERIALIZE(DOCUMENT x AS text INDENT), XMLCONCAT(a, b), XMLEXISTS('x' PASSING y)",
         ),
         (
+            "select xmlserialize(content x as text)",
+            "SELECT XMLSERIALIZE(CONTENT x AS text)",
+        ),
+        (
             "select grouping(a, b), merge_action()",
             "SELECT GROUPING(a, b), MERGE_ACTION()",
         ),
@@ -726,6 +730,10 @@ fn set_operations_keep_their_grouping() {
             "(SELECT 1 LIMIT 1) UNION SELECT 2 ORDER BY 1",
         ),
         (
+            "(select 1 offset 1) union select 2",
+            "(SELECT 1 OFFSET 1) UNION SELECT 2",
+        ),
+        (
             "with x as (select 1) select 1 union select 2",
             "WITH x AS (SELECT 1) SELECT 1 UNION SELECT 2",
         ),
@@ -751,6 +759,10 @@ fn from_items_print_their_shapes() {
         (
             "select from (a join b on x) as j",
             "SELECT FROM (a JOIN b ON x) AS j",
+        ),
+        (
+            "select from a cross join (b cross join c) as j",
+            "SELECT FROM a CROSS JOIN (b CROSS JOIN c) AS j",
         ),
         (
             "select from ((a join b on x)) join c on y",
@@ -832,6 +844,10 @@ fn common_table_expressions_print_their_options() {
             "with t as (select 1) cycle a set c to 1 default int '0' using p select 1",
             "WITH t AS (SELECT 1) CYCLE a SET c TO 1 DEFAULT pg_catalog.int4 '0' USING p SELECT 1",
         ),
+        (
+            "with t as (select 1) cycle a set c to u(1, 2) 'y' default u 'n' using p select 1",
+            "WITH t AS (SELECT 1) CYCLE a SET c TO u(1, 2) 'y' DEFAULT u 'n' USING p SELECT 1",
+        ),
     ]);
 }
 
@@ -857,6 +873,10 @@ fn inserts_print_their_clauses() {
         (
             "insert into t default values returning *",
             "INSERT INTO t DEFAULT VALUES RETURNING *",
+        ),
+        (
+            "with x as (select 1) insert into t select * from x",
+            "WITH x AS (SELECT 1) INSERT INTO t SELECT * FROM x",
         ),
         // gram.y drops the parentheses around a whole query; an arm of a
         // set operation keeps those that its clauses need.
@@ -1036,6 +1056,16 @@ fn create_table_prints_its_columns_and_constraints() {
         (
             "create table f (a int, foreign key (a, period b) references g (x, period y) match full on update cascade on delete restrict not enforced not valid, check (a > 0) no inherit not valid, not null a no inherit, constraint n not null b)",
             "CREATE TABLE f (a pg_catalog.int4, FOREIGN KEY (a, PERIOD b) REFERENCES g (x, PERIOD y) MATCH FULL ON UPDATE CASCADE ON DELETE RESTRICT NOT ENFORCED, CHECK (a > 0) NOT VALID NO INHERIT, NOT NULL a NO INHERIT, CONSTRAINT n NOT NULL b)",
+        ),
+        // A constraint's clauses print for a column and for a table, and
+        // for each kind that takes them, in code of their own.
+        (
+            "create table u (a int unique nulls not distinct with (fillfactor = 70), b int primary key with (fillfactor = 70) using index tablespace ts, c int check (c > 0) no inherit)",
+            "CREATE TABLE u (a pg_catalog.int4 UNIQUE NULLS NOT DISTINCT WITH (fillfactor = 70), b pg_catalog.int4 PRIMARY KEY WITH (fillfactor = 70) USING INDEX TABLESPACE ts, c pg_catalog.int4 CHECK (c > 0) NO INHERIT)",
+        ),
+        (
+            "create table v (check (a > 0) not enforced, not null a not valid, unique nulls not distinct (a) initially deferred, exclude (a with =) with (fillfactor = 70) using index tablespace ts deferrable, exclude (b with =) initially deferred, foreign key (a) references u deferrable, foreign key (b) references u initially deferred)",
+            "CREATE TABLE v (CHECK (a > 0) NOT ENFORCED, NOT NULL a NOT VALID, UNIQUE NULLS NOT DISTINCT (a) DEFERRABLE INITIALLY DEFERRED, EXCLUDE (a WITH =) WITH (fillfactor = 70) USING INDEX TABLESPACE ts DEFERRABLE, EXCLUDE (b WITH =) DEFERRABLE INITIALLY DEFERRED, FOREIGN KEY (a) REFERENCES u DEFERRABLE, FOREIGN KEY (b) REFERENCES u DEFERRABLE INITIALLY DEFERRED)",
         ),
         ("create table e ()", "CREATE TABLE e ()"),
     ]);
@@ -1441,6 +1471,10 @@ fn create_function_prints_its_parameters_and_result() {
         (
             "create function f() returns table (x setof int) language sql return 1",
             "CREATE FUNCTION f() RETURNS TABLE (x SETOF pg_catalog.int4) LANGUAGE 'sql' RETURN 1",
+        ),
+        (
+            "create function f() returns table (x numeric(5, 2)) language sql return 1",
+            "CREATE FUNCTION f() RETURNS TABLE (x pg_catalog.numeric(5, 2)) LANGUAGE 'sql' RETURN 1",
         ),
         (
             "create procedure p(a int, out b int) language sql as $$ select 1 $$",
