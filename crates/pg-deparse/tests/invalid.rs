@@ -135,6 +135,69 @@ fn with_const(sql: &str, text: &str, value: impl Fn(pg_ast::StrId) -> Value) -> 
 }
 
 #[test]
+fn an_error_says_which_node_it_is_about() {
+    use pg_ast::{ColumnDef, NodeTag, PlAssignStmt};
+
+    let at = |out: &ParseOutput, mode| {
+        let e = deparse(&out.ast, out.stmts, mode).expect_err("refused");
+        (e.node, e.tag, e.detail)
+    };
+    let default = RawParseMode::Default;
+    let empty = "a name that is empty, of NAMEDATALEN bytes or more, or with a NUL";
+
+    // One of three columns.
+    let mut out = parsed("CREATE TABLE t (a int, b int, c int)");
+    let column = nth::<ColumnDef>(&out, 1);
+    let name = out.ast.strs_mut().push("").expect("room");
+    let def = out.ast.cast::<ColumnDef>(column).expect("a ColumnDef");
+    out.ast.get_mut(def).colname = Some(name);
+    let expected = (Some(column), Some(NodeTag::ColumnDef), empty);
+    assert_eq!(at(&out, default), expected);
+
+    // The INSERT's printer reads the table itself.
+    let out = with_nth::<RangeVar>("INSERT INTO t VALUES (1)", 0, |r| r.relname = None);
+    let insert = nth::<InsertStmt>(&out, 0);
+    let expected = (Some(insert), Some(NodeTag::RangeVar), "a NULL name");
+    assert_eq!(at(&out, default), expected);
+
+    // A string, and a list with a NULL.
+    let out = with_const("SELECT f(1), 'a'", "a\0", |sval| {
+        Value::String(PgString { sval })
+    });
+    let constant = (
+        Some(a_const(&out)),
+        Some(NodeTag::AConst),
+        "a string with a NUL",
+    );
+    assert_eq!(at(&out, default), constant);
+
+    let mut out = parsed("SELECT f(a, b)");
+    let call = nth::<FuncCall>(&out, 0);
+    let args = out.ast.cast::<FuncCall>(call).expect("a FuncCall");
+    let args = out.ast.get(args).args;
+    out.ast.lists_mut().items_mut(args)[1] = None;
+    let null = "a NULL element where gram.y puts none";
+    assert_eq!(
+        at(&out, default),
+        (Some(call), Some(NodeTag::FuncCall), null)
+    );
+
+    // An assignment, which does not go through the printer's stack.
+    let mode = RawParseMode::PlpgsqlAssign1;
+    let opts = ParseOptions {
+        mode,
+        ..ParseOptions::default()
+    };
+    let mut out = parse("a := 1", &opts).expect("parses");
+    let assignment = nth::<PlAssignStmt>(&out, 0);
+    let name = out.ast.strs_mut().push("").expect("room");
+    let assign = out.ast.cast::<PlAssignStmt>(assignment).expect("it");
+    out.ast.get_mut(assign).name = Some(name);
+    let expected = (Some(assignment), Some(NodeTag::PlassignStmt), empty);
+    assert_eq!(at(&out, mode), expected);
+}
+
+#[test]
 fn operator_names_must_be_one_operator() {
     for op in ["+ 1) OR (1", "!=", "=>", "=-", "@--", ""] {
         refused(&with_string("SELECT a + b", "+", op), op);

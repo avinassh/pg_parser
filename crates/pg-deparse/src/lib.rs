@@ -162,10 +162,26 @@ use crate::out::Punct;
 /// gives it back. Or a node that is not of the kind that
 /// [`deparse_stmt`], [`deparse_expr`] or [`deparse_type`] prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DeparseError {
-    /// The node the printer stopped at, if it knows.
+    /// The node whose printer stopped, if it got to one.
+    pub node: Option<NodeId>,
+    /// The type of the node at fault: `node`'s, or that of a node below it,
+    /// which `node`'s printer reads itself.
     pub tag: Option<NodeTag>,
+    /// What is wrong with it.
     pub detail: &'static str,
+}
+
+impl DeparseError {
+    /// The error, from the printer of `node`.
+    fn at(self, node: NodeRef<'_>) -> DeparseError {
+        DeparseError {
+            node: Some(node.id()),
+            tag: self.tag.or(Some(node.tag())),
+            ..self
+        }
+    }
 }
 
 impl fmt::Display for DeparseError {
@@ -226,11 +242,17 @@ pub fn deparse(ast: &Ast, stmts: ListId, mode: RawParseMode) -> Result<String, D
         }
         RawParseMode::TypeName => type_name(&mut p, one()?)?,
         RawParseMode::PlpgsqlExpr => p.node(raw_stmt(one()?)?, Role::Select(Sel::Plpgsql)),
-        RawParseMode::PlpgsqlAssign1 => select::pl_assign(&mut p, raw_stmt(one()?)?, 1)?,
-        RawParseMode::PlpgsqlAssign2 => select::pl_assign(&mut p, raw_stmt(one()?)?, 2)?,
-        RawParseMode::PlpgsqlAssign3 => select::pl_assign(&mut p, raw_stmt(one()?)?, 3)?,
+        RawParseMode::PlpgsqlAssign1 => pl_assign(&mut p, one()?, 1)?,
+        RawParseMode::PlpgsqlAssign2 => pl_assign(&mut p, one()?, 2)?,
+        RawParseMode::PlpgsqlAssign3 => pl_assign(&mut p, one()?, 3)?,
     }
     p.finish()
+}
+
+/// The assignment of `PlpgsqlAssign1`-`3`, whose number is `nnames`.
+fn pl_assign<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, nnames: i32) -> R {
+    let stmt = raw_stmt(node)?;
+    p.print(stmt, |p| select::pl_assign(p, stmt, nnames))
 }
 
 /// The statement of a `RawStmt`.
@@ -238,11 +260,8 @@ fn raw_stmt(node: NodeRef<'_>) -> Result<NodeRef<'_>, DeparseError> {
     match node {
         NodeRef::RawStmt(r) => r
             .stmt()
-            .ok_or_else(|| invalid(Some(NodeTag::RawStmt), "a RawStmt without a statement")),
-        _ => Err(invalid(
-            Some(node.tag()),
-            "a statement that is not in a RawStmt",
-        )),
+            .ok_or_else(|| invalid(None, "a RawStmt without a statement").at(node)),
+        _ => Err(invalid(None, "a statement that is not in a RawStmt").at(node)),
     }
 }
 
