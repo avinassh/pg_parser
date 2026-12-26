@@ -8,6 +8,10 @@
 //! into a comment, `:` and `=@` into `:=`). Everything else is a matter of
 //! taste, and the printers say only what each token is.
 //!
+//! One clause is the writer's too, since it sees which token comes next:
+//! `WITHOUT UNIQUE KEYS`, between an `IS JSON` and a `WITH` that is not
+//! its own ([`Out::open_json`]).
+//!
 //! A name is written bare when the scanner and the grammar read it back
 //! as the same name in its position ([`Class`]), and in double quotes
 //! otherwise. One more rule comes from the lookahead filter
@@ -18,8 +22,7 @@
 //! writer sees both tokens, so it quotes the name: the second token if it
 //! is a name, else the first, which it quotes after the fact. It quotes
 //! the names that a window frame would take for its own syntax in the same
-//! way ([`frame_pair`]). For the same reason it is the writer that keeps an
-//! `IS JSON` apart from a `WITH` that is not its own ([`Out::open_json`]).
+//! way ([`frame_pair`]).
 
 use pg_lexer::keywords;
 use pg_lexer::{KeywordCategory, NAMEDATALEN};
