@@ -6011,7 +6011,10 @@ faults and 226 MB with copies.
   less `PARTITION`, `RANGE`, `ROWS` and `GROUPS`. A name that would make
   one of the lookahead filter's pairs with a keyword beside it is quoted
   too, as a common table expression named `time` after `WITH`, which the
-  filter would read as `WITH TIME`.
+  filter would read as `WITH TIME`. So is a name that a window frame
+  would take for its own syntax: `between` right after `ROWS`, `RANGE` or
+  `GROUPS`, and `between`, `ilike`, `is`, `isnull`, `like`, `notnull` and
+  `similar` right after the frame's `BETWEEN`.
 - Where gram.y has two spellings of one tree, and one takes less of
   Bison's stack, the printer uses that one: an inner array as a bare
   `[...]` (`ARRAY[[1], [2]]`), a column's or a parameter's subscripts
