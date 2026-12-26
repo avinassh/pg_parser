@@ -743,6 +743,75 @@ fn failure_line(input: &Input, class: Class, failure: &Failure) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::pool::Crash;
+    use crate::sentences::Mode;
+    use pg_oracle::Gucs;
+
+    fn input(set: &'static str, sql: &str) -> Input {
+        Input {
+            set,
+            label: format!("{sql} label"),
+            sql: sql.into(),
+            gucs: Gucs::default(),
+            mode: Mode::Default,
+        }
+    }
+
+    /// Step 6's verdict on the text `SELECT 1`, for which the oracle has
+    /// the answer `oracle`.
+    fn judged(oracle: Result<ParseVerdict, Crash>) -> Verdict {
+        let printed = input("scripts", "SELECT 1");
+        let ours = ours::parse(&printed, compare::wants_text(&oracle));
+        let outcome = compare::outcome(&printed, &oracle, ours);
+        judge(Class::Select, &printed.sql, &outcome)
+    }
+
+    #[test]
+    fn a_crash_on_the_printed_text_is_a_failure() {
+        let crash = Crash {
+            reason: "was killed by signal 6 (SIGABRT)".into(),
+            stderr: String::new(),
+        };
+        let verdict = judged(Err(crash));
+        let Verdict::Failed { failure, .. } = &verdict else {
+            panic!("{verdict:?}")
+        };
+        assert_eq!(failure.kind.name(), "crash");
+        assert_eq!(failure.text.as_deref(), Some("SELECT 1"));
+        assert_eq!(
+            failure.detail,
+            "the oracle process was killed by signal 6 (SIGABRT)"
+        );
+    }
+
+    #[test]
+    fn a_passed_statement_that_is_not_compared_in_full_is_counted() {
+        // The oracle accepts the text, and prints its tree or runs out of
+        // stack in its writer (54001), so that it has no answer at L2.
+        let accept = |node_text| {
+            Ok(ParseVerdict::Accept {
+                node_text,
+                stmts: vec![(0, 0)],
+                notices: vec![],
+            })
+        };
+        let out = pg_parser::parse("SELECT 1", &ParseOptions::default()).expect("parses");
+        let printed = pg_node_text::list_to_string(&out.ast, out.stmts);
+        let too_deep = compare::message("ERROR", "54001", "stack depth limit exceeded", 0);
+        let verdicts = [judged(accept(Ok(printed))), judged(accept(Err(too_deep)))];
+        let inputs = [input("golden", "select 1"), input("depth", "select 1")];
+        let report = Report::new(&inputs, &verdicts, None, LIMIT);
+        assert_eq!((report.total.passed, report.total.failing), (2, 0));
+        assert!(
+            report.text.contains(
+                "not comparable: 1 statement(s) passed, but the oracle has no answer for the \
+                 text at some level\n  \
+                 depth select 1 label: class select, L2\n"
+            ),
+            "{}",
+            report.text
+        );
+    }
 
     #[test]
     fn locations_are_blanked_out_and_nothing_else() {
