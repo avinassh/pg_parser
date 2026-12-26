@@ -23,7 +23,7 @@ use pg_parser::actions::support::TEXTOID;
 
 use crate::DeparseError;
 use crate::machine::{Printer, R, Role, Sel, Sep, invalid, never_set};
-use crate::out::{Class, Punct, is_float_text, is_operator};
+use crate::out::{Class, Punct, is_operator};
 use crate::parts;
 use crate::prec::{
     AND, AT, COLLATE, Cat, ESCAPE, Ex, Form, IS, LIKE, Level, NOT, OP, OR, TYPECAST, UMINUS, WITH,
@@ -463,23 +463,8 @@ fn a_const<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, c: View<'a, AConst>, ex: 
     }
     match val {
         None => p.kw("NULL"),
-        Some(Val::Ival(i)) => {
-            // -2147483648 is too long for an integer token, so gram.y
-            // reads it as a Float.
-            if i == i32::MIN {
-                return Err(invalid(Some(NodeTag::AConst), "-2147483648 as an Integer"));
-            }
-            p.int(i64::from(i));
-        }
-        Some(Val::Fval(f)) => {
-            if !is_float_text(f) {
-                return Err(invalid(
-                    Some(NodeTag::AConst),
-                    "a Float whose text is no number that the scanner keeps as text",
-                ));
-            }
-            p.num(f);
-        }
+        Some(Val::Ival(i)) => p.integer(i, NodeTag::AConst)?,
+        Some(Val::Fval(f)) => p.float(f, NodeTag::AConst)?,
         Some(Val::Boolval(b)) => p.kw(if b { "TRUE" } else { "FALSE" }),
         Some(Val::Sval(s)) => p.string(s),
         Some(Val::Bsval(b)) => p.bits(b)?,

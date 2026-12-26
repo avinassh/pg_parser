@@ -28,7 +28,7 @@ use pg_ast::view::{ListRef, NodeRef, absent_reads};
 use pg_ast::{Ast, ListId, NodeId, NodeTag};
 use pg_lexer::NAMEDATALEN;
 
-use crate::out::{Class, Out, Punct};
+use crate::out::{Class, Out, Punct, is_float_text};
 use crate::prec::Ex;
 use crate::{DeparseError, copy, dml, expr, json, merge, parts, select, stmt, table, xmltable};
 
@@ -482,12 +482,30 @@ impl<'a> Printer<'a> {
         Ok(())
     }
 
-    pub(crate) fn num(&mut self, s: &'a str) {
-        self.stack.push(Item::Num(s));
-    }
-
     pub(crate) fn int(&mut self, i: i64) {
         self.stack.push(Item::Int(i));
+    }
+
+    /// An `Integer`'s value. -2147483648 is too long for an integer token,
+    /// so gram.y reads it as a Float.
+    pub(crate) fn integer(&mut self, i: i32, tag: NodeTag) -> R {
+        if i == i32::MIN {
+            return Err(invalid(Some(tag), "-2147483648 as an Integer"));
+        }
+        self.int(i64::from(i));
+        Ok(())
+    }
+
+    /// A `Float`'s text, as the scanner kept it.
+    pub(crate) fn float(&mut self, text: &'a str, tag: NodeTag) -> R {
+        if !is_float_text(text) {
+            return Err(invalid(
+                Some(tag),
+                "a Float whose text is no number that the scanner keeps as text",
+            ));
+        }
+        self.stack.push(Item::Num(text));
+        Ok(())
     }
 
     /// A parameter, `$n` (scan.l L994-L1004: `n` fits an `int`).
