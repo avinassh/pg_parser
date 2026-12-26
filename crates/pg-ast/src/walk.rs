@@ -121,6 +121,10 @@ pub fn depth(ast: &Ast, root: NodeId) -> usize {
 /// compare locations (`COMPARE_LOCATION_FIELD` is a no-op), `CoercionForm`
 /// fields or fields marked `equal_ignore`, so `a+b` at offset 7 equals
 /// `a+b` at offset 0. Use [`equal_exact`] to compare those too.
+///
+/// An id that its arena does not have, of a node, a list or a string,
+/// names nothing that could be compared, so it equals only the same id in
+/// the same arena.
 pub fn equal(a: &Ast, x: NodeId, b: &Ast, y: NodeId) -> bool {
     equal_trees(a, x, b, y, EqualMode::Equal)
 }
@@ -184,14 +188,20 @@ fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, mode: EqualMode) -> bool 
             Pair::Nodes(None, None) => {}
             Pair::Nodes(Some(x), Some(y)) if same_arena && x == y => {}
             Pair::Nodes(Some(x), Some(y)) => {
-                let (nx, ny) = (a.node(x), b.node(y));
+                // An id that its arena does not have equals only itself.
+                let (Some(nx), Some(ny)) = (a.try_node(x), b.try_node(y)) else {
+                    return false;
+                };
                 if nx.tag() != ny.tag() || !equal_node(a, nx, b, ny, mode, &mut pairs) {
                     return false;
                 }
             }
             Pair::Nodes(..) => return false,
+            Pair::Lists(l, m) if same_arena && l == m => {}
             Pair::Lists(l, m) => {
-                let (li, mi) = (a.lists().items(l), b.lists().items(m));
+                let (Some(li), Some(mi)) = (a.lists().try_items(l), b.lists().try_items(m)) else {
+                    return false;
+                };
                 // `_equalList`, equalfuncs.c L156-L180: NIL equals only NIL
                 // (`equal()` sees two pointers), then the lengths, then
                 // `equal()` on each pair of elements, NULLs included.
@@ -209,7 +219,11 @@ fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, mode: EqualMode) -> bool 
 pub(crate) fn str_eq(a: &Ast, x: Option<StrId>, b: &Ast, y: Option<StrId>) -> bool {
     match (x, y) {
         (None, None) => true,
-        (Some(x), Some(y)) => a.strs().bytes(x) == b.strs().bytes(y),
+        (Some(x), Some(y)) if std::ptr::eq(a, b) && x == y => true,
+        (Some(x), Some(y)) => match (a.strs().try_bytes(x), b.strs().try_bytes(y)) {
+            (Some(x), Some(y)) => x == y,
+            _ => false,
+        },
         _ => false,
     }
 }
