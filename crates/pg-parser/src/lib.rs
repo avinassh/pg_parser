@@ -241,7 +241,9 @@ impl ParseOutput {
 
     /// The depth of the deepest tree in [`ParseOutput::stmts`], counting
     /// nodes and non-NIL lists on the way down ([`pg_ast::walk::depth`]),
-    /// computed without recursion; 0 when there is no statement.
+    /// computed without recursion; 0 when there is no statement. The time
+    /// grows with the number of nodes, however many paths lead to a node that
+    /// gram.y shares (`SET (a, b) = (…)`, see [`pg_ast::walk`]).
     ///
     /// Tree depth grows with the input length (decision D21), and
     /// PostgreSQL's raw parser does not limit it. A caller whose own passes
