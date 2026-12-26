@@ -1488,7 +1488,8 @@ crates/
   pg-deparse/               a raw parse tree printed as SQL that parses back to the same tree
                             (D101): machine.rs (a stack of work, no recursion), prec.rs
                             (parentheses from gram.y's precedence), out.rs (tokens, spaces,
-                            quotes), then a module per statement class, or several for a large
+                            quotes), stmt.rs (sends each statement type to its printer), then a
+                            module per statement class, or several for a large
                             one: expr.rs, select.rs, dml.rs, merge.rs, table.rs, object.rs
                             (other DDL's statements on an object of any type: DROP, COMMENT ON,
                             RENAME and the like), func.rs (CREATE FUNCTION and its kin: ALTER
@@ -1515,7 +1516,8 @@ crates/
                             ALTER SYSTEM, SET CONSTRAINTS, DISCARD, and the statements that
                             control transactions: BEGIN, COMMIT, SAVEPOINT and the like),
                             cursor.rs (cursors and prepared statements: DECLARE, FETCH and
-                            MOVE, CLOSE, PREPARE and DEALLOCATE), maint.rs (VACUUM and
+                            MOVE, CLOSE, PREPARE and DEALLOCATE; table.rs prints EXECUTE, which
+                            CREATE TABLE AS takes too), maint.rs (VACUUM and
                             ANALYZE, CLUSTER and REPACK, REINDEX, LOCK, TRUNCATE, REFRESH
                             MATERIALIZED VIEW, CHECKPOINT, LOAD, DROP OWNED and REASSIGN
                             OWNED, WAIT FOR LSN), call.rs (CALL and DO), notify.rs
@@ -1562,7 +1564,8 @@ crates/
                             which counts each input once though libFuzzer runs some twice
                             (D98),
                             splice.rs, fragments of statements by nonterminal, which the
-                            `splices` set and the `diff` target's mutator splice (D92), walk.rs,
+                            `splices` set and the mutators of the `diff`, `cost` and `deparse`
+                            targets splice (D92), walk.rs,
                             walks of the tables that the `walks` set and the `walk` target take
                             (D93), with the target's checks of each walk and of its run (D98),
                             collected.rs, the inputs that collect-pg.sh and clients-pg.sh
@@ -1595,8 +1598,8 @@ xtask/                      generators (gen_*.rs, all done; gen_actions/ holds t
   tests/automaton/          two small grammars and Bison's reports on them, which
                             automaton.rs's tests read (D94)
   panics.tsv                the places that can panic and stay, each with its reason (D88)
-fuzz/                       cargo-fuzz targets: lex, parse, diff (with a mutator that
-                            splices, D92), walk (walks of the tables, D93), deparse (the
+fuzz/                       cargo-fuzz targets: lex, parse, walk (walks of the tables, D93), and
+                            three with a mutator that splices (D92): diff, deparse (the
                             deparser's round trip, D103) and cost (our parse timed against
                             raw_parser's, D97), for either major (done; D75); dict/sql.dict
 spike/                      frozen prototype; README.md maps each file to where it goes

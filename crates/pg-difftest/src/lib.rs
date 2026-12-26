@@ -56,7 +56,7 @@
 //! `raw_parser` in the same worker ([`fuzz::Cost`], decision D97), and
 //! the `deparse` target (`fuzz/fuzz_targets/deparse.rs`) can run
 //! `deparse`'s round trip ([`fuzz::reprint`], [`fuzz::Diff::round_trip`],
-//! decision D103).
+//! decision D103). The last two splice as `diff` does.
 //! Nothing else is public.
 
 mod bench;
