@@ -27,7 +27,7 @@
 //! agrees with it (`tests/driver_vs_yacc.rs`).
 
 use pg_ast::walk;
-use pg_parser::errors::ERRCODE_SYNTAX_ERROR;
+use pg_parser::errors::{ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_SYNTAX_ERROR};
 use pg_parser::{ParseOptions, parse};
 
 fn parens(n: usize) -> String {
@@ -153,6 +153,28 @@ fn nested_multi_column_sets_are_measured_at_once() {
         // SET but the last, whose SelectStmt has a targetList, a ResTarget
         // and an A_Const.
         assert_eq!(depth, 1 + 9 * n, "{n} deep");
+    }
+}
+
+/// The parse itself compares the types of the two `VARIADIC` arguments with
+/// `equal()` (`makeOrderedSetArgs`, gram.y L19003). The second aggregate's
+/// differ in the innermost query. Up to 10 deep, the oracle gives the same
+/// answers; it takes each path.
+#[test]
+fn nested_multi_column_sets_are_compared_at_once() {
+    let argument = |sets: &str| format!("VARIADIC t((WITH w AS ({sets} RETURNING 1) SELECT 1))");
+    for n in [1, 2, 3, 60] {
+        let sets = nested_sets(n);
+        let other = sets.replacen("SELECT 1, 1", "SELECT 1, 2", 1);
+        for (aggregated, error) in [(&sets, None), (&other, Some(ERRCODE_FEATURE_NOT_SUPPORTED))] {
+            let sql = format!(
+                "CREATE AGGREGATE a({} ORDER BY {}) (SFUNC = f, STYPE = int)",
+                argument(&sets),
+                argument(aggregated)
+            );
+            let parsed = within_ten_seconds(move || parse(&sql, &ParseOptions::default()));
+            assert_eq!(parsed.err().map(|f| f.error.sqlstate), error, "{n} deep");
+        }
     }
 }
 
