@@ -20,23 +20,27 @@ use pg_ast::{
     CreateTableSpaceStmt, CreateTransformStmt, CreateTrigStmt, CurrentOfExpr, DeallocateStmt,
     DeclareCursorStmt, DefElem, DefineStmt, DoStmt, DropBehavior, DropRoleStmt, DropStmt,
     DropUserMappingStmt, ExplainStmt, FETCH_ALL, FKCONSTR_ACTION_CASCADE, FKCONSTR_MATCH_PARTIAL,
-    FetchStmt, Float, FuncCall, FunctionParameter, FunctionParameterMode, GrantRoleStmt, GrantStmt,
-    GrantTargetType, ImportForeignSchemaStmt, ImportForeignSchemaType, IndexStmt, InsertStmt,
-    Integer, IntoClause, JsonAggConstructor, JsonArgument, JsonArrayAgg, JsonArrayConstructor,
-    JsonArrayQueryConstructor, JsonBehavior, JsonBehaviorType, JsonEncoding, JsonExprOp,
-    JsonFormat, JsonFormatType, JsonFuncExpr, JsonIsPredicate, JsonKeyValue, JsonObjectAgg,
-    JsonObjectConstructor, JsonOutput, JsonParseExpr, JsonQuotes, JsonReturning, JsonScalarExpr,
-    JsonSerializeExpr, JsonTable, JsonTableColumn, JsonTableColumnType, JsonTablePathSpec,
-    JsonValueExpr, JsonWrapper, List, ListId, ListRef, ListenStmt, LoadStmt, LockStmt,
-    MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef, NodeId, NodeKind, NotifyStmt,
-    OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs, OnCommitAction, OnConflictAction,
-    OnConflictClause, OverridingKind, PartitionBoundSpec, PartitionCmd, PartitionSpec, PgString,
-    PlAssignStmt, PrepareStmt, PublicationObjSpec, PublicationObjSpecType, PublicationTable,
-    RangeTableFunc, RangeTableFuncCol, RangeVar, RawStmt, ReassignOwnedStmt, RefreshMatViewStmt,
-    ReindexObjectType, ReindexStmt, RenameStmt, ReplicaIdentityStmt, ResTarget, ReturnStmt,
-    RoleSpec, RuleStmt, SecLabelStmt, SelectStmt, StatsElem, SubLink, SubLinkType, TableLikeClause,
-    TransactionStmt, TransactionStmtKind, TruncateStmt, TypeName, VacuumRelation, VacuumStmt,
-    Value, VariableSetKind, VariableSetStmt, VariableShowStmt, ViewStmt, XmlSerialize,
+    FRAMEOPTION_BETWEEN, FRAMEOPTION_END_CURRENT_ROW, FRAMEOPTION_NONDEFAULT, FRAMEOPTION_ROWS,
+    FRAMEOPTION_START_CURRENT_ROW, FRAMEOPTION_START_OFFSET_FOLLOWING,
+    FRAMEOPTION_START_OFFSET_PRECEDING, FRAMEOPTION_START_UNBOUNDED_FOLLOWING,
+    FRAMEOPTION_START_UNBOUNDED_PRECEDING, FetchStmt, Float, FuncCall, FunctionParameter,
+    FunctionParameterMode, GrantRoleStmt, GrantStmt, GrantTargetType, ImportForeignSchemaStmt,
+    ImportForeignSchemaType, IndexStmt, InsertStmt, Integer, IntoClause, JsonAggConstructor,
+    JsonArgument, JsonArrayAgg, JsonArrayConstructor, JsonArrayQueryConstructor, JsonBehavior,
+    JsonBehaviorType, JsonEncoding, JsonExprOp, JsonFormat, JsonFormatType, JsonFuncExpr,
+    JsonIsPredicate, JsonKeyValue, JsonObjectAgg, JsonObjectConstructor, JsonOutput, JsonParseExpr,
+    JsonQuotes, JsonReturning, JsonScalarExpr, JsonSerializeExpr, JsonTable, JsonTableColumn,
+    JsonTableColumnType, JsonTablePathSpec, JsonValueExpr, JsonWrapper, List, ListId, ListRef,
+    ListenStmt, LoadStmt, LockStmt, MergeMatchKind, MergeStmt, MergeWhenClause, MultiAssignRef,
+    NodeId, NodeKind, NotifyStmt, OPCLASS_ITEM_STORAGETYPE, ObjectType, ObjectWithArgs,
+    OnCommitAction, OnConflictAction, OnConflictClause, OverridingKind, PartitionBoundSpec,
+    PartitionCmd, PartitionSpec, PgString, PlAssignStmt, PrepareStmt, PublicationObjSpec,
+    PublicationObjSpecType, PublicationTable, RangeTableFunc, RangeTableFuncCol, RangeVar, RawStmt,
+    ReassignOwnedStmt, RefreshMatViewStmt, ReindexObjectType, ReindexStmt, RenameStmt,
+    ReplicaIdentityStmt, ResTarget, ReturnStmt, RoleSpec, RuleStmt, SecLabelStmt, SelectStmt,
+    StatsElem, SubLink, SubLinkType, TableLikeClause, TransactionStmt, TransactionStmtKind,
+    TruncateStmt, TypeName, VacuumRelation, VacuumStmt, Value, VariableSetKind, VariableSetStmt,
+    VariableShowStmt, ViewStmt, WindowDef, XmlSerialize,
 };
 use pg_deparse::{deparse, deparse_expr};
 use pg_parser::actions::support::{
@@ -358,6 +362,96 @@ fn distinct_takes_a_target_after_select() {
     for sql in ["SELECT DISTINCT a FROM t", "SELECT DISTINCT ON (a) b"] {
         let bare = with_nth::<SelectStmt>(sql, 0, |s| s.target_list = ListId::NIL);
         refused(&bare, &format!("{sql} without its target"));
+    }
+}
+
+#[test]
+fn with_ties_needs_order_by() {
+    // `insertSelectOptions` and `PLpgSQL_Expr` (gram.y L19071-L19075,
+    // L17580-L17585).
+    for (mode, sql) in [
+        (
+            RawParseMode::Default,
+            "SELECT a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES",
+        ),
+        (
+            RawParseMode::PlpgsqlExpr,
+            "a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES",
+        ),
+    ] {
+        let opts = ParseOptions {
+            mode,
+            ..ParseOptions::default()
+        };
+        let mut out = parse(sql, &opts).expect("a query");
+        let s = out
+            .ast
+            .cast::<SelectStmt>(nth::<SelectStmt>(&out, 0))
+            .expect("a SelectStmt");
+        out.ast.get_mut(s).sort_clause = ListId::NIL;
+        let text = deparse(&out.ast, out.stmts, mode);
+        assert!(text.is_err(), "{sql} without ORDER BY printed as {text:?}");
+    }
+}
+
+#[test]
+fn frames_must_be_what_gram_y_takes() {
+    // `frame_extent` (gram.y L16493-L16549) takes some of the bounds
+    // alone, and some pairs of them. An end's option is the start's,
+    // shifted.
+    let bounds = [
+        ("UNBOUNDED PRECEDING", FRAMEOPTION_START_UNBOUNDED_PRECEDING),
+        ("1 PRECEDING", FRAMEOPTION_START_OFFSET_PRECEDING),
+        ("CURRENT ROW", FRAMEOPTION_START_CURRENT_ROW),
+        ("1 FOLLOWING", FRAMEOPTION_START_OFFSET_FOLLOWING),
+        ("UNBOUNDED FOLLOWING", FRAMEOPTION_START_UNBOUNDED_FOLLOWING),
+    ];
+    let both = "SELECT f() OVER (ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING)";
+    // The parser says whether it takes `sql`, the printer's own spelling
+    // of the frame.
+    let check = |sql: String, options: i32, start: bool, end: bool| {
+        let out = with_nth::<WindowDef>(both, 0, |w| {
+            w.frame_options = FRAMEOPTION_NONDEFAULT | FRAMEOPTION_ROWS | options;
+            w.start_offset = w.start_offset.filter(|_| start);
+            w.end_offset = w.end_offset.filter(|_| end);
+        });
+        let takes = parse(&sql, &ParseOptions::default()).is_ok();
+        assert_eq!(printed(&out).ok(), takes.then_some(sql));
+    };
+    for (start, option) in bounds {
+        let offset = start.starts_with('1');
+        check(
+            format!("SELECT f() OVER (ROWS {start})"),
+            option | FRAMEOPTION_END_CURRENT_ROW,
+            offset,
+            false,
+        );
+        for (end, end_option) in bounds {
+            check(
+                format!("SELECT f() OVER (ROWS BETWEEN {start} AND {end})"),
+                option | end_option << 1 | FRAMEOPTION_BETWEEN,
+                offset,
+                end.starts_with('1'),
+            );
+        }
+    }
+}
+
+#[test]
+fn an_escape_must_not_be_null() {
+    for sql in [
+        "SELECT a LIKE b ESCAPE c",
+        "SELECT a NOT ILIKE b ESCAPE c",
+        "SELECT a SIMILAR TO b ESCAPE c",
+    ] {
+        let mut out = parsed(sql);
+        let call = out
+            .ast
+            .cast::<FuncCall>(nth::<FuncCall>(&out, 0))
+            .expect("a FuncCall");
+        let args = out.ast.get(call).args;
+        out.ast.lists_mut().items_mut(args)[1] = None;
+        refused(&out, &format!("{sql} with c NULL"));
     }
 }
 
