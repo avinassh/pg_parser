@@ -30,29 +30,23 @@ use crate::prec::{
     binary_level,
 };
 
-/// The frame options of a window (parsenodes.h L607-L636).
+/// The frame options of a window (parsenodes.h L607-L636), without the
+/// `FRAMEOPTION_` of their names. `DEFAULTS` is RANGE UNBOUNDED PRECEDING,
+/// the frame of a window without a frame clause.
 mod frame {
-    pub const NONDEFAULT: i32 = 0x1;
-    pub const RANGE: i32 = 0x2;
-    pub const ROWS: i32 = 0x4;
-    pub const GROUPS: i32 = 0x8;
-    pub const BETWEEN: i32 = 0x10;
-    pub const START_UNBOUNDED_PRECEDING: i32 = 0x20;
-    pub const END_UNBOUNDED_PRECEDING: i32 = 0x40;
-    pub const START_UNBOUNDED_FOLLOWING: i32 = 0x80;
-    pub const END_UNBOUNDED_FOLLOWING: i32 = 0x100;
-    pub const START_CURRENT_ROW: i32 = 0x200;
-    pub const END_CURRENT_ROW: i32 = 0x400;
-    pub const START_OFFSET_PRECEDING: i32 = 0x800;
-    pub const END_OFFSET_PRECEDING: i32 = 0x1000;
-    pub const START_OFFSET_FOLLOWING: i32 = 0x2000;
-    pub const END_OFFSET_FOLLOWING: i32 = 0x4000;
-    pub const EXCLUDE_CURRENT_ROW: i32 = 0x8000;
-    pub const EXCLUDE_GROUP: i32 = 0x10000;
-    pub const EXCLUDE_TIES: i32 = 0x20000;
-    /// `FRAMEOPTION_DEFAULTS`: RANGE UNBOUNDED PRECEDING, the frame of a
-    /// window without a frame clause.
-    pub const DEFAULTS: i32 = RANGE | START_UNBOUNDED_PRECEDING | END_CURRENT_ROW;
+    pub use pg_ast::{
+        FRAMEOPTION_BETWEEN as BETWEEN, FRAMEOPTION_DEFAULTS as DEFAULTS,
+        FRAMEOPTION_END_CURRENT_ROW as END_CURRENT_ROW,
+        FRAMEOPTION_EXCLUDE_CURRENT_ROW as EXCLUDE_CURRENT_ROW,
+        FRAMEOPTION_EXCLUDE_GROUP as EXCLUDE_GROUP, FRAMEOPTION_EXCLUDE_TIES as EXCLUDE_TIES,
+        FRAMEOPTION_GROUPS as GROUPS, FRAMEOPTION_NONDEFAULT as NONDEFAULT,
+        FRAMEOPTION_RANGE as RANGE, FRAMEOPTION_ROWS as ROWS,
+        FRAMEOPTION_START_CURRENT_ROW as START_CURRENT_ROW,
+        FRAMEOPTION_START_OFFSET_FOLLOWING as START_OFFSET_FOLLOWING,
+        FRAMEOPTION_START_OFFSET_PRECEDING as START_OFFSET_PRECEDING,
+        FRAMEOPTION_START_UNBOUNDED_FOLLOWING as START_UNBOUNDED_FOLLOWING,
+        FRAMEOPTION_START_UNBOUNDED_PRECEDING as START_UNBOUNDED_PRECEDING,
+    };
     /// The start's bits; the end's are these shifted left by one
     /// (`frame_extent`, gram.y L16493-L16549).
     pub const START: i32 = START_UNBOUNDED_PRECEDING
@@ -60,11 +54,7 @@ mod frame {
         | START_CURRENT_ROW
         | START_OFFSET_PRECEDING
         | START_OFFSET_FOLLOWING;
-    pub const END: i32 = END_UNBOUNDED_PRECEDING
-        | END_UNBOUNDED_FOLLOWING
-        | END_CURRENT_ROW
-        | END_OFFSET_PRECEDING
-        | END_OFFSET_FOLLOWING;
+    pub const END: i32 = START << 1;
     pub const ALL: i32 = NONDEFAULT
         | RANGE
         | ROWS
