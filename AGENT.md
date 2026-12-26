@@ -1815,19 +1815,30 @@ Settle these with evidence, then update the test or doc that cites them.
 11. **License.** Answered: the MIT License (`LICENSE`). The code that
     comes from PostgreSQL also keeps PostgreSQL's notice, under the
     PostgreSQL License (`NOTICE.md`; decision D86).
-12. **Deparse.** Answered: turso needs no deparser (decision D54). Each of
-   its three uses takes its text from the source: PREPARE's query is the
+12. **Deparse.** Answered for three uses: those that turso had at
+   decision D54 need no deparser. Each of
+   them takes its text from the source: PREPARE's query is the
    statement after its first `AS` outside brackets, CREATE SCHEMA's
    elements run from one `CREATE` or `GRANT` to the next, and a policy's
    condition is the text between its clause's brackets.
    `crates/pg-parser/tests/turso_slices.rs` does each and checks that the
-   slice parses back to the tree turso deparses today. A deparser of our
-   own exists all the same (`pg-deparse`, decisions D101 and D102), for
+   slice parses back to the tree turso deparses today. Since 2026-12-22
+   turso's main branch has two more uses, `stored_table.rs` and
+   `stored_index.rs` in `postgres/parser/`. They change the tree of a
+   stored CREATE TABLE or CREATE INDEX and print it, which is no slice
+   of the source. A deparser of our
+   own exists (`pg-deparse`, decisions D101 and D102), for
    the round trip of TODO.md item 22 and for a turso that no longer
-   links libpg_query.
+   links libpg_query, and it prints such a tree too. Open: the name under
+   which turso stores a table or an index (`__turso_ns2200_t` for `t`)
+   can have more than the 63 bytes that PostgreSQL keeps of a name, and
+   turso prints it whole. `pg-deparse` refuses a name of 64 bytes or
+   more, because the scanner would cut it, so turso's port needs another
+   way to print one.
 13. **Node end positions.** Answered: not needed (decision D54). The
-   statement's span, pg-lexer's tokens and node locations find every text
-   turso needs, so the parser gets no output beyond PostgreSQL's.
+   statement's span, pg-lexer's tokens and node locations find the text of
+   each of D54's three uses, so the parser gets no output beyond
+   PostgreSQL's.
 14. **The pin.** At `REL_18_7`, `exprLocation` recurses without a stack
     check, so PostgreSQL can crash on deep input that reaches it; a later
     REL_18_STABLE commit (`0c7f4f62c144`) adds the check. The oracle shows

@@ -1002,8 +1002,8 @@ The port is the branch `pg-parser-experiment` of
     quoting come back again and again in the changelogs of libpg_query
     and pglast.
 - **Why:** we decided on 2026-12-21 to write a deparser later, and
-  started it on 2026-12-23 (TODO-TASKS.md item 10). turso's three
-  current uses need none (decision D54). To print and parse again is
+  started it on 2026-12-23 (TODO-TASKS.md item 10, which says what
+  turso needs one for). To print and parse again is
   the most common check of other parsers.
 - **Done when:** the deparser exists, and the round trip passes on every
   set.

@@ -1809,6 +1809,9 @@ printer cannot print it as `pg_get_expr` does; for the five conditions
 the expected text byte for byte. Error positions inside a CREATE SCHEMA element point into the
 user's text.
 
+Since 2026-12-22 turso's main branch has two more uses. They print a tree
+that they changed, so no slice of the source gives their text (D101).
+
 ## D55. turso's use of pg_query is pinned by a test
 
 **Decision.** `crates/pg-parser/tests/turso_compat.rs` lists every node
@@ -6140,9 +6143,13 @@ faults and 226 MB with copies.
 
 **Why.**
 
-- turso needs no deparser today (decision D54), but a deparser is what
-  turso would need to stop linking libpg_query for good (D20), and to
-  print, parse again and compare is the most common check of other
+- turso would need a deparser to stop linking libpg_query for good
+  (D20). A slice of the source gives the text of its three uses that
+  D54 counted, but not of the two that its main branch has had since
+  2026-12-22: `stored_table.rs` and `stored_index.rs` in
+  `postgres/parser/` parse the stored text of a table or an index, change
+  the tree and print it (AGENT.md, open question 12). To
+  print, parse again and compare is also the most common check of other
   parsers. The printed texts are also new statements for the parser's
   comparison with PostgreSQL: each spells its tree in the printer's way,
   with quotes, casts and parentheses that its source may not have had,
