@@ -272,6 +272,61 @@ fn calls_print_their_clauses() {
 }
 
 #[test]
+fn a_frames_offset_quotes_the_names_that_the_frame_would_take() {
+    for unit in ["ROWS", "RANGE", "GROUPS"] {
+        for (quoted, bare) in [
+            ("\"between\"", "between"),
+            ("\"ilike\"(1)", "ilike(1)"),
+            ("\"is\"(1)", "is(1)"),
+            ("\"isnull\"(1)", "isnull(1)"),
+            ("\"like\"(1)", "like(1)"),
+            ("\"notnull\"(1)", "notnull(1)"),
+            ("\"similar\"(1)", "similar(1)"),
+        ] {
+            // After its keyword a frame takes `between` for its own, and
+            // right after that BETWEEN it takes none of these as a name
+            // (`frame_extent`, gram.y L16493-L16549). After AND it takes
+            // them all.
+            let alone = if bare == "between" { quoted } else { bare };
+            expect(&[
+                (
+                    &format!("select sum(x) over ({unit} ({quoted}) preceding) from t"),
+                    &format!("SELECT sum(x) OVER ({unit} {alone} PRECEDING) FROM t"),
+                ),
+                (
+                    &format!(
+                        "select sum(x) over ({unit} between ({quoted}) preceding and ({quoted}) following) from t"
+                    ),
+                    &format!(
+                        "SELECT sum(x) OVER ({unit} BETWEEN {quoted} PRECEDING AND {bare} FOLLOWING) FROM t"
+                    ),
+                ),
+            ]);
+        }
+    }
+    expect(&[
+        // The first word of a longer offset, and no other word.
+        (
+            "select sum(x) over (rows (between) * between preceding), sum(x) over (range between \"like\"(1) + \"like\"(2) preceding and current row) from t",
+            "SELECT sum(x) OVER (ROWS \"between\" * between PRECEDING), sum(x) OVER (RANGE BETWEEN \"like\"(1) + like(2) PRECEDING AND CURRENT ROW) FROM t",
+        ),
+        (
+            "select sum(x) over (rows -\"between\" preceding), sum(x) over (groups between (between + 1) * 2 preceding and current row) from t",
+            "SELECT sum(x) OVER (ROWS -between PRECEDING), sum(x) OVER (GROUPS BETWEEN (between + 1) * 2 PRECEDING AND CURRENT ROW) FROM t",
+        ),
+        // An expression's BETWEEN takes them bare, in an offset too.
+        (
+            "select rows between \"like\"(1) and \"between\", \"ROWS\" between \"is\"(1) and 2, x not between \"between\" and 2 from t",
+            "SELECT rows BETWEEN like(1) AND between, \"ROWS\" BETWEEN is(1) AND 2, x NOT BETWEEN between AND 2 FROM t",
+        ),
+        (
+            "select sum(x) over (rows between \"like\"(1) between \"like\"(2) and \"between\" preceding and current row) from t",
+            "SELECT sum(x) OVER (ROWS BETWEEN \"like\"(1) BETWEEN like(2) AND between PRECEDING AND CURRENT ROW) FROM t",
+        ),
+    ]);
+}
+
+#[test]
 fn selects_print_their_clauses() {
     expect(&[
         ("select", "SELECT"),
