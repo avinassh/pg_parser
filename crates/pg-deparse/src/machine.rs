@@ -220,6 +220,13 @@ pub(crate) fn invalid(tag: Option<NodeTag>, detail: &'static str) -> DeparseErro
     DeparseError { tag, detail }
 }
 
+/// The error for a field with a value that no parse gives it. gram.y
+/// leaves the field at 0, NULL or NIL, for parse analysis to fill in, or
+/// because the node's form does not use it, or sets it to one value.
+pub(crate) fn never_set(tag: NodeTag) -> DeparseError {
+    invalid(Some(tag), "a field with a value that gram.y never sets")
+}
+
 impl<'a> Printer<'a> {
     pub(crate) fn new(ast: &'a Ast) -> Self {
         Printer {
