@@ -182,12 +182,16 @@ pub(crate) fn with_clause<'a>(p: &mut Printer<'a>, w: View<'a, WithClause>) -> R
     Ok(())
 }
 
-/// `simple_select`'s clauses after `SELECT` (gram.y L12935-L13001), and
-/// `PLpgSQL_Expr`'s (gram.y L17560-L17591), which has no INTO.
-fn simple<'a>(p: &mut Printer<'a>, s: View<'a, SelectStmt>, into: bool) -> R {
+/// `simple_select`'s clauses after `SELECT` (gram.y L12935-L13001), or,
+/// when `select` is false, `PLpgSQL_Expr`'s (gram.y L17560-L17591), which
+/// has no INTO, and takes DISTINCT without a target.
+fn simple<'a>(p: &mut Printer<'a>, s: View<'a, SelectStmt>, select: bool) -> R {
     let tag = NodeTag::SelectStmt;
     let distinct = s.distinct_clause();
     if !distinct.is_empty() {
+        if select && s.target_list().is_empty() {
+            return Err(invalid(Some(tag), "SELECT DISTINCT without a target"));
+        }
         // `DISTINCT` is `list_make1(NIL)` (gram.y L13211-L13214).
         if distinct.ids() == [None] {
             p.kw("DISTINCT");
@@ -200,7 +204,7 @@ fn simple<'a>(p: &mut Printer<'a>, s: View<'a, SelectStmt>, into: bool) -> R {
     }
     p.list(s.target_list(), Sep::Comma, Role::Target);
     if let Some(i) = s.into_clause() {
-        if !into {
+        if !select {
             return Err(invalid(Some(tag), "INTO where gram.y takes none"));
         }
         into_clause(p, i)?;
