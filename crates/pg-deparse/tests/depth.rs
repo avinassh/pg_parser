@@ -102,6 +102,14 @@ fn cases() -> Vec<(String, usize)> {
         (
             format!(
                 "SELECT {}x{}",
+                "SUBSTRING(a FOR ".repeat(2_000),
+                ")".repeat(2_000)
+            ),
+            2_000,
+        ),
+        (
+            format!(
+                "SELECT {}x{}",
                 "JSON_OBJECT(".repeat(4_000),
                 ")".repeat(4_000)
             ),

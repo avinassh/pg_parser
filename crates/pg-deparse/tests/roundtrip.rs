@@ -261,6 +261,20 @@ fn expressions_print_in_one_spelling() {
             "select extract(year from x), position('a' in b), substring(a from 1 for 2), trim(both 'x' from a)",
             "SELECT EXTRACT('year' FROM x), POSITION('a' IN b), SUBSTRING(a FROM 1 FOR 2), TRIM('x' FROM a)",
         ),
+        // A length without a start builds the start 1, and a cast of the
+        // length to int4 and no other type.
+        (
+            "select substring(a for b), substring(a from 1 for b::int), substring(a for b + 1), substring(a for b from c)",
+            "SELECT SUBSTRING(a FOR b), SUBSTRING(a FOR b), SUBSTRING(a FOR b + 1), SUBSTRING(a FROM c FOR b)",
+        ),
+        (
+            "select substring(a from 1 for b), substring(a from 2 for b::int), substring(a from '1' for b::int), pg_catalog.substring(a, 1, b::int)",
+            "SELECT SUBSTRING(a FROM 1 FOR b), SUBSTRING(a FROM 2 FOR b::pg_catalog.int4), SUBSTRING(a FROM '1' FOR b::pg_catalog.int4), pg_catalog.substring(a, 1, b::pg_catalog.int4)",
+        ),
+        (
+            "select substring(a from 1 for b::int8), substring(a from 1 for b::int4), substring(a from 1 for b::int[]), substring(a from 1 for b::setof int), substring(a from 1 for b::pg_catalog.int4(3))",
+            "SELECT SUBSTRING(a FROM 1 FOR b::int8), SUBSTRING(a FROM 1 FOR b::int4), SUBSTRING(a FROM 1 FOR b::pg_catalog.int4[]), SUBSTRING(a FROM 1 FOR b::SETOF pg_catalog.int4), SUBSTRING(a FROM 1 FOR b::pg_catalog.int4(3))",
+        ),
         (
             "select trim(a), trim(leading from a), trim(trailing 'x' from a, b)",
             "SELECT TRIM(a), TRIM(LEADING a), TRIM(TRAILING 'x' FROM a, b)",
