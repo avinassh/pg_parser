@@ -562,6 +562,10 @@ fn calls_print_their_clauses() {
             "SELECT sum(a) OVER (GROUPS (unbounded) PRECEDING)",
         ),
         (
+            "select sum(a) over (rows n + 1 preceding), sum(a) over (order by b range between interval '1 day' preceding and current row)",
+            "SELECT sum(a) OVER (ROWS n + 1 PRECEDING), sum(a) OVER (ORDER BY b RANGE BETWEEN '1 day'::pg_catalog.interval PRECEDING AND CURRENT ROW)",
+        ),
+        (
             "select pg_catalog.f(1), \"cube\"(1), \"Upper\"(x), s.\"select\"()",
             "SELECT pg_catalog.f(1), \"cube\"(1), \"Upper\"(x), s.select()",
         ),
