@@ -1523,6 +1523,8 @@ crates/
                             types, SET and RESET); every node type that a parse builds (D102)
     tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
                             trees on a 256 KiB thread, and nestings at Bison's stack limit),
+                            alone.rs (one statement, expression or type of a tree, printed
+                            alone and put back in its place),
                             invalid.rs (trees that no parse makes, which the printer refuses)
   pg-oracle/                vanilla PostgreSQL at the build's major's pin (done, D27):
                             scripts/build-pg.sh, build.rs, csrc/ (entry points, the timing

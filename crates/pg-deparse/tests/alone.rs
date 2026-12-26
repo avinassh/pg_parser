@@ -1,13 +1,17 @@
-//! One node of a tree printed alone (`deparse_expr`): its text reads back
-//! as the same tree in the place where the node stood (decision D101).
+//! One node of a tree printed alone (`deparse_stmt`, `deparse_expr` and
+//! `deparse_type`): its text reads back as the same tree in the place
+//! where the node stood (decision D101).
 
 use std::collections::BTreeSet;
 
 use pg_ast::view::NodeRef;
 use pg_ast::walk::equal_except_locations;
-use pg_ast::{ListRef, NodeId, NodeTag};
-use pg_deparse::deparse_expr;
-use pg_parser::{ParseOptions, ParseOutput, parse};
+use pg_ast::{Ast, ListRef, NodeId, NodeTag};
+use pg_deparse::{DeparseError, deparse, deparse_expr, deparse_stmt, deparse_type};
+use pg_parser::{ParseOptions, ParseOutput, RawParseMode, parse};
+
+/// A function that prints one node.
+type Print = fn(&Ast, NodeId) -> Result<String, DeparseError>;
 
 /// The node types that are an expression by themselves.
 const EXPRESSIONS: [NodeTag; 34] = {
@@ -65,6 +69,174 @@ fn nodes(out: &ParseOutput) -> impl Iterator<Item = NodeRef<'_>> {
         .flat_map(NodeRef::descendants)
 }
 
+/// Whether two parses give the same nodes, locations aside.
+fn same(a: &ParseOutput, b: &ParseOutput) -> bool {
+    let x = ListRef::new(&a.ast, a.stmts).ids();
+    let y = ListRef::new(&b.ast, b.stmts).ids();
+    x.len() == y.len()
+        && x.iter().zip(y).all(|(x, y)| match (x, y) {
+            (Some(x), Some(y)) => equal_except_locations(&a.ast, *x, &b.ast, *y),
+            _ => x == y,
+        })
+}
+
+/// Each case is a statement, a source and a text. With the source at its
+/// `{}`, the first node below the statement that `print` takes prints as
+/// the text, and with the text there instead, the statement is the same.
+fn read_back_in_place(print: Print, cases: &[(&str, &str, &str)]) {
+    for &(place, source, text) in cases {
+        let out = parsed(&place.replace("{}", source));
+        // The first two nodes are the RawStmt and the statement.
+        let below = nodes(&out).skip(2);
+        let printed = below.map(|n| print(&out.ast, n.id())).find_map(Result::ok);
+        assert_eq!(printed.as_deref(), Some(text), "{source:?} in {place:?}");
+        let back = parsed(&place.replace("{}", text));
+        assert!(same(&out, &back), "{text:?} is another tree in {place:?}");
+    }
+}
+
+/// In the statement `sql`, `print` refuses the first node of each type.
+fn refused(print: Print, sql: &str, tags: &[NodeTag]) {
+    let out = parsed(sql);
+    for &tag in tags {
+        let node = nodes(&out).find(|n| n.tag() == tag).map(NodeRef::id);
+        let node = node.unwrap_or_else(|| panic!("no {tag:?} in {sql:?}"));
+        let refused = print(&out.ast, node).map_err(|e| e.tag);
+        assert_eq!(refused, Err(Some(tag)), "in {sql:?}");
+    }
+}
+
+#[test]
+fn a_statement_reads_back_where_it_stood() {
+    read_back_in_place(
+        deparse_stmt,
+        &[
+            (
+                "PREPARE p (int) AS {}",
+                "select a from t where b=$1",
+                "SELECT a FROM t WHERE b = $1",
+            ),
+            ("CREATE VIEW v AS {}", "table t", "SELECT * FROM t"),
+            // Places that need parentheses. In the first, IS JSON would
+            // take the WITH.
+            (
+                "CREATE VIEW v AS ({}) WITH CHECK OPTION",
+                "select a is json",
+                "SELECT a IS JSON",
+            ),
+            (
+                "UPDATE t SET (a, b) = ({})",
+                "select c,d from u order by c",
+                "SELECT c, d FROM u ORDER BY c",
+            ),
+            // An element of CREATE SCHEMA, an action of a rule, a
+            // statement of a function's body.
+            (
+                "CREATE SCHEMA s {} CREATE SEQUENCE q",
+                "create table t(a int)",
+                "CREATE TABLE t (a pg_catalog.int4)",
+            ),
+            (
+                "CREATE RULE r AS ON INSERT TO t DO ALSO ({}; NOTIFY x)",
+                "insert into u values(new.a)",
+                "INSERT INTO u VALUES (new.a)",
+            ),
+            (
+                "CREATE FUNCTION f() RETURNS int BEGIN ATOMIC {}; RETURN 1; END",
+                "delete from t",
+                "DELETE FROM t",
+            ),
+            (
+                "EXPLAIN {}",
+                "create table t as select 1",
+                "CREATE TABLE t AS SELECT 1",
+            ),
+        ],
+    );
+}
+
+/// Every element of a CREATE SCHEMA, printed one by one.
+#[test]
+fn the_elements_of_create_schema_print_alone() {
+    let out = parsed(
+        "create schema s create table t (a int) create view v as select a from t \
+         create index on t (a) create sequence q grant select on v to public \
+         create trigger r after insert on t for each row execute function f()",
+    );
+    let Some(NodeRef::CreateSchemaStmt(schema)) = out.statements().next().and_then(|r| r.stmt())
+    else {
+        panic!("no CREATE SCHEMA");
+    };
+    let elements: Result<Vec<_>, _> = schema
+        .schema_elts()
+        .iter()
+        .flatten()
+        .map(|n| deparse_stmt(&out.ast, n.id()))
+        .collect();
+    let elements = elements.expect("every element prints");
+    assert_eq!(
+        elements,
+        [
+            "CREATE TABLE t (a pg_catalog.int4)",
+            "CREATE VIEW v AS SELECT a FROM t",
+            "CREATE INDEX ON t (a)",
+            "CREATE SEQUENCE q",
+            "GRANT SELECT ON TABLE v TO PUBLIC",
+            "CREATE TRIGGER r AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION f()",
+        ]
+    );
+    let back = parsed(&format!("CREATE SCHEMA s {}", elements.join(" ")));
+    assert!(same(&out, &back), "{elements:?}");
+}
+
+#[test]
+fn the_statements_of_a_script_print_alone() {
+    let out = parsed("select 1; prepare p as select 2; reset a");
+    let texts: Result<Vec<_>, _> = out
+        .statements()
+        .map(|raw| deparse_stmt(&out.ast, raw.id().node()))
+        .collect();
+    let script = deparse(&out.ast, out.stmts, RawParseMode::Default);
+    assert_eq!(texts.map(|t| t.join("; ")), script);
+}
+
+#[test]
+fn a_node_that_is_no_statement_is_refused() {
+    let sql = "insert into t select f(a) as x from (values (1::int)) as v, u";
+    refused(
+        deparse_stmt,
+        sql,
+        &[
+            NodeTag::ResTarget,
+            NodeTag::FuncCall,
+            NodeTag::RangeSubselect,
+            NodeTag::TypeName,
+            NodeTag::RangeVar,
+        ],
+    );
+    // Statements that gram.y takes in one place only: a `ReturnStmt`
+    // (L8829-L8836) in the body of a function, and a `DefACLAction`
+    // (L8129-L8174) in ALTER DEFAULT PRIVILEGES.
+    let sql = "create function f() returns int begin atomic return 1; end";
+    refused(deparse_stmt, sql, &[NodeTag::ReturnStmt]);
+    let sql = "alter default privileges grant select on tables to public";
+    refused(deparse_stmt, sql, &[NodeTag::GrantStmt]);
+}
+
+#[test]
+fn an_assignment_prints_in_its_mode_alone() {
+    let mode = RawParseMode::PlpgsqlAssign1;
+    let opts = ParseOptions {
+        mode,
+        ..ParseOptions::default()
+    };
+    let out = parse("a:=b", &opts).expect("an assignment");
+    let raw = nodes(&out).next().expect("a RawStmt");
+    let refused = deparse_stmt(&out.ast, raw.id()).map_err(|e| e.tag);
+    assert_eq!(refused, Err(Some(NodeTag::PlassignStmt)));
+    assert_eq!(deparse(&out.ast, out.stmts, mode).as_deref(), Ok("a := b"));
+}
+
 /// The first expression of the statements, in pre-order.
 fn expression<'a>(out: &'a ParseOutput, sql: &str) -> NodeRef<'a> {
     match nodes(out).find(|n| EXPRESSIONS.contains(&n.tag())) {
@@ -76,7 +248,7 @@ fn expression<'a>(out: &'a ParseOutput, sql: &str) -> NodeRef<'a> {
 /// Prints the expression `node` of `out` alone, and checks that its text
 /// gives the same tree at the `{}` of `place`, a statement with no other
 /// expression before it.
-fn reads_back(out: &ParseOutput, node: NodeRef<'_>, place: &str) -> String {
+fn reads_back(out: &ParseOutput, node: NodeRef<'_>, place: &str) {
     let text = match deparse_expr(&out.ast, node.id()) {
         Ok(text) => text,
         Err(e) => panic!("a node for {place:?} does not print alone: {e}"),
@@ -85,12 +257,11 @@ fn reads_back(out: &ParseOutput, node: NodeRef<'_>, place: &str) -> String {
     let back = parsed(&sql);
     let same = equal_except_locations(&out.ast, node.id(), &back.ast, expression(&back, &sql).id());
     assert!(same, "{text:?} is another tree in {sql:?}");
-    text
 }
 
 #[test]
 fn an_expression_reads_back_where_it_stood() {
-    for (place, sql, text) in [
+    let cases = [
         ("SELECT {} AS x FROM t", "a+b * c", "a + b * c"),
         ("UPDATE t SET a = {}", "default", "DEFAULT"),
         ("SELECT FROM t WHERE {}", "a or b and c", "a OR b AND c"),
@@ -115,12 +286,8 @@ fn an_expression_reads_back_where_it_stood() {
             "o = CURRENT_USER",
         ),
         ("CREATE INDEX i ON t (({}))", "a||b", "a || b"),
-    ] {
-        let sql = place.replace("{}", sql);
-        let out = parsed(&sql);
-        let printed = reads_back(&out, expression(&out, &sql), place);
-        assert_eq!(printed, text, "{sql:?}");
-    }
+    ];
+    read_back_in_place(deparse_expr, &cases);
 }
 
 /// The place takes an `a_expr`, but the word after it belongs to the text
@@ -198,28 +365,92 @@ fn every_expression_in_a_statement_prints_alone() {
 
 #[test]
 fn a_node_that_is_no_expression_is_refused() {
-    let out = parsed("insert into t select f(a => 1) as x, * from u order by 1::int");
-    for tag in [
-        // Statements.
-        NodeTag::RawStmt,
-        NodeTag::InsertStmt,
-        NodeTag::SelectStmt,
-        // Nodes that hold an expression: a target, a function's named
-        // argument, an item of ORDER BY.
-        NodeTag::ResTarget,
-        NodeTag::NamedArgExpr,
-        NodeTag::SortBy,
-        // Parts of other nodes: the `*` of a column reference, a cast's
-        // type, a table.
-        NodeTag::AStar,
-        NodeTag::TypeName,
-        NodeTag::RangeVar,
-    ] {
-        let node = nodes(&out).find(|n| n.tag() == tag).map(NodeRef::id);
-        let node = node.unwrap_or_else(|| panic!("no {tag:?}"));
-        let refused = deparse_expr(&out.ast, node).map_err(|e| e.tag);
-        assert_eq!(refused, Err(Some(tag)));
+    let sql = "insert into t select f(a => 1) as x, * from u order by 1::int";
+    refused(
+        deparse_expr,
+        sql,
+        &[
+            // Statements.
+            NodeTag::RawStmt,
+            NodeTag::InsertStmt,
+            NodeTag::SelectStmt,
+            // Nodes that hold an expression: a target, a function's named
+            // argument, an item of ORDER BY.
+            NodeTag::ResTarget,
+            NodeTag::NamedArgExpr,
+            NodeTag::SortBy,
+            // Parts of other nodes: the `*` of a column reference, a
+            // cast's type, a table.
+            NodeTag::AStar,
+            NodeTag::TypeName,
+            NodeTag::RangeVar,
+        ],
+    );
+}
+
+#[test]
+fn a_type_reads_back_where_it_stood() {
+    let cases = [
+        (
+            "CREATE TABLE t (a {} DEFAULT 1)",
+            "numeric ( 10,2 )",
+            "pg_catalog.numeric(10, 2)",
+        ),
+        (
+            "CREATE TABLE t (a {})",
+            "int array[3]",
+            "pg_catalog.int4[3]",
+        ),
+        ("SELECT a::{} FROM t", "\"My Type\"[] []", "\"My Type\"[][]"),
+        (
+            "SELECT CAST(a AS {})",
+            "timestamp(3) with time zone",
+            "pg_catalog.timestamptz(3)",
+        ),
+        // Fields and a precision are numbers in the tree.
+        (
+            "SELECT JSON_VALUE(a, '$' RETURNING {})",
+            "interval day to second(3)",
+            "pg_catalog.interval(7176, 3)",
+        ),
+        ("CREATE FUNCTION f({}) RETURNS int", "s . t", "s.t"),
+        ("CREATE FUNCTION f() RETURNS {}", "setof text", "SETOF text"),
+    ];
+    read_back_in_place(deparse_type, &cases);
+    // The mode that reads a type alone gives the same tree, and deparse
+    // the same text.
+    let mode = RawParseMode::TypeName;
+    let opts = ParseOptions {
+        mode,
+        ..ParseOptions::default()
+    };
+    for (_, source, text) in cases {
+        let [out, back] = [source, text].map(|sql| parse(sql, &opts).expect("a type"));
+        assert!(
+            same(&out, &back),
+            "{text:?} is another type than {source:?}"
+        );
+        assert_eq!(deparse(&out.ast, out.stmts, mode).as_deref(), Ok(text));
     }
+}
+
+#[test]
+fn a_node_that_is_no_type_is_refused() {
+    let sql = "create table t (a int default f(b))";
+    let tags = [
+        NodeTag::RawStmt,
+        NodeTag::CreateStmt,
+        // It holds a type.
+        NodeTag::ColumnDef,
+        NodeTag::FuncCall,
+        // A name of the type.
+        NodeTag::String,
+    ];
+    refused(deparse_type, sql, &tags);
+    // Only a `func_type` (gram.y L8595-L8609) has %TYPE, and the mode
+    // that reads a type alone takes a Typename.
+    let sql = "create function f(a t.b%type) returns int";
+    refused(deparse_type, sql, &[NodeTag::TypeName]);
 }
 
 #[test]
@@ -231,7 +462,9 @@ fn an_id_outside_the_tree_is_refused() {
         .max_by_key(|id| id.index())
         .expect("a node");
     assert!(small.ast.view(id).is_none());
-    let error = deparse_expr(&small.ast, id).expect_err("an id of another tree");
-    assert_eq!(error.tag, None);
-    assert_eq!(error.detail, "a node id outside the tree");
+    for print in [deparse_stmt, deparse_expr, deparse_type] as [Print; 3] {
+        let error = print(&small.ast, id).expect_err("an id of another tree");
+        assert_eq!(error.tag, None);
+        assert_eq!(error.detail, "a node id outside the tree");
+    }
 }
