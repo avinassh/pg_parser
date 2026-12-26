@@ -203,6 +203,12 @@ pub fn deparse_expr(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
         .view(node)
         .ok_or_else(|| invalid(None, "a node id outside the tree"))?;
     let mut p = Printer::new(ast);
-    p.node(node, Role::Expr(Ex::TOP));
+    // The `*` of a target list is no expression: it prints here, and the
+    // printer of expressions refuses it inside one.
+    if expr::is_star(node) {
+        p.p(Punct::Star);
+    } else {
+        p.node(node, Role::Expr(Ex::TOP));
+    }
     p.finish()
 }

@@ -9,6 +9,7 @@ use pg_ast::{
     OverridingKind, RangeVar, ResTarget, ReturningClause, ReturningOptionKind, UpdateStmt, walk,
 };
 
+use crate::expr::check_indirection;
 use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
 use crate::out::{Class, Punct};
 use crate::prec::Ex;
@@ -158,21 +159,12 @@ fn res_target<'a>(
 }
 
 /// `ColId opt_indirection`, the column of `insert_column_item` and
-/// `set_target` (gram.y L12316-L12325, L12549-L12558). Their
-/// `check_indirection` (L18932-L18946) takes `.*` only at the end.
+/// `set_target` (gram.y L12316-L12325, L12549-L12558).
 fn column<'a>(p: &mut Printer<'a>, t: View<'a, ResTarget>) -> R {
     let tag = NodeTag::ResTarget;
-    let indirection = t.indirection();
-    let last = indirection.len().saturating_sub(1);
-    if indirection
-        .iter()
-        .enumerate()
-        .any(|(k, n)| k < last && matches!(n, Some(NodeRef::AStar(_))))
-    {
-        return Err(invalid(Some(tag), "a * before the end of an indirection"));
-    }
+    check_indirection(t.indirection(), tag)?;
     p.req_name(t.name(), tag, Class::ColId)?;
-    p.list(indirection, Sep::Nothing, Role::Indirection);
+    p.list(t.indirection(), Sep::Nothing, Role::Indirection);
     Ok(())
 }
 
