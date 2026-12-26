@@ -143,7 +143,278 @@ pub(crate) fn stmt<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
             "RETURN outside a function's body",
         )),
         // Every statement type has its arm above, so this is a node that
-        // gram.y never puts where a statement goes.
-        _ => Err(invalid(Some(node.tag()), "a statement that is not one")),
+        // gram.y never puts where a statement goes, or a statement of a new
+        // major whose arm is still to be written.
+        _ => Err(invalid(
+            Some(node.tag()),
+            match place(node.tag()) {
+                Place::Statement => "a statement that has no printer",
+                Place::Expression | Place::Part => {
+                    "a node that is not a statement where gram.y puts one"
+                }
+                Place::Nowhere => "a node that no raw parse tree holds",
+            },
+        )),
+    }
+}
+
+/// Where a raw parse tree holds the nodes of a type, which says what prints
+/// them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Place {
+    /// As a statement: an arm of [`stmt`] prints it, or func.rs, which
+    /// prints a function's body with its `ReturnStmt`s.
+    Statement,
+    /// As an expression: an arm of [`expr::expr`](crate::expr::expr) or of
+    /// [`json::expr`](crate::json::expr) prints it.
+    Expression,
+    /// As another part of a node: that node's printer prints it.
+    Part,
+    /// Nowhere, so nothing prints it.
+    Nowhere,
+}
+
+/// The place of a node type.
+///
+/// `NodeRef` is `#[non_exhaustive]`, so the matches that send a node to its
+/// printer need a wildcard, and compile without an arm for a node type that
+/// a new major adds. This match has none: such a type does not compile
+/// until it is in one of these lists, and [`Place`] says where its printer
+/// goes.
+pub(crate) fn place(tag: NodeTag) -> Place {
+    use NodeTag as T;
+    match tag {
+        T::InsertStmt
+        | T::DeleteStmt
+        | T::UpdateStmt
+        | T::MergeStmt
+        | T::SelectStmt
+        | T::ReturnStmt
+        | T::CreateSchemaStmt
+        | T::AlterTableStmt
+        | T::AlterCollationStmt
+        | T::AlterDomainStmt
+        | T::GrantStmt
+        | T::GrantRoleStmt
+        | T::AlterDefaultPrivilegesStmt
+        | T::CopyStmt
+        | T::VariableSetStmt
+        | T::VariableShowStmt
+        | T::CreateStmt
+        | T::CreateTableSpaceStmt
+        | T::DropTableSpaceStmt
+        | T::AlterTableSpaceOptionsStmt
+        | T::AlterTableMoveAllStmt
+        | T::CreateExtensionStmt
+        | T::AlterExtensionStmt
+        | T::AlterExtensionContentsStmt
+        | T::CreateFdwStmt
+        | T::AlterFdwStmt
+        | T::CreateForeignServerStmt
+        | T::AlterForeignServerStmt
+        | T::CreateForeignTableStmt
+        | T::CreateUserMappingStmt
+        | T::AlterUserMappingStmt
+        | T::DropUserMappingStmt
+        | T::ImportForeignSchemaStmt
+        | T::CreatePolicyStmt
+        | T::AlterPolicyStmt
+        | T::CreateAmStmt
+        | T::CreateTrigStmt
+        | T::CreateEventTrigStmt
+        | T::AlterEventTrigStmt
+        | T::CreatePlangStmt
+        | T::CreateRoleStmt
+        | T::AlterRoleStmt
+        | T::AlterRoleSetStmt
+        | T::DropRoleStmt
+        | T::CreateSeqStmt
+        | T::AlterSeqStmt
+        | T::DefineStmt
+        | T::CreateDomainStmt
+        | T::CreateOpClassStmt
+        | T::CreateOpFamilyStmt
+        | T::AlterOpFamilyStmt
+        | T::DropStmt
+        | T::TruncateStmt
+        | T::CommentStmt
+        | T::SecLabelStmt
+        | T::DeclareCursorStmt
+        | T::ClosePortalStmt
+        | T::FetchStmt
+        | T::IndexStmt
+        | T::CreateStatsStmt
+        | T::AlterStatsStmt
+        | T::CreateFunctionStmt
+        | T::AlterFunctionStmt
+        | T::DoStmt
+        | T::CallStmt
+        | T::RenameStmt
+        | T::AlterObjectDependsStmt
+        | T::AlterObjectSchemaStmt
+        | T::AlterOwnerStmt
+        | T::AlterOperatorStmt
+        | T::AlterTypeStmt
+        | T::RuleStmt
+        | T::NotifyStmt
+        | T::ListenStmt
+        | T::UnlistenStmt
+        | T::TransactionStmt
+        | T::CompositeTypeStmt
+        | T::CreateEnumStmt
+        | T::CreateRangeStmt
+        | T::AlterEnumStmt
+        | T::ViewStmt
+        | T::LoadStmt
+        | T::CreatedbStmt
+        | T::AlterDatabaseStmt
+        | T::AlterDatabaseRefreshCollStmt
+        | T::AlterDatabaseSetStmt
+        | T::DropdbStmt
+        | T::AlterSystemStmt
+        | T::VacuumStmt
+        | T::ExplainStmt
+        | T::CreateTableAsStmt
+        | T::RefreshMatViewStmt
+        | T::CheckPointStmt
+        | T::DiscardStmt
+        | T::LockStmt
+        | T::ConstraintsSetStmt
+        | T::ReindexStmt
+        | T::CreateConversionStmt
+        | T::CreateCastStmt
+        | T::CreateTransformStmt
+        | T::PrepareStmt
+        | T::ExecuteStmt
+        | T::DeallocateStmt
+        | T::DropOwnedStmt
+        | T::ReassignOwnedStmt
+        | T::AlterTsdictionaryStmt
+        | T::AlterTsconfigurationStmt
+        | T::CreatePublicationStmt
+        | T::AlterPublicationStmt
+        | T::CreateSubscriptionStmt
+        | T::AlterSubscriptionStmt
+        | T::DropSubscriptionStmt => Place::Statement,
+        #[cfg(feature = "pg18")]
+        T::ClusterStmt => Place::Statement,
+        #[cfg(not(feature = "pg18"))]
+        T::RepackStmt | T::WaitStmt => Place::Statement,
+
+        T::GroupingFunc
+        | T::MergeSupportFunc
+        | T::BoolExpr
+        | T::SubLink
+        | T::CaseExpr
+        | T::RowExpr
+        | T::CoalesceExpr
+        | T::MinMaxExpr
+        | T::SqlvalueFunction
+        | T::XmlExpr
+        | T::JsonIsPredicate
+        | T::NullTest
+        | T::BooleanTest
+        | T::SetToDefault
+        | T::ColumnRef
+        | T::ParamRef
+        | T::AExpr
+        | T::AConst
+        | T::TypeCast
+        | T::CollateClause
+        | T::FuncCall
+        | T::AIndirection
+        | T::AArrayExpr
+        | T::XmlSerialize
+        | T::JsonFuncExpr
+        | T::JsonParseExpr
+        | T::JsonScalarExpr
+        | T::JsonSerializeExpr
+        | T::JsonObjectConstructor
+        | T::JsonArrayConstructor
+        | T::JsonArrayQueryConstructor
+        | T::JsonObjectAgg
+        | T::JsonArrayAgg => Place::Expression,
+
+        // `deparse` itself takes a `RawStmt`, and the `PLAssignStmt` of
+        // PL/pgSQL's modes.
+        T::List
+        | T::Alias
+        | T::RangeVar
+        | T::IntoClause
+        | T::NamedArgExpr
+        | T::CaseWhen
+        | T::JsonFormat
+        | T::JsonReturning
+        | T::JsonValueExpr
+        | T::JsonBehavior
+        | T::CurrentOfExpr
+        | T::JoinExpr
+        | T::TypeName
+        | T::RoleSpec
+        | T::AStar
+        | T::AIndices
+        | T::ResTarget
+        | T::MultiAssignRef
+        | T::SortBy
+        | T::WindowDef
+        | T::RangeSubselect
+        | T::RangeFunction
+        | T::RangeTableFunc
+        | T::RangeTableFuncCol
+        | T::RangeTableSample
+        | T::ColumnDef
+        | T::TableLikeClause
+        | T::IndexElem
+        | T::DefElem
+        | T::LockingClause
+        | T::PartitionElem
+        | T::PartitionSpec
+        | T::PartitionBoundSpec
+        | T::PartitionCmd
+        | T::GroupingSet
+        | T::WithClause
+        | T::InferClause
+        | T::OnConflictClause
+        | T::CtesearchClause
+        | T::CtecycleClause
+        | T::CommonTableExpr
+        | T::MergeWhenClause
+        | T::ReturningOption
+        | T::ReturningClause
+        | T::TriggerTransition
+        | T::JsonOutput
+        | T::JsonArgument
+        | T::JsonTablePathSpec
+        | T::JsonTable
+        | T::JsonTableColumn
+        | T::JsonKeyValue
+        | T::JsonAggConstructor
+        | T::RawStmt
+        | T::PlassignStmt
+        | T::AlterTableCmd
+        | T::AtalterConstraint
+        | T::ReplicaIdentityStmt
+        | T::ObjectWithArgs
+        | T::AccessPriv
+        | T::Constraint
+        | T::CreateOpClassItem
+        | T::StatsElem
+        | T::FunctionParameter
+        | T::VacuumRelation
+        | T::PublicationTable
+        | T::PublicationObjSpec
+        | T::Integer
+        | T::Float
+        | T::Boolean
+        | T::String
+        | T::BitString => Place::Part,
+
+        // pg-ast has these because a field can point to one, and gram.y
+        // never builds one.
+        T::FuncExpr | T::FromExpr | T::OnConflictExpr | T::Query => Place::Nowhere,
+        // PostgreSQL 19's `ALL TABLES` or `ALL SEQUENCES` of a publication:
+        // gram.y builds one, and takes it apart for the statement's fields.
+        #[cfg(not(feature = "pg18"))]
+        T::PublicationAllObjSpec => Place::Nowhere,
     }
 }
