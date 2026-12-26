@@ -196,6 +196,16 @@ fn an_error_says_which_node_it_is_about() {
     let expected = (Some(assignment), Some(NodeTag::PlassignStmt), empty);
     assert_eq!(at(&out, mode), expected);
 
+    // An option's value, whose check serves a column's constraint too.
+    let sql = "ALTER TABLE t ALTER a SET GENERATED ALWAYS";
+    let out = with_nth::<pg_ast::Integer>(sql, 0, |i| i.ival = i32::from(b'x'));
+    let option = nth::<DefElem>(&out, 0);
+    let neither = "GENERATED neither ALWAYS nor BY DEFAULT";
+    assert_eq!(
+        at(&out, default),
+        (Some(option), Some(NodeTag::DefElem), neither)
+    );
+
     // The result of another mode, which no printer gets.
     let out = parsed("SELECT 1");
     let raw = nth::<RawStmt>(&out, 0);
