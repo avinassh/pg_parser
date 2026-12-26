@@ -24,7 +24,7 @@
 //! about twenty for a subquery with every clause. A list is one item
 //! however long it is: it pushes its next element and itself again.
 
-use pg_ast::view::{ListRef, NodeRef};
+use pg_ast::view::{ListRef, NodeRef, absent_reads};
 use pg_ast::{Ast, ListId, NodeId, NodeTag};
 use pg_lexer::NAMEDATALEN;
 
@@ -215,6 +215,8 @@ pub(crate) struct Printer<'a> {
     pub ast: &'a Ast,
     out: Out,
     stack: Vec<Item<'a>>,
+    /// [`absent_reads`] when the printer was made.
+    absent_reads: u64,
 }
 
 /// An error for a tree no parse produces.
@@ -230,21 +232,41 @@ pub(crate) fn never_set(tag: NodeTag) -> DeparseError {
 }
 
 impl<'a> Printer<'a> {
+    /// A printer for nodes of `ast`. Make it before the first read of one
+    /// through the view: it refuses the tree if an id reads as absent from
+    /// then on.
     pub(crate) fn new(ast: &'a Ast) -> Self {
         Printer {
             ast,
             out: Out::default(),
             stack: Vec::new(),
+            absent_reads: absent_reads(),
         }
     }
 
     /// Prints everything pushed so far, and the text.
     pub(crate) fn finish(mut self) -> Result<String, DeparseError> {
+        self.check_ids(None)?;
         self.stack.reverse();
         while let Some(item) = self.stack.pop() {
             self.step(item)?;
         }
         Ok(self.out.into_string())
+    }
+
+    /// Refuses the tree if the view has read an id of it as absent: one
+    /// that names nothing in the tree, or a node of another type than the
+    /// field's. The view gives the same for a field that is not set, so a
+    /// printer cannot tell the two apart and would leave a clause out.
+    fn check_ids(&self, tag: Option<NodeTag>) -> R {
+        if absent_reads() == self.absent_reads {
+            Ok(())
+        } else {
+            Err(invalid(
+                tag,
+                "an id that names nothing in the tree, or a node of another type",
+            ))
+        }
     }
 
     fn step(&mut self, item: Item<'a>) -> R {
@@ -304,7 +326,10 @@ impl<'a> Printer<'a> {
                     .view(id)
                     .ok_or_else(|| invalid(None, "a node id outside the tree"))?;
                 let start = self.stack.len();
-                self.dispatch(node, role)?;
+                let printed = self.dispatch(node, role);
+                // Before the printer's own error, which such an id can cause.
+                self.check_ids(Some(node.tag()))?;
+                printed?;
                 if let Some(pushed) = self.stack.get_mut(start..) {
                     pushed.reverse();
                 }
