@@ -18,6 +18,7 @@
 //! | `scale` | TODO.md item 15 | our parse and `raw_parser` on inputs of growing size, n doubling for each of 15 shapes (lists, chains, a long literal, many statements, dotted names, near-matches of longer tokens), once both agree at every level that `check` compares; times, or with `count-allocations` allocations and pallocs, or under callgrind (`--callgrind`) instructions, with each side's growth per doubling; fails where ours grows faster than PostgreSQL's (decision D107) |
 //! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, notices, depth limits) with a real server built from the same commit, through Parse messages that never execute; `--user NAME` when run as root; `--collected DIR` as for `check` |
 //! | `reduce` | TODO.md item 33 | make a finding, a text on which `Parser::parse` and the oracle differ (or our parser panics), smaller while its difference stays, by its derivation by gram.y's tables (hierarchical delta debugging, with the shortest text of each nonterminal and nested fragments of the same nonterminal put in place of fragments), then by tokens, spellings, white space and characters; from an `INPUT` line, an input of the `diff` or `walk` fuzz target or a line of `check --failures` |
+//! | `fuzz-seeds` | TODO.md item 25 | write the golden inputs, the regression corpus and the eight sets of sentences as inputs of the `lex`, `parse` and `diff` fuzz targets, one file each, named by its SHA-1, which `cargo fuzz cmin` minimizes into `fuzz/seeds/` (decision D109) |
 //! | `stack` | TODO.md item 9 | the most native stack that `pg_parser::parse`, a reused `Parser` and `pg_lexer::scan`, with the reads of their output, use below their caller, on each of `check`'s input sets and on fuzz corpora (`--fuzz DIR`): the smallest thread stack on which every input runs, by bisection in worker processes; fails above the build's budget (decision D89) |
 //!
 //! Every command is written. Commands that run the oracle need the
@@ -100,6 +101,7 @@ pub fn run(args: &[String]) -> ExitCode {
         "server-check" => server_check::run(rest),
         "reduce" => reduce::run(rest),
         "stack" => stack::run(rest),
+        "fuzz-seeds" => fuzz::seeds::run(rest),
         pool::WORKER_COMMAND => pool::worker(rest),
         stack::WORKER_COMMAND => stack::worker(rest),
         "help" | "--help" | "-h" => {
@@ -117,5 +119,5 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|scale|server-check|reduce|stack> [args]
+const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|scale|server-check|reduce|stack|fuzz-seeds> [args]
 see crates/pg-difftest/src/lib.rs for what each command does";
