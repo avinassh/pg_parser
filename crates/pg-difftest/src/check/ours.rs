@@ -7,6 +7,12 @@
 //! [`Parser`] parses each statement, so one that panicked leaves nothing
 //! behind. The `diff` fuzz target calls [`render`] instead, so that a
 //! panic reaches libFuzzer, which saves the input.
+//!
+//! `check --reuse` parses with a [`Reused`] parser instead: one `Parser`
+//! per thread of the pool, which parses each input after the one before,
+//! and gets each output back with [`Parser::recycle`], as a caller that
+//! parses many statements does (TODO.md item 7). After a panic a new
+//! `Parser` takes its place.
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -28,34 +34,74 @@ pub fn parse(input: &Input, want_text: bool) -> Result<Ours, String> {
 
 /// [`parse`], without catching a panic.
 pub fn render(input: &Input, want_text: bool) -> Ours {
+    render_with(&mut Parser::new(), input, want_text)
+}
+
+/// [`render`] with `parser`, which gets its output back.
+fn render_with(parser: &mut Parser, input: &Input, want_text: bool) -> Ours {
     // Like the oracle, the parser stops at the first NUL (decision D6);
     // cursors count from there.
     let source = input.sql.split('\0').next().unwrap_or("");
     let opts = input.parse_options();
-    let (verdict, notices) = match Parser::new().parse(&input.sql, &opts) {
+    let lines = |notices: &[pg_lexer::Notice]| {
+        notices
+            .iter()
+            .map(|notice| {
+                let mut line = String::new();
+                write_notice(&mut line, notice, source);
+                line
+            })
+            .collect()
+    };
+    match parser.parse(&input.sql, &opts) {
         Ok(out) => {
             let verdict = OurVerdict::Accept {
                 text: want_text.then(|| pg_node_text::list_to_string(&out.ast, out.stmts)),
                 spans: out.stmt_spans(),
                 class: classes::of_tree(&out.ast, out.stmts),
             };
-            (verdict, out.notices)
+            let notices = lines(&out.notices);
+            parser.recycle(out);
+            Ours { verdict, notices }
         }
         Err(failure) => {
             let mut error = String::new();
             write_error(&mut error, &failure.error, source);
-            (OurVerdict::Reject { error }, failure.notices)
+            Ours {
+                verdict: OurVerdict::Reject { error },
+                notices: lines(&failure.notices),
+            }
         }
-    };
-    let notices = notices
-        .iter()
-        .map(|notice| {
-            let mut line = String::new();
-            write_notice(&mut line, notice, source);
-            line
-        })
-        .collect();
-    Ours { verdict, notices }
+    }
+}
+
+/// One `Parser` that parses input after input and gets each output back
+/// with [`Parser::recycle`] (`check --reuse`, TODO.md item 7): the
+/// stacks, the action context and the arena that the last parse used are
+/// the next parse's.
+#[derive(Default)]
+pub struct Reused<'a> {
+    parser: Parser,
+    /// What [`Reused::parse`] parsed last since this parser was new.
+    last: Option<&'a Input>,
+}
+
+impl<'a> Reused<'a> {
+    /// [`parse`] `input` with this parser. Also returns the input that it
+    /// parsed just before, `None` when it was new. After a panic, a new
+    /// `Parser` takes its place.
+    pub fn parse(
+        &mut self,
+        input: &'a Input,
+        want_text: bool,
+    ) -> (Result<Ours, String>, Option<&'a Input>) {
+        let before = self.last.replace(input);
+        let ours = catching(|| render_with(&mut self.parser, input, want_text));
+        if ours.is_err() {
+            *self = Reused::default();
+        }
+        (ours, before)
+    }
 }
 
 thread_local! {
@@ -107,6 +153,51 @@ fn payload_text(payload: &(dyn Any + Send)) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sentences::Mode;
+    use pg_oracle::Gucs;
+
+    fn input(sql: &str, mode: Mode) -> Input {
+        Input {
+            set: "inputs",
+            label: sql.into(),
+            sql: sql.into(),
+            gucs: Gucs::default(),
+            mode,
+        }
+    }
+
+    /// A reused parser gives what a new one gives, after an accepted
+    /// parse, a rejected one, another parse mode and a NOTICE, and says
+    /// what it parsed before.
+    #[test]
+    fn a_reused_parser_parses_as_a_new_one() {
+        let inputs = [
+            input(
+                "SELECT 1 + 2, 'x' AS y FROM t WHERE a IN (1, 2)",
+                Mode::Default,
+            ),
+            input("SELECT 1 +", Mode::Default),
+            input("int[3]", Mode::TypeName),
+            input("CREATE TABLE t (a int, b text); SELECT 1", Mode::Default),
+            // scansup.c's NOTICE: an identifier longer than NAMEDATALEN - 1.
+            input(&format!("SELECT {}", "a".repeat(70)), Mode::Default),
+            input("x := y + 1", Mode::PlpgsqlAssign1),
+            input("SELECT 1", Mode::Default),
+        ];
+        let mut reused = Reused::default();
+        let mut before = None;
+        for input in &inputs {
+            let (ours, last) = reused.parse(input, true);
+            assert_eq!(ours, Ok(render(input, true)), "{:?}", input.sql);
+            assert_eq!(last.map(|i| &i.sql), before.map(|i: &Input| &i.sql));
+            before = Some(input);
+        }
+        assert!(matches!(
+            render(&inputs[1], true).verdict,
+            OurVerdict::Reject { .. }
+        ));
+        assert_eq!(render(&inputs[4], true).notices.len(), 1);
+    }
 
     #[test]
     fn a_panic_becomes_its_message_and_location() {

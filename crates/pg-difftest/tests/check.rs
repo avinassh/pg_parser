@@ -94,6 +94,13 @@ fn the_golden_inputs_and_a_sentence_per_rule_agree() {
     let (ok, out) = check(&["--golden", "--inputs", "--sentences", "rules"]);
     assert!(ok, "{out}");
     assert!(out.contains("; 0 failing, 0 panicked"), "{out}");
+    // The same with a reused parser on each thread (TODO.md item 7).
+    let (ok, out) = check(&["--golden", "--inputs", "--sentences", "rules", "--reuse"]);
+    assert!(ok, "{out}");
+    assert!(
+        out.contains(", a reused Parser on each thread; 0 failing, 0 panicked"),
+        "{out}"
+    );
 }
 
 /// The regression corpus's statements, and how many the oracle accepts

@@ -18,8 +18,8 @@
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- check \
 //!     [--level L0,L1,L2,L3,notices|all] [--class NAME] [--limit N]
-//!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--keywords]
-//!     [--depth] [--corpus] [--corpus-file FILE] [--collected DIR]
+//!     [--failures FILE] [--jobs N] [--reuse] [--golden] [--inputs]
+//!     [--keywords] [--depth] [--corpus] [--corpus-file FILE] [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all]
 //!     [SCRIPT...]
 //! ```
@@ -47,6 +47,18 @@
 //! failing, and for each set how long it took. `--class NAME` keeps one
 //! class, in the counts, the listing and the exit status, so `check
 //! --class NAME` succeeding is what "class NAME is at 100%" means.
+//!
+//! `--reuse` parses with one `Parser` per thread of the pool, for each
+//! set, instead of a new one per statement, and gives each output back
+//! with `Parser::recycle`, as a caller that parses statement after
+//! statement does: its stacks, its action context and its arena carry
+//! over from one parse to the next ([`ours::Reused`], TODO.md item 7,
+//! decision D110). Everything else is the same, the comparison with the
+//! oracle included, so a difference that only `--reuse` shows comes from
+//! what the parser parsed before. The threads take statements in no
+//! fixed order, so each failing statement names the one that the same
+//! parser parsed just before it, which is where to start: the state can
+//! come from earlier statements too.
 //!
 //! With the regression corpus, the run also checks it against its
 //! baseline (decision D37): the corpus and the oracle's outcomes on it, as

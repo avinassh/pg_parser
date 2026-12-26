@@ -67,6 +67,7 @@ pub const SENTENCES: [Set; 8] = [
 ];
 
 /// One statement to parse.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Input {
     /// One of [`SETS`].
     pub set: &'static str,

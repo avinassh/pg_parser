@@ -134,9 +134,25 @@ pub struct Outcome {
     pub panic: Option<Box<Panic>>,
     /// Why the oracle has no answer: its process died.
     pub crash: Option<Box<str>>,
+    /// With `check --reuse`, when our parser panicked or a level differs
+    /// ([`Outcome::differs`]): the input that the same reused `Parser`
+    /// parsed just before this one (`ours::Reused`). A difference that
+    /// only a reused parser shows comes from what it parsed before, and
+    /// `reduce` and `check` without `--reuse` parse with a new one.
+    pub before: Option<Box<Input>>,
 }
 
 impl Outcome {
+    /// Whether our parser panicked, or a level differs, whether or not
+    /// an entry of `known-differences/<major>.tsv` explains it.
+    pub fn differs(&self) -> bool {
+        self.panic.is_some()
+            || self
+                .levels
+                .iter()
+                .any(|status| matches!(status, Status::Differs(_)))
+    }
+
     pub fn level(&self, level: Level) -> &Status {
         &self.levels[level.index()]
     }
@@ -167,6 +183,7 @@ pub fn outcome(
         levels: std::array::from_fn(|_| Status::Skipped),
         panic: None,
         crash: oracle.as_ref().err().map(|c| c.to_string().into()),
+        before: None,
     };
     let ours = match ours {
         Ok(ours) => ours,
@@ -269,6 +286,7 @@ pub fn panicked(input: &Input, oracle: &Result<ParseVerdict, Crash>, message: St
             },
         })),
         crash: oracle.as_ref().err().map(|c| c.to_string().into()),
+        before: None,
     }
 }
 

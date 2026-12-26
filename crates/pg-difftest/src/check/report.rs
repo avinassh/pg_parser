@@ -28,8 +28,15 @@
 //!
 //! ```text
 //! {"set":"corpus","label":"…","class":"json_xml","class_from":"oracle","level":"L2","mode":"default",
-//!  "settings":{},"sql":"…","oracle":"({RAWSTMT …","ours":"({RAWSTMT …","first_difference":"[0] …"}
+//!  "settings":{},"sql":"…","oracle":"({RAWSTMT …","ours":"({RAWSTMT …","first_difference":"[0] …",
+//!  "before":null}
 //! ```
+//!
+//! With `check --reuse`, a failing statement also names the statement
+//! that the same reused `Parser` parsed just before it, under its
+//! `INPUT` line (`  after <set> <label>, ...` and an indented `INPUT`
+//! line), and as `"before"`, an object with its set, label, mode,
+//! settings and sql (decision D110).
 
 use std::fmt::Write as _;
 use std::time::Duration;
@@ -364,7 +371,8 @@ fn difference(out: &mut String, level: Level, input: &Input, outcome: &Outcome, 
     }
 }
 
-/// The heading and the `INPUT` line of a difference.
+/// The heading and the `INPUT` line of a difference, and with `check
+/// --reuse` those of the statement that the same parser parsed before.
 fn block(out: &mut String, what: &str, input: &Input, outcome: &Outcome) {
     let _ = writeln!(
         out,
@@ -378,23 +386,37 @@ fn block(out: &mut String, what: &str, input: &Input, outcome: &Outcome) {
             super::classes::Source::Keywords => "keywords",
         }
     );
+    input_line(out, "", input);
+    if let Some(before) = &outcome.before {
+        let _ = writeln!(
+            out,
+            "  after {} {}, which the same reused Parser parsed before:",
+            before.set, before.label
+        );
+        input_line(out, "  ", before);
+    }
+}
+
+/// The `INPUT` line of `input`, cut at [`SHOWN`] characters, and its
+/// parse mode when it is not the default one.
+fn input_line(out: &mut String, indent: &str, input: &Input) {
     let mut line = String::new();
     write_input(&mut line, &input.sql, lex_config(input.gucs));
     match line.char_indices().nth(SHOWN) {
         Some((cut, _)) => {
             let _ = writeln!(
                 out,
-                "INPUT {} ... ({} bytes; --failures FILE has it all)",
+                "{indent}INPUT {} ... ({} bytes; --failures FILE has it all)",
                 &line[..cut],
                 input.sql.len()
             );
         }
         None => {
-            let _ = writeln!(out, "INPUT {line}");
+            let _ = writeln!(out, "{indent}INPUT {line}");
         }
     }
     if input.mode != crate::sentences::Mode::Default {
-        let _ = writeln!(out, "  mode {}", input.mode.name());
+        let _ = writeln!(out, "{indent}  mode {}", input.mode.name());
     }
 }
 
@@ -485,6 +507,19 @@ fn failure_line(
         ("oracle", oracle.into()),
         ("ours", ours.into()),
         ("first_difference", first_difference.into()),
+        (
+            "before",
+            match &outcome.before {
+                Some(before) => object([
+                    ("set", before.set.into()),
+                    ("label", before.label.as_str().into()),
+                    ("mode", before.mode.name().into()),
+                    ("settings", settings_json(lex_config(before.gucs))),
+                    ("sql", before.sql.as_str().into()),
+                ]),
+                None => Value::Null,
+            },
+        ),
     ]);
     let mut line = String::new();
     json::write(&mut line, &value);
@@ -553,6 +588,7 @@ mod tests {
             levels,
             panic: None,
             crash: None,
+            before: None,
         }
     }
 
@@ -861,7 +897,7 @@ INPUT \"SELECT 'a' 'b'\"
              \"class\":\"dml\",\"class_from\":\"oracle\",\"level\":\"L2\",\
              \"mode\":\"default\",\"settings\":{},\"sql\":\"INSERT INTO t VALUES (1)\",\
              \"oracle\":\"({RAWSTMT\",\"ours\":\"({RAWSTMT\",\
-             \"first_difference\":\"[0] {RAWSTMT :stmt_len: 0 != 6\"}"
+             \"first_difference\":\"[0] {RAWSTMT :stmt_len: 0 != 6\",\"before\":null}"
         );
         assert_eq!(
             json::parse(&s.failures[2])
@@ -892,6 +928,38 @@ INPUT \"SELECT 'a' 'b'\"
         );
         assert_eq!(value.get("mode").and_then(Value::as_str), Some("type_name"));
         assert_eq!(value.get("first_difference"), Some(&Value::Null));
+    }
+
+    /// With `check --reuse`, a failing statement names the one that the
+    /// same parser parsed before it.
+    #[test]
+    fn the_statement_before_is_named() {
+        let mut before = input("sentences-rules", "int[3]");
+        before.mode = Mode::TypeName;
+        let mut failing = outcome(Class::Select, ACCEPTED);
+        failing.levels[Level::L3.index()] = differs("0:8", "0:9", None);
+        failing.before = Some(Box::new(before));
+        let mut out = String::new();
+        block(&mut out, "L3", &input("corpus", "SELECT 1"), &failing);
+        assert_eq!(
+            out,
+            "L3 corpus SELECT 1 label: class select (oracle's tree)\n\
+             INPUT \"SELECT 1\"\n  \
+             after sentences-rules int[3] label, which the same reused Parser parsed before:\n  \
+             INPUT \"int[3]\"\n    \
+             mode type_name\n"
+        );
+        let line = failure_line(&input("corpus", "SELECT 1"), &failing, "L3", "a", "b", None);
+        let value = json::parse(&line).expect("JSON");
+        let before = value.get("before").expect("before");
+        assert_eq!(before.get("sql").and_then(Value::as_str), Some("int[3]"));
+        assert_eq!(
+            before.get("mode").and_then(Value::as_str),
+            Some("type_name")
+        );
+        assert_eq!(before.get("settings"), Some(&object([])));
+        assert!(failing.differs());
+        assert!(!outcome(Class::Select, ACCEPTED).differs());
     }
 
     #[test]

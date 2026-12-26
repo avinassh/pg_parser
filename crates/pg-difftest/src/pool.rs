@@ -155,6 +155,21 @@ impl Pool {
         R: Send,
         F: Fn(&mut Oracle, &T) -> R + Sync,
     {
+        self.map_with(items, || (), |oracle, (), item| f(oracle, item))
+    }
+
+    /// [`Pool::map`], with a state of each thread's own, which `state`
+    /// makes when the thread starts and `f` changes: `check --reuse`
+    /// keeps a `Parser` per thread in it. The threads take the items in
+    /// no fixed order, so what a state saw before an item can change from
+    /// one run to the next.
+    pub fn map_with<T, S, R, I, F>(&self, items: &[T], state: I, f: F) -> Vec<R>
+    where
+        T: Sync,
+        R: Send,
+        I: Fn() -> S + Sync,
+        F: Fn(&mut Oracle, &mut S, &T) -> R + Sync,
+    {
         let next = AtomicUsize::new(0);
         let threads = self.jobs.min(items.len()).max(1);
         let mut slots: Vec<Option<R>> = items.iter().map(|_| None).collect();
@@ -163,13 +178,14 @@ impl Pool {
                 .map(|_| {
                     scope.spawn(|| {
                         let mut oracle = Oracle::new(&self.exe);
+                        let mut state = state();
                         let mut done = Vec::new();
                         loop {
                             let i = next.fetch_add(1, Ordering::Relaxed);
                             let Some(item) = items.get(i) else {
                                 return done;
                             };
-                            done.push((i, f(&mut oracle, item)));
+                            done.push((i, f(&mut oracle, &mut state, item)));
                         }
                     })
                 })
@@ -1203,5 +1219,28 @@ mod tests {
         odd.u8(1);
         odd.str("DEBUG9");
         assert!(Decoder::new(&odd.0).parse_verdict().is_err());
+    }
+
+    /// Each thread's state starts new and sees that thread's items, and
+    /// the results keep the items' order. No oracle starts: an `Oracle`
+    /// starts its process on its first call.
+    #[test]
+    fn each_thread_keeps_its_own_state() {
+        let pool = Pool::new(3).expect("a pool");
+        let items: Vec<usize> = (0..1000).collect();
+        let seen = pool.map_with(
+            &items,
+            || 0usize,
+            |_, count, &item| {
+                *count += 1;
+                (item, *count)
+            },
+        );
+        assert_eq!(seen.len(), items.len());
+        assert!(seen.iter().zip(&items).all(|(&(item, _), &i)| item == i));
+        // One item is the first of its thread for each thread that took one.
+        let firsts = seen.iter().filter(|&&(_, count)| count == 1).count();
+        assert!((1..=3).contains(&firsts), "{firsts}");
+        assert_eq!(pool.map(&items, |_, &i| i * 2)[999], 1998);
     }
 }
