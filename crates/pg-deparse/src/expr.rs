@@ -1593,7 +1593,8 @@ fn sql_syntax<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, FuncCall>,
             p.node(arg(0)?, Role::Expr(Ex::B));
             p.p(Punct::Close);
         }
-        // SUBSTRING(a FROM b [FOR c]) (`substr_list`).
+        // SUBSTRING(a FROM b [FOR c]) and SUBSTRING(a FOR c)
+        // (`substr_list`).
         ("substring", 2 | 3) => {
             if wrap(p, node, ex, Form::FUNC)? {
                 return Ok(());
@@ -1601,11 +1602,16 @@ fn sql_syntax<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, FuncCall>,
             p.kw("SUBSTRING");
             p.p(Punct::Call);
             p.node(arg(0)?, top);
-            p.kw("FROM");
-            p.node(arg(1)?, top);
-            if n == 3 {
+            if let Some(length) = length_alone(args) {
                 p.kw("FOR");
-                p.node(arg(2)?, top);
+                p.node(length, top);
+            } else {
+                p.kw("FROM");
+                p.node(arg(1)?, top);
+                if n == 3 {
+                    p.kw("FOR");
+                    p.node(arg(2)?, top);
+                }
             }
             p.p(Punct::Close);
         }
@@ -1682,6 +1688,30 @@ fn sql_syntax<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, f: View<'a, FuncCall>,
         _ => return Err(bad()),
     }
     Ok(())
+}
+
+/// The length of `SUBSTRING(a FOR length)`, if `args` are what gram.y
+/// builds for it (L16853-L16869): the start 1, and a cast of the length to
+/// `SystemTypeName("int4")`, which take more of Bison's stack written out.
+fn length_alone<'a>(args: ListRef<'a>) -> Option<NodeRef<'a>> {
+    let (Some(NodeRef::AConst(start)), Some(NodeRef::TypeCast(length))) =
+        (args.get(1).flatten(), args.get(2).flatten())
+    else {
+        return None;
+    };
+    let t = length.type_name()?;
+    if start.val() != Some(Val::Ival(1))
+        || system_name(t.names()) != Some("int4")
+        || t.type_oid() != 0
+        || t.setof()
+        || t.pct_type()
+        || !t.typmods().is_empty()
+        || t.typemod() != -1
+        || !t.array_bounds().is_empty()
+    {
+        return None;
+    }
+    length.arg()
 }
 
 /// `unicode_normal_form` (gram.y L16789-L16794), as the string constant
