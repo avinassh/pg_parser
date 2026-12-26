@@ -882,6 +882,15 @@ mod tests {
         }
     }
 
+    /// What steps 3-5 say of `sql`, for which the parser gave `first`.
+    fn reprinted(first: &ParseOutput, sql: &str) -> String {
+        match reprint(first, sql, &ParseOptions::default()) {
+            Ok(_) => "passes".into(),
+            Err(Miss::TooDeep { need }) => format!("too deep, needs {need}"),
+            Err(Miss::Failed(failure)) => format!("{}: {}", failure.kind.name(), failure.detail),
+        }
+    }
+
     /// Step 6's verdict on the text `SELECT 1`, for which the oracle has
     /// the answer `oracle`.
     fn judged(oracle: Result<ParseVerdict, Crash>) -> Verdict {
@@ -1000,6 +1009,60 @@ mod tests {
                 cut(&text)
             );
         }
+    }
+
+    #[test]
+    fn a_long_chain_of_operators_written_out_is_too_deep() {
+        // gram.y gives every `OPERATOR(op)` one level, left associative, so
+        // a chain of them needs no more of the stack when it is longer.
+        // The operators print bare, where `=` is not associative and `+`
+        // is below `*`, so each can cost the text a pair of parentheses.
+        let chain = |unit: &str, n: usize| {
+            let sql = format!("SELECT a{}", unit.repeat(n));
+            let first = pg_parser::parse(&sql, &ParseOptions::default()).expect("parses");
+            reprinted(&first, &sql)
+        };
+        assert_eq!(chain(" OPERATOR(=) a", 9_994), "passes");
+        assert_eq!(
+            chain(" OPERATOR(=) a", 9_995),
+            "too deep, needs 10005 (9995 for OPERATOR(op))"
+        );
+        assert_eq!(
+            chain(" OPERATOR(+) a OPERATOR(*) a", 9_995),
+            "too deep, needs 20000 (19990 for OPERATOR(op))"
+        );
+    }
+
+    #[test]
+    fn a_text_too_deep_for_what_the_statement_needs_is_a_failure() {
+        // The tree of another statement stands for a printer that writes
+        // a text past the stack's limit for no reason in the statement.
+        let deep = format!("SELECT {}1{}", "dec(".repeat(2_000), ") 's'".repeat(2_000));
+        let first = pg_parser::parse(&deep, &ParseOptions::default()).expect("parses");
+        let chain = |unit: &str, n: usize| format!("SELECT a{}", unit.repeat(n));
+        for (sql, need) in [
+            ("SELECT 1".into(), "10"),
+            // A long chain, but of operators that print as they are written.
+            (chain(" OPERATOR(s.=) a", 9_995), "10"),
+            // One operator more would be a third of the stack.
+            (
+                chain(" OPERATOR(=) a", 3_322),
+                "3332 (3322 for OPERATOR(op))",
+            ),
+        ] {
+            let said = reprinted(&first, &sql);
+            assert!(
+                said.starts_with("text-rejected: ") && said.contains("memory exhausted"),
+                "{}: {said}",
+                cut(&sql)
+            );
+            let need = format!("; the statement needs {need} of Bison's 10000 stack entries");
+            assert!(said.ends_with(&need), "{}: {said}", cut(&sql));
+        }
+        assert_eq!(
+            reprinted(&first, &chain(" OPERATOR(=) a", 3_323)),
+            "too deep, needs 3333 (3323 for OPERATOR(op))"
+        );
     }
 
     #[test]

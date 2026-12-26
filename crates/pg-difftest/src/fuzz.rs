@@ -789,6 +789,10 @@ mod tests {
         let n = 2_000;
         let sql = format!("SELECT {}1{}", "dec(".repeat(n), ") 's'".repeat(n));
         assert_eq!(reprint(&parse(&sql, &opts), &sql, &opts), Reprint::TooDeep);
+        // So does a long chain of `OPERATOR(=)`, which needs little of the
+        // stack itself: each prints bare, in a pair of parentheses.
+        let sql = format!("SELECT 1{}", " OPERATOR(=) 1".repeat(9_995));
+        assert_eq!(reprint(&parse(&sql, &opts), &sql, &opts), Reprint::TooDeep);
     }
 
     #[test]
