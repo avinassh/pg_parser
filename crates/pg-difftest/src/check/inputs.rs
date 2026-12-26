@@ -111,6 +111,7 @@ pub const ALL_SENTENCES: [Set; 12] = [
 ];
 
 /// One statement to parse.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Input {
     /// One of [`SETS`].
     pub set: &'static str,
