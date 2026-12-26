@@ -126,6 +126,16 @@
 //! that must not take the one for the other, as a printer that would leave
 //! out a clause, learns from [`absent_reads`] that it has read such an id.
 //!
+//! ## Reading every field
+//!
+//! [`NodeRef::read_fields`] calls every accessor of one node, the
+//! supertype's fields and the ones written here included, iterates every
+//! list they return and counts what they returned in a [`FieldsRead`]. It
+//! does not descend: [`NodeRef::descendants`] visits the children. The
+//! `parse` fuzz target and pg-difftest's tests call it on every node of
+//! every tree they parse, so that no tree makes an accessor panic
+//! (TODO.md item 8, decision D111).
+//!
 //! ## Text instead of deparse
 //!
 //! turso turns parts of a tree back into SQL with pg_query.rs's `deparse`
@@ -442,6 +452,112 @@ fn count_absent() {
     ABSENT_READS.set(ABSENT_READS.get().wrapping_add(1));
 }
 
+/// What [`NodeRef::read_fields`] read of one node: counts of what its
+/// accessors returned.
+///
+/// The nodes it counts are the node's children, the ones that
+/// [`NodeRef::descendants`] goes to next: over a subtree, the sum of
+/// `nodes` is one less than the number of nodes that `descendants` visits
+/// (TODO.md item 8, decision D111).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct FieldsRead {
+    /// Fields read: one per field that [`crate::NODES`] lists for a
+    /// generated type, the supertype's included, and one per accessor
+    /// written in this module.
+    pub fields: usize,
+    /// Nodes that the accessors returned, from `Node *` and `T *` fields
+    /// and as list elements.
+    pub nodes: usize,
+    /// Lists that the accessors returned, NIL included.
+    pub lists: usize,
+    /// Their elements, NULL ones included (`list_length`).
+    pub elements: usize,
+    /// The elements that read as NULL.
+    pub null_elements: usize,
+    /// Strings that the accessors returned, NULL left out.
+    pub strings: usize,
+    /// Their bytes.
+    pub string_bytes: usize,
+}
+
+impl FieldsRead {
+    /// A `Node *` field's accessor returned `n`.
+    pub(crate) fn node(&mut self, n: Option<NodeRef<'_>>) {
+        self.fields = self.fields.saturating_add(1);
+        self.nodes = self.nodes.saturating_add(usize::from(n.is_some()));
+    }
+
+    /// A `T *` field's accessor returned `v`.
+    pub(crate) fn view<T>(&mut self, v: Option<View<'_, T>>) {
+        self.fields = self.fields.saturating_add(1);
+        self.nodes = self.nodes.saturating_add(usize::from(v.is_some()));
+    }
+
+    /// A `List *` field's accessor returned `list`, which this iterates.
+    pub(crate) fn list(&mut self, list: ListRef<'_>) {
+        self.fields = self.fields.saturating_add(1);
+        self.lists = self.lists.saturating_add(1);
+        for element in list {
+            self.elements = self.elements.saturating_add(1);
+            match element {
+                Some(_) => self.nodes = self.nodes.saturating_add(1),
+                None => self.null_elements = self.null_elements.saturating_add(1),
+            }
+        }
+    }
+
+    /// A `char *` field's accessor returned `s`.
+    pub(crate) fn str(&mut self, s: Option<&str>) {
+        self.fields = self.fields.saturating_add(1);
+        if let Some(s) = s {
+            self.string(s);
+        }
+    }
+
+    /// Any other field's accessor returned `value`. Nothing counts it, so
+    /// [`std::hint::black_box`] keeps an optimized build from dropping the
+    /// read.
+    pub(crate) fn value<T>(&mut self, value: T) {
+        self.fields = self.fields.saturating_add(1);
+        std::hint::black_box(value);
+    }
+
+    fn string(&mut self, s: &str) {
+        self.strings = self.strings.saturating_add(1);
+        self.string_bytes = self.string_bytes.saturating_add(s.len());
+    }
+}
+
+/// [`NodeRef::read_fields`]'s reads of the accessors written in this
+/// module: the value nodes', `A_Const`'s and `List`'s, and
+/// [`View::text`] of a `RawStmt`. An accessor added here is read here too.
+pub(crate) fn read_hand_written(node: NodeRef<'_>, r: &mut FieldsRead) {
+    match node {
+        NodeRef::List(v) => r.list(v.items()),
+        NodeRef::Integer(v) => r.value(v.ival()),
+        NodeRef::Float(v) => r.str(Some(v.fval())),
+        NodeRef::Boolean(v) => r.value(v.boolval()),
+        NodeRef::String(v) => r.str(Some(v.sval())),
+        NodeRef::BitString(v) => r.str(Some(v.bsval())),
+        NodeRef::AConst(v) => {
+            r.fields = r.fields.saturating_add(1);
+            match v.val() {
+                Some(a_const::Val::Fval(s) | a_const::Val::Sval(s) | a_const::Val::Bsval(s)) => {
+                    r.string(s);
+                }
+                value => {
+                    std::hint::black_box(value);
+                }
+            }
+            r.value(v.isnull());
+            r.value(v.location());
+        }
+        NodeRef::RawStmt(v) => r.str(v.text()),
+        _ => {}
+    }
+}
+
 /// A `Node *` field.
 pub(crate) fn node_ref(ast: &Ast, id: Option<NodeId>) -> Option<NodeRef<'_>> {
     counted(NodeRef::new(ast, id?))
@@ -645,6 +761,64 @@ mod tests {
             from_clause,
             ..SelectStmt::default()
         })
+    }
+
+    /// `read_fields` calls every accessor of one node and counts what they
+    /// return; over a subtree, the nodes it counts are the ones
+    /// `descendants` visits below the root.
+    #[test]
+    fn read_fields_reads_every_accessor_of_one_node() {
+        let mut ast = Ast::new("SELECT DISTINCT t.a + 1 FROM s.t");
+        let id = select(&mut ast);
+        let root = NodeRef::from(View::new(&ast, id).unwrap());
+        let s = root.read_fields();
+        assert_eq!(s.fields, NodeTag::SelectStmt.meta().fields.len());
+        // distinctClause is (NULL), targetList and fromClause have a node
+        // each, and every other list is NIL.
+        assert_eq!((s.nodes, s.elements, s.null_elements), (2, 3, 1));
+        assert_eq!(s.strings, 0);
+
+        let reads: Vec<(NodeTag, FieldsRead)> = root
+            .descendants()
+            .map(|n| (n.tag(), n.read_fields()))
+            .collect();
+        assert_eq!(reads.len(), 9);
+        assert_eq!(reads.iter().map(|(_, r)| r.nodes).sum::<usize>(), 8);
+        let of = |tag| reads.iter().find(|(t, _)| *t == tag).unwrap().1;
+        let column = of(NodeTag::ColumnRef);
+        assert_eq!(
+            (column.fields, column.lists, column.elements, column.nodes),
+            (2, 1, 2, 2)
+        );
+        let relation = of(NodeTag::RangeVar);
+        assert_eq!((relation.strings, relation.string_bytes), (2, 2));
+        // Written by hand: A_Const's value, isnull and location, and
+        // String's sval.
+        let one = of(NodeTag::AConst);
+        assert_eq!((one.fields, one.nodes, one.strings), (3, 0, 0));
+        let string = of(NodeTag::String);
+        assert_eq!(
+            (string.fields, string.strings, string.string_bytes),
+            (1, 1, 1)
+        );
+    }
+
+    /// An id of another type than its field's: the walk follows it, the
+    /// field's accessor does not, so the counts disagree, which is what
+    /// pg-difftest's check of every tree looks for.
+    #[test]
+    fn read_fields_skips_a_node_of_the_wrong_type() {
+        let mut ast = Ast::new("SELECT 1 FROM t");
+        let t = ast.strs_mut().intern("t");
+        let string = ast.alloc(PgString { sval: t }).node();
+        let rel = ast.alloc(RangeVar {
+            relname: Some(t),
+            alias: Some(Id::new_unchecked(string)),
+            ..RangeVar::default()
+        });
+        let root = ast.view(rel.node()).unwrap();
+        assert_eq!(root.read_fields().nodes, 0);
+        assert_eq!(root.descendants().count(), 2);
     }
 
     #[test]

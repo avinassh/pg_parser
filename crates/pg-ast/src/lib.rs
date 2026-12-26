@@ -174,7 +174,7 @@ pub use ids::{Id, ListId, Loc, NodeId, StrId};
 pub use list::{ListPool, ListTooLong, MAX_LIST_LEN, MAX_NEW_LIST_LEN};
 pub use strs::{StrBuffers, StrHeap, StrHeapFull};
 pub use values::{AConst, BitString, Boolean, Float, Integer, List, PgString, Value};
-pub use view::{ListRef, View};
+pub use view::{FieldsRead, ListRef, View};
 
 /// The node types, enums and constants of the PostgreSQL version this
 /// build targets, with [`Node`], [`NodeTag`], [`BigNodes`], the view's

@@ -19,7 +19,7 @@ use super::nodes::*;
 use crate::ast::Ast;
 use crate::ids::NodeId;
 use crate::values::*;
-use crate::view::{ListRef, View, node_ref, node_view, str_of};
+use crate::view::{FieldsRead, ListRef, View, node_ref, node_view, read_hand_written, str_of};
 
 /// A node of any type: one variant per node type, named as pg_query.rs's
 /// `NodeEnum` names it (decision D11), each holding a [`View`] of the node.
@@ -1381,6 +1381,1506 @@ impl<'a> NodeRef<'a> {
             NodeRef::String(_) => NodeTag::String,
             NodeRef::BitString(_) => NodeTag::BitString,
         }
+    }
+
+    /// Call every accessor of the node, iterate every list that one
+    /// returns, and count what they return. It does not descend: the
+    /// nodes it counts are the ones [`NodeRef::descendants`] visits next.
+    /// The supertype's fields (`CreateForeignTableStmt.base`) are read
+    /// from the struct its accessor returns, and the accessors written
+    /// in `src/view.rs` are called too (module docs of [`crate::view`],
+    /// "Reading every field").
+    pub fn read_fields(self) -> FieldsRead {
+        let mut r = FieldsRead::default();
+        match self {
+            NodeRef::List(_) => {}
+            NodeRef::Alias(v) => {
+                r.str(v.aliasname());
+                r.list(v.colnames());
+            }
+            NodeRef::RangeVar(v) => {
+                r.str(v.catalogname());
+                r.str(v.schemaname());
+                r.str(v.relname());
+                r.value(v.inh());
+                r.value(v.relpersistence());
+                r.view(v.alias());
+                r.value(v.location());
+            }
+            NodeRef::IntoClause(v) => {
+                r.view(v.rel());
+                r.list(v.col_names());
+                r.str(v.access_method());
+                r.list(v.options());
+                r.value(v.on_commit());
+                r.str(v.table_space_name());
+                r.view(v.view_query());
+                r.value(v.skip_data());
+            }
+            NodeRef::GroupingFunc(v) => {
+                r.list(v.args());
+                r.list(v.refs());
+                r.list(v.cols());
+                r.value(v.agglevelsup());
+                r.value(v.location());
+            }
+            NodeRef::MergeSupportFunc(v) => {
+                r.value(v.msftype());
+                r.value(v.msfcollid());
+                r.value(v.location());
+            }
+            NodeRef::FuncExpr(v) => {
+                r.value(v.funcid());
+                r.value(v.funcresulttype());
+                r.value(v.funcretset());
+                r.value(v.funcvariadic());
+                r.value(v.funcformat());
+                r.value(v.funccollid());
+                r.value(v.inputcollid());
+                r.list(v.args());
+                r.value(v.location());
+            }
+            NodeRef::NamedArgExpr(v) => {
+                r.node(v.arg());
+                r.str(v.name());
+                r.value(v.argnumber());
+                r.value(v.location());
+            }
+            NodeRef::BoolExpr(v) => {
+                r.value(v.boolop());
+                r.list(v.args());
+                r.value(v.location());
+            }
+            NodeRef::SubLink(v) => {
+                r.value(v.sub_link_type());
+                r.value(v.sub_link_id());
+                r.node(v.testexpr());
+                r.list(v.oper_name());
+                r.node(v.subselect());
+                r.value(v.location());
+            }
+            NodeRef::CaseExpr(v) => {
+                r.value(v.casetype());
+                r.value(v.casecollid());
+                r.node(v.arg());
+                r.list(v.args());
+                r.node(v.defresult());
+                r.value(v.location());
+            }
+            NodeRef::CaseWhen(v) => {
+                r.node(v.expr());
+                r.node(v.result());
+                r.value(v.location());
+            }
+            NodeRef::RowExpr(v) => {
+                r.list(v.args());
+                r.value(v.row_typeid());
+                r.value(v.row_format());
+                r.list(v.colnames());
+                r.value(v.location());
+            }
+            NodeRef::CoalesceExpr(v) => {
+                r.value(v.coalescetype());
+                r.value(v.coalescecollid());
+                r.list(v.args());
+                r.value(v.location());
+            }
+            NodeRef::MinMaxExpr(v) => {
+                r.value(v.minmaxtype());
+                r.value(v.minmaxcollid());
+                r.value(v.inputcollid());
+                r.value(v.op());
+                r.list(v.args());
+                r.value(v.location());
+            }
+            NodeRef::SqlvalueFunction(v) => {
+                r.value(v.op());
+                r.value(v.r#type());
+                r.value(v.typmod());
+                r.value(v.location());
+            }
+            NodeRef::XmlExpr(v) => {
+                r.value(v.op());
+                r.str(v.name());
+                r.list(v.named_args());
+                r.list(v.arg_names());
+                r.list(v.args());
+                r.value(v.xmloption());
+                r.value(v.indent());
+                r.value(v.r#type());
+                r.value(v.typmod());
+                r.value(v.location());
+            }
+            NodeRef::JsonFormat(v) => {
+                r.value(v.format_type());
+                r.value(v.encoding());
+                r.value(v.location());
+            }
+            NodeRef::JsonReturning(v) => {
+                r.view(v.format());
+                r.value(v.typid());
+                r.value(v.typmod());
+            }
+            NodeRef::JsonValueExpr(v) => {
+                r.node(v.raw_expr());
+                r.node(v.formatted_expr());
+                r.view(v.format());
+            }
+            NodeRef::JsonIsPredicate(v) => {
+                r.node(v.expr());
+                r.view(v.format());
+                r.value(v.item_type());
+                r.value(v.unique_keys());
+                r.value(v.location());
+            }
+            NodeRef::JsonBehavior(v) => {
+                r.value(v.btype());
+                r.node(v.expr());
+                r.value(v.coerce());
+                r.value(v.location());
+            }
+            NodeRef::NullTest(v) => {
+                r.node(v.arg());
+                r.value(v.nulltesttype());
+                r.value(v.argisrow());
+                r.value(v.location());
+            }
+            NodeRef::BooleanTest(v) => {
+                r.node(v.arg());
+                r.value(v.booltesttype());
+                r.value(v.location());
+            }
+            NodeRef::SetToDefault(v) => {
+                r.value(v.type_id());
+                r.value(v.type_mod());
+                r.value(v.collation());
+                r.value(v.location());
+            }
+            NodeRef::CurrentOfExpr(v) => {
+                r.value(v.cvarno());
+                r.str(v.cursor_name());
+                r.value(v.cursor_param());
+            }
+            NodeRef::JoinExpr(v) => {
+                r.value(v.jointype());
+                r.value(v.is_natural());
+                r.node(v.larg());
+                r.node(v.rarg());
+                r.list(v.using_clause());
+                r.view(v.join_using_alias());
+                r.node(v.quals());
+                r.view(v.alias());
+                r.value(v.rtindex());
+            }
+            NodeRef::FromExpr(v) => {
+                r.list(v.fromlist());
+                r.node(v.quals());
+            }
+            NodeRef::OnConflictExpr(v) => {
+                r.value(v.action());
+                r.list(v.arbiter_elems());
+                r.node(v.arbiter_where());
+                r.value(v.constraint());
+                r.list(v.on_conflict_set());
+                r.node(v.on_conflict_where());
+                r.value(v.excl_rel_index());
+                r.list(v.excl_rel_tlist());
+            }
+            NodeRef::Query(v) => {
+                r.value(v.command_type());
+                r.value(v.query_source());
+                r.value(v.query_id());
+                r.value(v.can_set_tag());
+                r.node(v.utility_stmt());
+                r.value(v.result_relation());
+                r.value(v.has_aggs());
+                r.value(v.has_window_funcs());
+                r.value(v.has_target_srfs());
+                r.value(v.has_sub_links());
+                r.value(v.has_distinct_on());
+                r.value(v.has_recursive());
+                r.value(v.has_modifying_cte());
+                r.value(v.has_for_update());
+                r.value(v.has_row_security());
+                r.value(v.has_group_rte());
+                r.value(v.is_return());
+                r.list(v.cte_list());
+                r.list(v.rtable());
+                r.list(v.rteperminfos());
+                r.view(v.jointree());
+                r.list(v.merge_action_list());
+                r.value(v.merge_target_relation());
+                r.node(v.merge_join_condition());
+                r.list(v.target_list());
+                r.value(v.r#override());
+                r.view(v.on_conflict());
+                r.str(v.returning_old_alias());
+                r.str(v.returning_new_alias());
+                r.list(v.returning_list());
+                r.list(v.group_clause());
+                r.value(v.group_distinct());
+                r.list(v.grouping_sets());
+                r.node(v.having_qual());
+                r.list(v.window_clause());
+                r.list(v.distinct_clause());
+                r.list(v.sort_clause());
+                r.node(v.limit_offset());
+                r.node(v.limit_count());
+                r.value(v.limit_option());
+                r.list(v.row_marks());
+                r.node(v.set_operations());
+                r.list(v.constraint_deps());
+                r.list(v.with_check_options());
+                r.value(v.stmt_location());
+                r.value(v.stmt_len());
+            }
+            NodeRef::TypeName(v) => {
+                r.list(v.names());
+                r.value(v.type_oid());
+                r.value(v.setof());
+                r.value(v.pct_type());
+                r.list(v.typmods());
+                r.value(v.typemod());
+                r.list(v.array_bounds());
+                r.value(v.location());
+            }
+            NodeRef::ColumnRef(v) => {
+                r.list(v.fields());
+                r.value(v.location());
+            }
+            NodeRef::ParamRef(v) => {
+                r.value(v.number());
+                r.value(v.location());
+            }
+            NodeRef::AExpr(v) => {
+                r.value(v.kind());
+                r.list(v.name());
+                r.node(v.lexpr());
+                r.node(v.rexpr());
+                r.value(v.rexpr_list_start());
+                r.value(v.rexpr_list_end());
+                r.value(v.location());
+            }
+            NodeRef::AConst(_) => {}
+            NodeRef::TypeCast(v) => {
+                r.node(v.arg());
+                r.view(v.type_name());
+                r.value(v.location());
+            }
+            NodeRef::CollateClause(v) => {
+                r.node(v.arg());
+                r.list(v.collname());
+                r.value(v.location());
+            }
+            NodeRef::RoleSpec(v) => {
+                r.value(v.roletype());
+                r.str(v.rolename());
+                r.value(v.location());
+            }
+            NodeRef::FuncCall(v) => {
+                r.list(v.funcname());
+                r.list(v.args());
+                r.list(v.agg_order());
+                r.node(v.agg_filter());
+                r.view(v.over());
+                r.value(v.agg_within_group());
+                r.value(v.agg_star());
+                r.value(v.agg_distinct());
+                r.value(v.func_variadic());
+                r.value(v.funcformat());
+                r.value(v.location());
+            }
+            NodeRef::AStar(_) => {}
+            NodeRef::AIndices(v) => {
+                r.value(v.is_slice());
+                r.node(v.lidx());
+                r.node(v.uidx());
+            }
+            NodeRef::AIndirection(v) => {
+                r.node(v.arg());
+                r.list(v.indirection());
+            }
+            NodeRef::AArrayExpr(v) => {
+                r.list(v.elements());
+                r.value(v.list_start());
+                r.value(v.list_end());
+                r.value(v.location());
+            }
+            NodeRef::ResTarget(v) => {
+                r.str(v.name());
+                r.list(v.indirection());
+                r.node(v.val());
+                r.value(v.location());
+            }
+            NodeRef::MultiAssignRef(v) => {
+                r.node(v.source());
+                r.value(v.colno());
+                r.value(v.ncolumns());
+            }
+            NodeRef::SortBy(v) => {
+                r.node(v.node());
+                r.value(v.sortby_dir());
+                r.value(v.sortby_nulls());
+                r.list(v.use_op());
+                r.value(v.location());
+            }
+            NodeRef::WindowDef(v) => {
+                r.str(v.name());
+                r.str(v.refname());
+                r.list(v.partition_clause());
+                r.list(v.order_clause());
+                r.value(v.frame_options());
+                r.node(v.start_offset());
+                r.node(v.end_offset());
+                r.value(v.location());
+            }
+            NodeRef::RangeSubselect(v) => {
+                r.value(v.lateral());
+                r.node(v.subquery());
+                r.view(v.alias());
+            }
+            NodeRef::RangeFunction(v) => {
+                r.value(v.lateral());
+                r.value(v.ordinality());
+                r.value(v.is_rowsfrom());
+                r.list(v.functions());
+                r.view(v.alias());
+                r.list(v.coldeflist());
+            }
+            NodeRef::RangeTableFunc(v) => {
+                r.value(v.lateral());
+                r.node(v.docexpr());
+                r.node(v.rowexpr());
+                r.list(v.namespaces());
+                r.list(v.columns());
+                r.view(v.alias());
+                r.value(v.location());
+            }
+            NodeRef::RangeTableFuncCol(v) => {
+                r.str(v.colname());
+                r.view(v.type_name());
+                r.value(v.for_ordinality());
+                r.value(v.is_not_null());
+                r.node(v.colexpr());
+                r.node(v.coldefexpr());
+                r.value(v.location());
+            }
+            NodeRef::RangeTableSample(v) => {
+                r.node(v.relation());
+                r.list(v.method());
+                r.list(v.args());
+                r.node(v.repeatable());
+                r.value(v.location());
+            }
+            NodeRef::ColumnDef(v) => {
+                r.str(v.colname());
+                r.view(v.type_name());
+                r.str(v.compression());
+                r.value(v.inhcount());
+                r.value(v.is_local());
+                r.value(v.is_not_null());
+                r.value(v.is_from_type());
+                r.value(v.storage());
+                r.str(v.storage_name());
+                r.node(v.raw_default());
+                r.node(v.cooked_default());
+                r.value(v.identity());
+                r.view(v.identity_sequence());
+                r.value(v.generated());
+                r.view(v.coll_clause());
+                r.value(v.coll_oid());
+                r.list(v.constraints());
+                r.list(v.fdwoptions());
+                r.value(v.location());
+            }
+            NodeRef::TableLikeClause(v) => {
+                r.view(v.relation());
+                r.value(v.options());
+                r.value(v.relation_oid());
+            }
+            NodeRef::IndexElem(v) => {
+                r.str(v.name());
+                r.node(v.expr());
+                r.str(v.indexcolname());
+                r.list(v.collation());
+                r.list(v.opclass());
+                r.list(v.opclassopts());
+                r.value(v.ordering());
+                r.value(v.nulls_ordering());
+            }
+            NodeRef::DefElem(v) => {
+                r.str(v.defnamespace());
+                r.str(v.defname());
+                r.node(v.arg());
+                r.value(v.defaction());
+                r.value(v.location());
+            }
+            NodeRef::LockingClause(v) => {
+                r.list(v.locked_rels());
+                r.value(v.strength());
+                r.value(v.wait_policy());
+            }
+            NodeRef::XmlSerialize(v) => {
+                r.value(v.xmloption());
+                r.node(v.expr());
+                r.view(v.type_name());
+                r.value(v.indent());
+                r.value(v.location());
+            }
+            NodeRef::PartitionElem(v) => {
+                r.str(v.name());
+                r.node(v.expr());
+                r.list(v.collation());
+                r.list(v.opclass());
+                r.value(v.location());
+            }
+            NodeRef::PartitionSpec(v) => {
+                r.value(v.strategy());
+                r.list(v.part_params());
+                r.value(v.location());
+            }
+            NodeRef::PartitionBoundSpec(v) => {
+                r.value(v.strategy());
+                r.value(v.is_default());
+                r.value(v.modulus());
+                r.value(v.remainder());
+                r.list(v.listdatums());
+                r.list(v.lowerdatums());
+                r.list(v.upperdatums());
+                r.value(v.location());
+            }
+            NodeRef::PartitionCmd(v) => {
+                r.view(v.name());
+                r.view(v.bound());
+                r.value(v.concurrent());
+            }
+            NodeRef::GroupingSet(v) => {
+                r.value(v.kind());
+                r.list(v.content());
+                r.value(v.location());
+            }
+            NodeRef::WithClause(v) => {
+                r.list(v.ctes());
+                r.value(v.recursive());
+                r.value(v.location());
+            }
+            NodeRef::InferClause(v) => {
+                r.list(v.index_elems());
+                r.node(v.where_clause());
+                r.str(v.conname());
+                r.value(v.location());
+            }
+            NodeRef::OnConflictClause(v) => {
+                r.value(v.action());
+                r.view(v.infer());
+                r.list(v.target_list());
+                r.node(v.where_clause());
+                r.value(v.location());
+            }
+            NodeRef::CtesearchClause(v) => {
+                r.list(v.search_col_list());
+                r.value(v.search_breadth_first());
+                r.str(v.search_seq_column());
+                r.value(v.location());
+            }
+            NodeRef::CtecycleClause(v) => {
+                r.list(v.cycle_col_list());
+                r.str(v.cycle_mark_column());
+                r.node(v.cycle_mark_value());
+                r.node(v.cycle_mark_default());
+                r.str(v.cycle_path_column());
+                r.value(v.location());
+                r.value(v.cycle_mark_type());
+                r.value(v.cycle_mark_typmod());
+                r.value(v.cycle_mark_collation());
+                r.value(v.cycle_mark_neop());
+            }
+            NodeRef::CommonTableExpr(v) => {
+                r.str(v.ctename());
+                r.list(v.aliascolnames());
+                r.value(v.ctematerialized());
+                r.node(v.ctequery());
+                r.view(v.search_clause());
+                r.view(v.cycle_clause());
+                r.value(v.location());
+                r.value(v.cterecursive());
+                r.value(v.cterefcount());
+                r.list(v.ctecolnames());
+                r.list(v.ctecoltypes());
+                r.list(v.ctecoltypmods());
+                r.list(v.ctecolcollations());
+            }
+            NodeRef::MergeWhenClause(v) => {
+                r.value(v.match_kind());
+                r.value(v.command_type());
+                r.value(v.r#override());
+                r.node(v.condition());
+                r.list(v.target_list());
+                r.list(v.values());
+            }
+            NodeRef::ReturningOption(v) => {
+                r.value(v.option());
+                r.str(v.value());
+                r.value(v.location());
+            }
+            NodeRef::ReturningClause(v) => {
+                r.list(v.options());
+                r.list(v.exprs());
+            }
+            NodeRef::TriggerTransition(v) => {
+                r.str(v.name());
+                r.value(v.is_new());
+                r.value(v.is_table());
+            }
+            NodeRef::JsonOutput(v) => {
+                r.view(v.type_name());
+                r.view(v.returning());
+            }
+            NodeRef::JsonArgument(v) => {
+                r.view(v.val());
+                r.str(v.name());
+            }
+            NodeRef::JsonFuncExpr(v) => {
+                r.value(v.op());
+                r.str(v.column_name());
+                r.view(v.context_item());
+                r.node(v.pathspec());
+                r.list(v.passing());
+                r.view(v.output());
+                r.view(v.on_empty());
+                r.view(v.on_error());
+                r.value(v.wrapper());
+                r.value(v.quotes());
+                r.value(v.location());
+            }
+            NodeRef::JsonTablePathSpec(v) => {
+                r.node(v.string());
+                r.str(v.name());
+                r.value(v.name_location());
+                r.value(v.location());
+            }
+            NodeRef::JsonTable(v) => {
+                r.view(v.context_item());
+                r.view(v.pathspec());
+                r.list(v.passing());
+                r.list(v.columns());
+                r.view(v.on_error());
+                r.view(v.alias());
+                r.value(v.lateral());
+                r.value(v.location());
+            }
+            NodeRef::JsonTableColumn(v) => {
+                r.value(v.coltype());
+                r.str(v.name());
+                r.view(v.type_name());
+                r.view(v.pathspec());
+                r.view(v.format());
+                r.value(v.wrapper());
+                r.value(v.quotes());
+                r.list(v.columns());
+                r.view(v.on_empty());
+                r.view(v.on_error());
+                r.value(v.location());
+            }
+            NodeRef::JsonKeyValue(v) => {
+                r.node(v.key());
+                r.view(v.value());
+            }
+            NodeRef::JsonParseExpr(v) => {
+                r.view(v.expr());
+                r.view(v.output());
+                r.value(v.unique_keys());
+                r.value(v.location());
+            }
+            NodeRef::JsonScalarExpr(v) => {
+                r.node(v.expr());
+                r.view(v.output());
+                r.value(v.location());
+            }
+            NodeRef::JsonSerializeExpr(v) => {
+                r.view(v.expr());
+                r.view(v.output());
+                r.value(v.location());
+            }
+            NodeRef::JsonObjectConstructor(v) => {
+                r.list(v.exprs());
+                r.view(v.output());
+                r.value(v.absent_on_null());
+                r.value(v.unique());
+                r.value(v.location());
+            }
+            NodeRef::JsonArrayConstructor(v) => {
+                r.list(v.exprs());
+                r.view(v.output());
+                r.value(v.absent_on_null());
+                r.value(v.location());
+            }
+            NodeRef::JsonArrayQueryConstructor(v) => {
+                r.node(v.query());
+                r.view(v.output());
+                r.view(v.format());
+                r.value(v.absent_on_null());
+                r.value(v.location());
+            }
+            NodeRef::JsonAggConstructor(v) => {
+                r.view(v.output());
+                r.node(v.agg_filter());
+                r.list(v.agg_order());
+                r.view(v.over());
+                r.value(v.location());
+            }
+            NodeRef::JsonObjectAgg(v) => {
+                r.view(v.constructor());
+                r.view(v.arg());
+                r.value(v.absent_on_null());
+                r.value(v.unique());
+            }
+            NodeRef::JsonArrayAgg(v) => {
+                r.view(v.constructor());
+                r.view(v.arg());
+                r.value(v.absent_on_null());
+            }
+            NodeRef::RawStmt(v) => {
+                r.node(v.stmt());
+                r.value(v.stmt_location());
+                r.value(v.stmt_len());
+            }
+            NodeRef::InsertStmt(v) => {
+                r.view(v.relation());
+                r.list(v.cols());
+                r.node(v.select_stmt());
+                r.view(v.on_conflict_clause());
+                r.view(v.returning_clause());
+                r.view(v.with_clause());
+                r.value(v.r#override());
+            }
+            NodeRef::DeleteStmt(v) => {
+                r.view(v.relation());
+                r.list(v.using_clause());
+                r.node(v.where_clause());
+                r.view(v.returning_clause());
+                r.view(v.with_clause());
+            }
+            NodeRef::UpdateStmt(v) => {
+                r.view(v.relation());
+                r.list(v.target_list());
+                r.node(v.where_clause());
+                r.list(v.from_clause());
+                r.view(v.returning_clause());
+                r.view(v.with_clause());
+            }
+            NodeRef::MergeStmt(v) => {
+                r.view(v.relation());
+                r.node(v.source_relation());
+                r.node(v.join_condition());
+                r.list(v.merge_when_clauses());
+                r.view(v.returning_clause());
+                r.view(v.with_clause());
+            }
+            NodeRef::SelectStmt(v) => {
+                r.list(v.distinct_clause());
+                r.view(v.into_clause());
+                r.list(v.target_list());
+                r.list(v.from_clause());
+                r.node(v.where_clause());
+                r.list(v.group_clause());
+                r.value(v.group_distinct());
+                r.node(v.having_clause());
+                r.list(v.window_clause());
+                r.list(v.values_lists());
+                r.list(v.sort_clause());
+                r.node(v.limit_offset());
+                r.node(v.limit_count());
+                r.value(v.limit_option());
+                r.list(v.locking_clause());
+                r.view(v.with_clause());
+                r.value(v.op());
+                r.value(v.all());
+                r.view(v.larg());
+                r.view(v.rarg());
+            }
+            NodeRef::ReturnStmt(v) => {
+                r.node(v.returnval());
+            }
+            NodeRef::PlassignStmt(v) => {
+                r.str(v.name());
+                r.list(v.indirection());
+                r.value(v.nnames());
+                r.view(v.val());
+                r.value(v.location());
+            }
+            NodeRef::CreateSchemaStmt(v) => {
+                r.str(v.schemaname());
+                r.view(v.authrole());
+                r.list(v.schema_elts());
+                r.value(v.if_not_exists());
+            }
+            NodeRef::AlterTableStmt(v) => {
+                r.view(v.relation());
+                r.list(v.cmds());
+                r.value(v.objtype());
+                r.value(v.missing_ok());
+            }
+            NodeRef::AlterTableCmd(v) => {
+                r.value(v.subtype());
+                r.str(v.name());
+                r.value(v.num());
+                r.view(v.newowner());
+                r.node(v.def());
+                r.value(v.behavior());
+                r.value(v.missing_ok());
+                r.value(v.recurse());
+            }
+            NodeRef::AtalterConstraint(v) => {
+                r.str(v.conname());
+                r.value(v.alter_enforceability());
+                r.value(v.is_enforced());
+                r.value(v.alter_deferrability());
+                r.value(v.deferrable());
+                r.value(v.initdeferred());
+                r.value(v.alter_inheritability());
+                r.value(v.noinherit());
+            }
+            NodeRef::ReplicaIdentityStmt(v) => {
+                r.value(v.identity_type());
+                r.str(v.name());
+            }
+            NodeRef::AlterCollationStmt(v) => {
+                r.list(v.collname());
+            }
+            NodeRef::AlterDomainStmt(v) => {
+                r.value(v.subtype());
+                r.list(v.type_name());
+                r.str(v.name());
+                r.node(v.def());
+                r.value(v.behavior());
+                r.value(v.missing_ok());
+            }
+            NodeRef::GrantStmt(v) => {
+                r.value(v.is_grant());
+                r.value(v.targtype());
+                r.value(v.objtype());
+                r.list(v.objects());
+                r.list(v.privileges());
+                r.list(v.grantees());
+                r.value(v.grant_option());
+                r.view(v.grantor());
+                r.value(v.behavior());
+            }
+            NodeRef::ObjectWithArgs(v) => {
+                r.list(v.objname());
+                r.list(v.objargs());
+                r.list(v.objfuncargs());
+                r.value(v.args_unspecified());
+            }
+            NodeRef::AccessPriv(v) => {
+                r.str(v.priv_name());
+                r.list(v.cols());
+            }
+            NodeRef::GrantRoleStmt(v) => {
+                r.list(v.granted_roles());
+                r.list(v.grantee_roles());
+                r.value(v.is_grant());
+                r.list(v.opt());
+                r.view(v.grantor());
+                r.value(v.behavior());
+            }
+            NodeRef::AlterDefaultPrivilegesStmt(v) => {
+                r.list(v.options());
+                r.view(v.action());
+            }
+            NodeRef::CopyStmt(v) => {
+                r.view(v.relation());
+                r.node(v.query());
+                r.list(v.attlist());
+                r.value(v.is_from());
+                r.value(v.is_program());
+                r.str(v.filename());
+                r.list(v.options());
+                r.node(v.where_clause());
+            }
+            NodeRef::VariableSetStmt(v) => {
+                r.value(v.kind());
+                r.str(v.name());
+                r.list(v.args());
+                r.value(v.jumble_args());
+                r.value(v.is_local());
+                r.value(v.location());
+            }
+            NodeRef::VariableShowStmt(v) => {
+                r.str(v.name());
+            }
+            NodeRef::CreateStmt(v) => {
+                r.view(v.relation());
+                r.list(v.table_elts());
+                r.list(v.inh_relations());
+                r.view(v.partbound());
+                r.view(v.partspec());
+                r.view(v.of_typename());
+                r.list(v.constraints());
+                r.list(v.nnconstraints());
+                r.list(v.options());
+                r.value(v.oncommit());
+                r.str(v.tablespacename());
+                r.str(v.access_method());
+                r.value(v.if_not_exists());
+            }
+            NodeRef::Constraint(v) => {
+                r.value(v.contype());
+                r.str(v.conname());
+                r.value(v.deferrable());
+                r.value(v.initdeferred());
+                r.value(v.is_enforced());
+                r.value(v.skip_validation());
+                r.value(v.initially_valid());
+                r.value(v.is_no_inherit());
+                r.node(v.raw_expr());
+                r.str(v.cooked_expr());
+                r.value(v.generated_when());
+                r.value(v.generated_kind());
+                r.value(v.nulls_not_distinct());
+                r.list(v.keys());
+                r.value(v.without_overlaps());
+                r.list(v.including());
+                r.list(v.exclusions());
+                r.list(v.options());
+                r.str(v.indexname());
+                r.str(v.indexspace());
+                r.value(v.reset_default_tblspc());
+                r.str(v.access_method());
+                r.node(v.where_clause());
+                r.view(v.pktable());
+                r.list(v.fk_attrs());
+                r.list(v.pk_attrs());
+                r.value(v.fk_with_period());
+                r.value(v.pk_with_period());
+                r.value(v.fk_matchtype());
+                r.value(v.fk_upd_action());
+                r.value(v.fk_del_action());
+                r.list(v.fk_del_set_cols());
+                r.list(v.old_conpfeqop());
+                r.value(v.old_pktable_oid());
+                r.value(v.location());
+            }
+            NodeRef::CreateTableSpaceStmt(v) => {
+                r.str(v.tablespacename());
+                r.view(v.owner());
+                r.str(v.location());
+                r.list(v.options());
+            }
+            NodeRef::DropTableSpaceStmt(v) => {
+                r.str(v.tablespacename());
+                r.value(v.missing_ok());
+            }
+            NodeRef::AlterTableSpaceOptionsStmt(v) => {
+                r.str(v.tablespacename());
+                r.list(v.options());
+                r.value(v.is_reset());
+            }
+            NodeRef::AlterTableMoveAllStmt(v) => {
+                r.str(v.orig_tablespacename());
+                r.value(v.objtype());
+                r.list(v.roles());
+                r.str(v.new_tablespacename());
+                r.value(v.nowait());
+            }
+            NodeRef::CreateExtensionStmt(v) => {
+                r.str(v.extname());
+                r.value(v.if_not_exists());
+                r.list(v.options());
+            }
+            NodeRef::AlterExtensionStmt(v) => {
+                r.str(v.extname());
+                r.list(v.options());
+            }
+            NodeRef::AlterExtensionContentsStmt(v) => {
+                r.str(v.extname());
+                r.value(v.action());
+                r.value(v.objtype());
+                r.node(v.object());
+            }
+            NodeRef::CreateFdwStmt(v) => {
+                r.str(v.fdwname());
+                r.list(v.func_options());
+                r.list(v.options());
+            }
+            NodeRef::AlterFdwStmt(v) => {
+                r.str(v.fdwname());
+                r.list(v.func_options());
+                r.list(v.options());
+            }
+            NodeRef::CreateForeignServerStmt(v) => {
+                r.str(v.servername());
+                r.str(v.servertype());
+                r.str(v.version());
+                r.str(v.fdwname());
+                r.value(v.if_not_exists());
+                r.list(v.options());
+            }
+            NodeRef::AlterForeignServerStmt(v) => {
+                r.str(v.servername());
+                r.str(v.version());
+                r.list(v.options());
+                r.value(v.has_version());
+            }
+            NodeRef::CreateForeignTableStmt(v) => {
+                let (ast, base_stmt) = (v.ast(), v.base_stmt());
+                r.view(node_view(ast, base_stmt.relation));
+                r.list(ListRef::new(ast, base_stmt.table_elts));
+                r.list(ListRef::new(ast, base_stmt.inh_relations));
+                r.view(node_view(ast, base_stmt.partbound));
+                r.view(node_view(ast, base_stmt.partspec));
+                r.view(node_view(ast, base_stmt.of_typename));
+                r.list(ListRef::new(ast, base_stmt.constraints));
+                r.list(ListRef::new(ast, base_stmt.nnconstraints));
+                r.list(ListRef::new(ast, base_stmt.options));
+                r.value(base_stmt.oncommit);
+                r.str(str_of(ast, base_stmt.tablespacename));
+                r.str(str_of(ast, base_stmt.access_method));
+                r.value(base_stmt.if_not_exists);
+                r.str(v.servername());
+                r.list(v.options());
+            }
+            NodeRef::CreateUserMappingStmt(v) => {
+                r.view(v.user());
+                r.str(v.servername());
+                r.value(v.if_not_exists());
+                r.list(v.options());
+            }
+            NodeRef::AlterUserMappingStmt(v) => {
+                r.view(v.user());
+                r.str(v.servername());
+                r.list(v.options());
+            }
+            NodeRef::DropUserMappingStmt(v) => {
+                r.view(v.user());
+                r.str(v.servername());
+                r.value(v.missing_ok());
+            }
+            NodeRef::ImportForeignSchemaStmt(v) => {
+                r.str(v.server_name());
+                r.str(v.remote_schema());
+                r.str(v.local_schema());
+                r.value(v.list_type());
+                r.list(v.table_list());
+                r.list(v.options());
+            }
+            NodeRef::CreatePolicyStmt(v) => {
+                r.str(v.policy_name());
+                r.view(v.table());
+                r.str(v.cmd_name());
+                r.value(v.permissive());
+                r.list(v.roles());
+                r.node(v.qual());
+                r.node(v.with_check());
+            }
+            NodeRef::AlterPolicyStmt(v) => {
+                r.str(v.policy_name());
+                r.view(v.table());
+                r.list(v.roles());
+                r.node(v.qual());
+                r.node(v.with_check());
+            }
+            NodeRef::CreateAmStmt(v) => {
+                r.str(v.amname());
+                r.list(v.handler_name());
+                r.value(v.amtype());
+            }
+            NodeRef::CreateTrigStmt(v) => {
+                r.value(v.replace());
+                r.value(v.isconstraint());
+                r.str(v.trigname());
+                r.view(v.relation());
+                r.list(v.funcname());
+                r.list(v.args());
+                r.value(v.row());
+                r.value(v.timing());
+                r.value(v.events());
+                r.list(v.columns());
+                r.node(v.when_clause());
+                r.list(v.transition_rels());
+                r.value(v.deferrable());
+                r.value(v.initdeferred());
+                r.view(v.constrrel());
+            }
+            NodeRef::CreateEventTrigStmt(v) => {
+                r.str(v.trigname());
+                r.str(v.eventname());
+                r.list(v.whenclause());
+                r.list(v.funcname());
+            }
+            NodeRef::AlterEventTrigStmt(v) => {
+                r.str(v.trigname());
+                r.value(v.tgenabled());
+            }
+            NodeRef::CreatePlangStmt(v) => {
+                r.value(v.replace());
+                r.str(v.plname());
+                r.list(v.plhandler());
+                r.list(v.plinline());
+                r.list(v.plvalidator());
+                r.value(v.pltrusted());
+            }
+            NodeRef::CreateRoleStmt(v) => {
+                r.value(v.stmt_type());
+                r.str(v.role());
+                r.list(v.options());
+            }
+            NodeRef::AlterRoleStmt(v) => {
+                r.view(v.role());
+                r.list(v.options());
+                r.value(v.action());
+            }
+            NodeRef::AlterRoleSetStmt(v) => {
+                r.view(v.role());
+                r.str(v.database());
+                r.view(v.setstmt());
+            }
+            NodeRef::DropRoleStmt(v) => {
+                r.list(v.roles());
+                r.value(v.missing_ok());
+            }
+            NodeRef::CreateSeqStmt(v) => {
+                r.view(v.sequence());
+                r.list(v.options());
+                r.value(v.owner_id());
+                r.value(v.for_identity());
+                r.value(v.if_not_exists());
+            }
+            NodeRef::AlterSeqStmt(v) => {
+                r.view(v.sequence());
+                r.list(v.options());
+                r.value(v.for_identity());
+                r.value(v.missing_ok());
+            }
+            NodeRef::DefineStmt(v) => {
+                r.value(v.kind());
+                r.value(v.oldstyle());
+                r.list(v.defnames());
+                r.list(v.args());
+                r.list(v.definition());
+                r.value(v.if_not_exists());
+                r.value(v.replace());
+            }
+            NodeRef::CreateDomainStmt(v) => {
+                r.list(v.domainname());
+                r.view(v.type_name());
+                r.view(v.coll_clause());
+                r.list(v.constraints());
+            }
+            NodeRef::CreateOpClassStmt(v) => {
+                r.list(v.opclassname());
+                r.list(v.opfamilyname());
+                r.str(v.amname());
+                r.view(v.datatype());
+                r.list(v.items());
+                r.value(v.is_default());
+            }
+            NodeRef::CreateOpClassItem(v) => {
+                r.value(v.itemtype());
+                r.view(v.name());
+                r.value(v.number());
+                r.list(v.order_family());
+                r.list(v.class_args());
+                r.view(v.storedtype());
+            }
+            NodeRef::CreateOpFamilyStmt(v) => {
+                r.list(v.opfamilyname());
+                r.str(v.amname());
+            }
+            NodeRef::AlterOpFamilyStmt(v) => {
+                r.list(v.opfamilyname());
+                r.str(v.amname());
+                r.value(v.is_drop());
+                r.list(v.items());
+            }
+            NodeRef::DropStmt(v) => {
+                r.list(v.objects());
+                r.value(v.remove_type());
+                r.value(v.behavior());
+                r.value(v.missing_ok());
+                r.value(v.concurrent());
+            }
+            NodeRef::TruncateStmt(v) => {
+                r.list(v.relations());
+                r.value(v.restart_seqs());
+                r.value(v.behavior());
+            }
+            NodeRef::CommentStmt(v) => {
+                r.value(v.objtype());
+                r.node(v.object());
+                r.str(v.comment());
+            }
+            NodeRef::SecLabelStmt(v) => {
+                r.value(v.objtype());
+                r.node(v.object());
+                r.str(v.provider());
+                r.str(v.label());
+            }
+            NodeRef::DeclareCursorStmt(v) => {
+                r.str(v.portalname());
+                r.value(v.options());
+                r.node(v.query());
+            }
+            NodeRef::ClosePortalStmt(v) => {
+                r.str(v.portalname());
+            }
+            NodeRef::FetchStmt(v) => {
+                r.value(v.direction());
+                r.value(v.how_many());
+                r.str(v.portalname());
+                r.value(v.ismove());
+            }
+            NodeRef::IndexStmt(v) => {
+                r.str(v.idxname());
+                r.view(v.relation());
+                r.str(v.access_method());
+                r.str(v.table_space());
+                r.list(v.index_params());
+                r.list(v.index_including_params());
+                r.list(v.options());
+                r.node(v.where_clause());
+                r.list(v.exclude_op_names());
+                r.str(v.idxcomment());
+                r.value(v.index_oid());
+                r.value(v.old_number());
+                r.value(v.old_create_subid());
+                r.value(v.old_first_relfilelocator_subid());
+                r.value(v.unique());
+                r.value(v.nulls_not_distinct());
+                r.value(v.primary());
+                r.value(v.isconstraint());
+                r.value(v.iswithoutoverlaps());
+                r.value(v.deferrable());
+                r.value(v.initdeferred());
+                r.value(v.transformed());
+                r.value(v.concurrent());
+                r.value(v.if_not_exists());
+                r.value(v.reset_default_tblspc());
+            }
+            NodeRef::CreateStatsStmt(v) => {
+                r.list(v.defnames());
+                r.list(v.stat_types());
+                r.list(v.exprs());
+                r.list(v.relations());
+                r.str(v.stxcomment());
+                r.value(v.transformed());
+                r.value(v.if_not_exists());
+                r.value(v.owner());
+            }
+            NodeRef::StatsElem(v) => {
+                r.str(v.name());
+                r.node(v.expr());
+            }
+            NodeRef::AlterStatsStmt(v) => {
+                r.list(v.defnames());
+                r.node(v.stxstattarget());
+                r.value(v.missing_ok());
+            }
+            NodeRef::CreateFunctionStmt(v) => {
+                r.value(v.is_procedure());
+                r.value(v.replace());
+                r.list(v.funcname());
+                r.list(v.parameters());
+                r.view(v.return_type());
+                r.list(v.options());
+                r.node(v.sql_body());
+            }
+            NodeRef::FunctionParameter(v) => {
+                r.str(v.name());
+                r.view(v.arg_type());
+                r.value(v.mode());
+                r.node(v.defexpr());
+                r.value(v.location());
+            }
+            NodeRef::AlterFunctionStmt(v) => {
+                r.value(v.objtype());
+                r.view(v.func());
+                r.list(v.actions());
+            }
+            NodeRef::DoStmt(v) => {
+                r.list(v.args());
+            }
+            NodeRef::CallStmt(v) => {
+                r.view(v.funccall());
+                r.view(v.funcexpr());
+                r.list(v.outargs());
+            }
+            NodeRef::RenameStmt(v) => {
+                r.value(v.rename_type());
+                r.value(v.relation_type());
+                r.view(v.relation());
+                r.node(v.object());
+                r.str(v.subname());
+                r.str(v.newname());
+                r.value(v.behavior());
+                r.value(v.missing_ok());
+            }
+            NodeRef::AlterObjectDependsStmt(v) => {
+                r.value(v.object_type());
+                r.view(v.relation());
+                r.node(v.object());
+                r.view(v.extname());
+                r.value(v.remove());
+            }
+            NodeRef::AlterObjectSchemaStmt(v) => {
+                r.value(v.object_type());
+                r.view(v.relation());
+                r.node(v.object());
+                r.str(v.newschema());
+                r.value(v.missing_ok());
+            }
+            NodeRef::AlterOwnerStmt(v) => {
+                r.value(v.object_type());
+                r.view(v.relation());
+                r.node(v.object());
+                r.view(v.newowner());
+            }
+            NodeRef::AlterOperatorStmt(v) => {
+                r.view(v.opername());
+                r.list(v.options());
+            }
+            NodeRef::AlterTypeStmt(v) => {
+                r.list(v.type_name());
+                r.list(v.options());
+            }
+            NodeRef::RuleStmt(v) => {
+                r.view(v.relation());
+                r.str(v.rulename());
+                r.node(v.where_clause());
+                r.value(v.event());
+                r.value(v.instead());
+                r.list(v.actions());
+                r.value(v.replace());
+            }
+            NodeRef::NotifyStmt(v) => {
+                r.str(v.conditionname());
+                r.str(v.payload());
+            }
+            NodeRef::ListenStmt(v) => {
+                r.str(v.conditionname());
+            }
+            NodeRef::UnlistenStmt(v) => {
+                r.str(v.conditionname());
+            }
+            NodeRef::TransactionStmt(v) => {
+                r.value(v.kind());
+                r.list(v.options());
+                r.str(v.savepoint_name());
+                r.str(v.gid());
+                r.value(v.chain());
+                r.value(v.location());
+            }
+            NodeRef::CompositeTypeStmt(v) => {
+                r.view(v.typevar());
+                r.list(v.coldeflist());
+            }
+            NodeRef::CreateEnumStmt(v) => {
+                r.list(v.type_name());
+                r.list(v.vals());
+            }
+            NodeRef::CreateRangeStmt(v) => {
+                r.list(v.type_name());
+                r.list(v.params());
+            }
+            NodeRef::AlterEnumStmt(v) => {
+                r.list(v.type_name());
+                r.str(v.old_val());
+                r.str(v.new_val());
+                r.str(v.new_val_neighbor());
+                r.value(v.new_val_is_after());
+                r.value(v.skip_if_new_val_exists());
+            }
+            NodeRef::ViewStmt(v) => {
+                r.view(v.view());
+                r.list(v.aliases());
+                r.node(v.query());
+                r.value(v.replace());
+                r.list(v.options());
+                r.value(v.with_check_option());
+            }
+            NodeRef::LoadStmt(v) => {
+                r.str(v.filename());
+            }
+            NodeRef::CreatedbStmt(v) => {
+                r.str(v.dbname());
+                r.list(v.options());
+            }
+            NodeRef::AlterDatabaseStmt(v) => {
+                r.str(v.dbname());
+                r.list(v.options());
+            }
+            NodeRef::AlterDatabaseRefreshCollStmt(v) => {
+                r.str(v.dbname());
+            }
+            NodeRef::AlterDatabaseSetStmt(v) => {
+                r.str(v.dbname());
+                r.view(v.setstmt());
+            }
+            NodeRef::DropdbStmt(v) => {
+                r.str(v.dbname());
+                r.value(v.missing_ok());
+                r.list(v.options());
+            }
+            NodeRef::AlterSystemStmt(v) => {
+                r.view(v.setstmt());
+            }
+            NodeRef::ClusterStmt(v) => {
+                r.view(v.relation());
+                r.str(v.indexname());
+                r.list(v.params());
+            }
+            NodeRef::VacuumStmt(v) => {
+                r.list(v.options());
+                r.list(v.rels());
+                r.value(v.is_vacuumcmd());
+            }
+            NodeRef::VacuumRelation(v) => {
+                r.view(v.relation());
+                r.value(v.oid());
+                r.list(v.va_cols());
+            }
+            NodeRef::ExplainStmt(v) => {
+                r.node(v.query());
+                r.list(v.options());
+            }
+            NodeRef::CreateTableAsStmt(v) => {
+                r.node(v.query());
+                r.view(v.into());
+                r.value(v.objtype());
+                r.value(v.is_select_into());
+                r.value(v.if_not_exists());
+            }
+            NodeRef::RefreshMatViewStmt(v) => {
+                r.value(v.concurrent());
+                r.value(v.skip_data());
+                r.view(v.relation());
+            }
+            NodeRef::CheckPointStmt(_) => {}
+            NodeRef::DiscardStmt(v) => {
+                r.value(v.target());
+            }
+            NodeRef::LockStmt(v) => {
+                r.list(v.relations());
+                r.value(v.mode());
+                r.value(v.nowait());
+            }
+            NodeRef::ConstraintsSetStmt(v) => {
+                r.list(v.constraints());
+                r.value(v.deferred());
+            }
+            NodeRef::ReindexStmt(v) => {
+                r.value(v.kind());
+                r.view(v.relation());
+                r.str(v.name());
+                r.list(v.params());
+            }
+            NodeRef::CreateConversionStmt(v) => {
+                r.list(v.conversion_name());
+                r.str(v.for_encoding_name());
+                r.str(v.to_encoding_name());
+                r.list(v.func_name());
+                r.value(v.def());
+            }
+            NodeRef::CreateCastStmt(v) => {
+                r.view(v.sourcetype());
+                r.view(v.targettype());
+                r.view(v.func());
+                r.value(v.context());
+                r.value(v.inout());
+            }
+            NodeRef::CreateTransformStmt(v) => {
+                r.value(v.replace());
+                r.view(v.type_name());
+                r.str(v.lang());
+                r.view(v.fromsql());
+                r.view(v.tosql());
+            }
+            NodeRef::PrepareStmt(v) => {
+                r.str(v.name());
+                r.list(v.argtypes());
+                r.node(v.query());
+            }
+            NodeRef::ExecuteStmt(v) => {
+                r.str(v.name());
+                r.list(v.params());
+            }
+            NodeRef::DeallocateStmt(v) => {
+                r.str(v.name());
+                r.value(v.isall());
+                r.value(v.location());
+            }
+            NodeRef::DropOwnedStmt(v) => {
+                r.list(v.roles());
+                r.value(v.behavior());
+            }
+            NodeRef::ReassignOwnedStmt(v) => {
+                r.list(v.roles());
+                r.view(v.newrole());
+            }
+            NodeRef::AlterTsdictionaryStmt(v) => {
+                r.list(v.dictname());
+                r.list(v.options());
+            }
+            NodeRef::AlterTsconfigurationStmt(v) => {
+                r.value(v.kind());
+                r.list(v.cfgname());
+                r.list(v.tokentype());
+                r.list(v.dicts());
+                r.value(v.r#override());
+                r.value(v.replace());
+                r.value(v.missing_ok());
+            }
+            NodeRef::PublicationTable(v) => {
+                r.view(v.relation());
+                r.node(v.where_clause());
+                r.list(v.columns());
+            }
+            NodeRef::PublicationObjSpec(v) => {
+                r.value(v.pubobjtype());
+                r.str(v.name());
+                r.view(v.pubtable());
+                r.value(v.location());
+            }
+            NodeRef::CreatePublicationStmt(v) => {
+                r.str(v.pubname());
+                r.list(v.options());
+                r.list(v.pubobjects());
+                r.value(v.for_all_tables());
+            }
+            NodeRef::AlterPublicationStmt(v) => {
+                r.str(v.pubname());
+                r.list(v.options());
+                r.list(v.pubobjects());
+                r.value(v.for_all_tables());
+                r.value(v.action());
+            }
+            NodeRef::CreateSubscriptionStmt(v) => {
+                r.str(v.subname());
+                r.str(v.conninfo());
+                r.list(v.publication());
+                r.list(v.options());
+            }
+            NodeRef::AlterSubscriptionStmt(v) => {
+                r.value(v.kind());
+                r.str(v.subname());
+                r.str(v.conninfo());
+                r.list(v.publication());
+                r.list(v.options());
+            }
+            NodeRef::DropSubscriptionStmt(v) => {
+                r.str(v.subname());
+                r.value(v.missing_ok());
+                r.value(v.behavior());
+            }
+            NodeRef::Integer(_) => {}
+            NodeRef::Float(_) => {}
+            NodeRef::Boolean(_) => {}
+            NodeRef::String(_) => {}
+            NodeRef::BitString(_) => {}
+        }
+        read_hand_written(self, &mut r);
+        r
     }
 }
 
