@@ -23,23 +23,37 @@
 //! text again. `pg-difftest deparse` checks both on every input set that
 //! `check` reads (TODO.md item 22).
 //!
+//! One exception: the text can need more of the parser's stack than the
+//! statement did, and that stack has a limit (`YYMAXDEPTH`, 10,000
+//! entries). So the text can fail to parse ("memory exhausted") when the
+//! statement itself takes a third of that stack or more, which several
+//! hundred levels of nesting can, or when it chains thousands of
+//! operators written as `OPERATOR(op)`, such as `a OPERATOR(=) b
+//! OPERATOR(=) c ...` (decision D101).
+//!
 //! The text is the printer's own spelling, not the source's: keywords in
-//! upper case, names quoted only where they must be, one space between
-//! tokens where any is needed, parentheses only where gram.y's precedence
-//! needs them, and one spelling for the trees that several spellings build
+//! upper case, and one spelling for the trees that several spellings build
 //! (`int` and `integer` are both `pg_catalog.int4`; `x::t` and `CAST(x AS
-//! t)` are both a `TypeCast`, printed as the first where it fits).
+//! t)` are both a `TypeCast`, printed as the first where it fits). Its
+//! quotes, parentheses and spaces are a style, and more than the parser
+//! needs: the name `a$b` prints as `"a$b"`, as PostgreSQL's
+//! `quote_identifier` writes it, and `CREATE INDEX i ON t (lower(a))` as
+//! `CREATE INDEX i ON t ((lower(a)))`.
 //!
 //! ## How
 //!
 //! - **No recursion** (AGENT.md rule 5): a tree is as deep as its input is
 //!   long, so the printer keeps a stack of work (`machine.rs`), and a
 //!   million-level chain prints on a small thread.
-//! - **Parentheses** come from gram.y's precedence declarations, decided
-//!   per node from its parent's context (`prec.rs`).
-//! - **Names** are bare where the grammar's position takes the word back
-//!   as the same name, and quoted otherwise; the lookahead filter's pairs
-//!   (`NULLS FIRST`, `WITH TIME`, ...) are kept apart (`out.rs`).
+//! - **Parentheses** around an operand come from gram.y's precedence
+//!   declarations, decided per node from its parent's context
+//!   (`prec.rs`).
+//! - **Names** are bare where the word has only lower-case ASCII letters,
+//!   digits and `_`, does not start with a digit, and is no keyword that
+//!   the position refuses (`Class` in `out.rs`). Every other name is
+//!   quoted, and so is one that the parser would read as syntax together
+//!   with the word beside it, as the lookahead filter does with `NULLS
+//!   FIRST` and `WITH TIME`.
 //! - **Trees no parse builds** are refused where the printer can see that
 //!   no text would give them back ([`DeparseError`]). Every node type
 //!   that a parse builds has a printer (decision D102), so [`deparse`]
