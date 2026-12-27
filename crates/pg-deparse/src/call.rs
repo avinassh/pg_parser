@@ -27,9 +27,8 @@ pub(crate) fn call_stmt<'a>(p: &mut Printer<'a>, s: View<'a, CallStmt>) -> R {
 /// grammar takes any number of each, in any order. `ExecuteDoStmt`
 /// checks, when the statement runs, that there is one code and at most
 /// one language (functioncmds.c L2089-L2134 at the pin, not vendored).
-/// The name is a
-/// `NonReservedWord_or_Sconst`, which gives the same String for a word
-/// as for a string, so it prints as a string.
+/// The name is a `NonReservedWord_or_Sconst`, which gives the same String
+/// for a word as for a string, so it prints as a string.
 pub(crate) fn do_stmt<'a>(p: &mut Printer<'a>, s: View<'a, DoStmt>) -> R {
     let tag = NodeTag::DoStmt;
     if s.args().is_empty() {
