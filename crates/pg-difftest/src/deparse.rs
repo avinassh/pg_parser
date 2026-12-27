@@ -13,8 +13,9 @@
 //!
 //! Each statement of `check`'s input sets, all of them without flags,
 //! goes through six steps. Four of the sets of sentences are for this
-//! command, and `check` reads them only when a flag names them
-//! ([`inputs`]).
+//! command. `check` reads them only when a flag names them ([`inputs`]),
+//! and CI's oracle job runs it so, in a step of its own, so that step 2
+//! holds for them too.
 //!
 //! 1. The oracle parses it. A statement that it rejects, or cannot answer
 //!    (its process died), is left out: there is no tree to print.

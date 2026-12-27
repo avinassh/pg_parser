@@ -6201,9 +6201,14 @@ faults and 226 MB with copies.
   expression.
 
   `check` and the other commands that test the parser read them only
-  when a flag names them: a keyword in quotes is an `IDENT` to the
-  parser, as `x` is, and step 6 compares the parser with PostgreSQL on
-  every text that `deparse` prints.
+  when a flag names them, since they would double the time of each.
+  The tables read a keyword in quotes as an `IDENT`, as they read `x`,
+  but a few actions read a name's text: `RoleSpec` makes `public` a
+  role of its own and refuses `none` (gram.y L17502-L17529), and a
+  role's option must be a word that `AlterOptRoleElem` knows
+  (L1243-L1287). Step 2 takes `check`'s word that our tree of each
+  statement is PostgreSQL's, so CI's oracle job runs `check` on the
+  four sets too, in a step of its own, with a flag for each.
 
 **Why.**
 
