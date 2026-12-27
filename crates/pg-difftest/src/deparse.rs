@@ -695,7 +695,7 @@ const MATH_OP: [&str; 12] = [
 /// where the keyword `OPERATOR` is (gram.y L15009-L15010, L15488-L15489
 /// and L16658-L16662, with `any_operator` at L9112-L9117; PostgreSQL 19
 /// L15279-L15280, L15758-L15759, L16956-L16960 and L9251-L9256;
-/// `YYLLOC_DEFAULT`, L72-L82 in both). This parses `sql` again rather
+/// `YYLLOC_DEFAULT`, L72-L83 in both). This parses `sql` again rather
 /// than read the caller's tree, so that what a statement needs is a
 /// function of its text alone, as [`stack_need`] is.
 fn operators_written_out(sql: &str, opts: &ParseOptions) -> usize {
@@ -994,8 +994,8 @@ impl Report {
             format!(
                 "too deep: {} statement(s) whose printed text Bison's stack limit \
                  (YYMAXDEPTH, {YYMAXDEPTH}) stops; each needs {TOO_DEEP_SOURCE} or more \
-                 of that stack itself, counting a third of an entry for each OPERATOR(op) \
-                 on one path down its tree",
+                 of that stack itself, counting a third of an entry for each infix \
+                 OPERATOR(op) of gram.y's MathOp on one path down its tree",
                 too_deep.len()
             ),
             &too_deep,
