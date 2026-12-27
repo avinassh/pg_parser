@@ -277,8 +277,10 @@
 //! verdict and reductions with the plan's. With it, the sentences also go
 //! through the oracle (`validate` module docs), in the pool of `--jobs`
 //! oracle processes (one per CPU by default; decision D22), where a
-//! sentence whose process dies is "not comparable": listed, but not a
-//! failure. The run fails if any sentence lexes to other tokens than
+//! sentence whose process dies is "not comparable": counted by why and
+//! listed, and a failure, since no sentence is known to crash the oracle
+//! and each must be compared (TODO.md item 28, decision D113). The run
+//! also fails if any sentence lexes to other tokens than
 //! intended, if the oracle and our driver (on either token stream)
 //! disagree on a verdict, or if, where both reject, their errors differ
 //! (SQLSTATE, message, detail, hint or cursor); errors that actions raise
@@ -868,6 +870,10 @@ fn describe(
             );
         }
     }
+    // How many sentences the oracle had no answer for, and why.
+    if oracle || !report.not_comparable.is_empty() {
+        let _ = writeln!(out, "  {}", report.unanswered.line());
+    }
     if oracle {
         let _ = writeln!(
             out,
@@ -907,13 +913,14 @@ fn describe(
         );
     }
     let mut failed = !unexpected.is_empty();
-    // A sentence whose oracle process died is listed, but is not a
-    // failure (decision D22).
+    // A sentence whose oracle process died fails too: no sentence is
+    // known to crash the oracle, and a run that compared none must not
+    // pass (TODO.md item 28, decision D113).
     let lists = [
         (
             "not comparable (the oracle's process died)",
             &report.not_comparable,
-            false,
+            true,
         ),
         ("lexed otherwise", &report.lex_mismatch, true),
         ("recognizer disagrees", &report.recognizer_mismatch, true),
