@@ -1816,23 +1816,29 @@ Settle these with evidence, then update the test or doc that cites them.
     comes from PostgreSQL also keeps PostgreSQL's notice, under the
     PostgreSQL License (`NOTICE.md`; decision D86).
 12. **Deparse.** Answered for three uses: those that turso had at
-   decision D54 need no deparser. Each of
-   them takes its text from the source: PREPARE's query is the
-   statement after its first `AS` outside brackets, CREATE SCHEMA's
-   elements run from one `CREATE` or `GRANT` to the next, and a policy's
-   condition is the text between its clause's brackets.
-   `crates/pg-parser/tests/turso_slices.rs` does each and checks that the
-   slice parses back to the tree turso deparses today. Since 2026-12-22
-   turso's main branch has two more uses, `stored_table.rs` and
-   `stored_index.rs` in `postgres/parser/`. They change the tree of a
-   stored CREATE TABLE or CREATE INDEX and print it, which is no slice
-   of the source. A deparser of our
-   own exists (`pg-deparse`, decisions D101 and D102), for
-   the round trip of TODO.md item 22 and for a turso that no longer
-   links libpg_query, and it prints such a tree too. Open: the name under
-   which turso stores a table or an index (`__turso_ns2200_t` for `t`)
-   can have more than the 63 bytes that PostgreSQL keeps of a name, and
-   turso prints it whole. `pg-deparse` refuses a name of 64 bytes or
+   decision D54 need no deparser. Each of them takes its text from the
+   source: PREPARE's query is the statement after its first `AS` outside
+   brackets, CREATE SCHEMA's elements run from one `CREATE` or `GRANT`
+   to the next, and a policy's condition is the text between its
+   clause's brackets. `crates/pg-parser/tests/turso_slices.rs` does each
+   and checks that the slice parses back to the tree turso deparses
+   today. From 2026-12-22 on, turso's main branch added five more uses:
+   at turso `8f48234` (2026-12-24), pg_query's deparse has eight uses in
+   five places of `postgres/parser/`. Three of the new ones go through
+   the function that prints a policy's condition (`deparse_expr` in
+   `policy_condition.rs`): EXECUTE's arguments (`prepared.rs`) and
+   CREATE DOMAIN's CHECK and DEFAULT (`type_stmt.rs`). They print
+   expressions of the statement as it was parsed, so a slice of the
+   source may give their text too (UNVERIFIED: a case for each in
+   `turso_slices.rs` would confirm it). The other two, `stored_table.rs`
+   and `stored_index.rs`, change the tree of a stored CREATE TABLE or
+   CREATE INDEX and print it, which is no slice of the source. A
+   deparser of our own exists (`pg-deparse`, decisions D101 and D102),
+   for the round trip of TODO.md item 22 and for a turso that no longer
+   links libpg_query, and it prints such a tree too. Open: the name
+   under which turso stores a table or an index (`__turso_ns2200_t` for
+   `t`) can have more than the 63 bytes that PostgreSQL keeps of a name,
+   and turso prints it whole. `pg-deparse` refuses a name of 64 bytes or
    more, because the scanner would cut it, so turso's port needs another
    way to print one.
 13. **Node end positions.** Answered: not needed (decision D54). The

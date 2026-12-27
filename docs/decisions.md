@@ -1809,8 +1809,12 @@ printer cannot print it as `pg_get_expr` does; for the five conditions
 the expected text byte for byte. Error positions inside a CREATE SCHEMA element point into the
 user's text.
 
-Since 2026-12-22 turso's main branch has two more uses. They print a tree
-that they changed, so no slice of the source gives their text (D101).
+From 2026-12-22 on, turso's main branch added five more uses (turso
+`8f48234`, 2026-12-24). Two, in two new places, print a tree that they
+changed, so no slice of the source gives their text (D101). The other
+three go through the function that prints a policy's condition:
+EXECUTE's arguments and CREATE DOMAIN's CHECK and DEFAULT, expressions
+of the statement as it was parsed (AGENT.md, open question 12).
 
 ## D55. turso's use of pg_query is pinned by a test
 
@@ -6145,15 +6149,15 @@ faults and 226 MB with copies.
 
 - turso would need a deparser to stop linking libpg_query for good
   (D20). A slice of the source gives the text of its three uses that
-  D54 counted, but not of the two that its main branch has had since
-  2026-12-22: `stored_table.rs` and `stored_index.rs` in
-  `postgres/parser/` parse the stored text of a table or an index, change
-  the tree and print it (AGENT.md, open question 12). To
-  print, parse again and compare is also the most common check of other
-  parsers. The printed texts are also new statements for the parser's
-  comparison with PostgreSQL: each spells its tree in the printer's way,
-  with quotes, casts and parentheses that its source may not have had,
-  and step 6 compares both parsers on it.
+  D54 counted, but not of two of the five that its main branch added
+  from 2026-12-22 on (turso `8f48234`): `stored_table.rs` and
+  `stored_index.rs` in `postgres/parser/` parse the stored text of a
+  table or an index, change the tree and print it (AGENT.md, open
+  question 12). To print, parse again and compare is also the most
+  common check of other parsers. The printed texts are also new
+  statements for the parser's comparison with PostgreSQL: each spells
+  its tree in the printer's way, with quotes, casts and parentheses that
+  its source may not have had, and step 6 compares both parsers on it.
 - PostgreSQL has no deparser of raw trees: ruleutils.c prints analyzed
   ones. libpg_query's deparser is its own code, so it could be a model
   but never the reference (rule 3). The reference is the parser: the

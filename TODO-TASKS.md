@@ -338,10 +338,10 @@ vendored; they are in the oracle's source tree in the cache.
 - **What:** print a raw parse tree as SQL text that parses back to the
   same tree.
 - **Why:** on 2026-12-21 we decided to write one, later. turso's three
-  uses at that time need none: each one takes its text from the source
-  (decision D54). The two that turso added a day later print a tree that
-  they changed, which is no slice (AGENT.md, open question 12).
-  PostgreSQL has no deparser for raw parse trees:
+  uses at that time needed none: each one takes its text from the source
+  (decision D54). Of the five that turso added from the next day on, two
+  print a tree that they changed, which is no slice (AGENT.md, open
+  question 12). PostgreSQL has no deparser for raw parse trees:
   `ruleutils.c` prints analyzed trees. libpg_query's deparser is
   libpg_query's own code, so it can be a model but never the reference
   (rule 3).
