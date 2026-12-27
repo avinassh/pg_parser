@@ -171,6 +171,17 @@ impl std::error::Error for DeparseError {}
 /// Prints the result list of a parse in `mode`: the statements of the
 /// `Default` mode joined by `; `, the expression of `PlpgsqlExpr`, the
 /// assignment of `PlpgsqlAssign1`-`3`, or the type of `TypeName`.
+///
+/// # Panics
+///
+/// As [`Ast::node`], if the tree holds the id of a node that `ast` does
+/// not have (one from another arena, or from before an [`Ast::reset`])
+/// in one of two parts that the printer compares with
+/// [`pg_ast::walk::equal_except_locations`]: the values of a group of
+/// SET's columns, as in `SET (a, b) = (1, 2)`, the type of a function that
+/// returns a TABLE of one column and that column's, and the types of a
+/// function's arguments, which an `ObjectWithArgs` holds twice. No parse
+/// makes such a tree.
 pub fn deparse(ast: &Ast, stmts: ListId, mode: RawParseMode) -> Result<String, DeparseError> {
     let list = ListRef::new(ast, stmts);
     let mut p = Printer::new(ast);
@@ -260,6 +271,10 @@ fn type_name<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
 /// PRIVILEGES, the assignment of a PL/pgSQL mode, and the expression of
 /// one with DISTINCT and no target, as in `DISTINCT FROM t`, which no
 /// SELECT has (gram.y L12952).
+///
+/// # Panics
+///
+/// As [`deparse`].
 pub fn deparse_stmt(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
     let mut p = Printer::new(ast);
     let node = node_at(ast, node)?;
@@ -318,6 +333,10 @@ pub fn deparse_stmt(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
 /// If no parse builds the expression, or `node` is no id of an expression
 /// of `ast`. A node that holds one is refused too, such as a `ResTarget`
 /// or a function's `NamedArgExpr`.
+///
+/// # Panics
+///
+/// As [`deparse`].
 pub fn deparse_expr(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
     let mut p = Printer::new(ast);
     let node = node_at(ast, node)?;
@@ -361,6 +380,10 @@ pub fn deparse_expr(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
 /// `ast`. A type written with `%TYPE`, as in `CREATE FUNCTION f(a
 /// t.b%TYPE)`, is refused too: only a `func_type` (gram.y L8595-L8609)
 /// has it, and the mode reads a `Typename`.
+///
+/// # Panics
+///
+/// As [`deparse`].
 pub fn deparse_type(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
     let mut p = Printer::new(ast);
     type_name(&mut p, node_at(ast, node)?)?;

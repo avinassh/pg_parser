@@ -576,7 +576,10 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   gram.y copies, makes four nodes per byte. So the parser now fails a
   parse with "out of memory" while 2^29 of each are still free.
   pg-deparse, which came later, denies the lints too, and the probe
-  calls its functions: only allocation and formatting can fail in it.
+  calls its functions: only allocation and formatting can fail in its
+  own code, and it reaches `Ast::node`'s documented panic only where it
+  compares two parts of a tree that holds an id from another arena,
+  which no parse makes (its functions' `# Panics`).
 
 ### 11. Citation check (S)
 
