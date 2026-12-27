@@ -605,6 +605,22 @@ mod tests {
         out.punct(Punct::Cast);
         out.name("int4", Class::ColLabel);
         assert_eq!(out.into_string(), r"SELECT - -1, f(*) + E'it''s \\'::int4");
+        // A slice's colon binds on both sides, but not to a `=`: the
+        // scanner would read `:=` (scan.l L340).
+        let mut out = Out::default();
+        out.name("x", Class::ColId);
+        out.punct(Punct::LBracket);
+        out.number("1");
+        out.punct(Punct::Colon);
+        out.prefix("=@");
+        out.number("2");
+        out.punct(Punct::RBracket);
+        out.punct(Punct::LBracket);
+        out.punct(Punct::Colon);
+        out.prefix("-");
+        out.name("y", Class::ColId);
+        out.punct(Punct::RBracket);
+        assert_eq!(out.into_string(), "x[1: =@2][:-y]");
     }
 
     #[test]
