@@ -55,7 +55,7 @@ part, to agent sessions, with a prompt for each session.
 
 | # | Item | Size | Model | Status |
 |---|---|---|---|---|
-| 1 | PostgreSQL's other test SQL | S | small | open |
+| 1 | PostgreSQL's other test SQL | S | small | open; first part done (D104) |
 | 2 | Everything PostgreSQL parses during its own tests | M | – | done |
 | 3 | Several statements in one string | S | – | done (D103) |
 | 4 | SQL from outside PostgreSQL | S/M | small | open; the queries of ORMs done (D100) |
@@ -122,6 +122,13 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   first run.
 - **Done when:** each set passes `check` and `server-check` for both
   majors, in CI.
+- **Done, first part:** decision D104. `pg-difftest corpus --set
+  contrib|pl|modules` builds the corpora of contrib's, the procedural
+  languages' and `src/test/modules`' scripts, each with its manifest
+  and baseline per major, and CI's `oracle` job runs `check
+  --corpus-set` and `server-check --corpus-set` on the three for both
+  majors. The isolation tests and the documentation's examples are
+  prompt 1b's (TODO-PROMPTS.md).
 
 ### 2. Everything PostgreSQL parses during its own tests (M)
 
