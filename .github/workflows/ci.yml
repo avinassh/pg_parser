@@ -322,11 +322,11 @@ jobs:
     # pg_dump and its restore on a server of it. `check` then compares
     # Parser::parse with the vanilla oracle on each distinct input, about
     # 103,000 for PostgreSQL 18, `deparse` runs the deparser's round trip
-    # on those that parse, and `server-check` compares the oracle with a
-    # vanilla server on those in the default parse mode. The collection is
-    # cached per major, pin, scripts and patch; a cold one takes about six
-    # minutes. The oracle's build comes from the oracle job's cache, which
-    # this job only reads.
+    # on those that the oracle accepts, and `server-check` compares the
+    # oracle with a vanilla server on those in the default parse mode. The
+    # collection is cached per major, pin, scripts and patch; a cold one
+    # takes about six minutes. The oracle's build comes from the oracle
+    # job's cache, which this job only reads.
     name: collected (${{ matrix.major }})
     runs-on: ubuntu-24.04
     strategy:
@@ -380,11 +380,12 @@ jobs:
     # new server of it: psycopg, SQLAlchemy, Django, pgx, GORM,
     # node-postgres and Sequel. `check` then compares Parser::parse with
     # the vanilla oracle on each distinct input, `deparse` runs the
-    # deparser's round trip on those that parse, and `server-check` compares
-    # the oracle with a vanilla server. The collection is cached per major,
-    # pin, scripts, list and recipes, and the suites' languages are set up
-    # only to make one, which takes about 25 minutes. The oracle's build
-    # comes from the oracle job's cache, which this job only reads.
+    # deparser's round trip on those that the oracle accepts, and
+    # `server-check` compares the oracle with a vanilla server. The
+    # collection is cached per major, pin, scripts, list and recipes, and
+    # the suites' languages are set up only to make one, which takes about
+    # 25 minutes. The oracle's build comes from the oracle job's cache,
+    # which this job only reads.
     name: clients (${{ matrix.major }})
     runs-on: ubuntu-24.04
     strategy:
