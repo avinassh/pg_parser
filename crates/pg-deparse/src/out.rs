@@ -50,7 +50,12 @@ pub(crate) enum Class {
     NonReserved,
     /// `IDENT`: no keyword, as an option's name in CREATE AGGREGATE's
     /// form before 8.2 (`old_aggr_elem`, gram.y L6560-L6564) and in CREATE
-    /// and ALTER DATABASE (`createdb_opt_name`, L11431-L11439).
+    /// and ALTER DATABASE (`createdb_opt_name`, L11431-L11439). The
+    /// printers also use it to quote a keyword that the grammar reads as
+    /// the start of other syntax in some of the places they print it: a
+    /// type named `operator` before its modifiers (`type_name_view` in
+    /// expr.rs) and a JSON_TABLE column named `nested` (`table_column` in
+    /// json.rs).
     Ident,
 }
 
