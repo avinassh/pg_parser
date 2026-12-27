@@ -715,8 +715,9 @@ D115): the `setup`, `teardown` and `step` blocks of
 cuts them, 2,522 statements from 132 specs (2,695 from 141), and the
 `<programlisting>` blocks of `doc/src/sgml/**/*.sgml`, with their tags
 dropped and XML's entities decoded, 5,526 statements from 275 files
-(5,653 from 298). A block of the documentation with another entity or a
-`<replaceable>` tag is left out, and the manifest counts it:
+(5,653 from 298), in under 0.1 s and 0.2 s. A block of the documentation
+with another entity or a `<replaceable>` tag is left out, and the
+manifest counts it:
 
 ```bash
 cargo run --release -p pg-difftest -- corpus
@@ -1526,16 +1527,16 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 [TODO.md](TODO.md) lists verification work to build: 34 numbered items,
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
-ranked by value for cost, highest first. Items 2, 3, 9, 10, 11, 14,
-15, 21, 25, 29, 31, 32 and 34 are done. So are the first half of item 23, the first bullet of
-item 24 (the `cost` target), the third bullet of item 28 (the `walk`
-target's guards), item 12's coverage of PostgreSQL's C (`cargo xtask
-c-coverage`, decision D99), item 4's queries of ORMs, collected
+ranked by value for cost, highest first. Items 1, 2, 3, 9, 10, 11, 14,
+15, 21, 25, 29, 31, 32 and 34 are done: item 1's corpora are contrib's,
+the procedural languages' and `src/test/modules`' scripts, and the SQL
+blocks of the isolation tests and of the documentation (`corpus --set`,
+decisions D104 and D115). So are the first half of item 23, the first
+bullet of item 24 (the `cost` target), the third bullet of item 28 (the
+`walk` target's guards), item 12's coverage of PostgreSQL's C (`cargo
+xtask c-coverage`, decision D99), item 4's queries of ORMs, collected
 from the test suites of client drivers and ORMs (`clients-pg.sh`,
-decision D100), item 1's corpora: contrib's, the procedural
-languages' and `src/test/modules`' scripts, and the SQL blocks of the
-isolation tests and of the documentation (`corpus --set`, decisions
-D104 and D115), and item 13's measurements, the numbers to plan a run of
+decision D100), and item 13's measurements, the numbers to plan a run of
 cargo-mutants (`docs/research/mutation_testing.md`). Item 12's report
 of our crates is made (`scripts/coverage-rust.sh`, decision D108) and
 waits for an input or a reason for each branch that it lists. Item
