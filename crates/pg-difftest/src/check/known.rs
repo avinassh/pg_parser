@@ -304,6 +304,7 @@ mod tests {
                 }
             }),
             panic: None,
+            trees: Vec::new(),
             crash: crash.then(|| "died".into()),
             before: None,
         }

@@ -4,13 +4,13 @@
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- reduce
 //!     (--input FILE | --artifact FILE | --walk FILE | --failures FILE [--line N])
-//!     [--mode NAME] [--level L0,L1,L2,L3,notices,panic] [--known] [--out FILE]
+//!     [--mode NAME] [--level L0,L1,L2,L3,notices,panic,trees] [--known] [--out FILE]
 //!     [--fuzz-out FILE]
 //! ```
 //!
 //! A finding is a text on which our parser and the oracle differ, as
 //! `check` compares them: at a level, in the notices, or by a panic in our
-//! parser. The fuzz targets and generators find long texts, and
+//! parser; or one whose trees our tree code gets wrong (`check::trees`). The fuzz targets and generators find long texts, and
 //! `cargo fuzz tmin` removes bytes, not parts of a statement. `reduce`
 //! makes the text small by its grammar, so that it reads as a golden case,
 //! and keeps what differs (decision D91). With a fault put in the oracle,
@@ -35,13 +35,14 @@
 //! `--mode NAME` sets the parse mode (`default`, `type_name`,
 //! `plpgsql_expr`, `plpgsql_assign1`, ...). What the result keeps is the
 //! finding's differences, each with a mark ([`marks`]): every one, or
-//! those of the levels `--level` names (`panic` names a panic). A
+//! those of the levels `--level` names (`panic` names a panic, `trees` the
+//! problems of the trees). A
 //! difference that `known-differences/<major>.tsv` explains is not one,
 //! unless `--known` says that the entries do not apply. The text and the
 //! scanner settings change, the parse mode does not.
 //!
-//! What `reduce` sees is what `check` sees: a difference, or a panic in
-//! `Parser::parse`. The `lex` and `parse` fuzz targets assert more of
+//! What `reduce` sees is what `check` sees: a difference, a panic in
+//! `Parser::parse`, or a problem of our tree code on its trees. The `lex` and `parse` fuzz targets assert more of
 //! their own (spans in bounds, tokens in order), and `cargo fuzz tmin`
 //! stays the way to minimise what they find. The fuzz targets build with
 //! debug assertions and overflow checks, so a panic that one of them
@@ -257,9 +258,9 @@ fn select(marks: &[Mark], levels: Option<&[String]>) -> Result<Vec<Mark>, String
         return Ok(marks.to_vec());
     };
     for name in levels {
-        if name != "panic" && Level::from_name(name).is_none() {
+        if name != "panic" && name != "trees" && Level::from_name(name).is_none() {
             return Err(format!(
-                "--level {name:?}: L0, L1, L2, L3, notices or panic"
+                "--level {name:?}: L0, L1, L2, L3, notices, panic or trees"
             ));
         }
     }

@@ -682,7 +682,9 @@ fn same_outcome(
     };
     let oracle: Result<ParseVerdict, Crash> =
         Ok(pg_oracle::parse(text, RawParseMode::Default, gucs()));
-    let ours = ours::parse(&input, compare::wants_text(&oracle));
+    // Our tree code (TODO.md item 27) stays out: it writes each tree's
+    // node text, and the shapes' grow past 1 GB.
+    let ours = ours::parse(&input, compare::wants_text(&oracle), false);
     let outcome = compare::outcome(&input, &oracle, ours);
     let too_long = matches!(
         &oracle,
