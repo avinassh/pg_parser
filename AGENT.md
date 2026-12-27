@@ -657,7 +657,7 @@ that can hold a name or an expression has none, as one that a new major
 adds may: `inputs/accepted.txt` then needs a statement for it. Their code
 lists the exceptions with the reason, each by its rule's whole signature:
 positions where PostgreSQL takes none or only some, and the only column of
-a PL/pgSQL expression.
+a PL/pgSQL expression. An exception that explains nothing fails too.
 The oracle lexes each
 statement (it must give exactly the intended tokens), its recognizer and
 `raw_parser` judge it, and `pg_parser::driver` runs on the oracle's tokens

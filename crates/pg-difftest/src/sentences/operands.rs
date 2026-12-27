@@ -36,7 +36,8 @@
 //! PL/pgSQL expression. [`WITHOUT`] has each position of gram.y that takes
 //! an expression and is no place, and why, by its rule's whole signature.
 //! The set is refused if another one is none, as one that a new major adds
-//! may be.
+//! may be, and if one of its positions takes no expression: an exception
+//! that explains nothing.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -50,7 +51,8 @@ use super::source::{
 };
 
 /// The positions of gram.y that take an expression, and are no place: a
-/// rule's signature, and the positions in it.
+/// rule's signature, and the positions in it. One that takes no expression
+/// fails the set, as one with a place does.
 const WITHOUT: [(&str, &[u16]); 8] = [
     // PostgreSQL accepts no statement with one of these rules.
     (
@@ -108,7 +110,7 @@ struct Text<'s> {
 pub fn generate(g: &Generator<'_>) -> Result<Operands, String> {
     let out = operands(g, &rules_and_accepted(g)?)?;
     let [c_expr] = symbols(g.automaton(), ["c_expr"])?;
-    check_places(g, c_expr, &out.positions, &WITHOUT)?;
+    check_places(g, &[(c_expr, &out.positions)], &WITHOUT)?;
     Ok(out)
 }
 
@@ -286,8 +288,8 @@ mod tests {
         // Without the statements by hand, some have none.
         let rules = operands(&g, &sources(&rules().sentences)).expect("a set");
         let [c_expr] = symbols(g.automaton(), ["c_expr"]).expect("c_expr");
-        let e = check_places(&g, c_expr, &rules.positions, &WITHOUT).expect_err("a gap");
-        let gap = "position 0 of `position_list: b_expr IN_P b_expr` has no place";
+        let e = check_places(&g, &[(c_expr, &rules.positions)], &WITHOUT).expect_err("a gap");
+        let gap = "c_expr: position 0 of `position_list: b_expr IN_P b_expr` has no place";
         assert!(e.contains(gap), "{e}");
     }
 }

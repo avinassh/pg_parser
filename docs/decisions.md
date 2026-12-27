@@ -6199,7 +6199,8 @@ faults and 226 MB with copies.
   accepted statement has, positions where PostgreSQL takes only some
   names or expressions, or none, and the only column of a PL/pgSQL
   expression. Each names its rule by the whole signature, so that a new
-  alternative of the rule is not an exception with it.
+  alternative of the rule is not an exception with it, and one that
+  explains nothing fails too, as a known difference does (D49).
 
   `check` and the other commands that test the parser read them only
   when a flag names them, since they would double the time of each.

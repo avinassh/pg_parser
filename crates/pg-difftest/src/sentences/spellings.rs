@@ -61,7 +61,8 @@
 //!
 //! [`WITHOUT`] has each position of gram.y that takes a name and is no
 //! place, and why, by its rule's whole signature. The set is refused if
-//! another one is none, as one that a new major adds may be.
+//! another one is none, as one that a new major adds may be, and if one of
+//! its positions takes no name: an exception that explains nothing.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -95,7 +96,8 @@ const OPERATORS: [&str; 19] = [
 const SHARE: usize = 8;
 
 /// The positions of gram.y that take a name, and are no place: a rule's
-/// signature, and the positions in it.
+/// signature, and the positions in it. One that takes no name fails the set,
+/// as one with a place does.
 const WITHOUT: &[(&str, &[u16])] = &[
     // PostgreSQL accepts no statement with one of these rules.
     (
@@ -179,6 +181,7 @@ const WITHOUT: &[(&str, &[u16])] = &[
     // ILIKE and SIMILAR, and FORMAT_LA only before JSON (COPY's options in
     // PostgreSQL 19).
     ("a_expr: NOT_LA a_expr", &[1]),
+    #[cfg(not(feature = "pg18"))]
     (
         "copy_generic_opt_elem: FORMAT_LA copy_generic_opt_arg",
         &[1],
@@ -216,9 +219,9 @@ pub fn generate(g: &Generator<'_>) -> Result<Spellings, String> {
     targets.retain(|t| matches!(t, Target::Action(_, Some(t)) if tokens.contains(t)));
     some.extend(sources(&g.action_sentences(&targets).sentences));
     let out = spell(g, &rules_and_accepted(g)?, &some)?;
-    for (symbol, places) in tokens.into_iter().zip(&out.places) {
-        check_places(g, symbol, places, WITHOUT)?;
-    }
+    let [ident, op] = tokens;
+    let [names, operators] = &out.places;
+    check_places(g, &[(ident, names), (op, operators)], WITHOUT)?;
     Ok(out)
 }
 
