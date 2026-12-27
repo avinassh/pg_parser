@@ -178,14 +178,6 @@ fn nested_multi_column_sets_are_compared_at_once() {
     }
 }
 
-/// Nothing may recurse per tree level: parse, measure, walk, write and drop
-/// trees far deeper than `YYMAXDEPTH` on a thread with a deliberately small
-/// stack.
-///
-/// The nesting depths of the right-nested inputs are below their
-/// exhaustion thresholds but not measured exactly; the `min_depth` column is
-/// a lower bound on `max_depth()` (it counts nodes and lists on the way
-/// down, so it is at least the nesting depth).
 /// Runs `f` with a 256 KiB native stack (decision D21), on a thread of that
 /// size, joined, so that a panic in `f` fails the test. Where there are no
 /// threads (wasm32-wasip1), `f` runs on the test's own thread, whose stack
@@ -205,6 +197,14 @@ fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
     f();
 }
 
+/// Nothing may recurse per tree level: parse, measure, walk, write and drop
+/// trees far deeper than `YYMAXDEPTH` on a thread with a deliberately small
+/// stack.
+///
+/// The nesting depths of the right-nested inputs are below their
+/// exhaustion thresholds but not measured exactly; the `min_depth` column is
+/// a lower bound on `max_depth()` (it counts nodes and lists on the way
+/// down, so it is at least the nesting depth).
 #[test]
 fn deep_trees_do_not_use_the_native_stack() {
     on_small_stack(|| {
