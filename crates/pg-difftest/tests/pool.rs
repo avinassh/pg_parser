@@ -1,5 +1,7 @@
 //! A crash inside PostgreSQL makes its statement "not comparable", and the
-//! run goes on (decision D22).
+//! run goes on (decision D22): every other statement gets its outcome. A
+//! baseline records the oracle's answers, so the run then fails (TODO.md
+//! item 28, decision D113).
 //!
 //! The crash is decision D27's. At the pin, gram.y's `insertSelectOptions`
 //! places the error for a second ORDER BY at `exprLocation` of its sort
@@ -58,10 +60,18 @@ fn a_crash_is_not_comparable_and_the_run_goes_on() {
         .expect("run pg-difftest");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(!out.status.success(), "{stdout}{stderr}");
     assert!(
         stdout.contains("2 accepted, 0 rejected, 1 not comparable"),
         "{stdout}"
+    );
+    assert!(
+        stdout.contains("not comparable: 1 (1 because the oracle process was killed by signal"),
+        "{stdout}"
+    );
+    assert!(
+        stderr.contains("pg-difftest: the oracle had no answer for 1 statements"),
+        "{stderr}"
     );
     assert!(
         stdout
