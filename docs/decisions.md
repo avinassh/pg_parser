@@ -6175,8 +6175,9 @@ faults and 226 MB with copies.
   - `accepted`: statements written by hand, in
     `crates/pg-difftest/inputs/accepted.txt`, for the rules whose
     statement in `rules` an action rejects, so that there is a tree to
-    print for each rule that PostgreSQL accepts in some statement, and
-    for names and operands that the other sets may lack;
+    print for each rule that PostgreSQL accepts in some statement, for
+    names and operands that the other sets may lack, and for mistakes of
+    a printer that no other statement shows;
   - `spellings`: the statements of `rules` and `accepted`, and some of
     `contexts` and `actions`, again, with a keyword in quotes in place of
     each name, as a name and as a function's, and an operator of another

@@ -644,9 +644,11 @@ actions that a file of `cargo xtask automaton-diff --states` names
 D101): the statements of `rules`, `actions` and `contexts` have `x` for each
 `IDENT`, `||` for each `Op` and `$1` for nearly every operand, which asks
 little of a printer. `--set accepted` gives `inputs/accepted.txt`, 64
-statements written by hand, for the 58 rules (59 in 19) whose statement in
-`rules` an action rejects, and for names and operands that the other sets
-may lack. `--set spellings` gives statements of these sets again, with
+statements written by hand: 27 for the 58 rules (59 in 19) whose statement
+in `rules` an action rejects, 22 for names and operands that the other sets
+may lack, and 15 for mistakes of a printer that no other statement shows.
+The file names the 12 rules that no statement PostgreSQL accepts reduces.
+`--set spellings` gives statements of these sets again, with
 every keyword, in quotes, in each place that takes any name, and with
 operators of every shape (474,888, 484,695 in 19, in about 5 s). `--set
 operands` gives each form of an expression, in parentheses, in each place
