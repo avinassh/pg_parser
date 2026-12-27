@@ -5980,9 +5980,7 @@ faults and 226 MB with copies.
   prints the result list of a parse in its parse mode: the statements
   of the default mode joined by `; `, the expression of `PlpgsqlExpr`,
   the assignment of `PlpgsqlAssign1`-`3` or the type of `TypeName`.
-  `deparse_stmt(ast, node)`, `deparse_expr(ast, node)` and
-  `deparse_type(ast, node)` print one statement, one expression or one
-  type of a tree that the caller only borrows. A tree that they cannot
+  `deparse_expr(ast, node)` prints one expression. A tree that it cannot
   print gives a `DeparseError` with the node's tag: `Unsupported` for a
   node type that has no printer yet, and `Invalid` for a tree that no
   parse builds, where the printer can see that no text gives it back,
@@ -5994,6 +5992,10 @@ faults and 226 MB with copies.
   string free of quotes, and a name must be shorter than `NAMEDATALEN`,
   which the scanner cuts it to, and no text may hold a NUL. A tree that
   a program builds gets the same answers as a parsed one.
+- `deparse_stmt(ast, node)` and `deparse_type(ast, node)` came later,
+  after D102: with `deparse_expr`, they print one statement, one
+  expression or one type of a tree that the caller only borrows, and
+  refuse a node of another kind.
 - What a round trip must give back. The text, parsed again in the same
   mode, gives a tree equal to the printed one under a new comparison,
   `pg_ast::walk::equal_except_locations`: every field but the locations
@@ -6138,12 +6140,15 @@ faults and 226 MB with copies.
   oracle and `Parser::parse` must give the printed text's tree back.
 - A crate of its own: turso can leave it out, and it needs nothing that
   the parser's crates do not already export.
-- turso prints parts of a tree, such as the query of a PREPARE. With
-  `deparse` alone, a caller must put a `RawStmt` and a list around the
-  node, for which it copies the arena if it only borrows it. There are
-  three functions and not one for any node, because the caller knows
-  what it wants to print, and what its place in a statement takes. A
-  node of another kind is then its mistake, and a refusal shows it.
+- turso's code for pg_query printed three parts of a tree: the query of
+  a PREPARE, the elements of a CREATE SCHEMA and the condition of a
+  policy. Its port takes each from the source instead (D54), which a
+  tree that a program builds or edits does not have. With `deparse`
+  alone, a caller must put a `RawStmt` and a list around the node, for
+  which it copies the arena if it only borrows it. There are three
+  functions and not one for any node, because the caller knows what it
+  wants to print, and what its place in a statement takes. A node of
+  another kind is then its mistake, and a refusal shows it.
 - Locations cannot survive a new text, and everything else must: a
   `CoercionForm` says whether the source wrote `ROW(a, b)` or `(a, b)`,
   and `funcformat` whether it wrote `substring(a, 1)` or `substring(a
