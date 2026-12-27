@@ -1,5 +1,5 @@
 //! The deparser's round trip on fuzzed input (TODO.md item 22, decisions
-//! D101 and D103). Each input that our `Parser::parse` accepts prints with
+//! D101 and D118). Each input that our `Parser::parse` accepts prints with
 //! `pg_deparse::deparse`; the text parses, under every setting of the
 //! scanner that the major has, each time to a
 //! tree equal to the first but for its locations; that tree prints as the
@@ -15,7 +15,7 @@
 //! one side accepts and the other rejects is a difference, which the
 //! `diff` target finds. The round trip has a target of its own so that
 //! `parse`, `diff` and `walk` spend their time on their own checks
-//! (decision D103). The oracle runs in a worker process, as for the `diff`
+//! (decision D118). The oracle runs in a worker process, as for the `diff`
 //! target, which `PG_DIFFTEST_WORKER` names, so it is built first:
 //!
 //! ```text
@@ -57,7 +57,7 @@
 //! not comparable: the input that printed it is shown, the first 20
 //! times, and kept out of the corpus.
 //!
-//! `pg-difftest reduce` does not see the round trip (decision D103);
+//! `pg-difftest reduce` does not see the round trip (decision D118);
 //! `cargo fuzz tmin` minimises a finding by bytes and keeps its panic:
 //!
 //! ```text

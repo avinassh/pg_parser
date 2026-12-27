@@ -9,7 +9,7 @@
 //! the wildcards of [`stmt`] and of [`json::expr`](crate::json::expr) take
 //! their error from it. It is a match on `NodeTag` without a wildcard, so
 //! a node type that a new major adds does not compile until it is placed
-//! (decision D102).
+//! (decision D117).
 
 use pg_ast::NodeTag;
 use pg_ast::view::NodeRef;

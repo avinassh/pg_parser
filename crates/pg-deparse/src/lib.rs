@@ -56,7 +56,7 @@
 //!   FIRST` and `WITH TIME`.
 //! - **Trees no parse builds** are refused where the printer can see that
 //!   no text would give them back ([`DeparseError`]). Every node type
-//!   that a parse builds has a printer (decision D102), so [`deparse`]
+//!   that a parse builds has a printer (decision D117), so [`deparse`]
 //!   refuses nothing else. Text written as the tree holds it, an
 //!   operator's name, a Float's digits, a bit string, must be what the
 //!   scanner would have made, so a tree that a program builds cannot

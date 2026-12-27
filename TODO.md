@@ -76,7 +76,7 @@ part, to agent sessions, with a prompt for each session.
 | 19 | turso's suites that need a PostgreSQL server | S/M | small | open |
 | 20 | The port on this repository's current main | M | small | open |
 | 21 | Watch PostgreSQL upstream | S | small | open |
-| 22 | A round trip through the deparser | M | – | done (D101-D103) |
+| 22 | A round trip through the deparser | M | – | done (D101, D117, D118) |
 | 23 | Statements that must fail | S/M | small | open; first bullet done |
 | 24 | A search for slow inputs | S/M | small | open; first bullet done (D97) |
 | 25 | Fuzzing from a kept corpus | S | small | open |
@@ -1004,14 +1004,14 @@ The port is the branch `pg-parser-experiment` of
   the most common check of other parsers.
 - **Done when:** the deparser exists, and the round trip passes on every
   set.
-- **Done:** decisions D101-D103. `pg-difftest deparse` runs the round
-  trip on every set. The oracle decides which statements to leave out,
+- **Done:** decisions D101, D117 and D118. `pg-difftest deparse` runs
+  the round trip on every set. The oracle decides which statements to leave out,
   and also parses each printed text, which `check`'s comparison then
   compares with ours; printing must be stable. It passes for every
   class, for both majors, in CI: the deparser prints every node type
   of a raw parse tree, and a tree that it refuses fails the run. A fuzz
   target of its own, `deparse`, runs it on fuzzed text, so that the
-  `parse` and `diff` targets keep their speed (D103): each input that
+  `parse` and `diff` targets keep their speed (D118): each input that
   our parser accepts prints, parses back to the same tree, prints
   again as the same text, and the oracle's parse of the text must
   equal ours.

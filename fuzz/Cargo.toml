@@ -9,7 +9,7 @@
 # statements that walks of gram.y's tables write (fuzz_targets/walk.rs).
 # `deparse` prints each tree that the parser gives, parses the text back
 # and compares it with PostgreSQL in the same worker, the deparser's
-# round trip (fuzz_targets/deparse.rs, decision D103).
+# round trip (fuzz_targets/deparse.rs, decision D118).
 # `cost` times the parser against PostgreSQL's in the same worker, and
 # searches for inputs on which ours is slow (fuzz_targets/cost.rs).
 [package]

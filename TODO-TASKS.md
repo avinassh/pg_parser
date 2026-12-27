@@ -39,7 +39,7 @@ the `cost` fuzz target (decision D97).
 | 7 | An optional limit on a parse's memory | S/M | open |
 | 8 | A PL/pgSQL parser | L | open |
 | 9 | A jsonpath parser | M | open |
-| 10 | A deparser | L | done (D101, D102) |
+| 10 | A deparser | L | done (D101, D117) |
 | 11 | A warmed-up parser that allocates nothing | S | open |
 | 12 | Runs of operator characters in linear time | S/M | open |
 
@@ -349,7 +349,7 @@ vendored; they are in the oracle's source tree in the cache.
   recurse (rule 5), and it needs a printed form for every node type
   that a raw parse tree of either major can hold.
 - **Done when:** TODO.md item 22's round trip passes on every input set.
-- **Done:** decisions D101 and D102. The crate `pg-deparse` prints
+- **Done:** decisions D101 and D117. The crate `pg-deparse` prints
   every node type of a raw parse tree: every statement type,
   expressions, PL/pgSQL's expressions and assignments, type names,
   XML's expressions and XMLTABLE, SQL/JSON's predicate, constructors,
