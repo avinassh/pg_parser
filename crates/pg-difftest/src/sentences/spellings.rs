@@ -60,8 +60,8 @@
 //!   assigned.
 //!
 //! [`WITHOUT`] has each position of gram.y that takes a name and is no
-//! place, and why. The set is refused if another one is none, as one that a
-//! new major adds may be.
+//! place, and why, by its rule's whole signature. The set is refused if
+//! another one is none, as one that a new major adds may be.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -94,50 +94,108 @@ const OPERATORS: [&str; 19] = [
 /// many.
 const SHARE: usize = 8;
 
-/// The positions of gram.y that take a name, and are no place: the start of
-/// the rule, and the positions in it.
+/// The positions of gram.y that take a name, and are no place: a rule's
+/// signature, and the positions in it.
 const WITHOUT: &[(&str, &[u16])] = &[
     // PostgreSQL accepts no statement with one of these rules.
-    ("CreateAssertionStmt:", &[2, 5]),
-    ("limit_clause: LIMIT select_limit_value ','", &[1, 3]),
-    ("create_extension_opt_item: FROM", &[1]),
-    ("AlterEnumStmt: ALTER TYPE_P any_name DROP", &[2]),
+    (
+        "CreateAssertionStmt: CREATE ASSERTION any_name CHECK '(' a_expr ')' ConstraintAttributeSpec",
+        &[2, 5],
+    ),
+    (
+        "limit_clause: LIMIT select_limit_value ',' select_offset_value",
+        &[1, 3],
+    ),
+    (
+        "create_extension_opt_item: FROM NonReservedWord_or_Sconst",
+        &[1],
+    ),
+    (
+        "AlterEnumStmt: ALTER TYPE_P any_name DROP VALUE_P Sconst",
+        &[2],
+    ),
     ("oper_argtypes: '(' Typename ')'", &[1]),
     // An action knows only a few names there: a role's options, the
     // strategy of a partitioned table, MODULUS and REMAINDER, the kinds of
     // a policy, XMLTABLE's PATH and JSON's encodings.
-    ("OptRoleList:", &[0, 1]),
-    ("AlterOptRoleList:", &[0, 1]),
-    ("CreateRoleStmt:", &[4]),
-    ("CreateUserStmt:", &[4]),
-    ("CreateGroupStmt:", &[4]),
-    ("AlterRoleStmt:", &[4]),
-    ("PartitionSpec:", &[2]),
-    ("hash_partbound_elem:", &[0]),
-    ("RowSecurityDefaultPermissive:", &[1]),
-    ("xmltable_column_option_el: IDENT", &[0]),
-    ("json_format_clause: FORMAT_LA JSON ENCODING", &[3]),
+    ("OptRoleList: OptRoleList CreateOptRoleElem", &[0, 1]),
+    (
+        "AlterOptRoleList: AlterOptRoleList AlterOptRoleElem",
+        &[0, 1],
+    ),
+    (
+        "CreateRoleStmt: CREATE ROLE RoleId opt_with OptRoleList",
+        &[4],
+    ),
+    (
+        "CreateUserStmt: CREATE USER RoleId opt_with OptRoleList",
+        &[4],
+    ),
+    (
+        "CreateGroupStmt: CREATE GROUP_P RoleId opt_with OptRoleList",
+        &[4],
+    ),
+    (
+        "AlterRoleStmt: ALTER ROLE RoleSpec opt_with AlterOptRoleList",
+        &[4],
+    ),
+    (
+        "AlterRoleStmt: ALTER USER RoleSpec opt_with AlterOptRoleList",
+        &[4],
+    ),
+    (
+        "PartitionSpec: PARTITION BY ColId '(' part_params ')'",
+        &[2],
+    ),
+    ("hash_partbound_elem: NonReservedWord Iconst", &[0]),
+    ("RowSecurityDefaultPermissive: AS IDENT", &[1]),
+    ("xmltable_column_option_el: IDENT b_expr", &[0]),
+    ("json_format_clause: FORMAT_LA JSON ENCODING name", &[3]),
     // A publication's list starts with TABLE or TABLES IN SCHEMA, not with
     // a name.
-    ("pub_obj_list:", &[0]),
-    ("CreatePublicationStmt: CREATE PUBLICATION name FOR", &[4]),
-    ("AlterPublicationStmt: ALTER PUBLICATION name ADD_P", &[4]),
-    ("AlterPublicationStmt: ALTER PUBLICATION name SET", &[4]),
-    ("AlterPublicationStmt: ALTER PUBLICATION name DROP", &[4]),
+    ("pub_obj_list: pub_obj_list ',' PublicationObjSpec", &[0]),
+    (
+        "CreatePublicationStmt: CREATE PUBLICATION name FOR pub_obj_list opt_definition",
+        &[4],
+    ),
+    (
+        "AlterPublicationStmt: ALTER PUBLICATION name ADD_P pub_obj_list",
+        &[4],
+    ),
+    (
+        "AlterPublicationStmt: ALTER PUBLICATION name SET pub_obj_list",
+        &[4],
+    ),
+    (
+        "AlterPublicationStmt: ALTER PUBLICATION name DROP pub_obj_list",
+        &[4],
+    ),
     // JSON_TABLE's path is a string constant.
-    ("json_table:", &[4]),
+    (
+        "json_table: JSON_TABLE '(' json_value_expr ',' a_expr json_table_path_name_opt json_passing_clause_opt COLUMNS '(' json_table_column_definition_list ')' json_on_error_clause_opt ')'",
+        &[4],
+    ),
     // The lookahead filter gives NOT_LA only before BETWEEN, IN, LIKE,
     // ILIKE and SIMILAR, and FORMAT_LA only before JSON (COPY's options in
     // PostgreSQL 19).
     ("a_expr: NOT_LA a_expr", &[1]),
-    ("copy_generic_opt_elem: FORMAT_LA", &[1]),
+    (
+        "copy_generic_opt_elem: FORMAT_LA copy_generic_opt_arg",
+        &[1],
+    ),
     // Only OVERLAPS takes this ROW, and each of its rows has two
     // expressions.
     ("row: ROW '(' expr_list ')'", &[2]),
     // The only column of a PL/pgSQL expression that has a clause too or is
     // assigned. No statement by hand is one.
-    ("PLpgSQL_Expr:", &[1]),
-    ("PLAssignStmt:", &[3]),
+    (
+        "PLpgSQL_Expr: opt_distinct_clause opt_target_list from_clause where_clause group_clause having_clause window_clause opt_sort_clause opt_select_limit opt_for_locking_clause",
+        &[1],
+    ),
+    (
+        "PLAssignStmt: plassign_target opt_indirection plassign_equals PLpgSQL_Expr",
+        &[3],
+    ),
 ];
 
 /// The set, and what it is made of.
