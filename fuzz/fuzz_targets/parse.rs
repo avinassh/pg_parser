@@ -23,9 +23,10 @@
 //! * an accepted parse has statement spans inside the text and in order
 //!   (or at -1, for an empty PL/pgSQL expression) and a depth;
 //! * every accessor of every node of an accepted parse's trees runs
-//!   (TODO.md item 8): `NodeRef::descendants` walks each statement and
-//!   `NodeRef::read_fields` reads each node, and the nodes that a node's
-//!   accessors return are the ones the walk visits next;
+//!   (TODO.md item 8): `NodeRef::descendants` walks each tree, a type
+//!   name's too, and `NodeRef::read_fields` reads each node, and the
+//!   nodes that a node's accessors return are the ones the walk visits
+//!   next;
 //! * an error's position, and every notice's, is inside the text, and its
 //!   cursor can be computed.
 //!
