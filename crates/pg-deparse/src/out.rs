@@ -123,18 +123,25 @@ fn filter_pair(first: &str, second: &str) -> bool {
 /// Whether a window frame would take the bare `name` for its own syntax,
 /// where `text` is all that stands before it.
 ///
-/// After the frame's keyword, `between` is the frame's (`frame_extent`,
-/// gram.y L16493-L16549). Bison could still read that BETWEEN as a column's
-/// name, so precedence decides on the word after it: one of BETWEEN's own
-/// level is an error (gram.y L832), and one of a lower level makes BETWEEN
-/// the column (L830).
+/// Right after the frame's keyword, `between` may start the frame's
+/// `BETWEEN frame_bound AND frame_bound` (`frame_extent`, gram.y
+/// L16493-L16549) or be a column's name, as the word after it decides, so
+/// it is quoted there whatever follows. Right after the frame's BETWEEN,
+/// Bison could still read that BETWEEN as a column's name. Where the next
+/// word could also follow a column, precedence decides: one of BETWEEN's
+/// own level (`between`, `ilike`, `like`, `similar`) is an error (gram.y
+/// L832), and one of a lower level (`is`, `isnull`, `notnull`) makes
+/// BETWEEN the column (L830). Every other name starts the offset.
 ///
 /// After an expression's BETWEEN all of them are names. Only the frame's
 /// has `ROWS`, `RANGE` or `GROUPS` before it, as a bare name is in lower
 /// case.
 ///
-/// `unbounded` is the frame's only when it is the whole offset, and
-/// `frame_bound` (expr.rs) puts it in parentheses then.
+/// Of the frame's other words, only `current` and `unbounded` can start
+/// an offset both as a name and as the frame's own (`frame_bound`, gram.y
+/// L16556-L16602). `current` is the frame's only before `ROW`, which
+/// follows no name in an expression, and `unbounded` only when it is the
+/// whole offset, which `frame_bound` (expr.rs) puts in parentheses then.
 fn frame_pair(text: &str, name: &str) -> bool {
     let between = text.strip_suffix(" BETWEEN");
     let frame = between.unwrap_or(text);
