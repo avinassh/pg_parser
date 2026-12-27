@@ -312,6 +312,7 @@ mod tests {
             tag: "REL_18_7".into(),
             commit: "f5c41f66".into(),
             files: Vec::new(),
+            files_left_out: Vec::new(),
             statements: Vec::new(),
         };
         let problem = against_baseline(&corpus, "").expect_err("not the corpus");
