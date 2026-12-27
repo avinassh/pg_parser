@@ -57,7 +57,7 @@ part, to agent sessions, with a prompt for each session.
 |---|---|---|---|---|
 | 1 | PostgreSQL's other test SQL | S | small | open |
 | 2 | Everything PostgreSQL parses during its own tests | M | – | done |
-| 3 | Several statements in one string | S | small | open |
+| 3 | Several statements in one string | S | – | done (D103) |
 | 4 | SQL from outside PostgreSQL | S/M | small | open; the queries of ORMs done (D100) |
 | 5 | Nightly fuzzing in CI | S | small | open |
 | 6 | A fuzz target that writes valid SQL | M | – | open; the target is built and ran for an hour (D93), and waits for item 5's workflow |
@@ -187,6 +187,12 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   builds its statements. `server-check` cannot take these inputs: it
   sends each input as a Parse message, which holds one statement.
 - **Done when:** the set passes in CI's `check` step for both majors.
+- **Done:** decision D103. `check`'s `multi` set
+  (`crates/pg-difftest/src/check/inputs/multi.rs`) joins 2 to 5 corpus
+  statements into each of 12,288 strings, from a seeded generator, a
+  quarter of them with a token deleted so that they fail, and is in
+  `check`'s default run in CI for both majors. `server-check` leaves it
+  out.
 
 ### 4. SQL from outside PostgreSQL (S/M)
 

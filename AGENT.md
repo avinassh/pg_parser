@@ -1183,8 +1183,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 [TODO.md](TODO.md) lists verification work to build: 34 numbered items,
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
-ranked by value for cost, highest first. Items 2, 9, 10, 11, 29, 31,
-32 and 34 are done. So are the first half of item 23, the first bullet of
+ranked by value for cost, highest first. Items 2, 3, 9, 10, 11, 29,
+31, 32 and 34 are done. So are the first half of item 23, the first bullet of
 item 24 (the `cost` target), the third bullet of item 28 (the `walk`
 target's guards), item 12's coverage of PostgreSQL's C (`cargo xtask
 c-coverage`, decision D99) and item 4's queries of ORMs, collected
