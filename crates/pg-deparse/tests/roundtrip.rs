@@ -327,6 +327,42 @@ fn a_frames_offset_quotes_the_names_that_the_frame_would_take() {
 }
 
 #[test]
+fn a_frames_other_words_stay_bare_as_names() {
+    // Of a frame's own words, only `between` (the test above) and a lone
+    // `unbounded`, which prints in parentheses, are not names where an
+    // offset starts; `current` is the frame's only before ROW
+    // (`frame_bound`, gram.y L16556-L16602). A window's name may be any
+    // ColId, but in parentheses none of PARTITION, RANGE, ROWS and GROUPS
+    // (`opt_existing_window_name`, L16435-L16447).
+    expect(&[
+        (
+            "select sum(x) over (rows preceding preceding), sum(x) over (groups between current preceding and following following exclude ties) from t",
+            "SELECT sum(x) OVER (ROWS preceding PRECEDING), sum(x) OVER (GROUPS BETWEEN current PRECEDING AND following FOLLOWING EXCLUDE TIES) FROM t",
+        ),
+        (
+            "select sum(x) over (range unbounded + exclude preceding), sum(x) over (rows between ties preceding and others following exclude group) from t",
+            "SELECT sum(x) OVER (RANGE unbounded + exclude PRECEDING), sum(x) OVER (ROWS BETWEEN ties PRECEDING AND others FOLLOWING EXCLUDE GROUP) FROM t",
+        ),
+        (
+            "select sum(x) over (rows row preceding), sum(x) over (rows between no preceding and current following) from t",
+            "SELECT sum(x) OVER (ROWS row PRECEDING), sum(x) OVER (ROWS BETWEEN no PRECEDING AND current FOLLOWING) FROM t",
+        ),
+        (
+            "select sum(x) over (groups range preceding), sum(x) over (range between groups preceding and rows following) from t",
+            "SELECT sum(x) OVER (GROUPS range PRECEDING), sum(x) OVER (RANGE BETWEEN groups PRECEDING AND rows FOLLOWING) FROM t",
+        ),
+        (
+            "select sum(x) over unbounded, sum(x) over (current rows row preceding), sum(x) over (preceding order by ties) from t window current as (order by no), preceding as (partition by others)",
+            "SELECT sum(x) OVER unbounded, sum(x) OVER (current ROWS row PRECEDING), sum(x) OVER (preceding ORDER BY ties) FROM t WINDOW current AS (ORDER BY no), preceding AS (PARTITION BY others)",
+        ),
+        (
+            "select sum(x) over (\"rows\" rows 1 preceding), sum(x) over groups from t window \"rows\" as (), \"range\" as (\"rows\")",
+            "SELECT sum(x) OVER (\"rows\" ROWS 1 PRECEDING), sum(x) OVER groups FROM t WINDOW rows AS (), range AS (\"rows\")",
+        ),
+    ]);
+}
+
+#[test]
 fn selects_print_their_clauses() {
     expect(&[
         ("select", "SELECT"),
