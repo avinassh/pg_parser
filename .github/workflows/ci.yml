@@ -291,13 +291,23 @@ jobs:
       # known-differences/<major>.tsv explains what it lists (decision
       # D69), and an entry that explains nothing fails.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
+      # The same comparison on the four sets of sentences made for the
+      # deparser (decision D101), which `check` reads only when a flag
+      # names them: 562,518 statements for PostgreSQL 18 and 572,786 for
+      # 19, in about 30 s. `deparse` below takes this step's word that
+      # Parser::parse gives PostgreSQL's tree of each statement that it
+      # prints, as it takes the step above's for the other sets.
+      - run: >-
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} --
+          check --sentences accepted --sentences spellings
+          --sentences operands --sentences chains
       # The deparser's round trip (TODO.md item 22, decisions D101 and
-      # D102): each statement of the same sets that the oracle accepts,
-      # and of four sets of sentences made for the deparser, is
-      # printed by pg_deparse and parsed again, by Parser::parse and by
-      # the oracle, and must give back its tree without the locations, and
-      # the same text when printed again. A failure fails the run, a tree
-      # that the printer refuses included. 35 to 70 s.
+      # D102): each statement of the sets of the two steps above that the
+      # oracle accepts is printed by pg_deparse and parsed again, by
+      # Parser::parse and by the oracle, and must give back its tree
+      # without the locations, and the same text when printed again. A
+      # failure fails the run, a tree that the printer refuses included.
+      # 35 to 70 s.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
       # The rules of gram.y that Parser::parse reduces, the error sites of
       # the parser's C that it hits with PostgreSQL's message and site, the

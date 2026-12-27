@@ -23,11 +23,12 @@
 //! `--sentences all` names the twelve sets of sentences. Without flags,
 //! `pg-difftest deparse` reads all twelve, and the commands that test the
 //! parser the first eight ([`SENTENCES`]): the last four vary what a
-//! printer can get wrong. To the parser they say little that is new, since
-//! a keyword in quotes is an `IDENT` as `x` is, and `deparse` compares it
-//! with PostgreSQL on each text that it prints. Every statement but the
-//! sentences, `inputs/modes.txt`'s and the collected inputs is parsed in
-//! the default mode.
+//! printer can get wrong, and would double the time of a run that tests
+//! the parser. CI's oracle job runs `check` on them in a step of its own,
+//! with a flag for each, since `deparse` takes `check`'s word that our tree
+//! of each statement is PostgreSQL's, and a few actions read a name's text
+//! (decision D101). Every statement but the sentences, `inputs/modes.txt`'s
+//! and the collected inputs is parsed in the default mode.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};

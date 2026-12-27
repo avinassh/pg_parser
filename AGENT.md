@@ -711,6 +711,16 @@ difference prints the input as an `INPUT` line:
 cargo run --release -p pg-difftest --features oracle -- check
 ```
 
+CI also runs `check` on the four sets of sentences made for the deparser,
+which it reads only when a flag names them (decision D101): `deparse`
+below takes `check`'s word that our tree of each statement it prints is
+PostgreSQL's. 562,518 statements, 572,786 for PostgreSQL 19, in about
+30 s:
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- check --sentences accepted --sentences spellings --sentences operands --sentences chains
+```
+
 Print each statement of `check`'s sets, and of the four sets of sentences
 made for the deparser (`accepted`, `spellings`, `operands` and `chains`),
 that the oracle accepts, with
