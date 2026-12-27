@@ -48,9 +48,10 @@ The outcomes:
 | timeout | the tests ran longer than the timeout |
 | unviable | the mutant does not build |
 
-The timeout is five times the baseline's test time. With `-j N` it
-works in N copies at once. Five things about version 27.1.0 shape the
-numbers below:
+The timeout is five times the baseline's test time, rounded up to a
+second, and at least 20 s (`test_timeout` in `src/timeouts.rs`).
+With `-j N` it works in N copies at once. Five things about version
+27.1.0 shape the numbers below:
 
 1. **No test command of our own.** It runs `cargo test`, or nextest,
    and lets us choose only:
@@ -73,15 +74,27 @@ numbers below:
    Only the times of section 3, where both crates were mutated, ran b
    without the wrapper.
 3. **It does not read `cfg`.** It lists mutants in code that the
-   build's major leaves out. In a build for PostgreSQL 18, a mutant
-   in code that only 19 builds is compiled away, so it is missed, and
-   the same holds the other way. A reading of the `cfg` attributes
-   finds about 16 such mutants in the five areas:
-   - 11 in code that only 18 builds, in `strings.rs`;
+   build leaves out. In a build for PostgreSQL 18, a mutant in code
+   that only 19 builds is compiled away, so it is missed, and the
+   same holds the other way. A reading of the `cfg` attributes, item
+   by item, finds 14 such mutants in the five areas:
+   - 7 in code that only 18 builds, in `strings.rs`: the check of
+     `standard_conforming_strings` in `Lexer::lex_unicode_string`
+     (1), and `check_string_escape_warning` (3),
+     `check_escape_warning` (1) and `escape_warning` (2). The 4
+     `PgResult` mutants of `lex_unicode_string` start on the line of
+     its `cfg`, but they replace the whole body, which both majors
+     build;
    - 5 in code that only 19 builds, in `runtime/epilogue.rs` (4) and
-     `runtime/expr_location.rs` (1).
+     `runtime/expr_location.rs` (1);
+   - 2 in code that only pg-parser's `coverage` feature builds,
+     `driver.rs:358:63` (`-` to `+` and to `/`). None of the three
+     commands of section 3 turns the feature on, so both are missed
+     in every run of them.
 
-   A run for both majors runs each area twice.
+   A run for both majors runs each area twice. Nor does it read the
+   `cfg` of a module: it lists the mutants of both majors' generated
+   files, `generated/pg18/` and `generated/pg19/` (section 2).
 4. **It does not know that `PgResult<T>` is a `Result`.** It takes a
    return type for a `Result` only when the type's last name is
    `Result` (`src/fnvalue.rs`). A function that returns `PgResult<T>`
@@ -90,7 +103,7 @@ numbers below:
    unviable, and costs 0.2 s. No such function is tried with an
    `Ok(...)` or `Err(...)` in place of its body. These are 484 of the
    five areas' 2,010 mutants (section 2), and 18,324 of the generated
-   actions' 24,134.
+   actions' 24,134, both majors' files.
 5. **`-F` and `-E` miss one kind.** They filter mutants by name, but
    not the 38 that delete a field from a struct expression ("delete
    field X from struct Y expression"). `--file` filters those too.
@@ -98,8 +111,8 @@ numbers below:
 ## 2. The mutants by area
 
 `cargo mutants --list` lists them without building anything:
-26,702 for `-p pg-lexer -p pg-parser`, in 17.5 s. `--file` picks
-files. The areas, with the files counted in each:
+26,702 for `-p pg-lexer -p pg-parser`, in 1.5 to 17.5 s. `--file`
+picks files. The areas, with the files counted in each:
 
 | Area | Files | Mutants | Of which unviable, `PgResult` (section 1) |
 |---|---|---|---|
@@ -112,6 +125,13 @@ files. The areas, with the files counted in each:
 | the generated actions | `crates/pg-parser/src/actions/generated/` | 24,134 | 18,324 |
 | pg-lexer's generated keywords | `crates/pg-lexer/src/generated/` | 283 | 0 |
 | pg-parser's other files | `context.rs`, `coverage.rs`, `lib.rs`, `errors.rs`, `slot.rs` | 275 | 44 |
+
+The two generated rows count both majors' files, since cargo-mutants
+reads no `cfg` (section 1, item 3). The generated actions are 11,972
+mutants in `generated/pg18/`, 9,096 of them `PgResult`, and 12,162
+in `generated/pg19/`, 9,228 of them `PgResult`. The keywords are 120
+in `pg18/` and 163 in `pg19/`. The five areas have no generated
+files.
 
 Each area's own count comes from one command, for example:
 
@@ -217,7 +237,7 @@ Command b's mutant takes about 20 s, under a minute, so step 3 ran
 with b: shard 0 of 20 of the lexer's mutants, to the end. The shard
 was taken round-robin (`--sharding round-robin`), every twentieth
 mutant: 57 mutants from 16 of the 19 files. The default,
-`--sharding slice`, takes 57 mutants in a row, from two or three
+`--sharding slice`, takes 57 mutants in a row, from one to three
 files. The same shard then ran under a and under c, so the three
 commands can be compared:
 
@@ -323,7 +343,8 @@ against b's 19 min 24 s with one, 3.5 times faster: the longer the
 run, the less the baseline and each copy's first build count. The
 test runs on one thread, so the copies hardly compete. a was not
 measured with four jobs. Its time is mostly builds, which already
-use every CPU, so it would gain less.
+use every CPU, so it would gain less (UNVERIFIED: a run of the shard
+under a with `-j 4` would show it).
 
 How far to trust these numbers:
 
@@ -338,8 +359,12 @@ How far to trust these numbers:
   (`--in-diff`, which item 13 plans once the shards are done) costs
   these times in proportion to the mutants in its diff.
 - **The generated actions** are outside item 13. By the same means,
-  their 5,810 mutants that build would take about 39 h under b with
-  one job.
+  the 2,876 mutants of PostgreSQL 18's files that build would take
+  about 19 h under b with one job, and 19's 2,934 about 20 h in a
+  build for 19. A build for one major never compiles the other's
+  files, so each of their 12,000 or so mutants would be missed,
+  after a whole test run: a run of them names the build's major's
+  folder with `--file`.
 
 ## 6. How to repeat it
 
