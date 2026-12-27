@@ -6756,6 +6756,100 @@ is D109.
 - The decisions D102 to D109 of the open branches may need new numbers
   when they merge, in the order they do.
 
+## D115. The isolation tests' and the documentation's SQL blocks as corpus sets, each block cut out as its tool reads it and split as a script
+
+**Decision.**
+
+- `pg-difftest corpus --set isolation` and `--set docs` build two more
+  corpora (TODO.md item 1, second part), each a set as D104 makes
+  them: its own corpus, manifest and baseline per major, `check
+  --corpus-set` and `server-check --corpus-set` as sets
+  `corpus-isolation` and `corpus-docs`, outside every default run. CI's
+  `oracle` job adds both to D104's two steps.
+
+  | Set | Blocks | 18.7 | 19.0 |
+  |---|---|---|---|
+  | `isolation` | the `setup`, `teardown` and `step` blocks of `src/test/isolation/specs/*.spec` | 2,522 statements from 1,846 blocks of 132 specs | 2,695 from 1,980 of 141 |
+  | `docs` | the `<programlisting>` blocks of `doc/src/sgml/**/*.sgml` | 5,526 from 2,483 blocks of 275 files, 147 left out | 5,653 from 2,550 of 298, 146 left out |
+
+- `corpus/isolation.rs` cuts a spec's blocks as the isolation tester's
+  scanner does, rule for rule (specscanner.l L49-L131): a block starts
+  at `{` and drops the spaces, tabs, carriage returns and form feeds
+  after it; the first `}` ends it, wherever it is, and drops those
+  before it, but not a newline; `#` comments and quoted identifiers
+  outside a block hide its braces. A spec that the scanner refuses
+  fails the build, with the scanner's message and line.
+- `corpus/docs.rs` reads the `<programlisting>` blocks outside
+  comments and CDATA sections. Inside a block it drops the tags (their
+  text stays), comments and processing instructions, keeps a CDATA
+  section's text as it is, and decodes `&lt;`, `&gt;`, `&amp;`,
+  `&quot;`, `&apos;` and the numeric entities; an `&` that starts no
+  entity stays. A block with any other entity is left out as
+  `entity`, and one with a `<replaceable>` tag as `replaceable` (a
+  block with both counts as `entity`). At 18.7, 40 are left out for an
+  entity and 107 for a placeholder.
+- Each block is split by pg-psql-split as a script of its own, from
+  the options of D104 with `/postgres/src/test/isolation` or
+  `/postgres/doc/src/sgml` as the test directory, so a `SET` in one
+  block does not reach the next. A block's statements are numbered on
+  from the block before, through the file, and each statement's line
+  is the file's line, as for a script (`corpus::split_blocks`).
+- These two manifests say `files` where a script set's say `scripts`,
+  add `blocks`, and give each file a column of its blocks after its
+  blob id. The docs manifest gives the blocks left out, by reason, in
+  a `left_out` line per reason and a last column per file, and lists
+  only the files that have a block. The four script sets' manifests
+  did not change, byte for byte.
+
+**Why.**
+
+- The tester sends each block's text as one string, with `PQexec` or
+  `PQsendQuery` (isolationtester.c L537-L731), and the scanner decides
+  what that text is. It knows nothing of quotes, so a matcher that
+  skips braces in literals would cut text that the tester never sends.
+  At both pins no block is cut inside a literal: PostgreSQL accepts
+  every statement of the set, and one cut there would be an unterminated
+  literal. The blocks per spec equal those of a separate scanner written
+  for the check, and every statement's first line is on the spec's line
+  that it names.
+- TODO-PROMPTS.md's prompt 1b asks for each block split with
+  pg-psql-split, so that each statement is compared alone, as in the
+  other corpora. The whole block in one string, as the tester sends
+  it, is a string of several statements, which is TODO.md item 3's
+  case.
+- Settings start afresh for each block. No spec at either pin sets
+  `standard_conforming_strings`, `backslash_quote` or
+  `escape_string_warning`, and the documentation's blocks are separate
+  examples. No isolation statement has a note: no spec refers to a
+  psql variable, so psql's variables change nothing in that set.
+- The prompt asks not to guess which of the documentation's blocks are
+  SQL. A block of C, shell or a psql session's output is split as psql
+  would split it and fails on both sides, and the errors are compared
+  too: at 18.7, 3,226 of the 5,526 statements are rejected, all with
+  42601, mostly ecpg's and the server's C, psql prompts and output, and
+  SQL with `...` in it. Both sides give the same error for each.
+- The other entities (`&zwsp;`, `&majorversion;`, `&mdash;`, Latin
+  letters) take their text from the documentation's own definitions,
+  which a block's reader sees and this reader does not have. A
+  `<replaceable>` tag shows a placeholder, not SQL.
+- Results, all with no difference: `check --corpus-set isolation
+  --corpus-set docs` on 8,048 statements for 18 and 8,348 for 19 in
+  0.2 s each, `server-check` on the same in 1.2 s each; with D104's
+  three sets, 23,600 statements for 18 and 25,545 for 19, `check`
+  compares in 0.3-0.5 s once the corpora are read and `server-check`
+  takes 2.3 s for 18 and 2.9 s for 19.
+
+**Consequences.**
+
+- TODO.md item 1 is done when CI's `oracle` job passes both new sets
+  for both majors.
+- A pin bump runs `corpus --set isolation --write`, `corpus --set docs
+  --write` and their `baseline --set ... --write` when the specs or the
+  documentation changed, as D104 says for the other sets.
+- A new kind of block (another tag, another tool's file) is another
+  variant of `corpus::Source` that gives `corpus::Block`s to
+  `split_blocks`.
+
 ## D116. Instruction counts in CI: callgrind on every push, with Rust and Valgrind pinned, against a baseline per major
 
 **Decision.**
