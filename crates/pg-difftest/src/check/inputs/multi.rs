@@ -14,7 +14,12 @@
 //! accept, so that a failing input fails where the generator made it fail.
 //! Its *body* is its text without its trailing `;`, if it has one, ended
 //! with a newline, so that a statement that ends in a `--` comment does
-//! not swallow the next one.
+//! not swallow the next one. A *noisy* source is one on which the scanner
+//! raises a notice. Under the default settings that is only the NOTICE
+//! for an identifier that is truncated (`truncate_identifier`, scansup.c
+//! L93-L105), since scan.l's warnings need `standard_conforming_strings`
+//! off (`{xqstart}`, scan.l L545-L553), and one corpus statement raises
+//! it, in PostgreSQL 18 and in 19 (`create_view.sql:688`).
 //!
 //! ## The inputs
 //!
@@ -23,7 +28,9 @@
 //!
 //! ```text
 //! n      = 2 to 5
-//! body_k = the body of a random source, for k = 1..n
+//! body_k = the body of a random source, for k = 1..n; then, in one
+//!          input in NOISY, 1 or 2 random bodies become those of random
+//!          noisy sources
 //! sql    = [lead] body_1 sep body_2 sep ... body_n (sep | filler)
 //! sep    = filler ';' filler
 //! filler = 0 to 3 of: a space, a tab, a newline, a -- comment, a /* */
@@ -31,6 +38,11 @@
 //!          statement), some of the comments with a ';' inside
 //! lead   = a filler, in one input in four
 //! ```
+//!
+//! Drawn only as the others are, that source would be in about one input
+//! of the set, and is in none with seed 0, so that no input would have a
+//! notice to compare. [`NOISY`] puts one or two noisy bodies in about one
+//! input in eight, at any place.
 //!
 //! The last body is followed by a `sep` in half the inputs, and by a
 //! filler without a `;` in the other half. In one input in four, one
@@ -66,6 +78,10 @@ pub const COUNT: usize = 12_288;
 /// How many tokens to try, in an input chosen to fail, before keeping it
 /// whole.
 pub const TRIES: usize = 8;
+
+/// One input in this many has one or two bodies of noisy sources (module
+/// docs), when the corpus has any.
+pub const NOISY: usize = 8;
 
 /// What a filler is made of, besides `;`: white space and comments, some
 /// with a `;` inside, which ends nothing.
@@ -103,6 +119,8 @@ pub struct Multi {
     pub bodies: Vec<Range<usize>>,
     /// The index of the body that lost a token, if one did.
     pub failing: Option<usize>,
+    /// Whether a body was drawn from the noisy sources.
+    pub noisy: bool,
 }
 
 /// The inputs, with what was made of the corpus.
@@ -110,9 +128,11 @@ pub struct Multi {
 pub struct Generated {
     pub inputs: Vec<Multi>,
     pub seed: u64,
-    /// The corpus's statements, and how many are sources.
+    /// The corpus's statements, how many are sources, and how many of
+    /// those are noisy.
     pub statements: usize,
     pub sources: usize,
+    pub noisy: usize,
     /// Inputs chosen to fail that no token of [`TRIES`] made fail, kept
     /// whole.
     pub kept_whole: usize,
@@ -123,13 +143,16 @@ impl Generated {
     pub fn summary(&self) -> String {
         let joined: usize = self.inputs.iter().map(|m| m.bodies.len()).sum();
         let failing = self.inputs.iter().filter(|m| m.failing.is_some()).count();
+        let noisy = self.inputs.iter().filter(|m| m.noisy).count();
         format!(
             "multi: {} inputs of {joined} statements, {failing} with a token deleted \
-             and {} chosen for it kept whole; seed {}, from {} sources of {} corpus statements",
+             and {} chosen for it kept whole, {noisy} with a noisy source; seed {}, \
+             from {} sources ({} noisy) of {} corpus statements",
             self.inputs.len(),
             self.kept_whole,
             self.seed,
             self.sources,
+            self.noisy,
             self.statements,
         )
     }
@@ -141,6 +164,8 @@ struct Source<'a> {
     place: String,
     /// The text up to its trailing `;`.
     text: &'a str,
+    /// Whether the scanner raises a notice on it (module docs).
+    noisy: bool,
 }
 
 /// `count` inputs, made with `seed` from the sources among `statements`.
@@ -153,19 +178,32 @@ pub fn generate(statements: &[Statement], seed: u64, count: usize) -> Result<Gen
     if sources.is_empty() {
         return Err("multi: no statement of the corpus can be a source".into());
     }
+    let noisy: Vec<&Source<'_>> = sources.iter().filter(|s| s.noisy).collect();
     let mut made = Generated {
         seed,
         statements: statements.len(),
         sources: sources.len(),
+        noisy: noisy.len(),
         ..Generated::default()
     };
     let mut rng = Rng::new(seed);
     for i in 0..count {
         let n = 2 + rng.below(4);
-        let picks: Vec<&Source<'_>> = (0..n)
+        let mut picks: Vec<&Source<'_>> = (0..n)
             .map(|_| sources.get(rng.below(sources.len())))
             .collect::<Option<_>>()
             .ok_or("multi: a source out of range")?;
+        let noisy_input = !noisy.is_empty() && rng.below(NOISY) == 0;
+        if noisy_input {
+            for _ in 0..1 + rng.below(2) {
+                let k = rng.below(n);
+                let pick = noisy.get(rng.below(noisy.len()));
+                let (Some(slot), Some(&pick)) = (picks.get_mut(k), pick) else {
+                    return Err("multi: a noisy source out of range".into());
+                };
+                *slot = pick;
+            }
+        }
         let lead = if rng.below(4) == 0 {
             filler(&mut rng, true)
         } else {
@@ -195,6 +233,7 @@ pub fn generate(statements: &[Statement], seed: u64, count: usize) -> Result<Gen
             label: label(&picks, deleted, i),
             sql,
             failing: gone.as_ref().map(|(k, _)| *k),
+            noisy: noisy_input,
             bodies: ranges,
         });
     }
@@ -252,13 +291,15 @@ fn source<'a>(st: &'a Statement, parser: &mut Parser) -> Option<Source<'a>> {
     } else {
         st.text.as_str()
     };
-    if scan(text, LexConfig::default()).ok()?.tokens().is_empty() || !accepted(parser, text) {
+    let scanned = scan(text, LexConfig::default()).ok()?;
+    if scanned.tokens().is_empty() || !accepted(parser, text) {
         return None;
     }
     let file = st.file.rsplit('/').next().unwrap_or(&st.file);
     Some(Source {
         place: format!("{file}:{}", st.line),
         text,
+        noisy: !scanned.notices().is_empty(),
     })
 }
 
@@ -342,8 +383,9 @@ mod tests {
 
     /// Sources of every kind the module docs name: with and without a
     /// trailing `;`, ending in a `--` comment, holding a `;` in a string,
-    /// and two statements in one (as psql sends `\;`).
-    const SOURCES: [&str; 7] = [
+    /// two statements in one (as psql sends `\;`), and a noisy one, whose
+    /// identifier of 64 bytes the scanner truncates.
+    const SOURCES: [&str; 8] = [
         "SELECT 1;",
         "SELECT a FROM t WHERE b = 'x;y' -- the end",
         "INSERT INTO t VALUES (1, 2) ;",
@@ -351,7 +393,12 @@ mod tests {
         "SELECT 1; SELECT 2;",
         "UPDATE t SET a = a + 1 WHERE b IS NOT NULL;",
         "DROP TABLE IF EXISTS t CASCADE;",
+        "SELECT 1 AS a_name_of_sixty_four_bytes_that_the_scanner_truncates_to_63_byte;",
     ];
+
+    /// The body of `SOURCES`' noisy source.
+    const NOISY_BODY: &str =
+        "SELECT 1 AS a_name_of_sixty_four_bytes_that_the_scanner_truncates_to_63_byte\n";
 
     fn statements() -> Vec<Statement> {
         let mut list: Vec<Statement> = SOURCES
@@ -396,21 +443,41 @@ mod tests {
                     "UPDATE t SET a = a + 1 WHERE b IS NOT NULL"
                 ),
                 ("t.sql:7".to_owned(), "DROP TABLE IF EXISTS t CASCADE"),
+                (
+                    "t.sql:8".to_owned(),
+                    "SELECT 1 AS a_name_of_sixty_four_bytes_that_the_scanner_truncates_to_63_byte"
+                ),
             ]
+        );
+        let noisy: Vec<bool> = list
+            .iter()
+            .filter_map(|st| source(st, &mut parser))
+            .map(|s| s.noisy)
+            .collect();
+        assert_eq!(
+            noisy,
+            [false, false, false, false, false, false, false, true]
         );
         assert!(generate(&list[SOURCES.len()..], 0, 1).is_err());
     }
 
     /// Each input is its bodies, in order, with nothing but `;`, white
     /// space and comments between them; it parses to the statements of
-    /// its bodies, each starting where its body starts, unless a token
-    /// went, and then it fails in that body, or at the `;` after it.
+    /// its bodies, each starting where its body starts, with a notice for
+    /// each noisy one, unless a token went, and then it fails in that
+    /// body, or at the `;` after it.
     #[test]
     fn each_input_is_its_bodies_joined_and_parses_as_they_say() {
         let list = statements();
         let made = generate(&list, 7, 400).expect("inputs");
-        assert_eq!((made.statements, made.sources), (list.len(), SOURCES.len()));
+        assert_eq!(
+            (made.statements, made.sources, made.noisy),
+            (list.len(), SOURCES.len(), 1)
+        );
         assert_eq!(made.inputs.len(), 400);
+        // For each input accepted with notices: how many, and the index
+        // of the last noisy body.
+        let mut noticed: Vec<(usize, usize)> = Vec::new();
         let sources: Vec<&str> = SOURCES
             .iter()
             .map(|s| s.strip_suffix(';').unwrap_or(s))
@@ -468,6 +535,13 @@ mod tests {
                         "{:?}: {spans:?}",
                         m.sql
                     );
+                    // A notice for each noisy body, and none for the others.
+                    let noisy: Vec<usize> = (0..n).filter(|&k| bodies[k] == NOISY_BODY).collect();
+                    assert_eq!(out.notices.len(), noisy.len(), "{:?}", m.sql);
+                    assert!(!m.noisy || !noisy.is_empty(), "{:?}", m.sql);
+                    if let Some(&last) = noisy.last() {
+                        noticed.push((noisy.len(), last));
+                    }
                 }
                 (Err(failure), Some(k)) => {
                     let at = failure.error.position.expect("a cursor") as usize;
@@ -504,6 +578,15 @@ mod tests {
             tail.contains(';') == semicolon
         };
         assert!(all(&|m| ends_in(m, true)) && all(&|m| ends_in(m, false)));
+        // Notices come from statements after the first, and from two
+        // statements of one input.
+        assert!(noticed.iter().any(|&(_, last)| last > 0), "{noticed:?}");
+        assert!(
+            noticed.iter().any(|&(notices, _)| notices > 1),
+            "{noticed:?}"
+        );
+        let noisy = made.inputs.iter().filter(|m| m.noisy).count();
+        assert!((25..=80).contains(&noisy), "{noisy} of 400 noisy");
         // The comment that ends a source does not swallow the next one.
         assert!(all(&|m| m.failing.is_none()
             && m.bodies.len() > 2
@@ -525,7 +608,7 @@ mod tests {
         );
         assert!(
             a.summary()
-                .contains("seed 3, from 7 sources of 13 corpus statements")
+                .contains("seed 3, from 8 sources (1 noisy) of 14 corpus statements")
         );
     }
 
