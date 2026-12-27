@@ -145,6 +145,21 @@ const NOT_VENDORED: &[(&str, &str)] = &[
         "stack_depth.c",
         "PostgreSQL's src/backend/utils/misc/stack_depth.c, which FILES does not list",
     ),
+    // The isolation tester, whose scanner pg-difftest's isolation corpus
+    // follows; the corpus reads the specs and these files from the oracle's
+    // tree in the cache (decision D115).
+    (
+        "specscanner.l",
+        "PostgreSQL's src/test/isolation/specscanner.l, which FILES does not list",
+    ),
+    (
+        "specparse.y",
+        "PostgreSQL's src/test/isolation/specparse.y, which FILES does not list",
+    ),
+    (
+        "isolationtester.c",
+        "PostgreSQL's src/test/isolation/isolationtester.c, which FILES does not list",
+    ),
     // Files of other projects, cited where this repository compares with them.
     (
         "pg_query_scan.c",
