@@ -55,7 +55,7 @@ part, to agent sessions, with a prompt for each session.
 
 | # | Item | Size | Model | Status |
 |---|---|---|---|---|
-| 1 | PostgreSQL's other test SQL | S | small | open; first part done (D104) |
+| 1 | PostgreSQL's other test SQL | S | – | done (D104, D115) |
 | 2 | Everything PostgreSQL parses during its own tests | M | – | done |
 | 3 | Several statements in one string | S | – | done (D103) |
 | 4 | SQL from outside PostgreSQL | S/M | small | open; the queries of ORMs done (D100) |
