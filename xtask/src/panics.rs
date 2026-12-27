@@ -653,6 +653,26 @@ fn find(bin: &Path, code: &Code, statics: &Statics) -> Result<(Places, usize), S
             functions_at.insert((&frame.file, frame.line), &frame.function);
         }
     }
+    // The one Location that the calls of each function of the standard
+    // library pass, if they pass one and no other. A function that a
+    // single place calls can have that place's Location folded into it:
+    // with fat LTO, LLVM's IPSCCP turns an argument that every call passes
+    // alike into a constant, and since Rust 1.101 `unwrap_failed` has a
+    // copy for each error type, which may have one caller. A call to such
+    // a copy loads no Location, and its panic reports the copy's.
+    let mut passes: Vec<Passes> = vec![Passes::Nothing; functions.len()];
+    for c in calls.iter().filter(|c| !functions[c.from].ours) {
+        for &(_, addr) in &c.leas {
+            if let Some(location) = statics.location(addr) {
+                let p = &mut passes[c.from];
+                *p = match std::mem::replace(p, Passes::Several) {
+                    Passes::Nothing => Passes::One(location),
+                    Passes::One(l) if l == location => Passes::One(l),
+                    _ => Passes::Several,
+                };
+            }
+        }
+    }
     let mut places: Places = BTreeMap::new();
     let mut total = 0;
     for c in candidates {
@@ -670,8 +690,15 @@ fn find(bin: &Path, code: &Code, statics: &Statics) -> Result<(Places, usize), S
             .iter()
             .filter_map(|&(at, addr)| Some((at, statics.location(addr)?)))
             .collect();
-        let reported = match &loaded[..] {
-            [(at, (path, line))] if targets.range(at + 1..=c.addr).next().is_none() => {
+        let location = match (&loaded[..], &passes[c.to]) {
+            ([(at, location)], _) if targets.range(at + 1..=c.addr).next().is_none() => {
+                Some(location)
+            }
+            ([], Passes::One(location)) => Some(location),
+            _ => None,
+        };
+        let reported = match location {
+            Some((path, line)) => {
                 our_file(path).and_then(|file| {
                     // The function another call's frame puts on that line,
                     // or else the call's own, if the line is in its file.
@@ -683,7 +710,7 @@ fn find(bin: &Path, code: &Code, statics: &Statics) -> Result<(Places, usize), S
                     Some((file, *line, function))
                 })
             }
-            _ => None,
+            None => None,
         };
         let (file, line, function) =
             reported.unwrap_or_else(|| (frame.file.clone(), frame.line, frame.function.clone()));
@@ -701,6 +728,14 @@ fn find(bin: &Path, code: &Code, statics: &Statics) -> Result<(Places, usize), S
         }
     }
     Ok((places, total))
+}
+
+/// What the calls of one function pass as their `Location`.
+#[derive(Clone)]
+enum Passes {
+    Nothing,
+    One((String, u32)),
+    Several,
 }
 
 /// Mark every function of the standard library with the classes its
