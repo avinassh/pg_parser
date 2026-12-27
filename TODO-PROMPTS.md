@@ -63,7 +63,7 @@ merge conflicts there: keep both sides.
 | [3](#prompt-3-several-statements-in-one-string) | 2 | 3 | `todo-3-multi-statement` | | merged |
 | [30](#prompt-30-comments-and-multibyte-text) | 2 | 30 | `todo-30-comments-multibyte` | 3 | open |
 | [23a](#prompt-23a-statements-cut-short-and-one-token-edits) | 2 | 23, second bullet | `todo-23a-cuts-and-edits` | 30 | open |
-| [5](#prompt-5-nightly-fuzzing-in-ci) | 3 | 5 | `todo-5-nightly-fuzz` | | open |
+| [5](#prompt-5-nightly-fuzzing-in-ci) | 3 | 5 | `todo-5-nightly-fuzz` | | merged |
 | [25](#prompt-25-fuzzing-from-a-kept-corpus) | 3 | 25 | `todo-25-kept-corpus` | 5 | open |
 | [7](#prompt-7-a-reused-parser-after-a-different-statement) | 3 | 7 | `todo-7-reused-parser` | 25 | open |
 | [8](#prompt-8-every-tree-read-through-the-view) | 3 | 8 | `todo-8-view-accessors` | 7 | open |
