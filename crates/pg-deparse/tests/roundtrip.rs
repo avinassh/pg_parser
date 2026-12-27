@@ -494,6 +494,19 @@ fn with_ties_goes_in_parentheses_before_skip_locked() {
             "create view v as (select a from t order by a fetch first 1 rows with ties) for update skip locked with check option",
             "CREATE VIEW v AS (SELECT a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES) FOR UPDATE SKIP LOCKED WITH CHECK OPTION",
         ),
+        // The `(` could open a rule's list of actions (`RuleActionList`,
+        // gram.y L10989-L10993) or INSERT's columns (`insert_rest`,
+        // L12283-L12288). gram.y takes it as the query's: it shifts the
+        // `)` that ends a query (L12803-L12813), and SELECT is no
+        // column's name.
+        (
+            "create rule r as on insert to t do instead ((select a from t order by a fetch first 1 rows with ties) for update skip locked)",
+            "CREATE RULE r AS ON INSERT TO t DO INSTEAD (SELECT a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES) FOR UPDATE SKIP LOCKED",
+        ),
+        (
+            "insert into t ((select a from t order by a fetch first 1 rows with ties) for update skip locked)",
+            "INSERT INTO t (SELECT a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES) FOR UPDATE SKIP LOCKED",
+        ),
         // One without the other needs no parentheses.
         (
             "(select a from t order by a fetch first 1 rows with ties) for update of t for share nowait",
