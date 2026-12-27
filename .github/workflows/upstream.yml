@@ -7,17 +7,21 @@ on:
   schedule:
     - cron: "23 6 * * *"
   workflow_dispatch:
-  # The script's own tests, offline, when it or this workflow changes.
+  # The script's own tests, offline, when it or this workflow changes, and
+  # when ci.yml does: they check that its report-scheduled-failure job needs
+  # every other job of ci.yml.
   push:
     paths:
       - scripts/upstream-check.sh
       - scripts/test-upstream-check.sh
       - .github/workflows/upstream.yml
+      - .github/workflows/ci.yml
   pull_request:
     paths:
       - scripts/upstream-check.sh
       - scripts/test-upstream-check.sh
       - .github/workflows/upstream.yml
+      - .github/workflows/ci.yml
 
 permissions:
   contents: read

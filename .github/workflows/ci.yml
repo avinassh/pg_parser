@@ -669,7 +669,9 @@ jobs:
     # Runs only when a scheduled run of this workflow fails: it opens one issue
     # for the weekly failure, or comments on the open one (TODO.md item 21). The
     # job needs issues: write, which the workflow does not grant to the others.
-    needs: [fmt, clippy, test, doc, msrv, check-fresh, panics, oracle, stack, fuzz]
+    # `needs` must name every other job of this file, or a failure of the one
+    # it leaves out goes unreported: scripts/test-upstream-check.sh checks it.
+    needs: [fmt, clippy, test, doc, msrv, check-fresh, panics, instructions, oracle, collected, clients, c-coverage, stack, fuzz]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     permissions:
