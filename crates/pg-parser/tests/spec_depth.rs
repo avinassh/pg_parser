@@ -132,11 +132,26 @@ fn minus_exhausts_at_9996() {
 }
 
 /// What `f` returns, or a panic if it takes longer than ten seconds.
+#[cfg(not(target_family = "wasm"))]
 fn within_ten_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || send.send(f()));
     let result = receive.recv_timeout(std::time::Duration::from_secs(10));
     result.expect("an answer within ten seconds")
+}
+
+/// Where there are no threads (wasm32-wasip1), `f` runs on the test's own
+/// thread, and the test fails if it took longer than ten seconds.
+#[cfg(target_family = "wasm")]
+fn within_ten_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let start = std::time::Instant::now();
+    let result = f();
+    let took = start.elapsed();
+    assert!(
+        took < std::time::Duration::from_secs(10),
+        "an answer within ten seconds, not {took:?}"
+    );
+    result
 }
 
 /// A walk that takes each path to a shared node would need years for the

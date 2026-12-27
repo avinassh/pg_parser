@@ -792,11 +792,26 @@ mod tests {
 
     /// What `f` returns, or a panic if it takes longer than ten seconds. A
     /// walk along each path of a [`ladder`] can take years.
+    #[cfg(not(target_family = "wasm"))]
     fn within_ten_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
         let (send, receive) = std::sync::mpsc::channel();
         std::thread::spawn(move || send.send(f()));
         let result = receive.recv_timeout(std::time::Duration::from_secs(10));
         result.expect("an answer within ten seconds")
+    }
+
+    /// Where there are no threads (wasm32-wasip1), `f` runs on the test's own
+    /// thread, and the test fails if it took longer than ten seconds.
+    #[cfg(target_family = "wasm")]
+    fn within_ten_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let start = std::time::Instant::now();
+        let result = f();
+        let took = start.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(10),
+            "an answer within ten seconds, not {took:?}"
+        );
+        result
     }
 
     #[test]
@@ -816,7 +831,7 @@ mod tests {
             let mut ast = Ast::new("");
             let one = ast.alloc(Integer { ival: 1 }).node();
             let element = if null { None } else { Some(one) };
-            let name = ast.lists_mut().new_list(&[element; 100_000]).unwrap();
+            let name = ast.lists_mut().new_list(&vec![element; 100_000]).unwrap();
             let mut e = AExpr {
                 name,
                 ..AExpr::default()
