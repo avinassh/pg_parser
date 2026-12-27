@@ -6198,7 +6198,8 @@ faults and 226 MB with copies.
   that a new major adds may. The code lists the exceptions: rules that no
   accepted statement has, positions where PostgreSQL takes only some
   names or expressions, or none, and the only column of a PL/pgSQL
-  expression.
+  expression. Each names its rule by the whole signature, so that a new
+  alternative of the rule is not an exception with it.
 
   `check` and the other commands that test the parser read them only
   when a flag names them, since they would double the time of each.

@@ -186,7 +186,7 @@ pub fn makes_a_name(a: &Automaton) -> Result<Vec<bool>, String> {
 
 /// Checks that each position that can hold `symbol` and nothing else, in a
 /// rule of gram.y with more than one symbol, is either in `places` or in
-/// `without`, which has the start of a rule and positions in it. One that a
+/// `without`, which has a rule's signature and positions in it. One that a
 /// later major adds may need a statement in `inputs/accepted.txt`.
 pub fn check_places(
     g: &Generator<'_>,
@@ -198,7 +198,7 @@ pub fn check_places(
     let mut wrong = Vec::new();
     for rule in (2..=a.nrules()).filter(|&r| a.rhs(r).len() > 1) {
         let signature = a.signature(rule);
-        let listed = without.iter().find(|w| signature.starts_with(w.0));
+        let listed = without.iter().find(|w| w.0 == signature);
         for (at, &x) in (0..).zip(a.rhs(rule)) {
             let has = places.contains(&(rule, at));
             let listed = listed.is_some_and(|w| w.1.contains(&at));

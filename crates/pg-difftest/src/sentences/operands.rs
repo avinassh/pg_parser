@@ -34,8 +34,9 @@
 //!
 //! What this leaves out: the other forms around P, and the only column of a
 //! PL/pgSQL expression. [`WITHOUT`] has each position of gram.y that takes
-//! an expression and is no place, and why. The set is refused if another
-//! one is none, as one that a new major adds may be.
+//! an expression and is no place, and why, by its rule's whole signature.
+//! The set is refused if another one is none, as one that a new major adds
+//! may be.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -48,14 +49,23 @@ use super::source::{
     Piece, Source, check_places, makes_a_name, parses, pieces, rules_and_accepted, symbols,
 };
 
-/// The positions of gram.y that take an expression, and are no place: the
-/// start of the rule, and the positions in it.
+/// The positions of gram.y that take an expression, and are no place: a
+/// rule's signature, and the positions in it.
 const WITHOUT: [(&str, &[u16]); 8] = [
     // PostgreSQL accepts no statement with one of these rules.
-    ("CreateAssertionStmt:", &[5]),
-    ("limit_clause: LIMIT select_limit_value ','", &[1, 3]),
+    (
+        "CreateAssertionStmt: CREATE ASSERTION any_name CHECK '(' a_expr ')' ConstraintAttributeSpec",
+        &[5],
+    ),
+    (
+        "limit_clause: LIMIT select_limit_value ',' select_offset_value",
+        &[1, 3],
+    ),
     // JSON_TABLE's path is a string constant.
-    ("json_table:", &[4]),
+    (
+        "json_table: JSON_TABLE '(' json_value_expr ',' a_expr json_table_path_name_opt json_passing_clause_opt COLUMNS '(' json_table_column_definition_list ')' json_on_error_clause_opt ')'",
+        &[4],
+    ),
     // The lookahead filter gives NOT_LA only before BETWEEN, IN, LIKE,
     // ILIKE and SIMILAR, not before a parenthesis.
     ("a_expr: NOT_LA a_expr", &[1]),
@@ -64,9 +74,15 @@ const WITHOUT: [(&str, &[u16]); 8] = [
     ("row: ROW '(' expr_list ')'", &[2]),
     // The only column of a PL/pgSQL expression, which no statement by hand
     // is.
-    ("parse_toplevel: MODE_PLPGSQL_EXPR", &[1]),
-    ("PLpgSQL_Expr:", &[1]),
-    ("PLAssignStmt:", &[3]),
+    ("parse_toplevel: MODE_PLPGSQL_EXPR PLpgSQL_Expr", &[1]),
+    (
+        "PLpgSQL_Expr: opt_distinct_clause opt_target_list from_clause where_clause group_clause having_clause window_clause opt_sort_clause opt_select_limit opt_for_locking_clause",
+        &[1],
+    ),
+    (
+        "PLAssignStmt: plassign_target opt_indirection plassign_equals PLpgSQL_Expr",
+        &[3],
+    ),
 ];
 
 /// The statements, and what they are made of.
