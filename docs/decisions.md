@@ -6475,7 +6475,11 @@ D101 to D104 belong to other branches, so this decision is D105.
   growth, once ours passes a floor: 1 ms, 10^6 instructions, 1,000
   calls or 1 MB. A shape whose last row is marked is a finding, and
   the run fails. A row in the middle that is marked is reported but
-  does not fail.
+  does not fail. In the timing build, a last row that a time marks is
+  first timed again, with the row before it, the fastest of nine more
+  runs a side (`fuzz::Cost::CONFIRM_RUNS`), each side keeping its
+  fastest of all its runs, and it is a finding only if it is still
+  marked, as the `cost` target confirms a slow input (D97).
 
 **Why.**
 
@@ -6504,6 +6508,12 @@ D101 to D104 belong to other branches, so this decision is D105.
 - Only the last row fails a run, since a middle row's wall time can jump
   once, for instance on the first touch of new memory, and the next
   doubling gives it back. The counts at the same sizes do not jump.
+  A last row's time can jump too where other work shares the machine:
+  a run capped at 2^22, at a load of 4 to 10 on 4 CPUs, marked
+  `unterminated`'s last row (ours ×2.75 against ×2.09) and failed. A
+  busy moment slows a run and never speeds one up, so with each side
+  keeping its fastest of all its runs, a jump stays only if it lasts
+  through nine more runs, and a growth that is real stays.
 
 **Consequences.**
 

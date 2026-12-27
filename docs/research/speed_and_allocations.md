@@ -601,7 +601,13 @@ side that took 2 s or more, or the shape's last size.
   at 2^19 and `unterminated` at 2^23; 19's run had the same three and
   three others. Each was one jump that the next doubling gave back, and
   the counts and instructions at the same sizes grow ×2.00. Only a
-  shape's last row counts as a finding, and none was marked.
+  shape's last row counts as a finding, and none was marked. A last row
+  can jump too where other work shares the machine: on 2026-12-27, at a
+  load of 4 to 10 on the 4 CPUs, a run capped at 2^22 marked the last
+  row of `unterminated` (ours 3.4 ms at 2^21 and 9.2 ms at 2^22, ×2.75,
+  against ×2.09). So the timing build now times a marked last row
+  again, with the row before it, the fastest of nine more runs a side,
+  and fails only if it is still marked (D107).
 - `plus-signs` runs at 0.47-0.75 of `raw_parser`'s time at every size,
   in PostgreSQL 18 and 19, as D97 found ("one run of 9,000 signs takes
   78 ms on ours and 143 ms in `raw_parser`"). At 2^13 signs ours took

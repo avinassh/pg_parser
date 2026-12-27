@@ -55,7 +55,11 @@
 //! ratio, and how each changed from `n / 2` (`x2.00` is linear). A row on
 //! which ours grew more than 2.5 times, and more than 1.25 times as much
 //! as PostgreSQL's did, is marked `faster`; a shape whose last row is so
-//! marked is a finding, and the run fails.
+//! marked is a finding, and the run fails. In the timing build, a last
+//! row that a time marks is first timed again, with the row before it,
+//! with [`crate::fuzz::Cost::CONFIRM_RUNS`] more runs a side, and is a
+//! finding only if it is still marked once each side keeps the fastest
+//! of all its runs ([`confirm`]).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -496,6 +500,39 @@ fn faster(measure: &Measure, row: &Row, previous: &Row, i: usize) -> bool {
     ours >= measure.floor && g_ours > 2.5 && (g_theirs.is_nan() || g_ours > 1.25 * g_theirs)
 }
 
+/// When a time marks the last row `faster`, the last two sizes are timed
+/// again by `again` (`n` to both sides' values), as the `cost` target
+/// times a slow input again before it reports it (decision D97). A busy
+/// moment on the machine slows a run and never speeds one up, so each
+/// side keeps the fastest of all its runs, and the last row is a finding
+/// only if it is still marked. Counts do not move with the load, so a
+/// mark on a count is left as it is. Whether it timed again.
+fn confirm(
+    rows: &mut [Row],
+    measures: &[Measure],
+    mut again: impl FnMut(usize) -> Vec<(f64, f64)>,
+) -> bool {
+    let marked = |rows: &[Row]| match rows {
+        [.., previous, last] => measures
+            .iter()
+            .enumerate()
+            .any(|(i, m)| m.unit == Unit::Seconds && faster(m, last, previous, i)),
+        _ => false,
+    };
+    if !marked(rows) {
+        return false;
+    }
+    let at = rows.len().saturating_sub(2);
+    for row in rows.iter_mut().skip(at) {
+        let values = again(row.n);
+        for ((ours, theirs), (o, t)) in row.values.iter_mut().zip(values) {
+            *ours = ours.min(o);
+            *theirs = theirs.min(t);
+        }
+    }
+    true
+}
+
 /// Every shape of `opts`, measured as the build measures: the shapes on
 /// which ours grows faster than PostgreSQL's, as `shape (measure)`.
 fn measure_all(opts: &Options) -> Result<Vec<String>, String> {
@@ -528,6 +565,24 @@ fn measure_all(opts: &Options) -> Result<Vec<String>, String> {
                     time(took.as_secs_f64())
                 ));
                 break;
+            }
+        }
+        let again = Options {
+            runs: crate::fuzz::Cost::CONFIRM_RUNS,
+            ..opts.clone()
+        };
+        let retimed = confirm(&mut rows, &measures, |n| {
+            let text = shape.text(n);
+            measure(&text, &again).0
+        });
+        if retimed {
+            println!(
+                "timed again, the last two sizes, the fastest of {} more runs a side:",
+                again.runs
+            );
+            let at = rows.len().saturating_sub(2);
+            for (k, row) in rows.iter().enumerate().skip(at) {
+                print_row(row, k.checked_sub(1).and_then(|j| rows.get(j)), &measures);
             }
         }
         let stop = stop.unwrap_or_else(|| last_size(shape, rows.last().map(|r| r.n)));
@@ -1255,6 +1310,47 @@ mod tests {
         assert!(!faster(m, &row(2, 4e5, 2e5), &row(1, 1e5, 1e5), 0));
         // Theirs grew from nothing: no ratio to compare with, so faster.
         assert!(faster(m, &row(2, 4e6, 2e6), &row(1, 1e6, 0.0), 0));
+    }
+
+    #[test]
+    fn a_time_that_marks_the_last_row_is_taken_again() {
+        let row = |n: usize, ours: f64, theirs: f64| Row {
+            n,
+            bytes: n,
+            outcome: "accept".into(),
+            values: vec![(ours, theirs)],
+        };
+        let last_marked = |rows: &[Row], m: &Measure| match rows {
+            [.., previous, last] => faster(m, last, previous, 0),
+            _ => false,
+        };
+        let times = [TIME];
+        // A busy moment slowed our last run: timed again, it is linear.
+        let mut rows = vec![row(1, 1e-3, 1e-3), row(2, 2e-3, 2e-3), row(4, 6e-3, 4e-3)];
+        assert!(last_marked(&rows, &TIME));
+        let mut asked = Vec::new();
+        let linear = |n: usize| {
+            asked.push(n);
+            vec![(n as f64 * 1e-3, n as f64 * 1e-3)]
+        };
+        assert!(confirm(&mut rows, &times, linear));
+        assert_eq!(asked, [2, 4]);
+        assert!(!last_marked(&rows, &TIME));
+        assert_eq!(rows[2].values, [(4e-3, 4e-3)]);
+        // Each side keeps its fastest: a slower second timing changes
+        // nothing, and a growth that is real stays marked.
+        let mut rows = vec![row(2, 2e-3, 2e-3), row(4, 8e-3, 4e-3)];
+        assert!(confirm(&mut rows, &times, |n| vec![(n as f64 * 9e-3, 1.0)]));
+        assert_eq!(rows[1].values, [(8e-3, 4e-3)]);
+        assert!(last_marked(&rows, &TIME));
+        // Nothing marked, or a count marked: nothing is measured again.
+        let never = |_: usize| -> Vec<(f64, f64)> { panic!("measured again") };
+        let mut linear_rows = vec![row(1, 1e-3, 1e-3), row(2, 2e-3, 2e-3)];
+        assert!(!confirm(&mut linear_rows, &times, never));
+        let mut counted = vec![row(1, 1e6, 1e6), row(2, 4e6, 2e6)];
+        assert!(last_marked(&counted, &INSTRUCTIONS));
+        assert!(!confirm(&mut counted, &[INSTRUCTIONS], never));
+        assert!(!confirm(&mut [row(1, 1.0, 1.0)], &times, never));
     }
 
     #[test]
