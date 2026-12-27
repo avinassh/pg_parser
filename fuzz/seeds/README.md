@@ -18,10 +18,12 @@ mkdir -p fuzz/corpus/parse && cargo +nightly-2026-12-20 fuzz run parse fuzz/corp
 
 Each folder was minimized with `cargo fuzz cmin` for the target built for
 PostgreSQL 18, and `lex/`, `parse/` and `diff/` were then merged with
-the inputs that gave the build for 19 more coverage. An input longer than 4,096 bytes is left out, since a longer
-seed would raise every run's longest input (`pg-difftest fuzz-seeds`
-says why). `bash scripts/fuzz-seeds.sh` writes them all again, in about
-two hours on 4 CPUs.
+the inputs that gave the build for 19 more coverage. An input longer
+than 4,096 bytes is left out, since a longer seed would raise every
+run's longest input (`pg-difftest fuzz-seeds` says why). `bash
+scripts/fuzz-seeds.sh` writes them all again, in about two hours on 4
+CPUs. The files are bytes, not text: `.gitattributes` keeps git from
+converting their line endings.
 
 `cargo test` replays every file here for the build's major
 (`crates/pg-difftest/tests/fuzz_inputs.rs`): `lex/` and `parse/` through

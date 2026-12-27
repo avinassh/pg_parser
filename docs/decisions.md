@@ -6675,7 +6675,13 @@ is D109.
 - Every run starts from the seeds: libFuzzer writes what it finds to an
   empty `fuzz/corpus/<target>/` and reads `fuzz/seeds/<target>/`. Each
   of `fuzz.yml`'s fuzz jobs gives it its kept corpus as the first
-  directory instead, and keeps what the run added, with no `cmin`.
+  directory instead, and keeps what the run added, with no `cmin`: the
+  weekly `minimize` job below replaces the `cmin` that D105 ran in each
+  daily job.
+- The seeds and findings are bytes, named by their SHA-1 and replayed as
+  they are, so `.gitattributes` marks `fuzz/seeds/` and `fuzz/findings/`
+  `-text`: git takes some seeds for text, some of them hold a carriage
+  return, and a checkout that converts line endings would change them.
 - `fuzz.yml` gets two jobs more:
   - `minimize`, on Sundays at 09:43 UTC, or by hand with `-f
     minimize=true`, which runs alone: for each target and major, `cargo

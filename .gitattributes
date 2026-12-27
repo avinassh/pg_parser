@@ -4,3 +4,8 @@
 vendor/** -text
 crates/**/generated/** -text
 crates/**/tests/golden/** -text
+# The fuzz targets' committed inputs are bytes, each seed named by the SHA-1
+# of its bytes, and `cargo test` replays them as they are (decision D109).
+# Git takes some of them for text, and some of those hold carriage returns.
+fuzz/seeds/** -text
+fuzz/findings/** -text
