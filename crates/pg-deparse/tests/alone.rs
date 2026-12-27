@@ -238,6 +238,43 @@ fn an_assignment_prints_in_its_mode_alone() {
     assert_eq!(deparse(&out.ast, out.stmts, mode).as_deref(), Ok("a := b"));
 }
 
+/// A PL/pgSQL expression can have DISTINCT and no target
+/// (`opt_target_list`, gram.y L17560), which no SELECT has (L12952): no
+/// statement gives its tree, so it prints in its own mode alone.
+#[test]
+fn an_expression_with_distinct_and_no_target_prints_in_its_mode_alone() {
+    let mode = RawParseMode::PlpgsqlExpr;
+    let opts = ParseOptions {
+        mode,
+        ..ParseOptions::default()
+    };
+    let refusal = "invalid tree: SelectStmt: SELECT DISTINCT without a target";
+    for (sql, text) in [
+        ("distinct", "DISTINCT"),
+        ("distinct from t", "DISTINCT FROM t"),
+        (
+            "distinct on (a) from t where b",
+            "DISTINCT ON (a) FROM t WHERE b",
+        ),
+    ] {
+        let out = parse(sql, &opts).expect("an expression");
+        assert_eq!(deparse(&out.ast, out.stmts, mode).as_deref(), Ok(text));
+        // The RawStmt, and the SelectStmt in it.
+        for node in nodes(&out).take(2) {
+            let printed = deparse_stmt(&out.ast, node.id()).map_err(|e| e.to_string());
+            assert_eq!(printed, Err(refusal.to_owned()), "{sql:?}");
+        }
+        let printed = deparse(&out.ast, out.stmts, RawParseMode::Default);
+        assert_eq!(printed.map_err(|e| e.to_string()), Err(refusal.to_owned()));
+    }
+    let out = parse("distinct a from t", &opts).expect("an expression");
+    let raw = nodes(&out).next().expect("a RawStmt");
+    let text = deparse_stmt(&out.ast, raw.id());
+    assert_eq!(text.as_deref(), Ok("SELECT DISTINCT a FROM t"));
+    let back = parsed("SELECT DISTINCT a FROM t");
+    assert!(same(&out, &back), "another tree in the Default mode");
+}
+
 /// The first expression of the statements, in pre-order.
 fn expression<'a>(out: &'a ParseOutput, sql: &str) -> NodeRef<'a> {
     match nodes(out).find(|n| EXPRESSIONS.contains(&n.tag())) {
