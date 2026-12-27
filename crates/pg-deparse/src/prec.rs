@@ -185,7 +185,9 @@ impl Ex {
     };
 
     /// An operand between a waiting rule of level `left` and a token of
-    /// level `right`, of the category this context takes.
+    /// level `right`, of the category this context takes. No NOT stands
+    /// over it: [`Ex::not`] is for the expression whose context this is,
+    /// never for its operands.
     pub const fn at(self, left: Level, right: Level) -> Ex {
         Ex {
             left,
