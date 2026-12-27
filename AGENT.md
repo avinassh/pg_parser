@@ -1005,12 +1005,14 @@ network and Bison 3.8.2.
      (`other-tree`, and the report names the field). Extend that
      printer.
 
-   It also copies parts of the grammar by hand, so compare them with the
-   new major. Among them are the pairs of parser.c's lookahead filter,
-   the keywords that a function or a window cannot have as a bare name
-   and the characters of an operator, all in `out.rs`; gram.y's
-   precedence declarations in `prec.rs`; the frame options in `expr.rs`;
-   and the masks of an interval's fields in `parts.rs`.
+   It also copies parts of PostgreSQL's C by hand, so compare them with
+   the new major's. Among them are the pairs of parser.c's lookahead
+   filter, the keywords that a function or a window cannot have as a
+   bare name, and what scan.l reads as one operator or as one number,
+   all in `out.rs`; gram.y's precedence declarations in `prec.rs`; and
+   constants of the headers: the frame options (parsenodes.h) in
+   `expr.rs` and the masks of an interval's fields (datetime.h,
+   timestamp.h) in `parts.rs`.
 5. Expected results, all from the new oracle: copy the newest major's
    golden inputs, drop the settings the new major lacks, add cases for
    what changed, then `golden --write` (and `TURSO_PG_NODE_TEXT_WRITE=1`
