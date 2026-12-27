@@ -525,8 +525,8 @@ jobs:
       # starts a service for each: the job took half an hour. Written as a
       # file instead, a core dump is skipped under `ulimit -c 0`.
       - run: cat /proc/sys/kernel/core_pattern && sudo sysctl -w kernel.core_pattern=core
-      # About 40 s, then about five minutes in the debug build, which parses
-      # and prints the deep inputs again and again, ten times slower.
+      # About 40 s, then four to nine minutes in the debug build, which
+      # parses and prints the deep inputs again and again, ten times slower.
       - run: |
           ulimit -c 0
           cargo +1.100.1 run --release -p pg-difftest ${{ matrix.oracle }} -- stack
