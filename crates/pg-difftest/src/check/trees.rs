@@ -10,6 +10,7 @@
 //! | `equal`, `equal_exact` | a copy of the statement list made with [`Ast::copy_subtree`], as `copyObject` copies `raw_parser`'s list, is [`walk::equal`] and [`walk::equal_exact`] to it |
 //! | `copy text` | the copy's node text is the original's, byte for byte |
 //! | `count <type>` | [`walk::preorder`] and [`NodeRef::descendants`] over each statement visit as many nodes of each type as [`pg_node_text::read_list`] builds when it reads the node text back into a new [`Ast`]: that `Ast`'s nodes, counted by [`Ast::len`] and [`Ast::tag`], without a walker |
+//! | `depth` | [`walk::depth`] of each statement, of which `ParseOutput::max_depth` takes the largest and which turso asks for on every parse (decision D78), is that of the statement the reader builds, which shares no node |
 //! | `read` | the reader reads the node text |
 //!
 //! The walkers and the reader treat lists the same way, so the counts
@@ -25,6 +26,17 @@
 //! node that gram.y shares between two parents is visited twice and
 //! written twice, and the reader builds it twice: it counts twice
 //! everywhere. The value inside an `A_Const` is no node for any of them.
+//!
+//! So the copy, `preorder`, `descendants`, the node text and the reader
+//! all follow every path to a shared node, as `copyObject` and
+//! `nodeToString` do, and on nested multi-column SETs (`SET (a, b) =
+//! (WITH w AS (UPDATE t SET (a, b) = ...) ...)`) they take time and
+//! memory that grow with the paths, not with the input. The checks take
+//! about four times what writing the node text takes, which L2 writes
+//! anyway whenever the oracle prints its tree, as large: at 17 levels of
+//! two columns, 1,029 bytes, the node text is 257 MB and takes 0.5 s to
+//! write in a release build, and the checks 2.2 s, with a copy of 3.0
+//! million nodes and as many read back.
 //!
 //! A [`Problem`] says what failed, the same on every input where it fails
 //! (`what`), and with this input's numbers (`detail`). `check` reports
@@ -66,7 +78,7 @@ pub fn check(ast: &mut Ast, stmts: ListId, text: &str) -> Vec<Problem> {
     problems
 }
 
-/// `count <type>` and `read`.
+/// `count <type>`, `depth` and `read`.
 fn counts(ast: &Ast, stmts: ListId, text: &str, problems: &mut Vec<Problem>) {
     let types = NodeTag::ALL.len();
     let mut preorder = vec![0usize; types];
@@ -82,13 +94,17 @@ fn counts(ast: &Ast, stmts: ListId, text: &str, problems: &mut Vec<Problem>) {
         }
     }
     let mut read = Ast::new("");
-    if let Err(e) = pg_node_text::read_list(&mut read, text) {
-        problems.push(Problem {
-            what: "read".into(),
-            detail: format!("pg_node_text::read_list refuses our node text: {e}"),
-        });
-        return;
-    }
+    let read_stmts = match pg_node_text::read_list(&mut read, text) {
+        Ok(list) => list,
+        Err(e) => {
+            problems.push(Problem {
+                what: "read".into(),
+                detail: format!("pg_node_text::read_list refuses our node text: {e}"),
+            });
+            return;
+        }
+    };
+    depths(ast, stmts, &read, read_stmts, problems);
     let mut written = vec![0usize; types];
     for i in 0..read.len() {
         written[read.tag(NodeId::from_index(i)) as usize] += 1;
@@ -106,6 +122,32 @@ fn counts(ast: &Ast, stmts: ListId, text: &str, problems: &mut Vec<Problem>) {
                 ),
             });
         }
+    }
+}
+
+/// `depth`: [`walk::depth`] of each statement of `stmts` in `ast`, and of
+/// the one in the same place of `read_stmts`, which the reader built in
+/// `read` from the node text. Where the parser shares a node, the reader's
+/// tree has a copy of it for each path, so this compares the depth of a
+/// tree that shares with that of one that does not.
+fn depths(ast: &Ast, stmts: ListId, read: &Ast, read_stmts: ListId, problems: &mut Vec<Problem>) {
+    let depth = |ast: &Ast, stmt: &Option<NodeId>| stmt.map_or(0, |id| walk::depth(ast, id));
+    let ours = ast.lists().items(stmts);
+    let theirs = read.lists().items(read_stmts);
+    // A statement more or less is a `count RawStmt` too.
+    let differs = ours
+        .iter()
+        .zip(theirs)
+        .enumerate()
+        .map(|(i, (o, t))| (i, depth(ast, o), depth(read, t)))
+        .find(|(_, o, t)| o != t);
+    if let Some((i, o, t)) = differs {
+        problems.push(Problem {
+            what: "depth".into(),
+            detail: format!(
+                "walk::depth of statement {i} is {o}, and {t} for the one the node text holds"
+            ),
+        });
     }
 }
 
@@ -194,6 +236,61 @@ mod tests {
         ] {
             assert_eq!(checked(sql), Vec::new(), "{sql:?}");
         }
+    }
+
+    /// gram.y gives each column of `SET (c0, c1, c2) = (...)` the same
+    /// source (`set_clause`, gram.y L12526-L12546), so SETs nested six
+    /// deep reach their innermost SELECT along 3^6 paths. The copy, the
+    /// walks and the reader each follow every one of them, as
+    /// `copyObject` does, and still agree with the node text.
+    #[test]
+    fn the_checks_hold_on_nested_shared_subtrees() {
+        let mut query = "SELECT 1, 1, 1".to_owned();
+        for _ in 1..6 {
+            query = format!(
+                "WITH w AS (UPDATE t SET (c0, c1, c2) = ({query}) RETURNING 1) SELECT 1, 1, 1"
+            );
+        }
+        let sql = format!("UPDATE t SET (c0, c1, c2) = ({query})");
+        let mut out = parse(&sql, &ParseOptions::default()).expect("parses");
+        let text = pg_node_text::list_to_string(&out.ast, out.stmts);
+        let mut read = Ast::new("");
+        pg_node_text::read_list(&mut read, &text).expect("reads");
+        // The reader's tree has a node for each path.
+        assert!(read.len() > 3usize.pow(6), "{} nodes", read.len());
+        assert!(read.len() > 10 * out.ast.len(), "{} nodes", out.ast.len());
+        assert_eq!(check(&mut out.ast, out.stmts, &text), Vec::new());
+    }
+
+    /// A statement that the node text holds deeper than the tree is, as
+    /// a `walk::depth` that misses a level would give, is a problem.
+    #[test]
+    fn a_depth_that_differs_is_a_problem() {
+        let out = parse("SELECT a.b", &ParseOptions::default()).expect("parses");
+        let text = pg_node_text::list_to_string(&out.ast, out.stmts);
+        let mut read = Ast::new("");
+        let read_stmts = pg_node_text::read_list(&mut read, &text).expect("reads");
+        let mut problems = Vec::new();
+        depths(&out.ast, out.stmts, &read, read_stmts, &mut problems);
+        assert_eq!(problems, Vec::new());
+        // The tree of `SELECT 1` against that text: its `A_Const` is two
+        // levels less than the `ColumnRef`, its `fields` and its `String`.
+        let shallow = parse("SELECT 1", &ParseOptions::default()).expect("parses");
+        depths(
+            &shallow.ast,
+            shallow.stmts,
+            &read,
+            read_stmts,
+            &mut problems,
+        );
+        assert_eq!(
+            problems,
+            [Problem {
+                what: "depth".into(),
+                detail: "walk::depth of statement 0 is 5, and 7 for the one the node text holds"
+                    .into(),
+            }]
+        );
     }
 
     /// A node text with a node that the tree does not have, as a writer
