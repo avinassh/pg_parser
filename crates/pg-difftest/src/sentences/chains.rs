@@ -14,7 +14,9 @@
 //! reduces the rule, and writes what comes after the rule's first symbol
 //! [`LINKS`] times: the first statement that is accepted so. gram.y's
 //! `%nonassoc` operators give no chain, `$1 < $1 < $1` being an error, nor
-//! do lists whose items must differ, such as a trigger's events.
+//! do lists whose items must differ, such as a trigger's events. A test
+//! lists the rules without one, for each major, so that a rule that loses
+//! its chain, or a new one that has none, fails it.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -146,5 +148,62 @@ mod tests {
         // `x opt_type_modifiers` starts with a nonterminal, but not with
         // one that can stand alone for its own.
         assert!(!without.iter().any(|s| s.starts_with("GenericType:")));
+    }
+
+    /// The left-recursive rules without a chain, sorted as the rules that
+    /// no statement reduces are in `source.rs`'s test: `%nonassoc`
+    /// operators (gram.y L830-L832, and `%prec` on rules such as L15028),
+    /// and lists whose items must differ: a trigger's events (L6079-L6087),
+    /// a hash partition's bound (L3155-L3183), an XMLTABLE column's options
+    /// (L14194-L14234), and in PostgreSQL 19 `ALL TABLES` and `ALL
+    /// SEQUENCES` (PostgreSQL 19's gram.y L19892-L19917).
+    const WITHOUT: &[&str] = &[
+        "a_expr: a_expr '<' a_expr",
+        "a_expr: a_expr '=' a_expr",
+        "a_expr: a_expr '>' a_expr",
+        "a_expr: a_expr BETWEEN opt_asymmetric b_expr AND a_expr",
+        "a_expr: a_expr BETWEEN SYMMETRIC b_expr AND a_expr",
+        "a_expr: a_expr GREATER_EQUALS a_expr",
+        "a_expr: a_expr ILIKE a_expr",
+        "a_expr: a_expr ILIKE a_expr ESCAPE a_expr",
+        "a_expr: a_expr IS DISTINCT FROM a_expr",
+        "a_expr: a_expr IS NOT DISTINCT FROM a_expr",
+        "a_expr: a_expr LESS_EQUALS a_expr",
+        "a_expr: a_expr LIKE a_expr",
+        "a_expr: a_expr LIKE a_expr ESCAPE a_expr",
+        "a_expr: a_expr NOT_EQUALS a_expr",
+        "a_expr: a_expr NOT_LA BETWEEN opt_asymmetric b_expr AND a_expr",
+        "a_expr: a_expr NOT_LA BETWEEN SYMMETRIC b_expr AND a_expr",
+        "a_expr: a_expr NOT_LA ILIKE a_expr",
+        "a_expr: a_expr NOT_LA ILIKE a_expr ESCAPE a_expr",
+        "a_expr: a_expr NOT_LA LIKE a_expr",
+        "a_expr: a_expr NOT_LA LIKE a_expr ESCAPE a_expr",
+        "a_expr: a_expr NOT_LA SIMILAR TO a_expr",
+        "a_expr: a_expr NOT_LA SIMILAR TO a_expr ESCAPE a_expr",
+        "a_expr: a_expr SIMILAR TO a_expr",
+        "a_expr: a_expr SIMILAR TO a_expr ESCAPE a_expr",
+        "b_expr: b_expr '<' b_expr",
+        "b_expr: b_expr '=' b_expr",
+        "b_expr: b_expr '>' b_expr",
+        "b_expr: b_expr GREATER_EQUALS b_expr",
+        "b_expr: b_expr IS DISTINCT FROM b_expr",
+        "b_expr: b_expr IS NOT DISTINCT FROM b_expr",
+        "b_expr: b_expr LESS_EQUALS b_expr",
+        "b_expr: b_expr NOT_EQUALS b_expr",
+        "hash_partbound: hash_partbound ',' hash_partbound_elem",
+        #[cfg(not(feature = "pg18"))]
+        "pub_all_obj_type_list: pub_all_obj_type_list ',' PublicationAllObjSpec",
+        "TriggerEvents: TriggerEvents OR TriggerOneEvent",
+        "xmltable_column_option_list: xmltable_column_option_list xmltable_column_option_el",
+    ];
+
+    #[test]
+    fn each_left_recursive_rule_has_a_chain_or_is_listed() {
+        let a = gram_y();
+        let g = Generator::new(a).expect("a generator");
+        let m = generate(&g).expect("the set");
+        let mut without: Vec<String> = m.without.iter().map(|&r| a.signature(r)).collect();
+        without.sort_by_key(|s| s.to_lowercase());
+        assert_eq!(without, WITHOUT);
     }
 }
