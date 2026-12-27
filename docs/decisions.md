@@ -6374,8 +6374,8 @@ faults and 226 MB with copies.
   `TODO(TODO-TASKS 10)` marks where the node types without a printer
   are refused today, in stmt.rs and json.rs.
 - `equal_except_locations` is part of pg-ast's API.
-- The four sets made for the printer add 562,503 statements to `check`'s
-  for PostgreSQL 18, and 572,772 for 19, and about two thirds of the time
+- The four sets made for the printer add 562,518 statements to `check`'s
+  for PostgreSQL 18, and 572,786 for 19, and about two thirds of the time
   that `check`'s sets take. The counts above, and D102's, are of
   `check`'s sets alone. PostgreSQL accepts every chain, but cannot print
   the trees of six (54001), those of `IS NOT JSON` and its like, so no

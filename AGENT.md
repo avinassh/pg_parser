@@ -643,12 +643,12 @@ actions that a file of `cargo xtask automaton-diff --states` names
 (decision D94). Four more sets are for `pg-difftest deparse` (decision
 D101): the statements of `rules`, `actions` and `contexts` have `x` for each
 `IDENT`, `||` for each `Op` and `$1` for nearly every operand, which asks
-little of a printer. `--set accepted` gives `inputs/accepted.txt`, 62
+little of a printer. `--set accepted` gives `inputs/accepted.txt`, 64
 statements written by hand, for the 58 rules (59 in 19) whose statement in
 `rules` an action rejects, and for names and operands that the other sets
 may lack. `--set spellings` gives statements of these sets again, with
 every keyword, in quotes, in each place that takes any name, and with
-operators of every shape (474,875, 484,683 in 19, in about 5 s). `--set
+operators of every shape (474,888, 484,695 in 19, in about 5 s). `--set
 operands` gives each form of an expression, in parentheses, in each place
 that takes any expression (87,400, 87,860 in 19), and `--set chains` a
 chain of 10,000 links of each left-recursive rule that makes one (166, 167
@@ -732,7 +732,7 @@ statements, the list `known_too_deep`, and any other one fails, in a
 script, `--corpus-file` or `--collected` too. The `deparse` fuzz target
 runs the same round trip on fuzzed text, without the list (decision
 D103). In about 30 s for `check`'s sets, and about 20 s for the other
-four: 1,132,435 statements in all, 1,155,065 for PostgreSQL 19 (release
+four: 1,132,450 statements in all, 1,155,079 for PostgreSQL 19 (release
 build, 4 CPUs):
 
 ```bash
