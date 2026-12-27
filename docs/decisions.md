@@ -6022,8 +6022,11 @@ faults and 226 MB with copies.
   `GROUPS`, and `between`, `ilike`, `is`, `isnull`, `like`, `notnull` and
   `similar` right after the frame's `BETWEEN`.
 - Where gram.y has two spellings of one tree, and one takes less of
-  Bison's stack, the printer uses that one: an inner array as a bare
-  `[...]` (`ARRAY[[1], [2]]`), a column's or a parameter's subscripts
+  Bison's stack, the printer uses that one: the WITH clause of a query
+  with both WITH TIES and SKIP LOCKED before the parentheses that the
+  query needs, not inside them (`WITH x AS (...) (SELECT ... WITH TIES)
+  FOR UPDATE SKIP LOCKED`), an inner array as a bare `[...]`
+  (`ARRAY[[1], [2]]`), a column's or a parameter's subscripts
   without parentheses (`a.b[1]`, `$1[1]`) and `TRIM(x FROM y)` without
   `BOTH`, each less for each level of nesting; and `OVERLAY(...)`,
   `SUBSTRING(...)` and `JSON_OBJECT(...)` as the keyword calls whose
