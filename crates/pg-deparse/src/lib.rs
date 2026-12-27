@@ -198,6 +198,9 @@ fn raw_stmt(node: NodeRef<'_>) -> Result<NodeRef<'_>, DeparseError> {
 }
 
 /// Prints the expression `node` alone, as a WHERE clause would hold it.
+/// A target that is a lone `*` prints as `*`, though a WHERE clause does
+/// not take it, so that a caller can print a target list one value at a
+/// time.
 pub fn deparse_expr(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
     let node = ast
         .view(node)
