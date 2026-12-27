@@ -183,7 +183,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     let started = Instant::now();
     let spellings = Spellings::gram_y()?;
     let mut reduction = Reduction::new(
-        Keep { judge, keep },
+        Keep::new(judge, keep),
         &spellings,
         finding.sql.clone(),
         finding.config,
@@ -204,7 +204,11 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         started.elapsed().as_secs_f64()
     );
     let (sql, config, tests) = (reduction.sql.clone(), reduction.config, reduction.tests);
-    let Keep { mut judge, .. } = reduction.into_keeps();
+    let Keep {
+        mut judge,
+        unanswered,
+        ..
+    } = reduction.into_keeps();
     let judged = judge
         .judge(&sql, config)
         .map_err(|crash| format!("on the reduced text, {crash}"))?;
@@ -234,7 +238,10 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         std::fs::write(&out, fuzz_input(&sql, config, finding.mode))
             .map_err(|e| format!("{}: {e}", out.display()))?;
     }
-    Ok(())
+    // A candidate that the oracle had no answer for was not kept, so a
+    // smaller text may have been missed (TODO.md item 28).
+    println!("reduce: of the candidates, {}", unanswered.line());
+    unanswered.verdict("candidate texts")
 }
 
 /// `sql` as an input of the `diff` fuzz target: the first byte for
