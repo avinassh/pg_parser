@@ -10,6 +10,8 @@ use pg_ast::walk::equal_except_locations;
 use pg_ast::{ListRef, NodeId};
 use pg_deparse::deparse;
 use pg_parser::{ParseOptions, ParseOutput, RawParseMode, parse};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 
 /// The statements, each with its depth.
 fn cases() -> Vec<(String, usize)> {
@@ -111,7 +113,9 @@ fn statements(out: &ParseOutput) -> Vec<NodeId> {
 /// The columns of `SET (a, b) = (...)` share its source, so a walk that goes
 /// into it once for each of them takes 2^60 steps here. The printer goes
 /// into it once. `max_depth` and `equal_except_locations` do not, so only
-/// the texts are compared.
+/// the texts are compared. They print on a thread that the test waits a
+/// minute for, so that a printer that went into the source once for each
+/// column fails the test instead of never ending.
 #[test]
 fn a_source_that_columns_share_prints_once() {
     let query = format!(
@@ -119,15 +123,25 @@ fn a_source_that_columns_share_prints_once() {
         "WITH y AS (UPDATE t SET (a, b) = (".repeat(60),
         ") RETURNING 1) SELECT 1, 1".repeat(60)
     );
-    for sql in [
+    let inputs = [
         format!("CREATE TABLE x AS {query} WITH NO DATA"),
         format!("CREATE MATERIALIZED VIEW x AS {query} WITH NO DATA"),
         format!("CREATE VIEW x AS {query} WITH CHECK OPTION"),
-    ] {
-        let out = parse(&sql, &ParseOptions::default()).expect("accepted");
-        let text = deparse(&out.ast, out.stmts, RawParseMode::Default).expect("printed");
-        assert_eq!(text, sql);
+    ];
+    let (done, finished) = mpsc::channel();
+    let printer = std::thread::spawn(move || {
+        for sql in inputs {
+            let out = parse(&sql, &ParseOptions::default()).expect("accepted");
+            let text = deparse(&out.ast, out.stmts, RawParseMode::Default).expect("printed");
+            assert_eq!(text, sql);
+        }
+        done.send(()).expect("the test waits");
+    });
+    // A panic on the thread drops `done` and ends the wait at once.
+    if let Err(RecvTimeoutError::Timeout) = finished.recv_timeout(Duration::from_secs(60)) {
+        panic!("the texts did not print in a minute");
     }
+    printer.join().expect("each text printed as it went in");
 }
 
 #[test]
