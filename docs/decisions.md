@@ -335,10 +335,11 @@ parser's crates.
 | deep trees | the translator recurses with no depth guard | `ParseOutput::max_depth` (D21), checked by turso |
 
 The M6 estimate in `docs/design.md` (2 to 4 weeks) predates this inventory
-and is to be redone once the deparse question is settled. D54 settles it:
-no deparser; D51 and D53 give the view and its enums, and D55 the full
-list of what turso reads (97 node variants, not about 54). D61 gives
-the `split_with_parser` and `scan` rows their API:
+and is to be redone once the deparse question is settled. D54 settles it
+for the three uses of that time: no deparser (turso's later uses are in
+`AGENT.md`, open question 12); D51 and D53 give the view and its enums,
+and D55 the full list of what turso reads (97 node variants, not about
+54). D61 gives the `split_with_parser` and `scan` rows their API:
 `ParseOutput::statements` with `View<RawStmt>::text`, and
 `pg_lexer::scan`. D76 records the port itself, behind turso's
 `pg_parser` feature. Its translator builds its trees in a clone of the
@@ -1772,7 +1773,8 @@ discriminants it checks are the compiled ones.
 ## D54. turso's three deparse uses take their text from the source
 
 **Decision.** This settles D20's open row and `AGENT.md`'s open
-questions 12 and 13. turso needs no deparser and no node end positions.
+questions 12 and 13. turso needs no deparser for these three uses (its
+later ones are in the last paragraph) and no node end positions.
 Each `.deparse()` becomes a slice of the source, found with the
 statement's span (`RawStmt.stmt_location`, `stmt_len`), pg-lexer's
 tokens and node locations, as `crates/pg-parser/tests/turso_slices.rs`
