@@ -703,10 +703,11 @@ prints every node type that a parse builds (decision D102). A text
 that Bison's stack limit stops is counted as too deep when its
 statement needs a third of that stack itself, with a third of an entry
 added for each operator written as `OPERATOR(op)` on the path down its
-tree that has the most of them. `check`'s sets have eight such
-statements, and any other one in them fails. The `deparse` fuzz target
-runs the same round trip on fuzzed text (decision D103). In about 30 s
-for either major (release build, 4 CPUs):
+tree that has the most of them. The default sets have eight such
+statements, the list `known_too_deep`, and any other one fails, in a
+script, `--corpus-file` or `--collected` too. The `deparse` fuzz target
+runs the same round trip on fuzzed text, without the list (decision
+D103). In about 30 s for either major (release build, 4 CPUs):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse

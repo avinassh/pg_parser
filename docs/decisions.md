@@ -6061,11 +6061,13 @@ faults and 226 MB with copies.
   third of an entry of the stack to what it needs, on the path down its
   tree that has the most of them; "Bison's stack has a limit", below,
   says why and which operators count. The statements too deep in the
-  default sets are a list, `known_too_deep` in `deparse.rs`: another
-  one fails, and so does one of the list that is not too deep. In step
-  6, a text on which the oracle's process dies fails. One that the
-  oracle accepts, and whose tree it cannot print (54001), passes, and
-  the report counts it as not comparable, as `check`'s does.
+  default sets are a list, `known_too_deep` in `deparse.rs`, which
+  holds for every set, as `check`'s known differences do: another
+  statement too deep fails, in a script, `--corpus-file` or
+  `--collected` too, and so does one of the list that is not too deep.
+  In step 6, a text on which the oracle's process dies fails. One that
+  the oracle accepts, and whose tree it cannot print (54001), passes,
+  and the report counts it as not comparable, as `check`'s does.
 
   `--class NAME` counts one class, and fails on an unsupported
   statement of it too: `deparse --class NAME` passing is what "the
@@ -6147,8 +6149,8 @@ faults and 226 MB with copies.
   chains too. What another form of a chain costs its text does not
   count. An operator on the path that needs no parentheses when it is
   bare, as in a chain of `OPERATOR(+)`, counts all the same, so that
-  9,969 of them on one path in a script can hide a failure, which the
-  list rules out for the default sets.
+  9,969 of them on one path can hide a failure where the list does not
+  hold: in the `deparse` fuzz target, in an input of more than 100 kB.
 - No printer with every parenthesis, because each pair takes an entry
   of Bison's stack: the statements of the `depth` set, which sit next
   to its limit, would no longer parse, nor would a chain of terms as
