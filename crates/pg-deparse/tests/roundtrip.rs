@@ -396,6 +396,32 @@ fn a_not_prints_in_the_middle_of_its_predicate() {
 }
 
 #[test]
+fn an_offset_or_a_bound_may_start_with_the_operand_of_a_not() {
+    // With the NOT in the middle, the predicate's operand is the first
+    // token of a frame's offset or of a slice's bound. A name there that
+    // the frame would take is quoted, and a `=` after the colon keeps its
+    // space, as when the operand stands alone.
+    expect(&[
+        (
+            "select sum(x) over (range between not \"like\"(1) is json preceding and current row), sum(x) over (rows between not \"ilike\"(1) is document preceding and current row) from t",
+            "SELECT sum(x) OVER (RANGE BETWEEN \"like\"(1) IS NOT JSON PRECEDING AND CURRENT ROW), sum(x) OVER (ROWS BETWEEN \"ilike\"(1) IS NOT DOCUMENT PRECEDING AND CURRENT ROW) FROM t",
+        ),
+        (
+            "select sum(x) over (groups between not \"similar\"(1) in (select 1) preceding and current row), sum(x) over (groups between not \"between\" is json preceding and current row) from t",
+            "SELECT sum(x) OVER (GROUPS BETWEEN \"similar\"(1) NOT IN (SELECT 1) PRECEDING AND CURRENT ROW), sum(x) OVER (GROUPS BETWEEN \"between\" IS NOT JSON PRECEDING AND CURRENT ROW) FROM t",
+        ),
+        (
+            "select sum(x) over (rows not \"between\" is nfc normalized preceding), sum(x) over (range between current row and not \"like\"(1) is normalized following) from t",
+            "SELECT sum(x) OVER (ROWS \"between\" IS NOT NFC NORMALIZED PRECEDING), sum(x) OVER (RANGE BETWEEN CURRENT ROW AND like(1) IS NOT NORMALIZED FOLLOWING) FROM t",
+        ),
+        (
+            "select x[1 : not =@ 2 is json], x[1 : not =@ 2 in (select 1)], x[: not =@ 2 is json], x[1 : not =@ 2 is document], x[not =@ 1 is normalized : 2]",
+            "SELECT x[1: =@2 IS NOT JSON], x[1: =@2 NOT IN (SELECT 1)], x[: =@2 IS NOT JSON], x[1: =@2 IS NOT DOCUMENT], x[=@1 IS NOT NORMALIZED:2]",
+        ),
+    ]);
+}
+
+#[test]
 fn calls_print_their_clauses() {
     expect(&[
         (
