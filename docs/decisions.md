@@ -6773,7 +6773,7 @@ is D109.
   | `docs` | the `<programlisting>` blocks of `doc/src/sgml/**/*.sgml` | 5,526 from 2,483 blocks of 275 files, 147 left out | 5,653 from 2,550 of 298, 146 left out |
 
 - `corpus/isolation.rs` cuts a spec's blocks as the isolation tester's
-  scanner does, rule for rule (specscanner.l L49-L131): a block starts
+  scanner does, rule for rule (specscanner.l L49-L144): a block starts
   at `{` and drops the spaces, tabs, carriage returns and form feeds
   after it; the first `}` ends it, wherever it is, and drops those
   before it, but not a newline; `#` comments and quoted identifiers

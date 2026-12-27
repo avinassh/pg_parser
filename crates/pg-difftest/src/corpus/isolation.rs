@@ -7,7 +7,7 @@
 //! `setup`, `teardown` or `step` (specparse.y L97-L153): the tester sends
 //! each block as one string, with `PQexec` or `PQsendQuery`
 //! (isolationtester.c L537-L731). The scanner has three states, which
-//! [`blocks`] follows rule for rule (specscanner.l L49-L131; PostgreSQL
+//! [`blocks`] follows rule for rule (specscanner.l L49-L144; PostgreSQL
 //! 19's differs only in its copyright line):
 //!
 //! ```text
@@ -15,7 +15,7 @@
 //!          "\""           -> qident  a quoted identifier, such as a step's name
 //!          "#" ...        a comment, to the end of the line
 //!          identifiers, keywords, digits, "," "(" ")" "*", spaces and newlines
-//!          anything else  "syntax error at line N: unexpected character"
+//!          anything else  "syntax error at line N: unexpected character \"c\""
 //! qident   "\"\""         a quote; "\"" ends it; a newline or the end is an error
 //! sql      {space}* "}"   -> INITIAL, the spaces before "}" dropped
 //!          any other byte is the block's, newlines too; the end is an error
@@ -137,8 +137,10 @@ pub fn blocks(spec: &[u8]) -> Result<Vec<Block>, String> {
                 }
             }
             _ => {
+                // specscanner.l L140-L144, with its message: any byte
+                // from 0x80 up starts an identifier, so this one is ASCII.
                 return Err(format!(
-                    "syntax error at line {line}: unexpected character {:?}",
+                    "syntax error at line {line}: unexpected character \"{}\"",
                     char::from(b)
                 ));
             }
@@ -203,7 +205,7 @@ mod tests {
             blocks(b"step a { SELECT '{1,2}'::int[]; }")
                 .err()
                 .as_deref(),
-            Some("syntax error at line 1: unexpected character '\\''")
+            Some("syntax error at line 1: unexpected character \"'\"")
         );
         assert_eq!(
             texts("step a { SELECT 1 } step b {SELECT 2}"),
@@ -233,7 +235,7 @@ mod tests {
             ("step \"a", "unterminated quoted identifier at line 1"),
             (
                 "\nstep a; { }",
-                "syntax error at line 2: unexpected character ';'",
+                "syntax error at line 2: unexpected character \";\"",
             ),
         ] {
             assert_eq!(
