@@ -156,7 +156,7 @@ mod tests {
     /// and lists whose items must differ: a trigger's events (L6079-L6087),
     /// a hash partition's bound (L3155-L3183), an XMLTABLE column's options
     /// (L14194-L14234), and in PostgreSQL 19 `ALL TABLES` and `ALL
-    /// SEQUENCES` (PostgreSQL 19's gram.y L19892-L19917).
+    /// SEQUENCES` (gram.y L19892-L19917 at REL_19_0).
     const WITHOUT: &[&str] = &[
         "a_expr: a_expr '<' a_expr",
         "a_expr: a_expr '=' a_expr",

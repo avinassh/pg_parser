@@ -48,7 +48,8 @@ pub(crate) enum Class {
     /// unreserved keywords that the grammar reads as the start of other
     /// syntax when `(` follows. `CUBE (` and `ROLLUP (` are grouping sets
     /// in GROUP BY (gram.y L865-L868), and `OPERATOR (` is `qual_Op`,
-    /// whose `(` outranks the reduction to a name (gram.y L884, L893).
+    /// whose `(` outranks the reduction to a name (the precedences of
+    /// gram.y L884 and L893).
     FuncName,
     /// The existing window's name in a window specification:
     /// `opt_existing_window_name` (gram.y L16435-L16447) never takes

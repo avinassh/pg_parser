@@ -727,9 +727,9 @@ fn selects_print_their_clauses() {
 #[test]
 fn with_ties_goes_in_parentheses_before_skip_locked() {
     expect(&[
-        // `insertSelectOptions` (gram.y L19067-L19093) refuses SKIP LOCKED
-        // in the query that has WITH TIES, and takes it after that query's
-        // parentheses, which add no node.
+        // `insertSelectOptions` refuses SKIP LOCKED in the query that has
+        // WITH TIES (its lines gram.y L19067-L19093), and takes it after
+        // that query's parentheses, which add no node.
         (
             "(select a from t order by a fetch first 1 rows with ties) for update skip locked",
             "(SELECT a FROM t ORDER BY a FETCH FIRST 1 ROWS WITH TIES) FOR UPDATE SKIP LOCKED",

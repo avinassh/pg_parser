@@ -433,7 +433,7 @@ fn with_star(sql: &str) -> ParseOutput {
 
 #[test]
 fn a_star_alone_is_a_target() {
-    // `columnref` starts with a name (gram.y L16928-L16936), so no
+    // `columnref` (gram.y L16928-L16936) starts with a name, so no
     // expression is a `*` or has one as its operand. `f(*)` is a call
     // without arguments (L15716-L15734).
     for sql in [
