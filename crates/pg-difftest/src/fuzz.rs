@@ -796,10 +796,12 @@ mod tests {
         assert_eq!(reprint(&parse(&sql, &opts), &sql, &opts), Reprint::TooDeep);
     }
 
-    /// A printer of `pg-deparse` reads the fields that it knows, and nothing
-    /// compares them with the fields that its node has. So when a new major
-    /// adds a clause, the printer drops it and returns `Ok`, and only a tree
-    /// that does not come back shows it.
+    /// A printer of `pg-deparse` reads the fields that it knows. When a new
+    /// major adds a field to a node for a clause, the node's printer leaves
+    /// the clause out and returns `Ok`, which only a tree that does not
+    /// come back shows (`other-tree`); or, where it compares the node with
+    /// what gram.y builds (`parts::built`, in some DDL printers), it refuses
+    /// the tree (`invalid`). The test fails on either.
     #[test]
     fn a_statement_for_each_rule_of_gram_y_prints_and_comes_back() {
         let (mut printed, mut failures) = (0, Vec::new());
