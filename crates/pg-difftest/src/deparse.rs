@@ -40,11 +40,12 @@
 //! `'s'::pg_catalog.numeric(...)` for `numeric(...) 's'`, so a statement
 //! near the limit may print as a text past it (decision D101).
 //! [`stack_need`] measures the statement's need, as the driver counts its
-//! stack, and [`Need`] adds an entry for each `OPERATOR(op)` on one path
-//! down its tree: a chain such as `a OPERATOR(=) b OPERATOR(=) c` needs
-//! little of the stack at any length, and each of its operators can cost
-//! the text a pair of parentheses nested in the others, as in
-//! `(a = b) = c`.
+//! stack, and [`Need`] adds a third of an entry for each `OPERATOR(op)` on
+//! one path down its tree: a chain such as `a OPERATOR(=) b OPERATOR(=) c`
+//! needs little of the stack at any length, and each of its operators can
+//! cost the text a pair of parentheses nested in the others, as in
+//! `(a = b) = c`: an entry of the text, which is what a third of an entry
+//! of the statement may cost it.
 //!
 //! The statements too deep in the default sets are a list,
 //! [`known_too_deep`]: another one fails, and so does one of the list that
@@ -117,8 +118,8 @@ const SHOWN: usize = 300;
 /// that the stack's limit stops to count as too deep, not as a failure: a
 /// third of `YYMAXDEPTH`. The printer's spellings need at most about two
 /// and a half times their source's stack, which [`tests`] measure, and one
-/// entry more for each `OPERATOR(op)` on a path down the tree, which
-/// [`Need`] adds.
+/// entry more for each `OPERATOR(op)` on a path down the tree, of which
+/// [`Need`] counts a third.
 const TOO_DEEP_SOURCE: usize = YYMAXDEPTH / 3;
 
 pub fn run(args: &[String]) -> crate::CmdResult {
@@ -497,7 +498,7 @@ pub(crate) fn reprint(first: &ParseOutput, sql: &str, opts: &ParseOptions) -> Re
                 }
                 if f.error.message.starts_with("memory exhausted") {
                     let need = Need::of(sql, opts);
-                    if need.total() >= TOO_DEEP_SOURCE {
+                    if need.at_least_a_third() {
                         return Miss::TooDeep { need };
                     }
                     let _ = write!(
@@ -537,14 +538,17 @@ pub(crate) fn reprint(first: &ParseOutput, sql: &str, opts: &ParseOptions) -> Re
 }
 
 /// What a statement needs of Bison's stack, for the judgement of a printed
-/// text that the stack's limit stops ([`TOO_DEEP_SOURCE`]).
+/// text that the stack's limit stops ([`TOO_DEEP_SOURCE`]): its own stack,
+/// and a third of an entry for each operator that can cost the text one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Need {
     /// What parsing the statement takes ([`stack_need`]).
     stack: usize,
     /// The most operators written as `OPERATOR(op)` on one path down the
     /// statement's tree, each of which can cost the text an entry, for a
-    /// pair of parentheses ([`operators_written_out`]).
+    /// pair of parentheses ([`operators_written_out`]). Three of them
+    /// count as one entry of `stack`: a third of the stack in the
+    /// statement is what allows all of it in the text.
     operators: usize,
 }
 
@@ -557,17 +561,20 @@ impl Need {
         }
     }
 
-    fn total(self) -> usize {
-        self.stack + self.operators
+    /// Whether the statement needs [`TOO_DEEP_SOURCE`] entries or more,
+    /// with a third of an entry for each operator: whether `stack` and
+    /// `operators / 3` reach it, in thirds, so that no fraction is lost.
+    fn at_least_a_third(self) -> bool {
+        self.stack.saturating_mul(3).saturating_add(self.operators) >= TOO_DEEP_SOURCE * 3
     }
 }
 
-/// `9999`, or `10005 (9995 for OPERATOR(op))`.
+/// `9999`, or `10 (+ 9995/3 for OPERATOR(op))`.
 impl fmt::Display for Need {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.total())?;
+        write!(f, "{}", self.stack)?;
         if self.operators > 0 {
-            write!(f, " ({} for OPERATOR(op))", self.operators)?;
+            write!(f, " (+ {}/3 for OPERATOR(op))", self.operators)?;
         }
         Ok(())
     }
@@ -631,7 +638,8 @@ const MATH_OP: [&str; 12] = [
 /// The most infix operators that `sql` writes as `OPERATOR(op)`, with an
 /// `op` of [`MATH_OP`] and no schema, on one path down its tree: each can
 /// cost the printed text a pair of parentheses, nested in those of the
-/// operators above it, so an entry of Bison's stack.
+/// operators above it, so an entry of Bison's stack, of which [`Need`]
+/// counts a third.
 ///
 /// The tree does not say how an operator was written, and the printer
 /// writes it bare, as people do. gram.y gives every `OPERATOR(...)` the
@@ -923,8 +931,8 @@ impl Report {
             format!(
                 "too deep: {} statement(s) whose printed text Bison's stack limit \
                  (YYMAXDEPTH, {YYMAXDEPTH}) stops; each needs {TOO_DEEP_SOURCE} or more \
-                 of that stack itself, counting an entry for each OPERATOR(op) on one \
-                 path down its tree",
+                 of that stack itself, counting a third of an entry for each OPERATOR(op) \
+                 on one path down its tree",
                 too_deep.len()
             ),
             &too_deep,
@@ -1194,11 +1202,11 @@ mod tests {
         assert_eq!(chain(" OPERATOR(=) a", 9_994), "passes");
         assert_eq!(
             chain(" OPERATOR(=) a", 9_995),
-            "too deep, needs 10005 (9995 for OPERATOR(op))"
+            "too deep, needs 10 (+ 9995/3 for OPERATOR(op))"
         );
         assert_eq!(
             chain(" OPERATOR(+) a OPERATOR(*) a", 9_995),
-            "too deep, needs 20000 (19990 for OPERATOR(op))"
+            "too deep, needs 10 (+ 19990/3 for OPERATOR(op))"
         );
     }
 
@@ -1216,11 +1224,20 @@ mod tests {
             (chain(" OPERATOR(s.=) a", 9_995), "10"),
             (chain(" OPERATOR(||) a", 9_995), "10"),
             // Side by side, they cost the text nothing.
-            (chain(", a OPERATOR(=) a", 9_995), "11 (1 for OPERATOR(op))"),
-            // One operator more would be a third of the stack.
             (
-                chain(" OPERATOR(=) a", 3_322),
-                "3332 (3322 for OPERATOR(op))",
+                chain(", a OPERATOR(=) a", 9_995),
+                "10 (+ 1/3 for OPERATOR(op))",
+            ),
+            // Each operator costs its text an entry, and the text has room
+            // for 10,000; so 3,323 of them are far from a third of the
+            // stack, and 9,968 and ten entries a third of an entry short.
+            (
+                chain(" OPERATOR(=) a", 3_323),
+                "10 (+ 3323/3 for OPERATOR(op))",
+            ),
+            (
+                chain(" OPERATOR(=) a", 9_968),
+                "10 (+ 9968/3 for OPERATOR(op))",
             ),
         ] {
             let said = reprinted(&first, &sql);
@@ -1233,8 +1250,8 @@ mod tests {
             assert!(said.ends_with(&need), "{}: {said}", cut(&sql));
         }
         assert_eq!(
-            reprinted(&first, &chain(" OPERATOR(=) a", 3_323)),
-            "too deep, needs 3333 (3323 for OPERATOR(op))"
+            reprinted(&first, &chain(" OPERATOR(=) a", 9_969)),
+            "too deep, needs 10 (+ 9969/3 for OPERATOR(op))"
         );
     }
 
