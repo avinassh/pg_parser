@@ -160,9 +160,11 @@ use pg_lexer::dump::{write_input, write_message};
 use pg_oracle::{BackslashQuote, Gucs, Message, ParseVerdict, RawParseMode};
 
 use crate::check::inputs::{self, Input, Selection};
+use crate::check::known::{self, Entry, Kind};
+use crate::check::lex_config;
 use crate::golden;
 use crate::paths;
-use crate::pool::{Crash, Oracle, Pool};
+use crate::pool::{Crash, Oracle, Pool, Unanswered};
 use crate::rng::Rng;
 use crate::sentences::Mode;
 use protocol::{Connection, Failure, ParseReply, QueryReply, Report};
@@ -185,6 +187,10 @@ const RECONNECT: Duration = Duration::from_secs(60);
 /// How much of a long `INPUT` line or message the report shows, in
 /// characters (as `check` cuts them).
 const SHOWN: usize = 2_000;
+
+/// How many inputs that are not comparable, beyond those that the known
+/// differences explain, the report prints; the rest are counted.
+const LISTED: usize = 20;
 
 /// What the server runs with besides its defaults: no fsync, since the
 /// cluster is thrown away, and a log of LOG lines and worse, without the
@@ -324,8 +330,16 @@ pub fn run(args: &[String]) -> super::CmdResult {
     session.close();
     let stopped = server.stop();
 
-    let mut not_comparable = 0;
-    for (input, result) in inputs.iter().zip(&results) {
+    // The oracle's crashes that a `crash` entry of the known differences
+    // explains are allowed, as in `check`; any other input that is not
+    // comparable fails the run (TODO.md item 28, decision D113).
+    let crashes: Vec<Entry> = known::read()?
+        .into_iter()
+        .filter(|e| e.kind == Kind::Crash)
+        .collect();
+    let mut crashes_known = 0;
+    let mut unanswered = Unanswered::default();
+    for ((input, side), result) in inputs.iter().zip(&sides).zip(&results) {
         if let (Verdict::Equal, Some(note)) = (&result.verdict, &result.note) {
             println!("stack: {} {}: {}", input.set, input.label, cut(note));
         }
@@ -336,8 +350,22 @@ pub fn run(args: &[String]) -> super::CmdResult {
                 format!("DIFFERENCE {} {}: {why}", input.set, input.label)
             }
             Verdict::NotComparable(why) => {
-                not_comparable += 1;
-                format!("NOT COMPARABLE {} {}: {why}", input.set, input.label)
+                let config = lex_config(input.gucs);
+                if side.verdict.is_err() && crashes.iter().any(|e| e.matches(&input.sql, config)) {
+                    crashes_known += 1;
+                    format!(
+                        "NOT COMPARABLE {} {}: {why}, as {} explains",
+                        input.set,
+                        input.label,
+                        known::PATH
+                    )
+                } else {
+                    unanswered.add(why);
+                    if unanswered.count() > LISTED {
+                        continue;
+                    }
+                    format!("NOT COMPARABLE {} {}: {why}", input.set, input.label)
+                }
             }
         };
         println!("{heading}\n{}", input_line(input));
@@ -345,20 +373,46 @@ pub fn run(args: &[String]) -> super::CmdResult {
             println!("  {}", cut(line));
         }
     }
+    if unanswered.count() > LISTED {
+        println!(
+            "... and {} more not comparable",
+            unanswered.count() - LISTED
+        );
+    }
     print_table(&inputs, &sides, &results);
     println!("server: {stopped}");
     println!(
         "server-check: {} inputs in {:.1?} (oracle {:.1?}; server {:.1?}, {parses} Parse \
          messages, {reconnections} reconnection(s)): {differences} difference(s), \
-         {not_comparable} not comparable",
+         {} not comparable",
         inputs.len(),
         started.elapsed(),
         oracle_time,
         server_time,
+        crashes_known + unanswered.count()
+    );
+    println!(
+        "server-check: not comparable: {crashes_known} whose oracle process died, as a crash \
+         entry of {} explains; {}",
+        known::PATH,
+        match unanswered.count() {
+            0 => "none else".to_owned(),
+            _ => format!(
+                "and, failing, {}",
+                unanswered.line().replacen("not comparable: ", "", 1)
+            ),
+        }
     );
     if differences > 0 {
         return Err(format!(
             "{differences} difference(s) between the oracle and a server built from the same commit"
+        ));
+    }
+    if unanswered.count() > 0 {
+        return Err(format!(
+            "{} input(s) not comparable that no crash entry of {} explains",
+            unanswered.count(),
+            known::PATH
         ));
     }
     Ok(())
