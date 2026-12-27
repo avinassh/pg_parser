@@ -1,6 +1,7 @@
 //! A crash inside the oracle makes its input "not comparable" in
 //! `lexcheck`, and the run goes on (decision D22), as `tests/pool.rs`
-//! shows for `baseline`.
+//! shows for `baseline`. It fails at the end: no input may go uncompared
+//! (TODO.md item 28, decision D113).
 //!
 //! No input is known to crash PostgreSQL's scanner at the pin, so the
 //! worker crashes on demand: with `PG_DIFFTEST_WORKER_ABORT_ON` set, an
@@ -20,7 +21,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 #[test]
-fn a_crash_is_not_comparable_and_the_run_goes_on() {
+fn a_crash_is_not_comparable_and_the_run_goes_on_and_fails() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("lexcheck");
     std::fs::create_dir_all(&dir).unwrap();
     let script = dir.join("crash.sql");
@@ -36,7 +37,18 @@ fn a_crash_is_not_comparable_and_the_run_goes_on() {
         .expect("run pg-difftest");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(out.status.success(), "{stdout}{stderr}");
+    assert!(!out.status.success(), "{stdout}{stderr}");
+    assert!(
+        stdout.contains(
+            "lexcheck: not comparable: 1 (1 because the oracle process was killed by signal 6 \
+             (SIGABRT))"
+        ),
+        "{stdout}"
+    );
+    assert!(
+        stderr.contains("pg-difftest: the oracle had no answer for 1 inputs"),
+        "{stderr}"
+    );
     // Reported once, at its first run, as a golden file's INPUT line.
     assert_eq!(stdout.matches("NOT COMPARABLE").count(), 1, "{stdout}");
     assert!(
