@@ -63,7 +63,7 @@
 //! | `invalid` | 3 | the printer says that no parse builds a tree that one built |
 //! | `panic` | 2-6 | the printer, or our parser on the printed text, panicked |
 //! | `text-rejected` | 4 | the text does not parse |
-//! | `too-deep` | 4 | a statement is too deep and not a known one, or is a known one and not too deep ([`known_too_deep`]) |
+//! | `too-deep` | 1-6 | a statement is too deep and not a known one, or is a known one and not too deep ([`known_too_deep`]) |
 //! | `other-tree` | 4 | the text parses to another tree |
 //! | `unstable` | 5 | the new tree prints as another text |
 //! | `crash` | 6 | PostgreSQL's process died on the text, so nothing was compared |
