@@ -83,6 +83,9 @@
 //! Steps 3-5 need no oracle, and [`reprint`] runs them for the `deparse`
 //! fuzz target too, through [`crate::fuzz::Diff::round_trip`], which then
 //! takes step 6, on each input that our parser accepts (decision D103).
+//! `cargo test` runs them on each sentence of the `rules` set that our
+//! parser accepts
+//! (`fuzz::tests::a_statement_for_each_rule_of_gram_y_prints_and_comes_back`).
 
 use std::collections::HashSet;
 use std::fmt::{self, Write as _};
