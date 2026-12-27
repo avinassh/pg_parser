@@ -45,7 +45,7 @@ use pg_ast::{
     Value, VariableSetKind, VariableSetStmt, VariableShowStmt, ViewStmt, WindowDef, XmlExpr,
     XmlOptionType, XmlSerialize,
 };
-use pg_deparse::{deparse, deparse_expr};
+use pg_deparse::{deparse, deparse_expr, deparse_type};
 use pg_parser::actions::support::{
     ATTRIBUTE_IDENTITY_BY_DEFAULT, REPLICA_IDENTITY_FULL, TRIGGER_TYPE_BEFORE, TRIGGER_TYPE_INSERT,
 };
@@ -226,11 +226,22 @@ fn an_error_says_which_node_it_is_about() {
         assert_eq!(at(&out, default), expected, "{ival}");
     }
 
-    // The result of another mode, which no printer gets.
+    // The result of another mode.
     let out = parsed("SELECT 1");
     let raw = nth::<RawStmt>(&out, 0);
     let (node, tag, _) = at(&out, RawParseMode::TypeName);
     assert_eq!((node, tag), (Some(raw), Some(NodeTag::RawStmt)));
+
+    // The functions that print one node call its printer themselves.
+    let out = with_nth::<CurrentOfExpr>("DELETE FROM t WHERE CURRENT OF c", 0, |c| {
+        c.cursor_param = 1;
+    });
+    let current = nth::<CurrentOfExpr>(&out, 0);
+    let expected = (Some(current), Some(NodeTag::CurrentOfExpr));
+    for print in [deparse_expr, deparse_type] {
+        let e = print(&out.ast, current).expect_err("refused");
+        assert_eq!((e.node, e.tag), expected);
+    }
 }
 
 #[test]

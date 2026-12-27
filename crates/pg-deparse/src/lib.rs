@@ -271,10 +271,10 @@ fn raw_stmt(node: NodeRef<'_>) -> Result<NodeRef<'_>, DeparseError> {
 /// The type of the `TypeName` mode, `MODE_TYPE_NAME Typename` (gram.y
 /// L920).
 fn type_name<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
-    match node {
-        NodeRef::TypeName(t) => p.print(node, |p| parts::typename(p, t)),
-        _ => Err(invalid(None, "a type that is not a TypeName").at(node)),
-    }
+    p.print(node, |p| match node {
+        NodeRef::TypeName(t) => parts::typename(p, t),
+        _ => Err(invalid(None, "a type that is not a TypeName")),
+    })
 }
 
 /// Prints the statement `node` alone, without a semicolon: a `RawStmt`,
@@ -379,7 +379,7 @@ pub fn deparse_expr(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
     if expr::is_star(node) {
         p.p(Punct::Star);
     } else {
-        dml::condition(&mut p, node)?;
+        p.print(node, |p| dml::condition(p, node))?;
     }
     p.finish()
 }
