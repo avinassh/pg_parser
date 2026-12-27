@@ -6097,9 +6097,12 @@ faults and 226 MB with copies.
   each level and an entry or two less in all (4,997 nested
   `SUBSTRING(x)` parse, and as many `"substring"(x)` do not). A scalar
   subquery before an indirection has its own parentheses and no more,
-  `(SELECT x).a`, and a SUBSTRING with a length and no start prints as
-  `SUBSTRING(a FOR x)`, without the start 1 and the cast to `int4` that
-  gram.y adds: one entry less and two less for each level. But some of
+  `(SELECT x).a`, an entry less for each level of nesting than
+  `((SELECT x)).a`. For `SUBSTRING(a FOR x)`, gram.y adds the start 1
+  and a cast of the length to `pg_catalog.int4`, and a SUBSTRING with
+  that start and that cast prints as `SUBSTRING(a FOR x)`, two entries
+  less for each level, even where the statement wrote them out:
+  `SUBSTRING(a FROM 1 FOR x::int)` is the same tree. But some of
   the printer's spellings take more than gram.y's least, so that the
   common case prints as people write it: a typed literal with type
   modifiers prints as a cast, `'1'::pg_catalog.numeric(10)`, not as
