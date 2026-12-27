@@ -7,23 +7,27 @@ a corpus and records its outcome: the tuple of levels L0-L3 described in
 `pg19-regress.tsv` for the regression corpora of `crates/pg-difftest/corpus/`,
 and `pg18-contrib.tsv`, `pg18-pl.tsv` and `pg18-modules.tsv` (and 19's) for
 the corpora of contrib's, the procedural languages' and `src/test/modules`'
-scripts (`corpus --set`, `baseline --set`; TODO.md item 1).
+scripts, and `pg18-isolation.tsv` and `pg18-docs.tsv` (and 19's) for those of
+the SQL blocks of the isolation tests' specs and of the documentation's
+examples (`corpus --set`, `baseline --set`; TODO.md item 1, decisions D104
+and D115).
 
 The outcomes themselves, one JSON line per statement (about 9 MB for the
 regression corpus), go to `target/pg-difftest/baselines/<name>.jsonl`, like
 the corpus they come from. The summary pins them by SHA-256 and holds what a
 reviewer reads: the pin, how many statements were accepted, rejected and not
-comparable, the SQLSTATEs of the rejected, and the same counts per script, by
-git blob id.
+comparable, the SQLSTATEs of the rejected, and the same counts per script (or
+spec, or file of the documentation), by git blob id.
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- baseline
 ```
 
 fails if a fresh run differs from the summary, and prints the lines that
-changed; `--write` replaces it. `--set contrib`, `--set pl` and `--set
-modules` do the same for the other corpora. Any change must be explained in the commit: a
-new pin, a corpus bump, or a change to the oracle.
+changed; `--write` replaces it. `--set contrib`, `--set pl`, `--set
+modules`, `--set isolation` and `--set docs` do the same for the other
+corpora. Any change must be explained in the commit: a new pin, a corpus
+bump, or a change to the oracle.
 
 ## The outcomes
 

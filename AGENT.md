@@ -708,7 +708,15 @@ under `contrib`, `src/pl` and `src/test/modules`, into
 `<major>-<set>.jsonl` with the manifest `corpus/<major>-<set>.tsv`:
 10,497 statements from 201 scripts, 2,476 from 61 and 2,579 from 63
 (11,756 from 215, 2,503 from 61 and 2,938 from 70 for PostgreSQL 19), in
-under 0.1 s each:
+under 0.1 s each. `--set isolation` and `--set docs` cut blocks of SQL
+out of other files and split each as a script of its own (decision
+D115): the `setup`, `teardown` and `step` blocks of
+`src/test/isolation/specs/*.spec`, as the isolation tester's scanner
+cuts them, 2,522 statements from 132 specs (2,695 from 141), and the
+`<programlisting>` blocks of `doc/src/sgml/**/*.sgml`, with their tags
+dropped and XML's entities decoded, 5,526 statements from 275 files
+(5,653 from 298). A block of the documentation with another entity or a
+`<replaceable>` tag is left out, and the manifest counts it:
 
 ```bash
 cargo run --release -p pg-difftest -- corpus
@@ -839,15 +847,17 @@ difference prints the input as an `INPUT` line:
 cargo run --release -p pg-difftest --features oracle -- check
 ```
 
-`--corpus-set contrib`, `--corpus-set pl` and `--corpus-set modules`,
-which the run without flags leaves out, check the other corpora of
-`corpus --set` (TODO.md item 1, decision D104), as sets
-`corpus-contrib`, `corpus-pl` and `corpus-modules`, each held to its
-baseline as the regression corpus is: the three take 15,552 statements
-(17,197 for PostgreSQL 19) in under a second:
+`--corpus-set contrib`, `--corpus-set pl`, `--corpus-set modules`,
+`--corpus-set isolation` and `--corpus-set docs`, which the run without
+flags leaves out, check the other corpora of `corpus --set` (TODO.md
+item 1, decisions D104 and D115), as sets `corpus-contrib`,
+`corpus-pl`, `corpus-modules`, `corpus-isolation` and `corpus-docs`,
+each held to its baseline as the regression corpus is: the five take
+23,600 statements (25,545 for PostgreSQL 19) in under a second once
+they are read:
 
 ```bash
-cargo run --release -p pg-difftest --features oracle -- check --corpus-set contrib --corpus-set pl --corpus-set modules
+cargo run --release -p pg-difftest --features oracle -- check --corpus-set contrib --corpus-set pl --corpus-set modules --corpus-set isolation --corpus-set docs
 ```
 
 Count what `Parser::parse` covers on the golden inputs,
@@ -895,8 +905,8 @@ PostgreSQL 19) in about a minute (release build, 4 CPUs);
 it takes `check`'s set flags (not `--multi`) and scripts, `--multibyte`, `--count N` and
 `--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
 `--corpus-set NAME` sends one of the other corpora whole, whatever
-`--count` says: the three take 15,552 inputs (17,197 for PostgreSQL 19)
-in about two seconds once the server runs.
+`--count` says: the five take 23,600 inputs (25,545 for PostgreSQL 19)
+in about three seconds once the server runs.
 A difference prints the input as an `INPUT` line, then both outcomes. As
 root, pass `--user NAME` ([Environment](#environment)):
 
@@ -1522,9 +1532,10 @@ item 24 (the `cost` target), the third bullet of item 28 (the `walk`
 target's guards), item 12's coverage of PostgreSQL's C (`cargo xtask
 c-coverage`, decision D99), item 4's queries of ORMs, collected
 from the test suites of client drivers and ORMs (`clients-pg.sh`,
-decision D100), item 1's first part, the corpora of contrib, the
-procedural languages and `src/test/modules` (`corpus --set`, decision
-D104), and item 13's measurements, the numbers to plan a run of
+decision D100), item 1's corpora: contrib's, the procedural
+languages' and `src/test/modules`' scripts, and the SQL blocks of the
+isolation tests and of the documentation (`corpus --set`, decisions
+D104 and D115), and item 13's measurements, the numbers to plan a run of
 cargo-mutants (`docs/research/mutation_testing.md`). Item 12's report
 of our crates is made (`scripts/coverage-rust.sh`, decision D108) and
 waits for an input or a reason for each branch that it lists. Item
