@@ -269,7 +269,13 @@ pub fn report(
     let mut shown = 0;
     let mut not_comparable = String::new();
     let mut by_class = [Row::default(); 7];
-    let mut by_set = [Row::default(); SETS.len()];
+    // By set, in SETS order, with the corpora of external sources after
+    // corpus-docs, in the order they come.
+    let mut by_set: Vec<(&'static str, Row)> = SETS.iter().map(|&s| (s, Row::default())).collect();
+    let mut external_at = SETS
+        .iter()
+        .position(|&s| s == "corpus-docs")
+        .map_or(by_set.len(), |docs| docs + 1);
     let mut all = Row::default();
     for ((input, outcome), explained) in inputs.iter().zip(outcomes).zip(explained) {
         if options.class.is_some_and(|c| c != outcome.class) {
@@ -353,9 +359,15 @@ pub fn report(
             summary.differing += 1;
         }
         by_class[outcome.class as usize].add(outcome, explained, fails);
-        if let Some(set) = SETS.iter().position(|&s| s == input.set) {
-            by_set[set].add(outcome, explained, fails);
-        }
+        let set = match by_set.iter().position(|&(s, _)| s == input.set) {
+            Some(set) => set,
+            None => {
+                by_set.insert(external_at, (input.set, Row::default()));
+                external_at += 1;
+                external_at - 1
+            }
+        };
+        by_set[set].1.add(outcome, explained, fails);
         all.add(outcome, explained, fails);
     }
     summary.statements = all.statements;
@@ -397,9 +409,8 @@ pub fn report(
         read: times.iter().map(|t| t.read).sum(),
         check: times.iter().map(|t| t.check).sum(),
     };
-    let sets: Vec<(&str, Row, Option<SetTime>)> = SETS
+    let sets: Vec<(&str, Row, Option<SetTime>)> = by_set
         .into_iter()
-        .zip(by_set)
         .filter(|(_, row)| row.statements > 0)
         .map(|(set, row)| (set, row, Some(time(set))))
         .chain([("all", all, Some(total))])
