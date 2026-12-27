@@ -31,7 +31,14 @@
 //! [`Parser::parse`], in this process, with the same parse mode and
 //! scanner settings. The two are compared at L0-L3 and in the notices
 //! ([`compare`]); a panic in our parser is a failure of its own, and the
-//! run goes on ([`ours`]).
+//! run goes on ([`ours`]). On each tree that our parser builds, our own
+//! tree code runs too ([`trees`], TODO.md item 27, decision D112): a copy
+//! made with `Ast::copy_subtree` must be `walk::equal` and
+//! `walk::equal_exact` to the statement list and have its node text, and
+//! `walk::preorder` and `NodeRef::descendants` must visit as many nodes of
+//! each type as `pg_node_text::read_list` reads back from the node text.
+//! What fails is our bug, whatever the oracle says, and is a failure of
+//! its own kind, `trees`, as a panic is.
 //! Without flags it runs the default input sets ([`inputs`]): the golden
 //! inputs, `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in
 //! every position of its category, the depth inputs, the regression corpus,
@@ -47,8 +54,8 @@
 //! fail. Every statement has one of M3's statement classes, taken from
 //! the oracle's tree ([`classes`]), and the report counts each class and
 //! each input set: the statements both sides accept and both reject, the
-//! differences at each level, not comparable, panicked, known and
-//! failing, and for each set how long it took. `--class NAME` keeps one
+//! differences at each level, not comparable, panicked, trees our tree
+//! code got wrong, known and failing, and for each set how long it took. `--class NAME` keeps one
 //! class, in the counts, the listing and the exit status, so `check
 //! --class NAME` succeeding is what "class NAME is at 100%" means.
 //!
@@ -74,7 +81,8 @@
 //! The run lists the first `--limit` (20) failing differences, each with
 //! its statement as a golden `INPUT` line, and for L2 the path to the
 //! first difference; `--failures FILE` writes every one as a JSON line
-//! ([`report`]). It fails on any failing difference, on any panic, on a
+//! ([`report`]). It fails on any failing difference, on any panic, on
+//! any problem of our tree code, on a
 //! corpus or oracle that is not the baseline's, and, in a full run (no
 //! input flag, no script, no `--class`), on a stale entry of
 //! `known-differences/<major>.tsv` ([`known`]).
