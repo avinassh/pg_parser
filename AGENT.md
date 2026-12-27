@@ -1676,6 +1676,12 @@ These come from decision D14 and the code that already exists.
   for no milestone, and the milestone counts leave them out. Their
   expected results come from the oracle as any other's do, and a file of
   them runs them one at a time (decision D81).
+- **Tests of the parser crates run on wasm32-wasip1** too (CI's
+  `platforms` job), which has no threads and a 256 KiB main stack. A
+  test there that spawns a thread aborts its whole test binary, so a
+  test that needs one goes through a helper with a `#[cfg(target_family
+  = "wasm")]` twin that runs on the test's own thread, as
+  `on_small_stack` does, and keeps large arrays off the stack.
 - **Spec tests** (`tests/spec_*.rs`) each pin one PostgreSQL behaviour, with a
   citation, and say `UNVERIFIED` until the oracle confirms them.
 - **Golden files** have a fixed format and fixed rules:
