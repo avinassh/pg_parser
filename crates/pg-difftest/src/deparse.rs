@@ -1186,19 +1186,42 @@ mod tests {
             })
         }
 
-        /// An oracle that accepts a statement, but no text that the
-        /// printer writes.
-        fn rejects(sql: &str) -> Result<ParseVerdict, Crash> {
-            if sql.starts_with("select") {
-                return accepts(sql);
-            }
+        /// An oracle that rejects everything.
+        fn rejects_everything(_: &str) -> Result<ParseVerdict, Crash> {
             Ok(ParseVerdict::Reject {
                 error: compare::message("ERROR", "42601", "syntax error", 1),
                 notices: vec![],
             })
         }
 
-        let cases: [(&str, Print, Ask, &str); 10] = [
+        /// An oracle that accepts a statement, but no text that the
+        /// printer writes.
+        fn rejects(sql: &str) -> Result<ParseVerdict, Crash> {
+            if sql.starts_with("select") {
+                return accepts(sql);
+            }
+            rejects_everything(sql)
+        }
+
+        /// An oracle that accepts a statement, and each text that the
+        /// printer writes with another tree.
+        fn misreads(sql: &str) -> Result<ParseVerdict, Crash> {
+            accepts(if sql.starts_with("select") {
+                sql
+            } else {
+                "select a - b"
+            })
+        }
+
+        /// `SELECT ((1))`, with `n` parentheses around the 1.
+        fn parens(n: usize) -> String {
+            format!("SELECT {}1{}", "(".repeat(n), ")".repeat(n))
+        }
+
+        // A statement that needs more than a third of Bison's stack, for
+        // a printer that spells it with more than all of the stack.
+        let deep = parens(3_400);
+        let cases: [(&str, Print, Ask, &str); 13] = [
             ("select a + b", deparse, accepts, "passes"),
             (
                 "select a +",
@@ -1259,6 +1282,19 @@ mod tests {
                 rejects,
                 "oracle, SELECT a + b, L0: the oracle gives ERROR 42601 \"syntax error\"",
             ),
+            (
+                "select a + b",
+                deparse,
+                misreads,
+                "oracle, SELECT a + b, L2: the node texts differ at ",
+            ),
+            ("select a + b", deparse, rejects_everything, "LeftOut"),
+            (
+                &deep,
+                |_, _, _| Ok(parens(10_000)),
+                accepts,
+                "TooDeep { class: Select, need: Need { stack: 3406, operators: 0 } }",
+            ),
         ];
         let input = |sql: &str| Input {
             set: "scripts",
@@ -1284,9 +1320,17 @@ mod tests {
             };
             assert!(said.starts_with(expected), "{said}");
         }
-        // Each of them makes the run fail.
+        // Each failure makes the run fail; a statement left out or too
+        // deep does not.
         let report = Report::new(&inputs, &verdicts, None, LIMIT);
-        assert_eq!((report.total.passed, report.total.failing), (1, 9));
+        let total = Row {
+            statements: 13,
+            left_out: 1,
+            passed: 1,
+            too_deep: 1,
+            failing: 10,
+        };
+        assert_eq!(report.total, total);
     }
 
     /// The 12 combinations of the scanner's three settings.
