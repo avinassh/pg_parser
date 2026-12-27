@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! cargo run -p pg-difftest -- corpus
-//!     [--set regress|contrib|pl|modules|isolation|docs]
+//!     [--set regress|contrib|pl|modules|isolation|docs|ext-NAME]
 //!     [--write] [--out FILE] [--tree DIR]
 //! ```
 //!
@@ -14,10 +14,11 @@
 //! code change, or a deliberate corpus bump (docs/design.md, "Corpora,
 //! generators and coverage counters").
 //!
-//! The sets ([`Source`]; TODO.md item 1, decisions D104 and D115). The
-//! first four are psql scripts, which pg_regress runs in PostgreSQL's own
-//! tests; the last two are SQL cut out of other files, a block at a time,
-//! and each block is split as a script of its own:
+//! The sets ([`Source`]; TODO.md items 1 and 4, decisions D104, D115 and
+//! D119). The first four are psql scripts, which pg_regress runs in
+//! PostgreSQL's own tests; the next two are SQL cut out of other files, a
+//! block at a time, and each block is split as a script of its own; the
+//! rest come from outside PostgreSQL:
 //!
 //! | Set | Scripts |
 //! |---|---|
@@ -27,6 +28,7 @@
 //! | `modules` | the same under `src/test/modules` |
 //! | `isolation` | the `setup`, `teardown` and `step` blocks of `src/test/isolation/specs/*.spec`, cut out as the isolation tester's scanner cuts them ([`isolation`]) |
 //! | `docs` | the `<programlisting>` blocks of `doc/src/sgml/**/*.sgml`, the documentation's examples ([`docs`]) |
+//! | `ext-NAME` | the files of a source that `crates/pg-difftest/corpus/external.tsv` lists, such as pgvector's `test/sql/*.sql`, at the commit it pins, in the format it names ([`external`]) |
 //!
 //! A block's statements are the file's, numbered on from the block
 //! before, and each statement's line is the file's line. No guess is
@@ -36,7 +38,11 @@
 //!
 //! The scripts come from the source tree the oracle's build left in the
 //! cache ([`paths::pg_tree`]), or from `--tree DIR`, the root of any
-//! PostgreSQL tree at the pin.
+//! PostgreSQL tree at the pin. An external source's come from its tree in
+//! the cache, which `crates/pg-difftest/scripts/fetch-external.sh` fetches
+//! at the pinned commit the first time ([`external::tree`]), or from
+//! `--tree DIR`. Its manifest names the source and its commit, and lists
+//! each file that the list leaves out, with the reason.
 //!
 //! ## What is checked in
 //!
@@ -61,13 +67,16 @@
 //! `PG_DLSUFFIX` (pg_regress.c L734-L737), which scripts read with
 //! `\getenv` and splice into `COPY ... FROM` paths and `CREATE FUNCTION
 //! ... AS` library names. A real run puts the machine's own paths there; the
-//! corpus uses fixed ones ([`pg_regress_options_in`]) so that it is the
+//! corpus uses fixed ones ([`pg_regress_options_at`]) so that it is the
 //! same everywhere: the script's test directory under `/postgres`, such as
 //! `/postgres/src/test/regress` or `/postgres/contrib/dblink`, for all
 //! four. The blocks get `/postgres/src/test/isolation` and
 //! `/postgres/doc/src/sgml`, although neither the isolation tester nor a
-//! reader of the documentation sets these variables. Only file names
-//! inside string literals change, which the parser does not look into. The variables psql sets on connecting (`DBNAME`,
+//! reader of the documentation sets these variables. An external source's
+//! scripts get their test directory under `/<name>`, such as
+//! `/pgvector/test`, since an extension's tests run from its own tree.
+//! Only file names inside string literals change, which the parser does
+//! not look into. The variables psql sets on connecting (`DBNAME`,
 //! `PORT`, ...) are fixed too, the same for every set: no regression
 //! script reads them, and of the other sets' scripts only
 //! test_decoding's `messages.sql` (in a `\c`) and dblink's (in a string
@@ -109,7 +118,10 @@ use crate::json::{self, Value};
 use crate::paths;
 
 pub mod docs;
+pub mod external;
 pub mod isolation;
+
+use external::External;
 
 /// The scripts of the regression corpus, relative to the tree's root.
 pub const REGRESS_SQL: &str = "src/test/regress/sql";
@@ -123,6 +135,8 @@ pub enum Source {
     Modules,
     Isolation,
     Docs,
+    /// A source of `external.tsv`, from outside PostgreSQL ([`external`]).
+    External(&'static External),
 }
 
 /// Which directories below a set's root it reads.
@@ -137,6 +151,7 @@ enum Below {
 }
 
 impl Source {
+    /// The sets of PostgreSQL's tree.
     pub const ALL: [Source; 6] = [
         Source::Regress,
         Source::Contrib,
@@ -145,6 +160,14 @@ impl Source {
         Source::Isolation,
         Source::Docs,
     ];
+
+    /// Every set: [`Source::ALL`], then each source of `external.tsv`, in
+    /// its order.
+    pub fn all() -> Result<Vec<Source>, String> {
+        let mut all = Source::ALL.to_vec();
+        all.extend(external::all()?.iter().map(Source::External));
+        Ok(all)
+    }
 
     /// The set's name, as `--set` takes it and the corpus's files end.
     pub fn name(self) -> &'static str {
@@ -155,11 +178,15 @@ impl Source {
             Source::Modules => "modules",
             Source::Isolation => "isolation",
             Source::Docs => "docs",
+            Source::External(e) => &e.set,
         }
     }
 
     pub fn from_name(name: &str) -> Option<Source> {
-        Source::ALL.into_iter().find(|s| s.name() == name)
+        Source::all()
+            .unwrap_or_else(|_| Source::ALL.to_vec())
+            .into_iter()
+            .find(|s| s.name() == name)
     }
 
     /// The flag that names the set to `corpus` and `baseline`, with a
@@ -171,35 +198,48 @@ impl Source {
         }
     }
 
-    /// The names of [`Source::ALL`], for messages.
+    /// The names of [`Source::all`], for messages.
     pub fn names() -> String {
-        let names: Vec<&str> = Source::ALL.into_iter().map(Source::name).collect();
+        let all = Source::all().unwrap_or_else(|_| Source::ALL.to_vec());
+        let names: Vec<&str> = all.into_iter().map(Source::name).collect();
         names.join(", ")
     }
 
-    /// The directory under which its files are, relative to the tree's
-    /// root, which directories below it hold them too, and the ending of
-    /// their names.
-    fn files(self) -> (&'static str, Below, &'static str) {
+    /// The tree its files come from: PostgreSQL's in the cache, or an
+    /// external source's, which is fetched first if it is not there.
+    pub fn tree(self) -> Result<PathBuf, String> {
         match self {
+            Source::External(e) => external::tree(e),
+            _ => paths::pg_tree(),
+        }
+    }
+
+    /// For a set of PostgreSQL's tree, the directory under which its files
+    /// are, relative to the tree's root, which directories below it hold
+    /// them too, and the ending of their names. An external source names
+    /// its files in `external.tsv`.
+    fn files(self) -> Option<(&'static str, Below, &'static str)> {
+        Some(match self {
             Source::Regress => (REGRESS_SQL, Below::Nothing, ".sql"),
             Source::Contrib => ("contrib", Below::SqlDirectories, ".sql"),
             Source::Pl => ("src/pl", Below::SqlDirectories, ".sql"),
             Source::Modules => ("src/test/modules", Below::SqlDirectories, ".sql"),
             Source::Isolation => ("src/test/isolation/specs", Below::Nothing, ".spec"),
             Source::Docs => ("doc/src/sgml", Below::Everything, ".sgml"),
-        }
+            Source::External(_) => return None,
+        })
     }
 
     /// Where the files are, as the manifest says it.
-    fn scripts(self) -> &'static str {
+    fn scripts(self) -> String {
         match self {
-            Source::Regress => REGRESS_SQL,
-            Source::Contrib => "contrib/**/sql",
-            Source::Pl => "src/pl/**/sql",
-            Source::Modules => "src/test/modules/**/sql",
-            Source::Isolation => "src/test/isolation/specs/*.spec",
-            Source::Docs => "doc/src/sgml/**/*.sgml",
+            Source::Regress => REGRESS_SQL.to_owned(),
+            Source::Contrib => "contrib/**/sql".to_owned(),
+            Source::Pl => "src/pl/**/sql".to_owned(),
+            Source::Modules => "src/test/modules/**/sql".to_owned(),
+            Source::Isolation => "src/test/isolation/specs/*.spec".to_owned(),
+            Source::Docs => "doc/src/sgml/**/*.sgml".to_owned(),
+            Source::External(e) => e.paths.join(" "),
         }
     }
 
@@ -209,13 +249,19 @@ impl Source {
         matches!(self, Source::Isolation | Source::Docs)
     }
 
-    /// The directory whose path the fixed paths of psql's environment
-    /// name, relative to the tree's root ([`pg_regress_options_in`]): the
-    /// test's, for a script or a spec.
-    fn directory(self, file: &str) -> &str {
-        match self {
-            Source::Docs => "doc/src/sgml",
-            _ => test_dir(file),
+    /// The directory that the fixed paths of psql's environment name
+    /// ([`pg_regress_options_at`]): the test's, for a script or a spec,
+    /// under `/postgres` for PostgreSQL's tree, and under `/<name>` for an
+    /// external source's.
+    fn fixed_dir(self, file: &str) -> String {
+        let (root, dir) = match self {
+            Source::Docs => ("postgres", "doc/src/sgml"),
+            Source::External(e) => (e.name.as_str(), test_dir(file)),
+            _ => ("postgres", test_dir(file)),
+        };
+        match dir {
+            "" => format!("/{root}"),
+            dir => format!("/{root}/{dir}"),
         }
     }
 }
@@ -234,7 +280,8 @@ pub struct Block {
 /// from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Statement {
-    /// The script, relative to the PostgreSQL tree's root.
+    /// The script, relative to the root of its tree: PostgreSQL's, or an
+    /// external source's.
     pub file: String,
     /// The script's git blob id.
     pub blob: String,
@@ -264,14 +311,26 @@ pub struct FileSummary {
     pub left_out: Vec<(&'static str, usize)>,
 }
 
+/// A file that an external source's paths match and its set leaves out
+/// (`external.tsv`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileLeftOut {
+    pub file: String,
+    pub blob: String,
+    pub reason: String,
+}
+
 /// A corpus built from a tree.
 pub struct Corpus {
     pub source: Source,
     /// `<feature>-<set>`, such as `pg18-regress`: the stem of its files.
     pub name: String,
+    /// PostgreSQL's pin.
     pub tag: String,
     pub commit: String,
     pub files: Vec<FileSummary>,
+    /// For an external source, the files it leaves out.
+    pub files_left_out: Vec<FileLeftOut>,
     pub statements: Vec<Statement>,
 }
 
@@ -296,7 +355,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
     }
     let tree = match tree {
         Some(tree) => tree,
-        None => paths::pg_tree()?,
+        None => source.tree()?,
     };
     let corpus = build(source, &tree)?;
     let jsonl = corpus.jsonl();
@@ -319,6 +378,12 @@ pub fn run(args: &[String]) -> super::CmdResult {
             n => format!(" ({n} left out)"),
         };
         format!("{} files, {blocks} blocks{left_out}", corpus.files.len())
+    } else if let Source::External(_) = corpus.source {
+        format!(
+            "{} scripts ({} left out)",
+            corpus.files.len(),
+            corpus.files_left_out.len()
+        )
     } else {
         format!("{} scripts", corpus.files.len())
     };
@@ -352,6 +417,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
 
 /// The value of `--set`.
 pub fn source_arg(arg: Option<&String>) -> Result<Source, String> {
+    external::all()?;
     arg.and_then(|name| Source::from_name(name))
         .ok_or_else(|| format!("--set needs one of {}", Source::names()))
 }
@@ -380,12 +446,13 @@ pub fn regress_from(tree: &Path) -> Result<Corpus, String> {
     build(Source::Regress, tree)
 }
 
-/// The corpus of `source`, from the tree in the cache.
+/// The corpus of `source`, from its tree in the cache ([`Source::tree`]).
 pub fn of(source: Source) -> Result<Corpus, String> {
-    build(source, &paths::pg_tree()?)
+    build(source, &source.tree()?)
 }
 
-/// The corpus of `source`, from the PostgreSQL tree at `tree`.
+/// The corpus of `source`, from the tree at `tree`: PostgreSQL's, or the
+/// external source's.
 pub fn build(source: Source, tree: &Path) -> Result<Corpus, String> {
     let (feature, tag, commit) = paths::pin()?;
     let mut corpus = Corpus {
@@ -394,12 +461,29 @@ pub fn build(source: Source, tree: &Path) -> Result<Corpus, String> {
         tag,
         commit,
         files: Vec::new(),
+        files_left_out: Vec::new(),
         statements: Vec::new(),
     };
-    for file in script_paths(tree, source)? {
+    let files = match source {
+        Source::External(e) => {
+            let files = external::files(tree, e)?;
+            for (file, reason) in files.left_out {
+                let path = tree.join(&file);
+                let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                corpus.files_left_out.push(FileLeftOut {
+                    file,
+                    blob: hash::git_blob_id(&bytes),
+                    reason,
+                });
+            }
+            files.taken
+        }
+        _ => script_paths(tree, source)?,
+    };
+    for file in files {
         let path = tree.join(&file);
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let opts = pg_regress_options_in(&corpus.tag, source.directory(&file))?;
+        let opts = pg_regress_options_at(&corpus.tag, &source.fixed_dir(&file))?;
         let (summary, statements) = match source {
             Source::Isolation => {
                 let blocks = isolation::blocks(&bytes).map_err(|e| format!("{file}: {e}"))?;
@@ -423,6 +507,9 @@ pub fn build(source: Source, tree: &Path) -> Result<Corpus, String> {
             Source::Regress | Source::Contrib | Source::Pl | Source::Modules => {
                 split_file(&file, &bytes, &opts)
             }
+            Source::External(e) => match e.format {
+                external::Format::Psql => split_file(&file, &bytes, &opts),
+            },
         };
         corpus.files.push(summary);
         corpus.statements.extend(statements);
@@ -433,9 +520,15 @@ pub fn build(source: Source, tree: &Path) -> Result<Corpus, String> {
 /// The files of `source` in `tree`, relative to its root and sorted: every
 /// file whose name has the source's ending in its directory, and in the
 /// directories below it that it reads ([`Source::files`]). Links are not
-/// followed.
+/// followed. An external source's files are [`external::files`].
 fn script_paths(tree: &Path, source: Source) -> Result<Vec<String>, String> {
-    let (root, below, ending) = source.files();
+    let (root, below, ending) = source.files().ok_or_else(|| {
+        format!(
+            "{} names its files in {}",
+            source.name(),
+            external::LIST_PATH
+        )
+    })?;
     let mut scripts = Vec::new();
     let mut dirs = vec![root.to_owned()];
     while let Some(dir) = dirs.pop() {
@@ -475,13 +568,19 @@ pub fn pg_regress_options(tag: &str) -> Result<SplitOptions, String> {
 }
 
 /// What psql is given when pg_regress runs it for a test in `dir`
-/// (relative to the tree's root), with fixed paths: the variables of
-/// psql's startup and connection (for psql and the server at `tag`),
-/// pg_regress's `-v` options, and the environment `\getenv` reads, with
-/// `/postgres/<dir>` for every path. pg_regress and psql's startup give
-/// PostgreSQL 19 the same variables and environment as 18, apart from the
-/// version.
+/// (relative to the root of PostgreSQL's tree), with fixed paths:
+/// [`pg_regress_options_at`] `/postgres/<dir>`.
 pub fn pg_regress_options_in(tag: &str, dir: &str) -> Result<SplitOptions, String> {
+    pg_regress_options_at(tag, &format!("/postgres/{dir}"))
+}
+
+/// What psql is given when pg_regress runs it for a test in the fixed
+/// directory `dir`: the variables of psql's startup and connection (for
+/// psql and the server at `tag`), pg_regress's `-v` options, and the
+/// environment `\getenv` reads, with `dir` for every path. pg_regress and
+/// psql's startup give PostgreSQL 19 the same variables and environment as
+/// 18, apart from the version.
+pub fn pg_regress_options_at(tag: &str, dir: &str) -> Result<SplitOptions, String> {
     // REL_18_7 is 18.7, PG_VERSION_NUM 180007.
     let (major, minor) = tag
         .strip_prefix("REL_")
@@ -507,8 +606,6 @@ pub fn pg_regress_options_in(tag: &str, dir: &str) -> Result<SplitOptions, Strin
     let mut variables = psql_startup_variables(&version, &connection);
     variables.push(("HIDE_TABLEAM".into(), "on".into()));
     variables.push(("HIDE_TOAST_COMPRESSION".into(), "on".into()));
-    let dir = format!("/postgres/{dir}");
-    let dir = dir.as_str();
     let environment = [
         ("PG_ABS_SRCDIR", dir),
         ("PG_ABS_BUILDDIR", dir),
@@ -698,14 +795,40 @@ impl Corpus {
                  # whose SHA-256 is `jsonl_sha256`. Columns: the script, its git blob id,\n\
                  # its statements, those with notes, and what the splitter did not model.\n",
             ),
+            Source::External(e) => write!(
+                out,
+                "# The {name} corpus: the statements that PostgreSQL's psql at the pin\n\
+                 # sends for each script of {scripts} in\n\
+                 # {}, at the commit that\n\
+                 # {} pins, as\n\
+                 # crates/pg-difftest/src/corpus.rs builds them. Written by\n\
+                 # {written}; do not edit.\n\
+                 # The statements are in target/pg-difftest/corpus/{name}.jsonl,\n\
+                 # whose SHA-256 is `jsonl_sha256`. Columns: the script, its git blob id,\n\
+                 # its statements, those with notes, and what the splitter did not model;\n\
+                 # then each file that the list leaves out, its git blob id and why.\n",
+                e.repository,
+                external::LIST_PATH,
+            ),
         };
         let _ = writeln!(out, "pin\t{}\t{}", self.tag, self.commit);
+        if let Source::External(e) = self.source {
+            let tag = e.tag.as_deref().unwrap_or("-");
+            let _ = writeln!(
+                out,
+                "source\t{}\t{}\t{tag}\t{}",
+                e.name, e.repository, e.commit
+            );
+        }
         let blocks = self.source.has_blocks();
         let files = if blocks { "files" } else { "scripts" };
         let _ = writeln!(out, "{files}\t{}", self.files.len());
         if blocks {
             let taken: usize = self.files.iter().filter_map(|f| f.blocks).sum();
             let _ = writeln!(out, "blocks\t{taken}");
+        }
+        if let Source::External(_) = self.source {
+            let _ = writeln!(out, "left_out\t{}", self.files_left_out.len());
         }
         let _ = writeln!(out, "statements\t{}", self.statements.len());
         if self.source == Source::Docs {
@@ -738,6 +861,9 @@ impl Corpus {
                 let _ = write!(out, "\t{}", counts(&f.left_out));
             }
             out.push('\n');
+        }
+        for f in &self.files_left_out {
+            let _ = writeln!(out, "{}\t{}\tleft out: {}", f.file, f.blob, f.reason);
         }
         out
     }
@@ -1104,11 +1230,19 @@ mod tests {
             assert_eq!(Source::from_name(source.name()), Some(source));
         }
         assert_eq!(Source::from_name("tap"), None);
-        let names = "regress, contrib, pl, modules, isolation, docs";
-        assert_eq!(Source::names(), names);
+        let names = "regress, contrib, pl, modules, isolation, docs, ext-pgvector";
+        assert!(Source::names().starts_with(names), "{}", Source::names());
         let arg = |name: &str| source_arg(Some(&name.to_owned()));
         assert_eq!(arg("pl"), Ok(Source::Pl));
         assert_eq!(arg("docs"), Ok(Source::Docs));
+        let pgvector = arg("ext-pgvector").expect("an external set");
+        assert!(matches!(pgvector, Source::External(e) if e.name == "pgvector"));
+        assert_eq!(pgvector.name(), "ext-pgvector");
+        assert_eq!(pgvector.flag(), " --set ext-pgvector");
+        assert_eq!(
+            Source::all().expect("the list").len(),
+            Source::ALL.len() + external::all().expect("the list").len()
+        );
         assert!(arg("all").is_err_and(|e| e.contains(names)));
         assert!(source_arg(None).is_err());
     }
@@ -1314,6 +1448,69 @@ mod tests {
                 format!(
                     "doc/src/sgml/two.sgml\t{}\t0\t0\t0\t-\tentity:1",
                     blob("doc/src/sgml/two.sgml")
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_external_corpus_lists_the_files_it_takes_and_those_it_leaves_out() {
+        let root = tree_of(
+            "external",
+            &[
+                (
+                    "test/sql/a.sql",
+                    "\\getenv dir PG_ABS_SRCDIR\nSELECT :'dir';\n",
+                ),
+                ("test/sql/b.sql", "SELECT 1;\nSELECT 2;\n"),
+                ("test/sql/t.sql", "SELECT @x@;\n"),
+                ("test/expected/a.out", "not SQL\n"),
+            ],
+        );
+        let mut list = external::parse(&format!(
+            "source\tthing\thttps://example.com/thing\tv1\t{}\tpsql\ttest/sql/*.sql\n\
+             leave-out\tthing\ttest/sql/t.sql\ta template that the build fills in\n",
+            "a".repeat(40)
+        ))
+        .expect("a list");
+        let thing: &'static External = Box::leak(Box::new(list.remove(0)));
+        let corpus = build(Source::External(thing), &root).expect("a corpus");
+        assert_eq!(corpus.name, format!("{}-ext-thing", paths::FEATURE));
+        let texts: Vec<(&str, u32, &str)> = corpus
+            .statements
+            .iter()
+            .map(|s| (s.file.as_str(), s.line, s.text.as_str()))
+            .collect();
+        // The fixed paths of psql's environment are under /<name>.
+        assert_eq!(
+            texts,
+            [
+                ("test/sql/a.sql", 2, "SELECT '/thing/test';"),
+                ("test/sql/b.sql", 1, "SELECT 1;"),
+                ("test/sql/b.sql", 2, "SELECT 2;"),
+            ]
+        );
+        let manifest = corpus.manifest("sha");
+        let lines: Vec<&str> = manifest
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .skip(1)
+            .collect();
+        let blob = |file: &str| hash::git_blob_id(&std::fs::read(root.join(file)).expect("read"));
+        let commit = "a".repeat(40);
+        assert_eq!(
+            lines,
+            [
+                format!("source\tthing\thttps://example.com/thing\tv1\t{commit}"),
+                "scripts\t2".to_owned(),
+                "left_out\t1".to_owned(),
+                "statements\t3".to_owned(),
+                "jsonl_sha256\tsha".to_owned(),
+                format!("test/sql/a.sql\t{}\t1\t0\t-", blob("test/sql/a.sql")),
+                format!("test/sql/b.sql\t{}\t2\t0\t-", blob("test/sql/b.sql")),
+                format!(
+                    "test/sql/t.sql\t{}\tleft out: a template that the build fills in",
+                    blob("test/sql/t.sql")
                 ),
             ]
         );

@@ -10,6 +10,7 @@
 //! | `multi` | `--multi` | 2 to 5 statements of the regression corpus in one string, joined by `;`, white space, comments and empty statements, in about one input in four a token deleted so that it fails, and in one in eight a statement that raises a notice (TODO.md item 3, decision D103), under the default settings ([`multi`]) |
 //! | `corpus-contrib`, `corpus-pl`, `corpus-modules` | `--corpus-set contrib\|pl\|modules` | the corpus of contrib's, the procedural languages' or `src/test/modules`' scripts ([`corpus::Source`]; TODO.md item 1, decision D104), as the regression corpus, each held to its baseline as that one is; not in the default run |
 //! | `corpus-isolation`, `corpus-docs` | `--corpus-set isolation\|docs` | the corpus of the isolation tests' SQL blocks or of the documentation's `<programlisting>` blocks (decision D115), in the same way |
+//! | `corpus-ext-NAME` | `--corpus-set ext-NAME` | the corpus of a source of SQL from outside PostgreSQL that `corpus/external.tsv` lists, such as pgvector's tests ([`corpus::external`]; TODO.md item 4, decision D119), in the same way |
 //! | `scripts` | `SCRIPT...` | psql scripts, split as the corpus splits them |
 //! | `collected` | `--collected DIR` | every distinct input that PostgreSQL's own tests gave `raw_parser`, each in its parse mode and under its settings, from a directory that `crates/pg-oracle/scripts/collect-pg.sh` wrote for the build's pin ([`collected`](crate::collected); TODO.md item 2) |
 //! | `sentences-rules`, `sentences-actions`, `sentences-depth` | `--sentences rules\|actions\|depth` | the statements derived from gram.y's automaton (decision D41), accepted and rejected, each in its parse mode |
@@ -51,7 +52,9 @@ use crate::sentences::{self, Mode, Set};
 mod keywords;
 mod multi;
 
-/// The sets, in the order they are read and reported.
+/// The sets, in the order they are read and reported. The corpora of
+/// external sources, `corpus-ext-NAME` ([`corpus_set`]), come after
+/// `corpus-docs`, in the order of `external.tsv`.
 pub const SETS: [&str; 25] = [
     "golden",
     "inputs",
@@ -141,7 +144,7 @@ pub struct Inputs {
     /// oracle, and the sentences generated.
     pub read: Vec<(&'static str, Duration)>,
     /// The corpora that `--corpus` and `--corpus-set` selected, in
-    /// [`Source::ALL`] order. A corpus's statements are the first inputs
+    /// [`Source::all`] order. A corpus's statements are the first inputs
     /// of its set ([`corpus_set`]), in order.
     pub corpora: Vec<Corpus>,
     /// The collection that `--collected` read, without its inputs, which
@@ -185,14 +188,21 @@ impl Selection {
             "--corpus-file" => self.corpus_file = Some(path_arg(args, arg)?),
             "--multi" => self.multi = true,
             "--corpus-set" => {
+                let others: Vec<&str> = Source::all()?
+                    .into_iter()
+                    .filter(|&source| source != Source::Regress)
+                    .map(Source::name)
+                    .collect();
                 let source = args
                     .next()
                     .and_then(|name| Source::from_name(name))
                     .filter(|&source| source != Source::Regress)
-                    .ok_or(
-                        "--corpus-set needs contrib, pl, modules, isolation or docs \
-                         (--corpus is regress)",
-                    )?;
+                    .ok_or_else(|| {
+                        format!(
+                            "--corpus-set needs one of {} (--corpus is regress)",
+                            others.join(", ")
+                        )
+                    })?;
                 if !self.corpus_sets.contains(&source) {
                     self.corpus_sets.push(source);
                 }
@@ -237,7 +247,8 @@ impl Selection {
     }
 }
 
-/// The set of [`SETS`] that holds a corpus's statements.
+/// The set that holds a corpus's statements: one of [`SETS`], or for an
+/// external source, `corpus-ext-NAME`.
 pub fn corpus_set(source: Source) -> &'static str {
     match source {
         Source::Regress => "corpus",
@@ -246,6 +257,7 @@ pub fn corpus_set(source: Source) -> &'static str {
         Source::Modules => "corpus-modules",
         Source::Isolation => "corpus-isolation",
         Source::Docs => "corpus-docs",
+        Source::External(e) => &e.check_set,
     }
 }
 
@@ -313,7 +325,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
         multi_summary = Some(multi::items(statements, &mut items)?);
         lap("multi", &mut times);
     }
-    for source in Source::ALL {
+    for source in Source::all()? {
         if !selection.corpus_sets.contains(&source) {
             continue;
         }
