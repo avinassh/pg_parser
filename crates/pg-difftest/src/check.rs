@@ -199,7 +199,7 @@ use crate::corpus::{self, Statement};
 use crate::hash;
 use crate::json::{self, Value, object};
 use crate::paths;
-use crate::pool::{Crash, Oracle, Pool};
+use crate::pool::{Crash, Oracle, Pool, Unanswered};
 
 /// `baseline`: the oracle's outcome for every statement of a corpus.
 pub fn baseline(args: &[String]) -> super::CmdResult {
@@ -285,11 +285,22 @@ pub fn baseline(args: &[String]) -> super::CmdResult {
         tally.not_comparable,
         out.display()
     );
+    // A baseline records the oracle's answers, so a statement it has none
+    // for fails the run, `--write` too (TODO.md item 28).
+    let mut unanswered = Unanswered::default();
     for (s, outcome) in statements.iter().zip(&outcomes) {
         if let Err(crash) = outcome {
-            println!("not comparable: {} (#{}): {crash}", s.place(), s.n);
+            unanswered.crash(crash);
+            if unanswered.count() <= SHOWN {
+                println!("not comparable: {} (#{}): {crash}", s.place(), s.n);
+            }
         }
     }
+    if unanswered.count() > SHOWN {
+        println!("... and {} more not comparable", unanswered.count() - SHOWN);
+    }
+    println!("{}", unanswered.line());
+    unanswered.verdict("statements")?;
     let Some(summary) = summary else {
         return Ok(());
     };
@@ -499,10 +510,14 @@ enum Verdict {
         replayed: Option<String>,
         lexed: Option<String>,
     },
-    NotComparable(String),
+    NotComparable(Crash),
 }
 
 const SETS: [&str; 5] = ["golden", "inputs", "depth", "corpus", "scripts"];
+
+/// How many statements that the oracle had no answer for `baseline`
+/// lists; the rest are counted.
+const SHOWN: usize = 20;
 
 /// `recognizer-check`: `Parser::recognize`, on the oracle's tokens and on
 /// ours, against the oracle's own recognizer.
@@ -563,7 +578,7 @@ pub fn recognizer(args: &[String]) -> super::CmdResult {
     let verdicts = pool.map(&items, check_one);
     // Differences on the oracle's tokens, and on ours.
     let mut differences = [0usize; 2];
-    let mut not_comparable = 0;
+    let mut unanswered = Unanswered::default();
     for (item, verdict) in items.iter().zip(&verdicts) {
         match verdict {
             Verdict::Compared {
@@ -589,9 +604,11 @@ pub fn recognizer(args: &[String]) -> super::CmdResult {
                     }
                 }
             }
-            Verdict::NotComparable(reason) => {
-                not_comparable += 1;
-                println!("NOT COMPARABLE {} {}: {reason}", item.set, item.label);
+            Verdict::NotComparable(crash) => {
+                unanswered.crash(crash);
+                if unanswered.count() <= show {
+                    println!("NOT COMPARABLE {} {}: {crash}", item.set, item.label);
+                }
             }
         }
     }
@@ -635,30 +652,40 @@ pub fn recognizer(args: &[String]) -> super::CmdResult {
             );
         }
     }
+    if unanswered.count() > show {
+        println!(
+            "... and {} more not comparable (--show N)",
+            unanswered.count() - show
+        );
+    }
     let [replayed, lexed] = differences;
     println!(
         "recognizer-check: {} inputs in {:.1?}, {replayed} difference(s) on the oracle's tokens, \
-         {lexed} on ours, {not_comparable} not comparable",
+         {lexed} on ours, {} not comparable",
         items.len(),
-        started.elapsed()
+        started.elapsed(),
+        unanswered.count()
     );
+    println!("{}", unanswered.line());
     if replayed + lexed > 0 {
         return Err(format!(
             "{} difference(s) between Parser::recognize and the oracle",
             replayed + lexed
         ));
     }
-    Ok(())
+    // No input of its sets crashes the oracle's recognizer, which runs no
+    // actions (TODO.md item 28).
+    unanswered.verdict("inputs")
 }
 
 fn check_one(oracle: &mut Oracle, item: &Item) -> Verdict {
     let lexed = match oracle.lex(&item.sql, LexLevel::Filtered, item.gucs) {
         Ok(run) => run,
-        Err(crash) => return Verdict::NotComparable(crash.to_string()),
+        Err(crash) => return Verdict::NotComparable(crash),
     };
     let expected = match oracle.recognize(&item.sql, item.gucs) {
         Ok(result) => result,
-        Err(crash) => return Verdict::NotComparable(crash.to_string()),
+        Err(crash) => return Verdict::NotComparable(crash),
     };
     // Like the oracle, the parser stops at the first NUL (decision D6).
     let source = item.sql.split('\0').next().unwrap_or("");
@@ -924,7 +951,11 @@ fn depth_items(oracle: &mut Oracle, items: &mut Vec<Item>) -> Result<(), String>
         match oracle.recognize(sql, gucs) {
             Ok(Ok(())) => Ok(false),
             Ok(Err(m)) => Ok(m.message.starts_with("memory exhausted")),
-            Err(crash) => Err(format!("recognizer-check --depth: {crash}")),
+            // Finding the limits needs an answer for each depth tried:
+            // with none, the set cannot be made (TODO.md item 28).
+            Err(crash) => Err(format!(
+                "--depth: the oracle has no answer while it finds the stack limits: {crash}"
+            )),
         }
     };
     for (name, build) in NESTINGS {
