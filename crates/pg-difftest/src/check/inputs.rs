@@ -9,6 +9,7 @@
 //! | `corpus` | `--corpus`, `--corpus-file FILE` | the regression corpus, each statement under the settings psql sent it with |
 //! | `multi` | `--multi` | 2 to 5 statements of the regression corpus in one string, joined by `;`, white space, comments and empty statements, in about one input in four a token deleted so that it fails, and in one in eight a statement that raises a notice (TODO.md item 3, decision D103), under the default settings ([`multi`]) |
 //! | `corpus-contrib`, `corpus-pl`, `corpus-modules` | `--corpus-set contrib\|pl\|modules` | the corpus of contrib's, the procedural languages' or `src/test/modules`' scripts ([`corpus::Source`]; TODO.md item 1, decision D104), as the regression corpus, each held to its baseline as that one is; not in the default run |
+//! | `corpus-isolation`, `corpus-docs` | `--corpus-set isolation\|docs` | the corpus of the isolation tests' SQL blocks or of the documentation's `<programlisting>` blocks (decision D115), in the same way |
 //! | `scripts` | `SCRIPT...` | psql scripts, split as the corpus splits them |
 //! | `collected` | `--collected DIR` | every distinct input that PostgreSQL's own tests gave `raw_parser`, each in its parse mode and under its settings, from a directory that `crates/pg-oracle/scripts/collect-pg.sh` wrote for the build's pin ([`collected`](crate::collected); TODO.md item 2) |
 //! | `sentences-rules`, `sentences-actions`, `sentences-depth` | `--sentences rules\|actions\|depth` | the statements derived from gram.y's automaton (decision D41), accepted and rejected, each in its parse mode |
@@ -41,7 +42,7 @@ mod keywords;
 mod multi;
 
 /// The sets, in the order they are read and reported.
-pub const SETS: [&str; 19] = [
+pub const SETS: [&str; 21] = [
     "golden",
     "inputs",
     "keywords",
@@ -51,6 +52,8 @@ pub const SETS: [&str; 19] = [
     "corpus-contrib",
     "corpus-pl",
     "corpus-modules",
+    "corpus-isolation",
+    "corpus-docs",
     "scripts",
     "collected",
     "sentences-rules",
@@ -153,7 +156,10 @@ impl Selection {
                     .next()
                     .and_then(|name| Source::from_name(name))
                     .filter(|&source| source != Source::Regress)
-                    .ok_or("--corpus-set needs contrib, pl or modules (--corpus is regress)")?;
+                    .ok_or(
+                        "--corpus-set needs contrib, pl, modules, isolation or docs \
+                         (--corpus is regress)",
+                    )?;
                 if !self.corpus_sets.contains(&source) {
                     self.corpus_sets.push(source);
                 }
@@ -200,6 +206,8 @@ pub fn corpus_set(source: Source) -> &'static str {
         Source::Contrib => "corpus-contrib",
         Source::Pl => "corpus-pl",
         Source::Modules => "corpus-modules",
+        Source::Isolation => "corpus-isolation",
+        Source::Docs => "corpus-docs",
     }
 }
 
