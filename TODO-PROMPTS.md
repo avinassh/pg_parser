@@ -54,7 +54,7 @@ merge conflicts there: keep both sides.
 
 | Prompt | Lane | TODO item | Branch | After | Status |
 |---|---|---|---|---|---|
-| [1a](#prompt-1a-contrib-procedural-language-and-module-scripts) | 1 | 1, first part | `todo-1a-more-scripts` | | open |
+| [1a](#prompt-1a-contrib-procedural-language-and-module-scripts) | 1 | 1, first part | `todo-1a-more-scripts` | | merged |
 | [1b](#prompt-1b-isolation-specs-and-the-documentations-examples) | 1 | 1, second part | `todo-1b-specs-and-docs` | 1a | open |
 | [4a](#prompt-4a-sql-from-outside-postgresql-and-pgvectors-tests) | 1 | 4, machinery and pgvector | `todo-4a-external-sql` | 1b | open |
 | [4b](#prompt-4b-postgiss-tests) | 1 | 4, PostGIS | `todo-4b-postgis` | 4a | open |
