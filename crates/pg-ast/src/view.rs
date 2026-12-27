@@ -432,7 +432,8 @@ fn counted<T>(found: Option<T>) -> Option<T> {
     found
 }
 
-/// Not inlined, since no tree of a parse gets here.
+/// Cold, since no tree of a parse gets here: the compiler may inline the
+/// count, but keeps it off the path of a read that finds its id.
 #[cold]
 fn count_absent() {
     ABSENT_READS.set(ABSENT_READS.get().wrapping_add(1));
