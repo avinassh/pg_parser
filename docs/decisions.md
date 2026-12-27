@@ -6300,7 +6300,13 @@ and D102 run on every input set.
   parser accepts and the other rejects is the `diff` target's finding;
   here, one that only our parser accepts still prints, its text goes
   to the oracle, and a difference on the text is reported with the
-  input that printed it.
+  input that printed it. A text on which the oracle's process dies is
+  not comparable, as an input of the `diff` target is: the input is
+  shown, and kept out of the corpus. `pg-difftest deparse` fails on
+  it instead (D101), since it prints only what the oracle parsed in
+  its step 1; the target never sends the input itself, so the crash
+  may be PostgreSQL's on what the input says (D27), which is no
+  finding about the printer.
 - A round trip that fails panics, and libFuzzer saves the input as it
   does any finding. `pg-difftest reduce` does not see these failures;
   `cargo fuzz tmin` minimises them by bytes, as it does the `lex` and
