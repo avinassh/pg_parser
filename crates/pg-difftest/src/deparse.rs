@@ -48,9 +48,10 @@
 //! of the statement may cost it.
 //!
 //! The statements too deep in the default sets are a list,
-//! [`known_too_deep`]: another one fails, and so does one of the list that
-//! is not too deep. One of a script, of `--corpus-file` or of
-//! `--collected` does not fail.
+//! [`known_too_deep`], which holds for every set, as `check`'s known
+//! differences do: another statement too deep fails, in a script,
+//! `--corpus-file` or `--collected` too, and so does one of the list that
+//! is not too deep.
 //!
 //! Every other way a step can go wrong is a failure, the printer's
 //! refusal included, since it prints every node type that a parse builds
@@ -62,7 +63,7 @@
 //! | `invalid` | 3 | the printer says that no parse builds a tree that one built |
 //! | `panic` | 2-6 | the printer, or our parser on the printed text, panicked |
 //! | `text-rejected` | 4 | the text does not parse |
-//! | `too-deep` | 4 | a statement of the default sets is too deep and not a known one, or is a known one and not too deep ([`known_too_deep`]) |
+//! | `too-deep` | 4 | a statement is too deep and not a known one, or is a known one and not too deep ([`known_too_deep`]) |
 //! | `other-tree` | 4 | the text parses to another tree |
 //! | `unstable` | 5 | the new tree prints as another text |
 //! | `crash` | 6 | PostgreSQL's process died on the text, so nothing was compared |
@@ -163,8 +164,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         println!("{}", collection.summary());
     }
     let mut results = pool.map(&read.list, round_trip);
-    let regress = read.regress.as_ref().map_or(0, |c| c.statements.len());
-    check_too_deep(&read.list, regress, &mut results);
+    check_too_deep(&read.list, &mut results);
     let report = Report::new(&read.list, &results, only.as_deref(), limit);
     print!("{}", report.text);
     if let Some(path) = &failures {
@@ -229,27 +229,16 @@ fn class_names(classes: &[Class]) -> String {
     }
 }
 
-/// Hold the statements of the default sets against [`known_too_deep`]: one
-/// too deep that is not on the list fails, and so does one on the list
-/// that is not too deep. No default run reads scripts, `--collected`'s
-/// inputs or `--corpus-file`'s, so these keep their verdicts; the first
-/// `regress` inputs of set `corpus` are the regression corpus's, and the
-/// others `--corpus-file`'s.
-fn check_too_deep(inputs: &[Input], regress: usize, verdicts: &mut [Verdict]) {
+/// Hold the statements read against [`known_too_deep`], in every set, as
+/// `check` holds them against its known differences: one too deep that is
+/// not on the list fails, and so does one on the list that is not too
+/// deep. The list has the statements of the default sets, so one too deep
+/// in a script, `--corpus-file` or `--collected` fails as it would in a
+/// default set; the third of the stack ([`TOO_DEEP_SOURCE`]) then decides
+/// only what the failure says.
+fn check_too_deep(inputs: &[Input], verdicts: &mut [Verdict]) {
     let known = known_too_deep();
-    let mut corpus = 0;
     for (input, verdict) in inputs.iter().zip(verdicts) {
-        let in_default_sets = match input.set {
-            "scripts" | "collected" => false,
-            "corpus" => {
-                corpus += 1;
-                corpus <= regress
-            }
-            _ => true,
-        };
-        if !in_default_sets {
-            continue;
-        }
         let listed = known
             .iter()
             .any(|(mode, sql)| *mode == input.mode && *sql == input.sql);
@@ -1256,7 +1245,7 @@ mod tests {
     }
 
     #[test]
-    fn a_too_deep_statement_of_the_default_sets_must_be_known() {
+    fn a_too_deep_statement_must_be_known_in_every_set() {
         let too_deep = Verdict::TooDeep {
             class: Class::Dml,
             need: Need {
@@ -1264,23 +1253,14 @@ mod tests {
                 operators: 0,
             },
         };
-        // The second of set `corpus` is `--corpus-file`'s.
-        let inputs = ["golden", "corpus", "corpus", "scripts", "collected"]
+        // Set `corpus` is the regression corpus's and `--corpus-file`'s.
+        let inputs = ["golden", "corpus", "scripts", "collected"]
             .map(|set| input(set, "insert into t select 1"));
-        let mut verdicts = vec![too_deep.clone(); inputs.len()];
-        check_too_deep(&inputs, 1, &mut verdicts);
+        let mut verdicts = vec![too_deep; inputs.len()];
+        check_too_deep(&inputs, &mut verdicts);
         let detail = "too deep (needs 5000), and not on the list `known_too_deep`";
         let fails = failed(Class::Dml, Kind::TooDeep, None, detail.into());
-        assert_eq!(
-            verdicts,
-            [
-                fails.clone(),
-                fails,
-                too_deep.clone(),
-                too_deep.clone(),
-                too_deep
-            ]
-        );
+        assert_eq!(verdicts, vec![fails; inputs.len()]);
     }
 
     #[test]
@@ -1315,17 +1295,16 @@ mod tests {
                 ),
                 (other.clone(), other.clone()),
             ] {
-                // In a script it may pass, or be rejected.
                 let inputs = [known("sentences-depth"), known("scripts")];
-                let mut verdicts = [before.clone(), before.clone()];
-                check_too_deep(&inputs, 0, &mut verdicts);
-                assert_eq!(verdicts, [after, before]);
+                let mut verdicts = [before.clone(), before];
+                check_too_deep(&inputs, &mut verdicts);
+                assert_eq!(verdicts, [after.clone(), after]);
             }
         }
         // The text is known in its parse mode alone.
         let (_, sql) = known_too_deep().swap_remove(2);
         let mut verdicts = [passed.clone()];
-        check_too_deep(&[input("golden", &sql)], 0, &mut verdicts);
+        check_too_deep(&[input("golden", &sql)], &mut verdicts);
         assert_eq!(verdicts, [passed]);
     }
 
