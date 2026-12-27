@@ -310,8 +310,8 @@ jobs:
       # about two seconds (decision D39). The `cargo test` step above has already run it
       # (tests/recognizer.rs), along with `corpus --set` and `baseline --set`
       # for each corpus against its checked-in summaries (the regression
-      # corpus, contrib, pl and modules) and the pool's crash test; this step
-      # prints the table for each set.
+      # corpus, contrib, pl, modules, isolation and docs) and the pool's
+      # crash test; this step prints the table for each set.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} --
           recognizer-check
@@ -356,13 +356,15 @@ jobs:
       # D69), and an entry that explains nothing fails.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
       # The corpora of contrib's, the procedural languages' and
-      # src/test/modules' scripts, which `check` leaves out by default
-      # (TODO.md item 1), each held to its baseline as the regression
-      # corpus is: 15,552 statements for PostgreSQL 18 and 17,197 for 19,
-      # in about a second.
+      # src/test/modules' scripts, and of the SQL blocks of the isolation
+      # tests' specs and of the documentation's examples, which `check`
+      # leaves out by default (TODO.md item 1, decisions D104 and D115),
+      # each held to its baseline as the regression corpus is: 23,600
+      # statements for PostgreSQL 18 and 25,545 for 19, in about a second.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
           --corpus-set contrib --corpus-set pl --corpus-set modules
+          --corpus-set isolation --corpus-set docs
       # The rules of gram.y that Parser::parse reduces, the error sites of
       # the parser's C that it hits with PostgreSQL's message and site, the
       # keywords it sees in each position of their category, and the
@@ -387,11 +389,12 @@ jobs:
       # `cargo test` step above has already run it on the golden, depth and
       # multibyte inputs (tests/server_check.rs).
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
-      # The same three corpora against the server: 15,552 inputs for
-      # PostgreSQL 18 and 17,197 for 19, in about two seconds.
+      # The same five corpora against the server: 23,600 inputs for
+      # PostgreSQL 18 and 25,545 for 19, in about three seconds.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
           --corpus-set contrib --corpus-set pl --corpus-set modules
+          --corpus-set isolation --corpus-set docs
 
   collected:
     # Every input that PostgreSQL's own tests give raw_parser, in each
