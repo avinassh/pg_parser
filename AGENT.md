@@ -1509,8 +1509,9 @@ crates/
                             `splices` set and the `diff` target's mutator splice (D92), walk.rs,
                             walks of the tables that the `walks` set and the `walk` target take
                             (D93), with the target's checks of each walk and of its run (D98),
-                            collected.rs, the inputs that collect-pg.sh collected, for
-                            `check --collected` (D95), and deparse (the deparser's round trip
+                            collected.rs, the inputs that collect-pg.sh and clients-pg.sh
+                            collected, which `check`, `deparse` and `server-check` read with
+                            `--collected` (D95, D100), and deparse (the deparser's round trip
                             on every set, D101) (done);
                             corpus/ and baselines/ hold
                             each major's checked-in summaries and coverage records
