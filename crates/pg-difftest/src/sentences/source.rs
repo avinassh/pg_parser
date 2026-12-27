@@ -7,7 +7,8 @@
 //! `crates/pg-difftest/inputs/accepted.txt` has a statement that
 //! PostgreSQL accepts for each such rule, and says for which there is
 //! none. It also has statements for names and operands that the other sets
-//! may lack. Its format is that of recognizer.txt, without settings.
+//! may lack, and for mistakes of a printer that no other statement shows.
+//! Its format is that of recognizer.txt, without settings.
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
