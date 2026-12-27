@@ -19,9 +19,9 @@
 //! without a zero enumerator is not one.
 //!
 //! The run walks every tree of a parse that succeeded, from its result
-//! list, with [`walk::preorder`]'s explicit stack, and sets a flag for
-//! each field that holds another value and each value an enum field
-//! holds. The flags are atomic, so the pool's threads share one
+//! list, with an explicit stack, each node once however many paths lead
+//! to it ([`Recorder::record`]), and sets a flag for each field that holds
+//! another value and each value an enum field holds. The flags are atomic, so the pool's threads share one
 //! [`Recorder`].
 //!
 //! [`PATH`] lists the gaps, one per line, each with a reason after a tab,
@@ -45,7 +45,8 @@ use std::fmt::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use pg_ast::meta::{EnumMeta, FieldKind};
-use pg_ast::{Ast, ENUMS, ListId, NODES, NodeId, walk};
+use pg_ast::walk::{self, Child};
+use pg_ast::{Ast, ENUMS, ListId, NODES, NodeId};
 use pg_node_text::Field;
 
 /// The list of the build's major, relative to the workspace root
@@ -108,10 +109,29 @@ impl Recorder {
         }
     }
 
-    /// Record every node of the trees of `list`, a parse's result list.
+    /// Record every node of the trees of `list`, a parse's result list,
+    /// each once. gram.y gives each column of `SET (a, b) = (…)` the same
+    /// source node (`set_clause`, L12520-L12547), and nested, that makes
+    /// exponentially many paths to a node ([`walk`]): [`walk::preorder`]
+    /// follows each, which takes minutes on an input of 1.6 KB. A flag a
+    /// node, by its index in the arena, stops at a node seen before. The
+    /// stack is explicit (AGENT.md rule 5).
     pub fn record(&self, ast: &Ast, list: ListId) {
-        for &root in ast.lists().items(list).iter().flatten() {
-            walk::preorder(ast, root, &mut |id| self.node(ast, id));
+        let mut seen = vec![false; ast.len()];
+        let mut stack: Vec<NodeId> = ast.lists().items(list).iter().flatten().copied().collect();
+        while let Some(id) = stack.pop() {
+            match seen.get_mut(id.index()) {
+                Some(flag) if *flag => continue,
+                Some(flag) => *flag = true,
+                // Not a node of this arena's: the parse built every id it
+                // returns there.
+                None => continue,
+            }
+            self.node(ast, id);
+            walk::for_each_child(ast, id, &mut |c| match c {
+                Child::Node(n) => stack.push(n),
+                Child::List(l) => stack.extend(ast.lists().items(l).iter().flatten()),
+            });
         }
     }
 
@@ -398,7 +418,7 @@ mod tests {
     #[test]
     fn a_deep_tree_is_recorded_on_a_small_stack() {
         // A tree is as deep as its input is long (AGENT.md rule 5): the
-        // recorder walks it with walk::preorder's stack, as spec_depth.rs's
+        // recorder walks it with a stack of its own, as spec_depth.rs's
         // 256 KiB thread checks for the other passes.
         let handle = std::thread::Builder::new()
             .stack_size(256 * 1024)
@@ -410,6 +430,26 @@ mod tests {
             })
             .expect("spawn");
         handle.join().expect("a deep tree overflowed the stack");
+    }
+
+    #[test]
+    fn a_node_that_many_paths_share_is_recorded_once() {
+        // gram.y gives both columns of `SET (a, b) = (…)` the same source
+        // node (`set_clause`, L12520-L12547). Nested 60 deep, as in
+        // spec_depth.rs's nested_sets, 2^60 paths lead to the innermost
+        // query: a walk along each would never end.
+        let mut query = "SELECT 1, 1".to_owned();
+        for _ in 1..60 {
+            query = format!("WITH w AS (UPDATE t SET (a, b) = ({query}) RETURNING 1) SELECT 1, 1");
+        }
+        let sql = format!("UPDATE t SET (a, b) = ({query})");
+        let (send, recv) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(after(&sql)));
+        let report = recv
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("recorded within ten seconds");
+        assert!(!has(&report, "MultiAssignRef.source"));
+        assert!(!has(&report, "MultiAssignRef.colno"));
     }
 
     #[test]
