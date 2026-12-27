@@ -6322,10 +6322,13 @@ printer.
   on `NodeTag`, with no wildcard, that says of every node type whether a
   raw parse tree holds it as a statement, as an expression, as another
   part of a node, or nowhere. That is written by hand, since nothing
-  generated says it. The wildcards take their error from it, so a new
-  statement or expression that has its place and no printer yet is
-  refused as one "that has no printer", and `deparse` fails on each
-  statement that holds it.
+  generated says it. The wildcards of `stmt` and of `json::expr`,
+  which prints the expressions that `expr::expr` leaves, take their
+  error from it, so a new statement or expression that has its place
+  and no printer yet is refused as one "that has no printer", and
+  `deparse` fails on each statement that holds it. Every other
+  wildcard keeps a detail of its own, so a new item of FROM, for one,
+  is refused as "an item of FROM that gram.y does not build".
 
 **Revisit if** a new major brings more node types than can be printed
 at once; a kind for them, counted apart from failures as D101 did,
