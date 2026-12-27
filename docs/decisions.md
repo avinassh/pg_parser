@@ -7211,10 +7211,6 @@ is D109.
 
 ## D110. A reused `Parser` is compared with a new one: `check --reuse` on every set that CI checks, and the `parse` target on two statements
 
-Main's decisions end at D100, and D102 to D109 are taken by open
-branches (TODO-PROMPTS.md prompts 11, 3, 1a, 5, 26a, 15, 12a and 25), so
-this decision is D110.
-
 **Decision.**
 
 - `pg-difftest check --reuse` parses each set with one `Parser` per
@@ -7228,8 +7224,8 @@ this decision is D110.
   report, and as `"before"` in its `--failures` line, which is `null`
   otherwise.
 - CI runs `check --reuse` after each `check` step, for both majors: on
-  the default sets in the oracle job, and on `--collected` in the
-  collected and clients jobs.
+  the default sets and on the corpora of `--corpus-set` in the oracle
+  job, and on `--collected` in the collected and clients jobs.
 - The `parse` fuzz target reads its input as one statement text or
   two, split at the first 0xFF byte after the first byte: `flags text`,
   or `flags text 0xFF flags text`. Each part's first byte picks its
@@ -7293,8 +7289,6 @@ this decision is D110.
   a run with `--jobs 1`, makes it show again.
 - A finding of the `parse` target can hold two texts. `cargo fuzz tmin`
   keeps the 0xFF when the finding needs it.
-- The decisions D102 to D110 of the open branches may need new numbers
-  when they merge, in the order they do.
 
 ## D115. The isolation tests' and the documentation's SQL blocks as corpus sets, each block cut out as its tool reads it and split as a script
 
