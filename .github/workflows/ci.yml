@@ -760,13 +760,30 @@ jobs:
       - run: cargo install cargo-fuzz --locked
       # Each run writes what it finds to its corpus directory, the first
       # it names, which must exist, and reads the seeds after it.
+      #
+      # Every run sets libFuzzer's -max_len and -timeout (TODO.md item 24,
+      # decision D114), as fuzz.yml's runs do:
+      # - -max_len=4096: the longest committed seed is 3,446 bytes (lex,
+      #   parse; diff's 2,825, walk's 43), and fuzz-seeds leaves out longer
+      #   inputs (decision D109). It is what libFuzzer takes when the
+      #   corpus holds nothing longer, so the runs keep the lengths they had,
+      #   and walks keep room to grow past their seeds. cost keeps
+      #   -max_len=65536 (decision D97).
+      # - -timeout: what the slowest committed seed takes in the target's
+      #   fuzz build, times 100, rounded up to whole seconds. The slowest
+      #   seeds took 1 ms (lex), 23 ms (parse), 10 ms (diff), 27 ms (walk)
+      #   and 8 ms (cost), the most of two runs of each for PostgreSQL 18
+      #   and for 19. An input that takes longer is a finding.
       - run: mkdir -p fuzz/corpus/lex fuzz/corpus/parse fuzz/corpus/diff fuzz/corpus/walk fuzz/corpus/deparse fuzz/corpus/cost
-      - run: cargo +nightly-2026-12-20 fuzz run lex fuzz/corpus/lex fuzz/seeds/lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
+      # The lexer, with a limit on what each input allocates
+      # (pg_difftest::fuzz::LEX_ALLOCATIONS, decision D114).
+      - run: cargo +nightly-2026-12-20 fuzz run lex fuzz/corpus/lex fuzz/seeds/lex -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=1 -max_total_time=60
       # The same for the parser: any input parses or fails with one error,
       # with spans, positions and the node text in order, and a second
       # parse on recycled buffers gives the same tree
-      # (fuzz/fuzz_targets/parse.rs).
-      - run: cargo +nightly-2026-12-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
+      # (fuzz/fuzz_targets/parse.rs), within a limit on what each input
+      # allocates (PARSE_ALLOCATIONS).
+      - run: cargo +nightly-2026-12-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=3 -max_total_time=60
       # The parser against PostgreSQL. raw_parser runs in a worker
       # process, pg-difftest built with the oracle from the oracle job's
       # cached PostgreSQL build, so the fuzzer never links it
@@ -780,7 +797,7 @@ jobs:
           path: ~/.cache/turso-pg-parser/postgres
           key: pg-oracle-pg18-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
       - run: cargo build --release -p pg-difftest --features oracle
-      - run: cargo +nightly-2026-12-20 fuzz run diff fuzz/corpus/diff fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run diff fuzz/corpus/diff fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=1 -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
       # The same comparison on statements that the tables accept: the
@@ -791,7 +808,7 @@ jobs:
       # that its tokens say, and fails if PostgreSQL accepts fewer than
       # one walk in eight, as it would if the walks reached it in another
       # parse mode (decision D98).
-      - run: cargo +nightly-2026-12-20 fuzz run walk fuzz/corpus/walk fuzz/seeds/walk -- -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run walk fuzz/corpus/walk fuzz/seeds/walk -- -max_len=4096 -timeout=3 -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
       # The deparser's round trip on fuzzed text: each tree that the parser
@@ -811,7 +828,7 @@ jobs:
       # PostgreSQL's may need to pass the 1 ms from which an input is slow
       # (fuzz/fuzz_targets/cost.rs). It reads the diff target's inputs, and
       # starts from its seeds (decision D97).
-      - run: cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -timeout=1 -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
 
