@@ -29,7 +29,7 @@ use crate::check::inputs::Input;
 use crate::check::known::{self, Entry, Explained};
 use crate::check::ours;
 use crate::golden;
-use crate::pool::Crash;
+use crate::pool::{Crash, Unanswered};
 use crate::sentences::Mode;
 
 /// A difference, as a reduction keeps it (module docs).
@@ -127,6 +127,20 @@ where
 pub struct Keep<P> {
     pub judge: Judge<P>,
     pub keep: Vec<Mark>,
+    /// The candidates that the oracle had no answer for, which are not
+    /// kept; `reduce` fails when there are any (TODO.md item 28).
+    pub unanswered: Unanswered,
+}
+
+impl<P> Keep<P> {
+    /// Keep the texts with every mark of `keep`.
+    pub fn new(judge: Judge<P>, keep: Vec<Mark>) -> Keep<P> {
+        Keep {
+            judge,
+            keep,
+            unanswered: Unanswered::default(),
+        }
+    }
 }
 
 impl<P> Keeps for Keep<P>
@@ -134,10 +148,13 @@ where
     P: FnMut(&str, RawParseMode, Gucs) -> Result<ParseVerdict, Crash>,
 {
     fn keeps(&mut self, sql: &str, config: LexConfig) -> bool {
-        let keep = &self.keep;
-        self.judge
-            .judge(sql, config)
-            .is_ok_and(|judged| keep.iter().all(|m| judged.marks.contains(m)))
+        match self.judge.judge(sql, config) {
+            Ok(judged) => self.keep.iter().all(|m| judged.marks.contains(m)),
+            Err(crash) => {
+                self.unanswered.crash(&crash);
+                false
+            }
+        }
     }
 }
 
@@ -405,7 +422,7 @@ mod oracle_tests {
         let keep = judge.judge(SQL, config).expect("an answer").marks;
         let spellings = Spellings::gram_y().expect("gram.y");
         let mut reduction = Reduction::new(
-            Keep { judge, keep },
+            Keep::new(judge, keep),
             &spellings,
             SQL.into(),
             config,
@@ -414,5 +431,47 @@ mod oracle_tests {
         reduction.run(|_, _| {});
         assert_eq!(reduction.sql, "SELECT E'\\''");
         assert_eq!(reduction.config, config);
+        assert_eq!(reduction.into_keeps().unanswered.count(), 0);
+    }
+
+    /// A candidate that the oracle has no answer for is not kept, and is
+    /// counted, which fails `reduce` (TODO.md item 28).
+    #[test]
+    fn a_candidate_without_an_answer_is_counted() {
+        // The faulty oracle, whose process dies on every text without
+        // `GROUP BY`.
+        let dies = |sql: &str, mode, gucs| {
+            if sql.contains("GROUP BY") {
+                faulty(sql, mode, gucs)
+            } else {
+                Err(Crash {
+                    reason: "was killed by signal 6 (SIGABRT)".into(),
+                    stderr: String::new(),
+                })
+            }
+        };
+        let config = LexConfig::default();
+        let mut judge = Judge::new(dies, Vec::new(), Mode::Default);
+        let keep = judge.judge(SQL, config).expect("an answer").marks;
+        let spellings = Spellings::gram_y().expect("gram.y");
+        let mut reduction = Reduction::new(
+            Keep::new(judge, keep),
+            &spellings,
+            SQL.into(),
+            config,
+            Mode::Default,
+        );
+        reduction.run(|_, _| {});
+        assert!(reduction.sql.contains("GROUP BY"), "{}", reduction.sql);
+        let unanswered = reduction.into_keeps().unanswered;
+        assert!(unanswered.count() > 0);
+        assert!(
+            unanswered
+                .line()
+                .ends_with(" because the oracle process was killed by signal 6 (SIGABRT))"),
+            "{}",
+            unanswered.line()
+        );
+        assert!(unanswered.verdict("candidate texts").is_err());
     }
 }
