@@ -410,10 +410,15 @@ pub(crate) fn place(tag: NodeTag) -> Place {
         | T::BitString => Place::Part,
 
         // pg-ast has these because a field can point to one, and gram.y
-        // never builds one.
+        // never builds one: parse analysis fills in `CallStmt.funcexpr`
+        // (parsenodes.h L3613-L3614) and `IntoClause.viewQuery`, which
+        // gram.y leaves NULL ("filled at analysis time", L4908), and its
+        // `Query` holds the other two, as `jointree` and `onConflict`.
         T::FuncExpr | T::FromExpr | T::OnConflictExpr | T::Query => Place::Nowhere,
-        // PostgreSQL 19's `ALL TABLES` or `ALL SEQUENCES` of a publication:
-        // gram.y builds one, and takes it apart for the statement's fields.
+        // PostgreSQL 19's `ALL TABLES` or `ALL SEQUENCES` of a publication
+        // (gram.y L10907-L10921 at REL_19_0): gram.y builds one, and
+        // `preprocess_pub_all_objtype_list` (L19881-L19918 at REL_19_0)
+        // takes it apart for the statement's fields.
         #[cfg(not(feature = "pg18"))]
         T::PublicationAllObjSpec => Place::Nowhere,
     }
