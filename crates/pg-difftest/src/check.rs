@@ -20,7 +20,7 @@
 //!     [--level L0,L1,L2,L3,notices|all] [--class NAME] [--limit N]
 //!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--keywords]
 //!     [--depth] [--corpus] [--corpus-file FILE] [--multi]
-//!     [--corpus-set contrib|pl|modules] [--collected DIR]
+//!     [--corpus-set contrib|pl|modules|isolation|docs] [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all]
 //!     [SCRIPT...]
 //! ```
@@ -68,12 +68,12 @@
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- baseline \
-//!     [--set regress|contrib|pl|modules] [--write] [--corpus FILE]
+//!     [--set regress|contrib|pl|modules|isolation|docs] [--write] [--corpus FILE]
 //!     [--out FILE] [--summary FILE] [--jobs N]
 //! ```
 //!
 //! `baseline` runs the oracle's `raw_parser` over every statement of a
-//! corpus (the one of `--set`'s scripts that [`corpus::of`] builds, by
+//! corpus (the one of `--set`'s files that [`corpus::of`] builds, by
 //! default the regression corpus, or a JSON-lines file from `corpus
 //! --out`) and writes one JSON line per statement, keyed like the corpus
 //! by blob id and ordinal:
