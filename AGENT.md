@@ -936,12 +936,14 @@ network and Bison 3.8.2.
    state to `target/xtask/<major>-automaton.txt`, and the (state,
    lookahead) actions that changed to `target/xtask/<major>-states.tsv`.
 2. Work through that list. A changed scan.l or parser.c is a change to
-   the lexer or the filter; a changed action under a hand port needs a
-   new port (`gen-actions` refuses the old one); a renamed site is a
-   rename of its constant wherever code names it; a removed site's code
-   goes behind the major's gate. A changed state needs no code, since
-   the tables are generated, but it is a change in what the parser
-   accepts: read it, and the release notes, before the checks.
+   the lexer or the filter, and to `pg-deparse` where it copies what
+   changed (step 4 of "A new major" below); a changed action under a
+   hand port needs a new port (`gen-actions` refuses the old one); a
+   renamed site is a rename of its constant wherever code names it; a
+   removed site's code goes behind the major's gate. A changed state
+   needs no code, since the tables are generated, but it is a change in
+   what the parser accepts: read it, and the release notes, before the
+   checks.
 3. Run the next steps it prints: every check of the major, and a
    statement for each action of the automaton that changed (`sentences
    --set actions --states`). The oracle is rebuilt for the new pin on
