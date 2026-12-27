@@ -852,7 +852,7 @@ fn like<'a>(p: &mut Printer<'a>, node: NodeRef<'a>, e: View<'a, AExpr>, ex: Ex) 
         _ if kind == "similar" => {
             return Err(invalid(
                 Some(tag),
-                "SIMILAR TO whose pattern is not similar_to_escape(...)",
+                "SIMILAR TO whose pattern is not the similar_to_escape(...) that gram.y builds",
             ));
         }
         _ => (Some(rexpr), None),
