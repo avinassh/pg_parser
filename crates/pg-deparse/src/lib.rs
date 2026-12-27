@@ -239,7 +239,8 @@ fn type_name<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
 /// ```
 ///
 /// The text reads back in the `Default` mode. The result of a PL/pgSQL
-/// mode is for [`deparse`] in that mode: an expression's is a SELECT here.
+/// mode is for [`deparse`] in that mode: an expression's is a SELECT here,
+/// or a refusal.
 ///
 /// Inside another statement, a query can need parentheses that the text
 /// does not have: in a WITH, a FROM, a COPY or an expression, as an
@@ -249,9 +250,11 @@ fn type_name<'a>(p: &mut Printer<'a>, node: NodeRef<'a>) -> R {
 /// # Errors
 ///
 /// If no parse builds the statement, or `node` is no id of a statement of
-/// `ast`. Three kinds of statement do not stand alone, and are refused:
+/// `ast`. Four kinds of statement do not stand alone, and are refused:
 /// the RETURN of a function's body, the GRANT or REVOKE of ALTER DEFAULT
-/// PRIVILEGES, and the assignment of a PL/pgSQL mode.
+/// PRIVILEGES, the assignment of a PL/pgSQL mode, and the expression of
+/// one with DISTINCT and no target, as in `DISTINCT FROM t`, which no
+/// SELECT has (gram.y L12952).
 pub fn deparse_stmt(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
     let mut p = Printer::new(ast);
     let node = node_at(ast, node)?;
