@@ -221,6 +221,8 @@ fn a_node_that_is_no_statement_is_refused() {
     refused(deparse_stmt, sql, &[NodeTag::ReturnStmt]);
     let sql = "alter default privileges grant select on tables to public";
     refused(deparse_stmt, sql, &[NodeTag::GrantStmt]);
+    let sql = "alter default privileges revoke select on tables from public";
+    refused(deparse_stmt, sql, &[NodeTag::GrantStmt]);
 }
 
 #[test]
