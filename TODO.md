@@ -67,7 +67,7 @@ part, to agent sessions, with a prompt for each session.
 | 10 | Panic paths | M/L | – | done |
 | 11 | Citation check | S | – | done (D102) |
 | 12 | Code coverage of both parsers | M | small, then large | open; PostgreSQL's C done (D99) |
-| 13 | Mutation testing | M | small, then large | open |
+| 13 | Mutation testing | M | large | open; measurements done (docs/research/mutation_testing.md) |
 | 14 | Instruction counts on every push | S/M | small | open |
 | 15 | Scaling | S/M | small | open |
 | 16 | Other platforms | S | small | open |
@@ -685,6 +685,12 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   code.
 - **Done when:** for each mutant that survives, there is an input that
   catches it, or a reason.
+- **Done, measurements:** `docs/research/mutation_testing.md` (prompt
+  13a) counts the mutants of each area, times cargo-mutants' baseline
+  and one mutant under three test commands, estimates a full run, and
+  lists the survivors of one shard of the lexer's. Left: the test
+  command for the full run, the run, and an input or a reason for each
+  mutant that survives.
 
 ### 26. Coverage of fields and enum values (S/M)
 
