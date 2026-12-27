@@ -5992,7 +5992,7 @@ faults and 226 MB with copies.
   and reduces its own last rule before the following token; otherwise
   it goes in parentheses. No pass looks down a chain, so printing stays
   linear, and a left-deep chain prints without parentheses. A chain of
-  operators written as `OPERATOR(op)` is the exception: gram.y gives
+  operators written as `OPERATOR(op)` is an exception: gram.y gives
   each of these the level of `Op`, left associative, and the printer
   writes it bare, where `=` is not associative and `+` is below `*`. So
   `a OPERATOR(=) b OPERATOR(=) c` prints as `(a = b) = c`.
@@ -6184,11 +6184,12 @@ faults and 226 MB with copies.
   prints, and so do XML's expressions. The other node types are
   unsupported for now: INSERT, UPDATE, DELETE, MERGE, every DDL and
   utility statement, SQL/JSON, XMLTABLE and JSON_TABLE.
-- The 8 too deep are the same for both majors, all of the `depth` set
-  of sentences: a typed literal of `dec`, `decimal` or `numeric` nested
-  in its type's modifiers, in the default mode and in the `TypeName`
-  mode, and joins nested on the right, which the set has twice. Each
-  needs 9,998 or 9,999 of the 10,000 entries itself.
+- The 8 too deep are the same for both majors, all of `sentences --set
+  depth` (`sentences-depth` in the report): a typed literal of `dec`,
+  `decimal` or `numeric` nested in its type's modifiers, in the default
+  mode and in the `TypeName` mode, and joins nested on the right, which
+  the set has twice. Each needs 9,998 or 9,999 of the 10,000 entries
+  itself.
 - One statement that passes is not comparable, the same for both
   majors: the chain of 1,000,000 `+` of `--depth`, whose tree is too
   deep for PostgreSQL to print, so L2 has no answer.
