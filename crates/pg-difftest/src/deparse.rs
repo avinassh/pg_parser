@@ -1174,6 +1174,9 @@ mod tests {
             );
             (stack_need(&sql, &opts), stack_need(&printed, &opts))
         };
+        // At most 2.5 times, the text of a statement that needs less than
+        // TOO_DEEP_SOURCE stays below YYMAXDEPTH, as D101 counts on.
+        const { assert!(5 * TOO_DEEP_SOURCE < 2 * YYMAXDEPTH) }
         for (head, form, source, text) in forms {
             let (few, many) = (needs(head, &[form], 100), needs(head, &[form], 1_000));
             let grown = (many.0 - few.0, many.1 - few.1);
