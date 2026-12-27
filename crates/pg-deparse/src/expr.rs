@@ -6,10 +6,12 @@
 //! a type name always as its generic, qualified spelling
 //! (`pg_catalog.int4`, `pg_catalog.interval(32767, 3)`), a constant with a
 //! type as a cast (`'1'::pg_catalog.int4`), `a LIKE b` with an operator
-//! name as written in the tree (`a ~~ ANY (...)`). `NOT x IN (SELECT ...)`
-//! prints as `x NOT IN (SELECT ...)`, a chain of which takes less of
-//! Bison's stack. The [`prec`](crate::prec) module decides the
-//! parentheses.
+//! name as written in the tree (`a ~~ ANY (...)`). A NOT over one of the
+//! four predicates that take it in their middle too (`x NOT IN (SELECT
+//! ...)`, `x IS NOT DOCUMENT`, `x IS NOT [form] NORMALIZED`, `x IS NOT
+//! JSON`) prints there, so that a chain of them needs no parentheses,
+//! unless only the NOT in front fits without them (`y || NOT x IN (SELECT
+//! ...)`). The [`prec`](crate::prec) module decides the parentheses.
 
 use pg_ast::view::{ListRef, NodeRef, View, a_const::Val};
 use pg_ast::{
@@ -22,7 +24,7 @@ use crate::DeparseError;
 use crate::machine::{Printer, R, Role, Sel, Sep, invalid};
 use crate::out::{Class, Punct, is_float_text, is_operator};
 use crate::prec::{
-    AND, AT, COLLATE, Cat, ESCAPE, Ex, Form, IS, LIKE, Level, NOT, OP, OR, TYPECAST, UMINUS,
+    AND, AT, COLLATE, Cat, ESCAPE, Ex, Form, IS, LIKE, Level, NOT, OP, OR, TYPECAST, UMINUS, WITH,
     binary_level,
 };
 
@@ -973,11 +975,17 @@ fn bool_expr<'a>(
             let (1, Some(Some(arg))) = (args.len(), args.get(0)) else {
                 return Err(invalid(Some(tag), "NOT without exactly one argument"));
             };
-            if takes_not(arg) {
+            // The NOT in the middle where that form fits, or where the
+            // NOT in front does not fit either; in front where only it
+            // fits, as after an operator that binds tighter than the
+            // predicate (`y || NOT x IN (SELECT 1)`), where the NOT in the
+            // middle would need parentheses.
+            let front = Form::prefix(NOT, Cat::A);
+            if not_form(arg, ex).is_some_and(|middle| ex.fits(middle) || !ex.fits(front)) {
                 p.node(arg, Role::Expr(Ex { not: true, ..ex }));
                 return Ok(());
             }
-            if wrap(p, node, ex, Form::prefix(NOT, Cat::A))? {
+            if wrap(p, node, ex, front)? {
                 return Ok(());
             }
             p.kw("NOT");
@@ -1016,20 +1024,29 @@ fn bool_expr<'a>(
     Ok(())
 }
 
-/// Whether gram.y has a form with the NOT over `node` in its middle, which
-/// builds the same tree (`makeNotExpr`): `x NOT IN (SELECT ...)`, `x IS NOT
-/// DOCUMENT`, `x IS NOT [form] NORMALIZED` and `x IS NOT JSON` (gram.y
-/// L15295-L15308, L15358-L15363, L15378-L15393, L15411-L15418). A chain of
-/// them needs no more of Bison's stack than one of them. With the NOT in
-/// front, each needs parentheses around the one before it.
-fn takes_not(node: NodeRef<'_>) -> bool {
+/// The form of `node` in `ex` with a NOT in its middle, where gram.y has
+/// one that builds the same tree as the NOT in front (`makeNotExpr`): `x
+/// NOT IN (SELECT ...)`, `x IS NOT DOCUMENT`, a `b_expr` too, `x IS NOT
+/// [form] NORMALIZED` and `x IS NOT JSON` (gram.y L15295-L15308,
+/// L15358-L15363 and L15505-L15510, L15378-L15393, L15411-L15418). It is
+/// the form that the predicate's printer gives it. A chain of them needs
+/// no more of Bison's stack than one of them. With the NOT in front, each
+/// needs parentheses around the one before it.
+fn not_form(node: NodeRef<'_>, ex: Ex) -> Option<Form> {
     match node {
-        NodeRef::SubLink(s) => {
-            s.sub_link_type() == SubLinkType::AnySublink && s.oper_name().is_empty()
+        NodeRef::SubLink(s)
+            if s.sub_link_type() == SubLinkType::AnySublink && s.oper_name().is_empty() =>
+        {
+            Some(Form::postfix(LIKE, Cat::A))
         }
-        NodeRef::XmlExpr(x) => x.op() == XmlExprOp::IsDocument,
-        NodeRef::JsonIsPredicate(_) => true,
-        _ => system_call(node, "is_normalized", CoercionForm::CoerceSqlSyntax).is_some(),
+        NodeRef::XmlExpr(x) if x.op() == XmlExprOp::IsDocument => Some(Form::postfix(IS, Cat::B)),
+        // Before a WITH, an `IS JSON` without its uniqueness clause goes
+        // in parentheses wherever it stands, which with the NOT in front
+        // would go inside the NOT: `NOT (x IS JSON) WITH WRAPPER`.
+        NodeRef::JsonIsPredicate(j) if !j.unique_keys() && ex.right == WITH => Some(Form::ATOM),
+        NodeRef::JsonIsPredicate(_) => Some(Form::postfix(IS, Cat::A)),
+        _ => system_call(node, "is_normalized", CoercionForm::CoerceSqlSyntax)
+            .map(|_| Form::postfix(IS, Cat::A)),
     }
 }
 
