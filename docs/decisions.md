@@ -4209,7 +4209,7 @@ parser's remaining allocations come from, per text:
   | `parse` | 4,416 (4,544) | 4,480 (4,544) | 95,936 | 97,472 |
   | `reused` | 3,136 (3,264) | 3,264 (3,328) | 93,632 | 95,168 (95,296) |
   | `scan` | 1,792 | 1,664 | 5,440 | 5,440 |
-  | `deparse` | 3,136 | 3,200 | 34,048 | 34,112 |
+  | `deparse` | 3,136 | 3,200 | 34,624 | 34,688 |
 
   The `deparse` row came later than the others, without the fuzz
   corpora, on the 569,932 and 582,293 inputs that `check` had by then.
@@ -4247,7 +4247,7 @@ parser's remaining allocations come from, per text:
   - the deparser, in release: a window with a frame, such as
     `sum(unique1) over (rows between 2 preceding and 2 following)` in
     window.sql. Its `frame_bound` (128 bytes) and `window_spec` (224)
-    are below `expr::expr` (1,648 in 19), `Printer::finish` (192) and
+    are below `expr::expr` (1,632 in 19), `Printer::finish` (192) and
     `deparse` (528), and it needs more than the 16 items for which the
     printer's stack of work has room at the start, so this stack grows,
     through `realloc`, into `_int_malloc`. In debug, `select group by $1
