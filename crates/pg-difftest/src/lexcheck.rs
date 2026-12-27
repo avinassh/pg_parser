@@ -340,7 +340,8 @@ pub fn run(args: &[String]) -> super::CmdResult {
     }
     // No input is known to crash PostgreSQL's scanner, so every input must
     // be compared (TODO.md item 28).
-    checker.unanswered.verdict("inputs")
+    checker.unanswered.verdict("inputs")?;
+    crate::pool::any_input(t.inputs as usize, "inputs")
 }
 
 /// Every input of the lexer's golden files of the build's major.

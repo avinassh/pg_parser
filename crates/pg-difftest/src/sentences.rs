@@ -695,6 +695,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
     if failed {
         return Err("sentences: the check found differences (listed above)".into());
     }
+    crate::pool::any_input(sentences.len(), "sentences").map_err(|e| format!("sentences: {e}"))?;
     broken.map_or(Ok(()), Err)
 }
 

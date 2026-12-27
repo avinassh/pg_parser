@@ -75,7 +75,8 @@
 //! input sets allow ([`Unanswered`]; TODO.md item 28), and every fuzz
 //! target that runs a worker stops before its first input
 //! (`tests/dead_oracle.rs` and `tests/fuzz.rs`). Both variables are test
-//! hooks.
+//! hooks. A run with no input at all compares nothing too, and fails
+//! the same way ([`any_input`]).
 
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -208,6 +209,21 @@ impl Unanswered {
                 self.line()
             )),
         }
+    }
+}
+
+/// `Err` when a run has no input at all, `inputs` being 0: an empty file,
+/// corpus or collection, or a set or a filter that kept nothing. Such a
+/// run compares nothing, as one whose every input goes unanswered does,
+/// and must not pass either (TODO.md item 28, decision D113). `what`
+/// names the inputs, as in "no statements to compare".
+pub fn any_input(inputs: usize, what: &str) -> Result<(), String> {
+    match inputs {
+        0 => Err(format!(
+            "no {what} to compare in the input sets, and a run that compares nothing does not \
+             pass"
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -1132,6 +1148,19 @@ mod tests {
         assert!(
             verdict.starts_with("the oracle had no answer for 3 statements"),
             "{verdict}"
+        );
+    }
+
+    #[test]
+    fn a_run_without_inputs_fails() {
+        assert_eq!(any_input(1, "inputs"), Ok(()));
+        assert_eq!(
+            any_input(0, "inputs"),
+            Err(
+                "no inputs to compare in the input sets, and a run that compares nothing does \
+                 not pass"
+                    .into()
+            )
         );
     }
 

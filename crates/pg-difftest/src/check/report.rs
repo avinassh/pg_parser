@@ -15,7 +15,8 @@
 //! oracle accepts and cannot print (54001, L2 only). Any other crash
 //! fails the statement, so that a worker that died on every input cannot
 //! let a run pass having compared nothing; the first `--limit` are listed
-//! as `NOT COMPARABLE`.
+//! as `NOT COMPARABLE`. For the same reason, a run with no statement, of
+//! `--class` if it is given, fails ([`crate::pool::any_input`]).
 //! The report looks like this (the difference is made up):
 //!
 //! ```text
@@ -128,6 +129,9 @@ pub struct Summary {
     /// Statements whose oracle process died with no entry to explain it,
     /// by how: not comparable, and failing (TODO.md item 28).
     pub unanswered: Unanswered,
+    /// The statements counted, of `--class` if it is given: none fails the
+    /// run, which compared nothing (TODO.md item 28).
+    pub statements: usize,
     /// Entries that explain nothing, by index, in a full run.
     pub stale: Vec<usize>,
 }
@@ -136,6 +140,13 @@ impl Summary {
     /// `Err` with what failed, if anything did.
     pub fn verdict(&self, options: &Options) -> Result<(), String> {
         let mut problems = Vec::new();
+        let what = match options.class {
+            Some(class) => format!("statements of class {}", class.name()),
+            None => "statements".to_owned(),
+        };
+        if let Err(problem) = crate::pool::any_input(self.statements, &what) {
+            problems.push(problem);
+        }
         if self.differing > 0 {
             let levels: Vec<&str> = Level::ALL
                 .into_iter()
@@ -347,6 +358,7 @@ pub fn report(
         }
         all.add(outcome, explained, fails);
     }
+    summary.statements = all.statements;
 
     let text = &mut summary.text;
     text.push_str(&differences);

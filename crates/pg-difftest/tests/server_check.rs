@@ -142,3 +142,28 @@ fn a_dead_oracle_fails_the_run() {
         "{stderr}"
     );
 }
+
+/// With no input, nothing is compared, and the run fails, though the
+/// oracle and the server both work (TODO.md item 28, decision D113).
+#[test]
+fn an_empty_set_fails_the_run() {
+    let Ok(user) = server_user() else { return };
+    let dir = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("server_check");
+    std::fs::create_dir_all(&dir).unwrap();
+    let script = dir.join("empty.sql");
+    std::fs::write(&script, "").unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pg-difftest"));
+    command.args(["server-check", "--jobs", "1"]).arg(&script);
+    if let Some(user) = &user {
+        command.args(["--user", user]);
+    }
+    let out = command.output().expect("run pg-difftest");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stdout}{stderr}");
+    assert!(stdout.contains("server-check: 0 inputs in "), "{stdout}");
+    assert!(
+        stderr.contains("pg-difftest: no inputs to compare in the input sets"),
+        "{stderr}"
+    );
+}

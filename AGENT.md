@@ -1606,8 +1606,9 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   comparable" (decisions D22 and D38); `lexcheck`, `baseline`,
   `recognizer-check`, `sentences --check`, `check`, `coverage`,
   `reduce` and `server-check` all run on that pool. Each fails when more
-  of its inputs are not comparable than its sets allow, and says how
-  many were and why (decision D113). `PG_DIFFTEST_WORKER_ABORT_ALL`, a
+  of its inputs are not comparable than its sets allow, or when its
+  sets hold no input, and says how many were not comparable and why
+  (decision D113). `PG_DIFFTEST_WORKER_ABORT_ALL`, a
   test hook, makes every worker abort on every input; `cargo test -p
   pg-difftest --features oracle --test dead_oracle` shows that each
   command then fails.
