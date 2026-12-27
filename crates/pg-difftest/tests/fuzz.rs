@@ -75,7 +75,7 @@ fn both_sides_agree_in_every_mode_and_under_other_settings() {
 }
 
 /// The deparser's round trip on our parser's tree, in each parse mode and
-/// under other settings (TODO.md item 22, decision D103): the tree prints
+/// under other settings (TODO.md item 22, decision D118): the tree prints
 /// as a text that parses back to it, and PostgreSQL's parse of the text
 /// equals ours. The text is then the input that `rejected` speaks of, so
 /// an error that the oracle gave for an input before is gone.

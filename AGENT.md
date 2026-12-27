@@ -310,7 +310,7 @@ PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly fuzz run walk 
 ```
 
 The `deparse` target runs the deparser's round trip on fuzzed text
-(decision D103), with the same worker, and reads and mutates its input
+(decision D118), with the same worker, and reads and mutates its input
 as the `diff` target does. Each input that our parser accepts prints
 with `pg_deparse::deparse`; the text must parse back to the same tree,
 under every setting of the scanner, and print again as
@@ -738,7 +738,7 @@ as the same text; and the oracle's parse of the text must equal ours at
 every level. It takes `check`'s set flags and scripts, `--class NAME`
 (one or several, comma-separated), `--limit N` and `--failures FILE`,
 and fails on a failure, a tree that the deparser refuses included: it
-prints every node type that a parse builds (decision D102). A text
+prints every node type that a parse builds (decision D117). A text
 that Bison's stack limit stops is counted as too deep when its
 statement needs a third of that stack itself, with a third of an entry
 added for each infix operator written as `OPERATOR(op)`, with an `op`
@@ -747,7 +747,7 @@ tree that has the most of them. The default sets have eight such
 statements, the list `known_too_deep`, and any other one fails, in a
 script, `--corpus-file` or `--collected` too. The `deparse` fuzz target
 runs the same round trip on fuzzed text, without the list (decision
-D103), and `cargo test` runs the steps that need no oracle on the
+D118), and `cargo test` runs the steps that need no oracle on the
 statements of `rules`. In CI it takes 21 to 42 s on `check`'s sets, and
 35 to 69 s with the other four: 1,132,450 statements in all, 1,155,079
 for PostgreSQL 19 (release build, 4 CPUs):
@@ -1037,7 +1037,7 @@ network and Bison 3.8.2.
    `pg-psql-split`, and what elog.c and the settings need to the
    oracle's `csrc/`. For settings the new scanner lacks, see D70.
 4. Extend `pg-deparse`, which is written by hand and prints every node
-   type that a parse builds (decision D102). The build, `cargo test` or,
+   type that a parse builds (decision D117). The build, `cargo test` or,
    at the latest, `pg-difftest deparse` shows what it lacks:
    - A new value of an enum: give it an arm in each `match` that no
      longer compiles. Some matches have a wildcard arm, so read the
@@ -1050,7 +1050,7 @@ network and Bison 3.8.2.
      dispatches match on pg-ast's `NodeRef`, which is
      `#[non_exhaustive]`, so they compile without an arm for it, and
      their wildcards refuse it (`invalid`): `deparse` fails on each
-     statement that holds one (decision D102). Give a statement an arm
+     statement that holds one (decision D117). Give a statement an arm
      in `stmt.rs` and an expression one in `expr.rs`, and print any
      other node where the node that holds it prints.
    - A new clause: its node's printer refuses the tree (`invalid`), or
@@ -1320,7 +1320,7 @@ can do, and which need a large model for some or all of what is left.
 numbered items, such as published crates and a reused parser for turso.
 Items 1-10 are ranked by value for cost, highest first. Items 8 and 9
 wait until turso needs them. Item 10, the deparser, is done
-(`pg-deparse`, decisions D101 and D102): it prints every node type of a
+(`pg-deparse`, decisions D101 and D117): it prints every node type of a
 raw parse tree. The others need nothing that is unbuilt.
 
 ### All work, by milestone
@@ -1568,7 +1568,7 @@ crates/
                             there, and JSON_TABLE), xmltable.rs (XMLTABLE), and parts.rs, what
                             more than one class takes (index elements, options, utility
                             statements' options, definitions, role names, relations, lists of
-                            types, SET and RESET); every node type that a parse builds (D102)
+                            types, SET and RESET); every node type that a parse builds (D117)
     tests/                  roundtrip.rs (statements and their printed texts), depth.rs (deep
                             trees on a 256 KiB thread, and nestings at Bison's stack limit),
                             alone.rs (one statement, expression or type of a tree, printed
@@ -1602,7 +1602,7 @@ crates/
                             differs; reduce/: tree.rs, passes.rs, marks.rs; D91), the
                             oracle pool, fuzz.rs, the comparison of the `diff` and `walk` fuzz
                             targets, the deparser's round trip that the `deparse` target
-                            runs (D103), the `cost` target's timing (D97) and `Reruns`,
+                            runs (D118), the `cost` target's timing (D97) and `Reruns`,
                             which counts each input once though libFuzzer runs some twice
                             (D98),
                             splice.rs, fragments of statements by nonterminal, which the
@@ -1643,7 +1643,7 @@ xtask/                      generators (gen_*.rs, all done; gen_actions/ holds t
   panics.tsv                the places that can panic and stay, each with its reason (D88)
 fuzz/                       cargo-fuzz targets: lex, parse, walk (walks of the tables, D93), and
                             three with a mutator that splices (D92): diff, deparse (the
-                            deparser's round trip, D103) and cost (our parse timed against
+                            deparser's round trip, D118) and cost (our parse timed against
                             raw_parser's, D97), for either major (done; D75); dict/sql.dict
 spike/                      frozen prototype; README.md maps each file to where it goes
 docs/                       design.md, decisions.md, research/, reviews/
@@ -1879,7 +1879,7 @@ Settle these with evidence, then update the test or doc that cites them.
    `turso_slices.rs` would confirm it). The other two, `stored_table.rs`
    and `stored_index.rs`, change the tree of a stored CREATE TABLE or
    CREATE INDEX and print it, which is no slice of the source. A
-   deparser of our own exists (`pg-deparse`, decisions D101 and D102),
+   deparser of our own exists (`pg-deparse`, decisions D101 and D117),
    for the round trip of TODO.md item 22 and for a turso that no longer
    links libpg_query, and it prints such a tree too. Open: the name
    under which turso stores a table or an index (`__turso_ns2200_t` for

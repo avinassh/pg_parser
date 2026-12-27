@@ -611,7 +611,7 @@ Steps:
      except where an input has settings or a mode of its own. The walk
      target reads choices, not text (decision D93): seed it with the
      corpus of one of its own runs instead. The cost and deparse
-     targets read the diff target's format (decisions D97 and D103):
+     targets read the diff target's format (decisions D97 and D118):
      they start from the diff target's seeds, and have none of their
      own;
    - minimize them per target with `cargo fuzz cmin`;

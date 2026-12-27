@@ -304,7 +304,7 @@ jobs:
           check --sentences accepted --sentences spellings
           --sentences operands --sentences chains
       # The deparser's round trip (TODO.md item 22, decisions D101 and
-      # D102): each statement of the sets of the two steps above that the
+      # D117): each statement of the sets of the two steps above that the
       # oracle accepts is printed by pg_deparse and parsed again, by
       # Parser::parse and by the oracle, and must give back its tree
       # without the locations, and the same text when printed again. A
@@ -384,7 +384,7 @@ jobs:
           cat "$collected/info"
           echo "COLLECTED=$collected" >> "$GITHUB_ENV"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED"
-      # The deparser's round trip (decisions D101 and D102), which the oracle
+      # The deparser's round trip (decisions D101 and D117), which the oracle
       # job runs on the default sets of `check`: here on each statement of the
       # collection that the oracle accepts. A failure fails the run. A few
       # seconds, for either major.
@@ -566,7 +566,7 @@ jobs:
     # decision D60) and on statements that walks of gram.y's tables write
     # (walk.rs, decisions D93 and D98); each tree that it gives prints as a
     # text that both parsers read back to the same tree (deparse.rs,
-    # decision D103); and, once our parse takes 1 ms, it takes less than
+    # decision D118); and, once our parse takes 1 ms, it takes less than
     # four times as long as raw_parser's on the same input (cost.rs,
     # decision D97).
     # That finds regressions, not deep bugs; long runs are done by hand

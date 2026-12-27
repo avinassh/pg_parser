@@ -1,5 +1,5 @@
 //! `deparse`: the deparser's round trip on every input set (TODO.md item
-//! 22, decisions D101-D103).
+//! 22, decisions D101, D117 and D118).
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- deparse \
@@ -64,7 +64,7 @@
 //!
 //! Every other way a step can go wrong is a failure, the printer's
 //! refusal included, since it prints every node type that a parse builds
-//! (decision D102):
+//! (decision D117):
 //!
 //! | Failure | Step | Means |
 //! |---|---|---|
@@ -90,7 +90,7 @@
 //!
 //! Steps 3-5 need no oracle, and [`reprint`] runs them for the `deparse`
 //! fuzz target too, through [`crate::fuzz::Diff::round_trip`], which then
-//! takes step 6, on each input that our parser accepts (decision D103).
+//! takes step 6, on each input that our parser accepts (decision D118).
 //! `cargo test` runs them on each sentence of the `rules` set that our
 //! parser accepts
 //! (`fuzz::tests::a_statement_for_each_rule_of_gram_y_prints_and_comes_back`).

@@ -3,7 +3,7 @@
 //! as `check` compares a statement, at levels L0-L3 and in the notices
 //! (decision D48). The deparser's round trip, as `pg-difftest deparse`
 //! runs it, for the `deparse` target (`fuzz/fuzz_targets/deparse.rs`,
-//! TODO.md item 22, decision D103): [`reprint`] without the oracle, and
+//! TODO.md item 22, decision D118): [`reprint`] without the oracle, and
 //! [`Diff::round_trip`] with it. And the timing of the `cost` target
 //! (`fuzz/fuzz_targets/cost.rs`, TODO.md item 24): how long our parser
 //! and PostgreSQL's take on one input.
@@ -164,7 +164,7 @@ impl Diff {
     }
 
     /// The deparser's round trip on `first`, the tree that `Parser::parse`
-    /// gives for `sql` under `opts` (TODO.md item 22, decision D103): steps
+    /// gives for `sql` under `opts` (TODO.md item 22, decision D118): steps
     /// 3-6 of `pg-difftest deparse`, for the `deparse` fuzz target, which
     /// takes step 2 and so decides what to print. The tree is printed,
     /// parsed again and printed again ([`reprint`]), and the printed text
@@ -233,7 +233,7 @@ pub enum Reprint {
 
 /// The deparser's round trip on `first`, the tree that `Parser::parse`
 /// gives for `sql` under `opts` (TODO.md item 22, decisions D101 and
-/// D103): steps 3-5 of `pg-difftest deparse`, which need no oracle. The
+/// D118): steps 3-5 of `pg-difftest deparse`, which need no oracle. The
 /// tree prints with `pg_deparse::deparse`; the text parses, under every
 /// setting of the scanner, to a tree equal to the first but for its
 /// locations (`walk::equal_except_locations`); and that tree prints as

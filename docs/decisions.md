@@ -6012,7 +6012,7 @@ faults and 226 MB with copies.
   the id of the node whose printer stopped too, so that the program can
   find the node.
 - `deparse_stmt(ast, node)` and `deparse_type(ast, node)` came later,
-  after D102: with `deparse_expr`, they print one statement, one
+  after D117: with `deparse_expr`, they print one statement, one
   expression or one type of a tree that the caller only borrows, and
   refuse a node of another kind. pg-deparse's `tests/alone.rs` reads
   their texts back with `Parser::parse`, where each node stood or in a
@@ -6389,14 +6389,14 @@ faults and 226 MB with copies.
 - The four sets made for the printer add 562,518 statements to `check`'s
   for PostgreSQL 18, and 572,786 for 19. In CI, `deparse` took 21 to
   42 s on `check`'s sets, and 35 to 69 s with the four. The counts
-  above, and D102's, are of `check`'s sets alone. PostgreSQL accepts
+  above, and D117's, are of `check`'s sets alone. PostgreSQL accepts
   every chain, but cannot print the trees of six (54001), those of
   `IS NOT JSON` and its like, so neither `check` nor step 6 compares
   these trees with its own at L2: both count the six as not comparable,
   and `deparse` passes them. With the chain of `+` above, its report
   counts seven not comparable, for either major.
 
-## D102. Every node type of a raw parse tree prints: the deparser refuses only trees that no parse builds, and the round trip fails on any refusal
+## D117. Every node type of a raw parse tree prints: the deparser refuses only trees that no parse builds, and the round trip fails on any refusal
 
 **Decision.** This refines D101 now that every node type has a
 printer.
@@ -6471,10 +6471,10 @@ could come back while they are written.
 - `ErrorKind` leaves pg-deparse's API, and `DeparseError` its `kind`
   field.
 
-## D103. The deparser's round trip has a fuzz target of its own, `deparse`
+## D118. The deparser's round trip has a fuzz target of its own, `deparse`
 
 **Decision.** This finishes TODO.md item 22, whose round trip D101
-and D102 run on every input set.
+and D117 run on every input set.
 
 - `pg_difftest::fuzz::reprint` runs steps 3-5 of `pg-difftest deparse`
   on a tree that `Parser::parse` gave: the tree prints with
