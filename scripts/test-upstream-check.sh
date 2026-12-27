@@ -3,9 +3,10 @@
 # answers from fixture files and logs each call, in a few seconds. They
 # pin what reviews found wrong in it: tags are ordered as PostgreSQL
 # releases them, betas and RCs before the .0; a failed API call fails the
-# run and closes nothing; the script closes only the issues it opens; and
-# a list of commits stops under GitHub's limit for an issue's body. The
-# upstream workflow's test job runs it (.github/workflows/upstream.yml).
+# run and closes nothing; the script closes only the issues it opens; a
+# list of commits stops under GitHub's limit for an issue's body; and the
+# majors come from pins.tsv. The upstream workflow's test job runs it
+# (.github/workflows/upstream.yml).
 #
 #   scripts/test-upstream-check.sh
 #
@@ -44,6 +45,7 @@ done
 # What gh prints after the script's --jq, where the script passes one.
 case $path in
   */tags) cat "$FAKE_GH/tags" ;;
+  */branches) cat "$FAKE_GH/branches" ;;
   */compare/*) echo MERGEBASE ;;
   */commits/*) echo 2026-11-01T00:00:00Z ;;
   */commits)
@@ -67,6 +69,7 @@ setup() {
   printf 'src/backend/parser/gram.y\nsrc/backend/parser/scan.l\nsrc/common/kwlookup.c\n' \
     > "$work/repo/vendor/postgres/FILES"
   printf 'REL_18_7\nREL_19_0\n' > "$work/gh/tags"
+  printf 'REL_17_STABLE\nREL_18_STABLE\nREL_19_STABLE\nmaster\n' > "$work/gh/branches"
   : > "$work/gh/open"
   : > "$work/gh/log"
 }
@@ -182,12 +185,50 @@ expect_status 0
 expect_out "case 2 master since REL_19_STABLE (merge base MERGEBASE): 20 commit(s)"
 expect_out "Change number 20"
 expect_no_out "Change number 01"
-expect_out "older line(s) are not shown: GitHub limits an issue to"
+expect_out "older commit(s) are not shown: GitHub limits an issue to"
 expect_out "All of the commits: https://github.com/postgres/postgres/compare/MERGEBASE...master"
 shown=$(grep -c '^- 4000' "$work/out" || true)
 body_bytes=$(grep '^- 4000' "$work/out" | wc -c)
 [ "$body_bytes" -le 400 ] || fail "$body_bytes bytes of lines, over the budget of 400"
-expect_out "$((20 - shown)) older line(s) are not shown"
+expect_out "$((20 - shown)) older commit(s) are not shown"
+
+begin "a commit that touches two parsed files is one commit, with both"
+setup
+commit REL_19_STABLE src/backend/parser/gram.y 6666666666660000 2026-12-11 "Add a keyword and its rule"
+commit REL_19_STABLE src/include/parser/kwlist.h 6666666666660000 2026-12-11 "Add a keyword and its rule"
+commit REL_19_STABLE src/backend/parser/scan.l 7777777777770000 2026-12-10 "Fix a scanner rule"
+run DRY_RUN=1
+expect_status 0
+expect_out "case 2 REL_19_STABLE since REL_19_0: 2 commit(s)"
+expect_out $'- 666666666666 2026-12-11 Add a keyword and its rule (`src/backend/parser/gram.y`, `src/include/parser/kwlist.h`)\n- 777777777777 2026-12-10 Fix a scanner rule (`src/backend/parser/scan.l`)'
+
+begin "the majors and branches come from pins.tsv"
+setup
+printf '# feature\ttag\tcommit\npg20\tREL_20_BETA1\t%s\npg19\tREL_19_0\t%s\n' "$pin18" "$pin19" > "$work/repo/pins.tsv"
+printf 'REL_19_0\nREL_19_1\nREL_20_BETA1\nREL_20_BETA2\n' > "$work/gh/tags"
+echo REL_20_STABLE >> "$work/gh/branches"
+run DRY_RUN=1
+expect_status 0
+expect_out $'case 1 pg19: REL_19_1\ncase 1 pg20: REL_20_BETA2'
+expect_out "case 2 REL_19_STABLE since REL_19_0: 0 commit(s)"
+expect_out "case 2 REL_20_STABLE since REL_20_BETA1: 0 commit(s)"
+expect_out "case 2 master since REL_20_STABLE (merge base MERGEBASE): 0 commit(s)"
+expect_call "compare/REL_20_STABLE...master"
+expect_no_call "REL_18"
+[ "$(grep -c 'repos/postgres/postgres/tags' "$work/gh/log")" = 1 ] || fail "the tags are not listed once"
+
+begin "a major pinned before its stable branch exists is watched on master since its pin"
+setup REL_19_BETA1
+commit master src/backend/parser/gram.y 8888888888880000 2026-12-12 "Add a rule"
+grep -vx REL_19_STABLE "$work/gh/branches" > "$work/gh/branches.new"
+mv "$work/gh/branches.new" "$work/gh/branches"
+run DRY_RUN=1
+expect_status 0
+expect_out "case 2 REL_18_STABLE since REL_18_7: 0 commit(s)"
+expect_out "case 2 master since REL_19_BETA1: 1 commit(s)"
+expect_out "--- DRY RUN: upstream: master changed the port's files since REL_19_BETA1"
+expect_no_call "sha=REL_19_STABLE"
+expect_no_call "compare/"
 
 begin "an open issue is updated, a new case opened"
 setup
@@ -236,6 +277,13 @@ begin "a failed tags call fails the run and closes nothing"
 setup
 printf "11\tupstream: PostgreSQL 18 has a release tag past its pin (REL_18_6)\n" > "$work/gh/open"
 run FAKE_GH_FAIL=/tags
+[ "$status" != 0 ] || fail "exit 0, wanted a failure"
+expect_no_call "issue close"
+
+begin "a failed branch listing fails the run and closes nothing"
+setup
+printf "12\tupstream: REL_18_STABLE changed the port's files since REL_18_6\n" > "$work/gh/open"
+run FAKE_GH_FAIL=/branches
 [ "$status" != 0 ] || fail "exit 0, wanted a failure"
 expect_no_call "issue close"
 
