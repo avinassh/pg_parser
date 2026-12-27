@@ -7387,6 +7387,9 @@ is D109.
     text holds. The node text is read back with
     `pg_node_text::read_list` into a new `Ast`, whose nodes are counted
     by `Ast::len` and `Ast::tag`, without a walker;
+  - `depth`: `walk::depth` of each statement, of which
+    `ParseOutput::max_depth` takes the largest, must be that of the
+    statement that the reader built, which shares no node;
   - `read`: the reader must read the node text at all.
 - `check`, `check --reuse` and `check --collected` run it on every
   statement, always. A problem is our bug, whatever the oracle says, so
@@ -7423,6 +7426,11 @@ is D109.
   against the node text, they are checked on every node type and field
   that `check`'s 569,932 statements reach, which L2 has already
   compared with PostgreSQL.
+- turso asks for `max_depth` on every parse, before anything else
+  reads the tree (D78), and `walk::depth` is written apart from the
+  other walks. The reader's tree has a node for each path to a node
+  that gram.y shares (`SET (a, b) = ...`), so its depth is that of the
+  same statement without the sharing.
 - `equal` and `equal_exact` of a copy are weak alone: a copy and an
   `equal` that both skip a field agree. The copy's node text is not,
   since the writer is the code that L2 checks, and the counts tie both
@@ -7468,6 +7476,15 @@ is D109.
   reused parser's arena keeps room for twice its largest tree.
 - A `List` node without elements, from the parser or from a change to
   `ListPool`, fails `count List`.
+- The copy, `preorder`, `descendants`, the node text and the reader
+  follow every path to a shared node, as `copyObject` and
+  `nodeToString` do, so on nested multi-column SETs their time and
+  memory grow with the paths. The checks take about four times what
+  writing the node text takes, which L2 does whenever the oracle prints
+  the tree: in a release build, at 17 levels of `SET (a, b) = (WITH w
+  AS (UPDATE t SET (a, b) = ...) ...)`, 1,029 bytes, the node text is
+  257 MB and takes 0.5 s, and the checks 2.2 s, with a copy of 3.0
+  million nodes and as many read back.
 - `check`'s summary line counts the statements with problems, and
   `Summary` gains `trees` and `differing`, since failing minus
   panicked no longer counts the statements that differ at a level.

@@ -919,7 +919,9 @@ L0,L2,L3,notices` only counts differences at L1). It also runs our own
 tree code on each tree that our parser builds, and fails, as on a
 panic, when it gets one wrong (`trees`, TODO.md item 27, decision
 D112): a copy made with `Ast::copy_subtree` must be `walk::equal` and
-`walk::equal_exact` to the statement list and have its node text, and
+`walk::equal_exact` to the statement list and have its node text,
+`walk::depth` must give each statement the depth of the one read back
+from that text, and
 `walk::preorder` and `NodeRef::descendants` must visit as many nodes of
 each type as `pg_node_text::read_list` reads back from that text. That
 adds 5-8% to a run's time and a fifth to its CPU.
