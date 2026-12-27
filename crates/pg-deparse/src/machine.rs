@@ -255,16 +255,18 @@ impl<'a> Printer<'a> {
     }
 
     /// Refuses the tree if the view has read an id of it as absent: one
-    /// that names nothing in the tree, or a node of another type than the
-    /// field's. The view gives the same for a field that is not set, so a
-    /// printer cannot tell the two apart and would leave a clause out.
+    /// that names nothing in the tree, a node of another type than the
+    /// field's, or a string whose bytes are not UTF-8. The view gives the
+    /// same for a field that is not set, so a printer cannot tell the two
+    /// apart and would leave a clause out.
     fn check_ids(&self, tag: Option<NodeTag>) -> R {
         if absent_reads() == self.absent_reads {
             Ok(())
         } else {
             Err(invalid(
                 tag,
-                "an id that names nothing in the tree, or a node of another type",
+                "an id that names nothing in the tree, a node of another type, \
+                 or a string that is not UTF-8",
             ))
         }
     }

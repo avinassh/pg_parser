@@ -190,9 +190,10 @@ impl std::error::Error for DeparseError {}
 ///
 /// If the printer sees that no parse builds the tree. It checks each id
 /// that it reads: the id must name a node, a list or a string of `ast`,
-/// and an `Id<T>` must name a `T`. An id of another [`Ast`] fails the
-/// check, unless `ast` has such a thing with the same number. The printer
-/// cannot tell that from the right one, and prints it.
+/// an `Id<T>` must name a `T`, and a string's bytes must be UTF-8. An id
+/// of another [`Ast`] fails the check, unless `ast` has such a thing with
+/// the same number. The printer cannot tell that from the right one, and
+/// prints it.
 ///
 /// # Panics
 ///
