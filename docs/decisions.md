@@ -6517,10 +6517,11 @@ D101 to D104 belong to other branches, so this decision is D105.
 - What the runs show that is not growth, recorded in the note and not
   fixed:
   - on long lists, our bytes are 1.5 to 6 times PostgreSQL's;
-  - on runs of `+`, ours takes about twice `raw_parser`'s time in the
-    workspace's release profile (fat LTO, one codegen unit), but 1.2-1.3
-    times in cargo's default one;
-  - D97's 78 ms for 9,000 signs does not reproduce.
+  - on runs of `+`, ours takes 0.5-0.75 of `raw_parser`'s time, as D97
+    found, and 1.23 times its instructions. The first runs gave ours
+    about twice its time and 3.22 times its instructions there, which a
+    rebuild of the same code with Rust 1.100.1 does not reproduce; their
+    cause is not known.
 - `pg_oracle::memory_parse` and `ParseMemory` are part of pg-oracle's
   API, with a test in `tests/bench.rs`.
 - A new shape is a line of `scale::SHAPES`, with a first and a last
