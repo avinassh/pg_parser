@@ -1143,17 +1143,21 @@ holding, its open issue gets a comment and is closed. It needs `issues: write`
 and `contents: read`, and nothing else. A run prints the same report to the
 job's summary.
 
-The three cases, and what to do with each:
+The majors are the ones `pins.tsv` pins, so `add-major` and dropping the
+oldest major need no change to the script. The three cases, and what to do
+with each:
 
 1. **`PostgreSQL 18 (or 19) has a release tag past its pin`.** The issue
    lists the tags. Do what "A new release of a major" says, starting with
    `cargo xtask bump-pin --pg NN <tag>`.
 2. **`REL_18_STABLE (or REL_19_STABLE, or master) changed the port's files
-   since <base>`.** The issue lists each commit that touches a file the port
-   parses (section 6 of `docs/research/verification_and_project.md`, and
-   `vendor/postgres/FILES`), newest first. A list longer than GitHub lets an
-   issue hold (60,000 bytes of it, under the 65,536 characters) stops
-   there, and says how many older lines it leaves out, with a link to the
+   since <base>`.** Each major's stable branch is watched since its pin, and
+   master since it branched from the newest major's. The issue lists each
+   commit that touches a file the port parses (section 6 of
+   `docs/research/verification_and_project.md`, and `vendor/postgres/FILES`),
+   newest first, once, with the files it touches. A list longer than GitHub
+   lets an issue hold (60,000 bytes of it, under the 65,536 characters) stops
+   there, and says how many older commits it leaves out, with a link to the
    comparison that holds them all. Read the commits before anything else. On a
    stable branch, a minor release is the next step, once it is tagged (case 1).
    Work out whether a change alters an action under a hand port (the
@@ -1163,17 +1167,23 @@ The three cases, and what to do with each:
    beta, as "A new major" says, once the beta is tagged.
 3. **`CI failed on main in its weekly run`.** Open the run that the issue
    links. The failure is ours to fix, or a change upstream of ours (a runner
-   image, a pinned tool) to pin. The scheduled job runs the whole of `ci.yml`
-   weekly, so a failure there was not caused by a push.
+   image, a pinned tool, the newest stable Rust's lints) to pin. The scheduled
+   job runs the whole of `ci.yml` weekly, so a failure there was not caused by
+   a push. ci.yml's last job, `report-scheduled-failure`, opens the issue, or
+   comments on it when it is open; close it by hand once the fix is on main.
+   That job's `needs` names every other job of `ci.yml`, so that a failure of
+   any of them is reported: a new job goes in that list too.
 
 `scripts/test-upstream-check.sh` tests the script offline, in a few
 seconds, with a stand-in for `gh` that answers from fixture files: the
-tags past a release, beta or RC pin, the commits listed newest first and
-cut at the budget, which issues it opens, updates and closes (only its
-own), and that a failed API call fails the run and closes nothing. The
-workflow's `test` job runs it on a push or pull request that changes the
-script or the workflow, and before every check. Run it after changing
-either:
+tags past a release, beta or RC pin, the majors and branches taken from
+`pins.tsv`, the commits listed newest first, once each, and cut at the
+budget, which issues it opens, updates and closes (only its own), and that
+a failed API call fails the run and closes nothing. It also checks that
+ci.yml's `report-scheduled-failure` job needs every other job of ci.yml.
+The workflow's `test` job runs it on a push or pull request that changes
+the script, the workflow or ci.yml, and before every check. Run it after
+changing any of them:
 
 ```bash
 scripts/test-upstream-check.sh
@@ -1560,6 +1570,9 @@ vendor/postgres/FILES       which PostgreSQL files are vendored; pg18/ and pg19/
 scripts/vendor-pg.sh        fetches FILES at the pinned commit
 scripts/coverage-rust.sh    the code of our crates that `check` runs, with cargo-llvm-cov, by hand;
                             coverage-rust.py writes its report (D108)
+scripts/upstream-check.sh   the upstream watch: tags past the pins and commits to the ported
+                            files, as issues (TODO.md item 21; test-upstream-check.sh tests it
+                            offline)
 crates/
   pg-grammar-tables/        Grammar trait (grammar.rs); pg18.rs and pg19.rs wrap the generated
                             modules through wrapper.rs's grammar_impl!; `active` and `Active`
