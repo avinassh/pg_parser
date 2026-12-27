@@ -485,12 +485,6 @@ mod tests {
         );
     }
 
-    /// `ColId: unreserved_keyword` reduced over `unreserved_keyword:
-    /// ABORT_P`, as the driver reports the two reductions. The states are
-    /// ones that no parse puts there, state 0 above a symbol and the final
-    /// state below a right-hand side, so that a parse on another thread,
-    /// in a build with the `coverage` feature, sets none of these items
-    /// and gotos.
     /// Runs `body` with this thread's stack shadow empty, as on a thread of
     /// its own: a thread of its own where there are threads, and this thread,
     /// with the shadow cleared, where there are none (wasm32-wasip1).
@@ -504,6 +498,12 @@ mod tests {
         }
     }
 
+    /// `ColId: unreserved_keyword` reduced over `unreserved_keyword:
+    /// ABORT_P`, as the driver reports the two reductions. The states are
+    /// ones that no parse puts there, state 0 above a symbol and the final
+    /// state below a right-hand side, so that a parse on another thread,
+    /// in a build with the `coverage` feature, sets none of these items
+    /// and gotos.
     #[test]
     fn contexts_come_from_the_stacks() {
         let _counters = exclusive();
