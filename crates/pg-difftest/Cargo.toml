@@ -36,5 +36,10 @@ alloc-count = { workspace = true, optional = true }
 # No serde: src/json.rs reads and writes the JSON-lines files, and
 # src/hash.rs computes SHA-1 and SHA-256 (decisions D10, D17).
 
+[dev-dependencies]
+# tests/fuzz_inputs.rs counts what each input of the `lex` and `parse`
+# fuzz targets allocates, as the targets do (decision D114).
+alloc-count = { workspace = true }
+
 [lints]
 workspace = true
