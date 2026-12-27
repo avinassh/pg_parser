@@ -75,7 +75,7 @@ part, to agent sessions, with a prompt for each session.
 | 18 | Both parsers through turso's translator | M | small, then large | open |
 | 19 | turso's suites that need a PostgreSQL server | S/M | small | open |
 | 20 | The port on this repository's current main | M | small | open |
-| 21 | Watch PostgreSQL upstream | S | small | open |
+| 21 | Watch PostgreSQL upstream | S | – | done |
 | 22 | A round trip through the deparser | later | – | open |
 | 23 | Statements that must fail | S/M | small | open; first bullet done |
 | 24 | A search for slow inputs | S/M | small | open; first bullet done (D97) |

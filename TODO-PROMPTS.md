@@ -73,7 +73,7 @@ merge conflicts there: keep both sides.
 | [11](#prompt-11-citation-check) | 4 | 11 | `todo-11-check-cites` | | merged |
 | [14](#prompt-14-instruction-counts-on-every-push) | 4 | 14 | `todo-14-instruction-counts` | | merged |
 | [16](#prompt-16-other-platforms) | 4 | 16 | `todo-16-platforms` | | open |
-| [21](#prompt-21-watch-postgresql-upstream) | 4 | 21 | `todo-21-upstream` | | open |
+| [21](#prompt-21-watch-postgresql-upstream) | 4 | 21 | `todo-21-upstream` | | merged |
 | [12a](#prompt-12a-code-coverage-of-our-crates) | 5 | 12, our crates | `todo-12a-rust-coverage` | | merged |
 | [13a](#prompt-13a-what-a-mutation-testing-run-would-cost) | 5 | 13, measurements | `todo-13a-mutants` | | merged |
 | [15](#prompt-15-scaling) | 5 | 15 | `todo-15-scaling` | | open |
