@@ -131,11 +131,11 @@ jobs:
 
   panics:
     # Every call in the compiled code of the four parser crates and of
-    # pg-deparse (decision D101) that can panic must
-    # match a reason in xtask/panics.tsv, and every entry a call (TODO.md item
-    # 10, decision D88). The scan reads a release build of pg-parser's
-    # panic_probe example with binutils' objdump and readelf, and with
-    # llvm-addr2line, from Ubuntu's llvm package.
+    # pg-deparse (decision D101) that can panic must match a reason in
+    # xtask/panics.tsv, and every entry a call (TODO.md item 10, decision
+    # D88). The scan reads a release build of pg-parser's panic_probe
+    # example with binutils' objdump and readelf, and with llvm-addr2line,
+    # from Ubuntu's llvm package.
     name: panics (${{ matrix.major }})
     runs-on: ubuntu-24.04
     strategy:
