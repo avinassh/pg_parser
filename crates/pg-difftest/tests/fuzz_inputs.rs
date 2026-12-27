@@ -88,12 +88,16 @@ fn replay(inputs: &[(PathBuf, Vec<u8>)], mut check: impl FnMut(&[u8])) {
 
 #[test]
 fn the_lex_targets_inputs_pass_its_checks() {
-    replay(&inputs("lex"), pg_difftest::fuzz::lex);
+    replay(&inputs("lex"), |data| {
+        pg_difftest::fuzz::lex(data);
+    });
 }
 
 #[test]
 fn the_parse_targets_inputs_pass_its_checks() {
-    replay(&inputs("parse"), pg_difftest::fuzz::parse);
+    replay(&inputs("parse"), |data| {
+        pg_difftest::fuzz::parse(data);
+    });
 }
 
 #[test]
