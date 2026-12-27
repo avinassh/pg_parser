@@ -61,7 +61,12 @@
 //!
 //! Each refuses a node of another kind. The text is the node's alone, so
 //! it can need parentheses where a caller puts it, or not fit there at
-//! all: each function's doc says where.
+//! all: each function's doc says where. `tests/alone.rs` reads texts
+//! back with pg-parser alone, where their nodes stood or in a WHERE, and
+//! pg-difftest's `tests/deparse_alone.rs` reads the text of each node of
+//! about fifty inputs with PostgreSQL too, in a place that the function's
+//! doc names. `pg-difftest deparse` checks [`deparse`] alone on every
+//! input set (decision D101).
 //!
 //! ## Status
 //!
