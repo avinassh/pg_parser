@@ -337,11 +337,11 @@ mkdir -p fuzz/corpus/lex fuzz/corpus/parse fuzz/corpus/diff fuzz/corpus/walk fuz
 ```
 
 ```bash
-cargo +nightly-2026-12-20 fuzz run lex fuzz/corpus/lex fuzz/seeds/lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
+cargo +nightly-2026-12-20 fuzz run lex fuzz/corpus/lex fuzz/seeds/lex -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=1 -max_total_time=60
 ```
 
 ```bash
-cargo +nightly-2026-12-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
+cargo +nightly-2026-12-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=3 -max_total_time=60
 ```
 
 The `parse` target also checks a reused `Parser` (TODO.md item 7,
@@ -382,7 +382,7 @@ cargo build --release -p pg-difftest --features oracle
 ```
 
 ```bash
-PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run diff fuzz/corpus/diff fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run diff fuzz/corpus/diff fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=1 -max_total_time=60
 ```
 
 The `walk` target makes the same comparison on statements that the
@@ -397,7 +397,7 @@ accepted fewer than one walk in eight, since such a run tests little
 but PostgreSQL's errors (decision D98):
 
 ```bash
-PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run walk fuzz/corpus/walk fuzz/seeds/walk -- -max_total_time=60
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run walk fuzz/corpus/walk fuzz/seeds/walk -- -max_len=4096 -timeout=3 -max_total_time=60
 ```
 
 The `deparse` target runs the deparser's round trip on fuzzed text
@@ -429,7 +429,29 @@ and starts from its seeds. `fuzz/fuzz_targets/cost.rs` says what to do
 with a finding:
 
 ```bash
-PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -max_total_time=60
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -timeout=1 -max_total_time=60
+```
+
+Each command gives libFuzzer two limits, as CI's do (TODO.md item 24,
+decision D114): `-max_len=4096`, which every committed seed fits, and
+`-timeout`, a hundred times what the target's slowest seed takes, in
+whole seconds; the `cost` target keeps its `-max_len=65536`. The `lex`
+and `parse` targets also limit the bytes that each input allocates while
+their checks run, to `a·len + b` for an input of `len` bytes, its first
+byte included: 51·len + 2,580 for `lex` and 2,337·len + 107,916 for
+`parse` (`pg_difftest::fuzz::LEX_ALLOCATIONS` and `PARSE_ALLOCATIONS`).
+alloc-count, each target's global allocator, counts them, and an input
+over its limit panics with both numbers. `pg-difftest fuzz-allocations`,
+built with `count-allocations`, runs each statement of the golden files,
+the regression corpus and the `rules` sentences through the two targets'
+checks, and prints the limit that twice their largest values give, `b`
+from the inputs of 16 bytes or fewer and `a` from the largest `(bytes -
+b) / len`, with the input that sets each. It fails if an input is over
+a target's limit, in about 5 s, and `cargo test` replays the seeds and
+findings under the limits:
+
+```bash
+cargo run --release -p pg-difftest --features count-allocations -- fuzz-allocations
 ```
 
 Before its first input, each target runs a fixed input through itself,
@@ -1773,16 +1795,18 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 1, 2, 3, 7, 8, 9, 10,
-11, 14, 15, 16, 21, 22, 25, 27, 28, 29, 31, 32 and 34 are done: item 1's
-corpora are contrib's, the procedural languages' and `src/test/modules`'
-scripts, and the SQL blocks of the isolation tests and of the
-documentation (`corpus --set`, decisions D104 and D115), and item 28's
-guards are the `walk` target's checks (decision D98), a fixed statement
-that each fuzz target runs through itself before its first input, and
-commands on the oracle pool that fail when more inputs go uncompared
-than their sets allow (decision D113). So are the first half of item
-23, the first bullet of item 24 (the `cost` target), item 12's coverage
-of PostgreSQL's C (`cargo xtask c-coverage`, decision D99), item 4's
+11, 14, 15, 16, 21, 22, 24, 25, 27, 28, 29, 31, 32 and 34 are done: item
+1's corpora are contrib's, the procedural languages' and
+`src/test/modules`' scripts, and the SQL blocks of the isolation tests
+and of the documentation (`corpus --set`, decisions D104 and D115); item
+24 is the `cost` target (decision D97) and the limits on the fuzz
+targets: what each input of the `lex` and `parse` targets allocates,
+and libFuzzer's `-timeout` and `-max_len` in CI's commands (decision
+D114); and item 28's guards are the `walk` target's checks (decision
+D98), a fixed statement that each fuzz target runs through itself
+before its first input, and commands on the oracle pool that fail when
+more inputs go uncompared than their sets allow (decision D113). So are
+the first half of item 23, item 12's coverage of PostgreSQL's C (`cargo xtask c-coverage`, decision D99), item 4's
 queries of ORMs,
 collected from the test suites of client drivers and ORMs
 (`clients-pg.sh`, decision D100), and item 13's measurements, the
@@ -2118,6 +2142,8 @@ crates/
                             counts each input once though libFuzzer runs some twice (D98),
                             and the `lex` and `parse` targets' checks, with fuzz/seeds.rs,
                             the inputs that `fuzz-seeds` writes for the seeds (D109),
+                            and fuzz/allocations.rs, what those two targets' inputs
+                            allocate against their limits (`fuzz-allocations`, D114),
                             splice.rs, fragments of statements by nonterminal, which the
                             `splices` set and the mutators of the `diff`, `cost` and `deparse`
                             targets splice (D92), walk.rs,
