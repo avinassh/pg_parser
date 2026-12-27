@@ -4017,10 +4017,10 @@ parser's remaining allocations come from, per text:
   of its map (hashbrown's capacity overflow), the driver's stacks and the
   three table lookups of `wrapper.rs`, and the two capacities,
   `ids.rs`'s `from_index` and `list.rs`'s `to_u32`.
-- With pg-deparse, which came later (D101), the scan finds 6,724 calls
-  in 203 places in PostgreSQL 18 and 6,879 in 203 in 19, with Rust
-  1.100.1: the same 11 of class `panic`, 167 `alloc` and 25 `fmt`.
-  pg-deparse has 34 of the places, 35 in 19, all `alloc` or `fmt`. The
+- With pg-deparse, which came later (D101), the scan finds 6,671 calls
+  in 202 places in PostgreSQL 18 and 6,826 in 201 in 19, with Rust
+  1.100.1: the same 11 of class `panic`, 166 `alloc` (165 in 19) and 25
+  `fmt`. pg-deparse has 34 of the places, all `alloc` or `fmt`. The
   first scan found three more, of class `panic`, in calls of
   `str::contains`, `str::rsplit` and `String::insert`, which the lints
   do not see. They became total.
