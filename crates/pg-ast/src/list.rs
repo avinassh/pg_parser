@@ -187,9 +187,11 @@ pub struct ListPool {
 /// [`ListPool::MAX_CELLS`] cells, 16 GiB of them. Input can come near:
 /// `RETURNS TABLE (c t(a,a,…))` makes 2.8 cells per byte, spare room and
 /// moved lists included, so an input of `pg_lexer::MAX_INPUT_LEN` bytes
-/// (decision D25) would fill 70% of them, and nothing shows that no input
-/// makes more. pg-parser fails a parse with "out of memory" before the
-/// rest: it keeps 2^29 cells free after every reduction (decision D88).
+/// (decision D25) would fill 70% of them, and a type with nested shared
+/// nodes, which gram.y copies once for each path, makes far more. pg-parser
+/// fails a parse with "out of memory" before the rest: it keeps 2^29 cells
+/// free after every reduction, and counts what a copy will make (decision
+/// D88).
 #[allow(
     clippy::expect_used,
     reason = "capacity: pg-parser keeps 2^29 cells free after each reduction (decision D88)"

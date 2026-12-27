@@ -55,32 +55,32 @@ part, to agent sessions, with a prompt for each session.
 
 | # | Item | Size | Model | Status |
 |---|---|---|---|---|
-| 1 | PostgreSQL's other test SQL | S | small | open |
+| 1 | PostgreSQL's other test SQL | S | – | done (D104, D115) |
 | 2 | Everything PostgreSQL parses during its own tests | M | – | done |
-| 3 | Several statements in one string | S | small | open |
+| 3 | Several statements in one string | S | – | done (D103) |
 | 4 | SQL from outside PostgreSQL | S/M | small | open; the queries of ORMs done (D100) |
-| 5 | Nightly fuzzing in CI | S | small | open |
-| 6 | A fuzz target that writes valid SQL | M | – | open; the target is built and ran for an hour (D93), and waits for item 5's workflow |
+| 5 | Nightly fuzzing in CI | S | – | open; the workflow is built (D105) and waits for its first scheduled run |
+| 6 | A fuzz target that writes valid SQL | M | – | open; the target is in the nightly workflow (D105), waiting for its first scheduled run |
 | 7 | A reused parser after a different statement | S | small | open |
 | 8 | Every tree read through the view | S | small | open |
 | 9 | A limit on native stack use | M | – | done |
 | 10 | Panic paths | M/L | – | done |
-| 11 | Citation check | S | small | open |
-| 12 | Code coverage of both parsers | M | small, then large | open; PostgreSQL's C done (D99) |
-| 13 | Mutation testing | M | small, then large | open |
-| 14 | Instruction counts on every push | S/M | small | open |
-| 15 | Scaling | S/M | small | open |
-| 16 | Other platforms | S | small | open |
+| 11 | Citation check | S | – | done (D102) |
+| 12 | Code coverage of both parsers | M | large | open; PostgreSQL's C done (D99), our crates' report made (D108) |
+| 13 | Mutation testing | M | large | open; measurements done (docs/research/mutation_testing.md) |
+| 14 | Instruction counts on every push | S/M | – | done (D116) |
+| 15 | Scaling | S/M | – | done (D107) |
+| 16 | Other platforms | S | – | done |
 | 17 | turso's own lints on the port | S | small | open |
 | 18 | Both parsers through turso's translator | M | small, then large | open |
 | 19 | turso's suites that need a PostgreSQL server | S/M | small | open |
 | 20 | The port on this repository's current main | M | small | open |
-| 21 | Watch PostgreSQL upstream | S | small | open |
+| 21 | Watch PostgreSQL upstream | S | – | done |
 | 22 | A round trip through the deparser | M | – | done (D101, D117, D118) |
 | 23 | Statements that must fail | S/M | small | open; first bullet done |
 | 24 | A search for slow inputs | S/M | small | open; first bullet done (D97) |
-| 25 | Fuzzing from a kept corpus | S | small | open |
-| 26 | Coverage of fields and enum values | S/M | small, then large | open |
+| 25 | Fuzzing from a kept corpus | S | – | done (D109) |
+| 26 | Coverage of fields and enum values | S/M | large | open; first part done (D106) |
 | 27 | Our tree code on every tree | S | small | open |
 | 28 | Guards against a run that checks nothing | S | small | open; third bullet done (D98) |
 | 29 | Coverage of rules in context | M | – | done |
@@ -122,6 +122,13 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   first run.
 - **Done when:** each set passes `check` and `server-check` for both
   majors, in CI.
+- **Done, first part:** decision D104. `pg-difftest corpus --set
+  contrib|pl|modules` builds the corpora of contrib's, the procedural
+  languages' and `src/test/modules`' scripts, each with its manifest
+  and baseline per major, and CI's `oracle` job runs `check
+  --corpus-set` and `server-check --corpus-set` on the three for both
+  majors. The isolation tests and the documentation's examples are
+  prompt 1b's (TODO-PROMPTS.md).
 
 ### 2. Everything PostgreSQL parses during its own tests (M)
 
@@ -187,6 +194,12 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   builds its statements. `server-check` cannot take these inputs: it
   sends each input as a Parse message, which holds one statement.
 - **Done when:** the set passes in CI's `check` step for both majors.
+- **Done:** decision D103. `check`'s `multi` set
+  (`crates/pg-difftest/src/check/inputs/multi.rs`) joins 2 to 5 corpus
+  statements into each of 12,288 strings, from a seeded generator, a
+  quarter of them with a token deleted so that they fail, and is in
+  `check`'s default run in CI for both majors. `server-check` leaves it
+  out.
 
 ### 4. SQL from outside PostgreSQL (S/M)
 
@@ -566,12 +579,12 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Done:** decision D88. The four crates deny the lints outside tests.
   `cargo xtask panics` (`xtask/src/panics.rs`) reads a release build of
   `crates/pg-parser/examples/panic_probe.rs`, which calls what turso
-  calls, and finds 5,229 calls that can panic in 164 places for
-  PostgreSQL 18, and 5,357 in 163 for 19. Each place matches a reason in
-  `xtask/panics.tsv`, which has 13 lines: one for allocation and one for
-  formatting, in every crate, and one for each of the 11 places that can
+  calls, and finds 5,253 calls that can panic in 174 places for
+  PostgreSQL 18, and 5,381 in 173 for 19. Each place matches a reason in
+  `xtask/panics.tsv`, which has 14 lines: one for allocation and one for
+  formatting, in every crate, and one for each of the 12 places that can
   panic otherwise. CI runs the scan for both majors. Checking the reason
-  for two of those 11, the `u32` ids of nodes and list cells, showed
+  for two of those 12, the `u32` ids of nodes and list cells, showed
   that input can come near them: a `RETURNS TABLE` column's type, which
   gram.y copies, makes four nodes per byte. So the parser now fails a
   parse with "out of memory" while 2^29 of each are still free.
@@ -586,6 +599,11 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Why:** rule 9 requires the citations, and a pin bump moves lines.
 - **Where:** `cargo xtask check-cites`, run in CI's `check-fresh` job.
 - **Done when:** it passes in CI for both majors.
+- **Done:** decision D102. `cargo xtask check-cites`
+  (`xtask/src/cites.rs`) checks every citation of the code and the docs
+  it lists against the vendored file of the major it names, and the
+  C function named beside a citation against the cited lines. CI's
+  check-fresh job runs it.
 
 ### 32. A safety check of the tables (S/M)
 
@@ -671,6 +689,12 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   code.
 - **Done when:** for each mutant that survives, there is an input that
   catches it, or a reason.
+- **Done, measurements:** `docs/research/mutation_testing.md` (prompt
+  13a) counts the mutants of each area, times cargo-mutants' baseline
+  and one mutant under three test commands, estimates a full run, and
+  lists the survivors of one shard of the lexer's. Left: the test
+  command for the full run, the run, and an input or a reason for each
+  mutant that survives.
 
 ### 26. Coverage of fields and enum values (S/M)
 
@@ -875,8 +899,11 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   took at most 1.52 times `raw_parser`'s time from 10 µs on. Runs of
   `+` signs are slow in both parsers, ours in half of PostgreSQL's time
   or less; TODO-TASKS.md item 12 asks for a lexer that makes them
-  linear. CI runs the target for a minute. The second and third bullets
-  are prompt 24a's (TODO-PROMPTS.md).
+  linear. Both parsers are also slow on a `RETURNS TABLE` column whose
+  type has nested `SET (a, b) = (…)` in it: with ten columns, each level
+  takes ten times the time and memory of the one inside it (D88). CI runs
+  the target for a minute. The second and third bullets are prompt 24a's
+  (TODO-PROMPTS.md).
 
 ## Platforms
 

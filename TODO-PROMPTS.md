@@ -53,30 +53,30 @@ merge conflicts there: keep both sides.
 
 | Prompt | Lane | TODO item | Branch | After | Status |
 |---|---|---|---|---|---|
-| [1a](#prompt-1a-contrib-procedural-language-and-module-scripts) | 1 | 1, first part | `todo-1a-more-scripts` | | open |
-| [1b](#prompt-1b-isolation-specs-and-the-documentations-examples) | 1 | 1, second part | `todo-1b-specs-and-docs` | 1a | open |
+| [1a](#prompt-1a-contrib-procedural-language-and-module-scripts) | 1 | 1, first part | `todo-1a-more-scripts` | | merged |
+| [1b](#prompt-1b-isolation-specs-and-the-documentations-examples) | 1 | 1, second part | `todo-1b-specs-and-docs` | 1a | merged |
 | [4a](#prompt-4a-sql-from-outside-postgresql-and-pgvectors-tests) | 1 | 4, machinery and pgvector | `todo-4a-external-sql` | 1b | open |
 | [4b](#prompt-4b-postgiss-tests) | 1 | 4, PostGIS | `todo-4b-postgis` | 4a | open |
 | [4c](#prompt-4c-duckdbs-tests-tpc-h-and-tpc-ds) | 1 | 4, DuckDB, TPC-H and TPC-DS | `todo-4c-duckdb` | 4a | open |
 | [4d](#prompt-4d-tursos-own-postgresql-tests) | 1 | 4, turso's own SQL | `todo-4d-turso-sql` | 4a | open |
-| [3](#prompt-3-several-statements-in-one-string) | 2 | 3 | `todo-3-multi-statement` | | open |
+| [3](#prompt-3-several-statements-in-one-string) | 2 | 3 | `todo-3-multi-statement` | | merged |
 | [30](#prompt-30-comments-and-multibyte-text) | 2 | 30 | `todo-30-comments-multibyte` | 3 | open |
 | [23a](#prompt-23a-statements-cut-short-and-one-token-edits) | 2 | 23, second bullet | `todo-23a-cuts-and-edits` | 30 | open |
-| [5](#prompt-5-nightly-fuzzing-in-ci) | 3 | 5 | `todo-5-nightly-fuzz` | | open |
-| [25](#prompt-25-fuzzing-from-a-kept-corpus) | 3 | 25 | `todo-25-kept-corpus` | 5 | open |
+| [5](#prompt-5-nightly-fuzzing-in-ci) | 3 | 5 | `todo-5-nightly-fuzz` | | merged |
+| [25](#prompt-25-fuzzing-from-a-kept-corpus) | 3 | 25 | `todo-25-kept-corpus` | 5 | merged |
 | [7](#prompt-7-a-reused-parser-after-a-different-statement) | 3 | 7 | `todo-7-reused-parser` | 25 | open |
 | [8](#prompt-8-every-tree-read-through-the-view) | 3 | 8 | `todo-8-view-accessors` | 7 | open |
 | [27](#prompt-27-our-tree-code-on-every-tree) | 3 | 27 | `todo-27-tree-code` | 8 | open |
 | [28](#prompt-28-guards-against-a-run-that-checks-nothing) | 3 | 28, first two bullets | `todo-28-guards` | 27 | open |
 | [24a](#prompt-24a-limits-on-the-fuzz-targets) | 3 | 24, second and third bullets | `todo-24a-fuzz-limits` | 28 | open |
-| [11](#prompt-11-citation-check) | 4 | 11 | `todo-11-check-cites` | | open |
-| [14](#prompt-14-instruction-counts-on-every-push) | 4 | 14 | `todo-14-instruction-counts` | | open |
-| [16](#prompt-16-other-platforms) | 4 | 16 | `todo-16-platforms` | | open |
-| [21](#prompt-21-watch-postgresql-upstream) | 4 | 21 | `todo-21-upstream` | | open |
-| [12a](#prompt-12a-code-coverage-of-our-crates) | 5 | 12, our crates | `todo-12a-rust-coverage` | | open |
-| [13a](#prompt-13a-what-a-mutation-testing-run-would-cost) | 5 | 13, measurements | `todo-13a-mutants` | | open |
-| [15](#prompt-15-scaling) | 5 | 15 | `todo-15-scaling` | | open |
-| [26a](#prompt-26a-which-fields-and-enum-values-the-inputs-set) | 5 | 26, the recorder and its list | `todo-26a-field-coverage` | | open |
+| [11](#prompt-11-citation-check) | 4 | 11 | `todo-11-check-cites` | | merged |
+| [14](#prompt-14-instruction-counts-on-every-push) | 4 | 14 | `todo-14-instruction-counts` | | merged |
+| [16](#prompt-16-other-platforms) | 4 | 16 | `todo-16-platforms` | | merged |
+| [21](#prompt-21-watch-postgresql-upstream) | 4 | 21 | `todo-21-upstream` | | merged |
+| [12a](#prompt-12a-code-coverage-of-our-crates) | 5 | 12, our crates | `todo-12a-rust-coverage` | | merged |
+| [13a](#prompt-13a-what-a-mutation-testing-run-would-cost) | 5 | 13, measurements | `todo-13a-mutants` | | merged |
+| [15](#prompt-15-scaling) | 5 | 15 | `todo-15-scaling` | | merged |
+| [26a](#prompt-26a-which-fields-and-enum-values-the-inputs-set) | 5 | 26, the recorder and its list | `todo-26a-field-coverage` | | merged |
 | [20](#prompt-20-the-port-on-this-repositorys-current-main) | 6 | 20 | fork: `pg-parser-on-main` | | open |
 | [17](#prompt-17-tursos-own-lints-on-the-port) | 6 | 17 | fork: `pg-parser-lints` | 20 | open |
 | [19](#prompt-19-tursos-suites-that-need-a-postgresql-server) | 6 | 19 | fork: `pg-parser-server-suites`; here: `todo-19-server-suites` | 17 | open |

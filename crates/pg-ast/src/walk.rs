@@ -13,10 +13,26 @@
 //! `deep_trees_do_not_use_the_native_stack` in
 //! `pg-parser/tests/spec_depth.rs` will do the same on parsed trees.
 //!
+//! **Shared nodes.** gram.y gives each column of `SET (a, b) = (…)` the same
+//! source node (`set_clause`, L12520-L12547), and a program can share any
+//! node. So a tree can have far more paths than nodes: an UPDATE of 775
+//! bytes, ten columns nested 8 deep, makes 388 nodes, and a walk along each
+//! path visits 2.7 billion. The time of [`depth`] grows with the nodes and
+//! lists, however many paths lead to them. That of [`equal`] and
+//! [`equal_exact`] grows with the pairs of nodes that they compare, each pair
+//! once, with its lists: a list that many nodes share is read for each of
+//! them. [`preorder`], [`count`], [`crate::NodeRef::descendants`],
+//! [`Ast::copy_size`] and [`Ast::copy_subtree`] follow each path, as C's
+//! `copyObject()` does: their time, and the size of the copy, grows with the
+//! paths.
+//!
 //! **NULL list elements** (`None` in [`crate::ListPool::items`], e.g.
 //! `SELECT DISTINCT`'s `list_make1(NIL)`) are not nodes: walks, counts and
 //! depths skip them, [`equal`] matches one only with another NULL, and
 //! copies keep them in place, as C's `equal()` and `copyObject()` do.
+
+use std::collections::{HashSet, VecDeque};
+use std::hash::{BuildHasherDefault, DefaultHasher};
 
 use crate::ast::{ArenaRoom, Ast};
 use crate::ids::{ListId, NodeId, StrId};
@@ -45,7 +61,8 @@ pub fn for_each_child(ast: &Ast, id: NodeId, f: &mut dyn FnMut(Child)) {
 /// children, children in field order, list elements in order), without
 /// recursion. A node reachable twice (gram.y shares a few subtrees, see
 /// [`Ast::copy_subtree`]) is visited twice; a NULL list element is not
-/// visited.
+/// visited. Where shared nodes are nested, that can be exponentially more
+/// visits than nodes (see [`crate::walk`]).
 pub fn preorder(ast: &Ast, root: NodeId, f: &mut dyn FnMut(NodeId)) {
     let mut stack = vec![root];
     let mut kids = Vec::new();
@@ -61,7 +78,7 @@ pub fn preorder(ast: &Ast, root: NodeId, f: &mut dyn FnMut(NodeId)) {
 }
 
 /// Number of nodes reachable from `root`, counted as [`preorder`] visits
-/// them.
+/// them: a shared node once for each path to it, in as many steps.
 pub fn count(ast: &Ast, root: NodeId) -> usize {
     let mut n = 0;
     preorder(ast, root, &mut |_| n += 1);
@@ -93,25 +110,178 @@ pub(crate) fn copy_size(ast: &Ast, root: NodeId) -> ArenaRoom {
 /// NULL, is one level below the `SelectStmt`.
 pub fn depth(ast: &Ast, root: NodeId) -> usize {
     let mut max = 0;
+    let mut visits = Visits::new();
+    let mut nulls = 0;
     let mut stack = vec![(Child::Node(root), 1)];
     while let Some((c, d)) = stack.pop() {
         max = max.max(d);
         match c {
-            Child::Node(id) => for_each_child(ast, id, &mut |c| {
-                if c != Child::List(ListId::NIL) {
-                    stack.push((c, d + 1));
+            Child::Node(id) => {
+                if visits.show_sharing(id) {
+                    return depth_by_heights(ast, root);
                 }
-            }),
-            Child::List(l) => stack.extend(
-                ast.lists()
-                    .items(l)
-                    .iter()
-                    .flatten()
-                    .map(|&e| (Child::Node(e), d + 1)),
-            ),
+                for_each_child(ast, id, &mut |c| {
+                    if c != Child::List(ListId::NIL) {
+                        stack.push((c, d + 1));
+                    }
+                });
+            }
+            Child::List(l) => {
+                for &element in ast.lists().items(l) {
+                    match element {
+                        Some(e) => stack.push((Child::Node(e), d + 1)),
+                        None => nulls += 1,
+                    }
+                }
+                // `visits` does not see a list of NULLs that comes again. More
+                // NULLs than the arena has cells show it.
+                if nulls > ast.lists().cell_count() {
+                    return depth_by_heights(ast, root);
+                }
+            }
         }
     }
     max
+}
+
+/// [`depth`] of a tree that shares nodes or lists. It finds the height of each,
+/// which is its own depth, once, after those of its children.
+fn depth_by_heights(ast: &Ast, root: NodeId) -> usize {
+    let mut heights = Heights {
+        ast,
+        nodes: ById::default(),
+        lists: ById::default(),
+    };
+    // With `false`, a child of a node or list that was seen. If it is new, it
+    // goes back with `true` below its own children, and comes up again when
+    // they all have their heights.
+    let mut stack = vec![(Child::Node(root), false)];
+    while let Some((c, children_done)) = stack.pop() {
+        if children_done {
+            let mut height = 1;
+            for_each_below(ast, c, &mut |c| height = height.max(1 + heights.get(c)));
+            heights.set(c, height);
+        } else if heights.get(c) == 0 {
+            stack.push((c, true));
+            for_each_below(ast, c, &mut |c| stack.push((c, false)));
+        }
+    }
+    heights.get(Child::Node(root))
+}
+
+/// Call `f` for the children of a node or the elements of a list, but not
+/// for a NIL list or a NULL.
+fn for_each_below(ast: &Ast, c: Child, f: &mut dyn FnMut(Child)) {
+    match c {
+        Child::Node(id) => for_each_child(ast, id, &mut |c| {
+            if c != Child::List(ListId::NIL) {
+                f(c);
+            }
+        }),
+        Child::List(l) => {
+            for &e in ast.lists().items(l).iter().flatten() {
+                f(Child::Node(e));
+            }
+        }
+    }
+}
+
+/// The height of each node and list of a tree, 0 until it is set.
+struct Heights<'a> {
+    ast: &'a Ast,
+    nodes: ById,
+    lists: ById,
+}
+
+impl Heights<'_> {
+    fn get(&self, c: Child) -> usize {
+        match c {
+            Child::Node(id) => self.nodes.get(id.index()),
+            // A list of another arena, whose id can be any number: never set.
+            Child::List(l) if self.ast.lists().items(l).is_empty() => 1,
+            Child::List(l) => self.lists.get(l.to_raw() as usize),
+        }
+    }
+
+    fn set(&mut self, c: Child, height: usize) {
+        match c {
+            Child::Node(id) => self.nodes.set(id.index(), height),
+            Child::List(l) => self.lists.set(l.to_raw() as usize, height),
+        }
+    }
+}
+
+/// A number for each id, 0 until it is set.
+///
+/// The ids of a statement are close together, so there is room from the lowest
+/// id that was set to the highest, not for each id of a script.
+#[derive(Default)]
+struct ById {
+    lowest: usize,
+    numbers: VecDeque<usize>,
+}
+
+impl ById {
+    fn get(&self, id: usize) -> usize {
+        // An id below the lowest wraps to one past the end.
+        let i = id.wrapping_sub(self.lowest);
+        self.numbers.get(i).copied().unwrap_or(0)
+    }
+
+    fn set(&mut self, id: usize, number: usize) {
+        if self.numbers.is_empty() {
+            self.lowest = id;
+        }
+        while id < self.lowest {
+            self.numbers.push_front(0);
+            self.lowest -= 1;
+        }
+        while id - self.lowest >= self.numbers.len() {
+            self.numbers.push_back(0);
+        }
+        if let Some(n) = self.numbers.get_mut(id - self.lowest) {
+            *n = number;
+        }
+    }
+}
+
+/// Tells when a walk has come to so many nodes that it must have come to some
+/// of them again.
+///
+/// A walk of a tree that shares no nodes comes to each of them once, so to no
+/// more than there are ids from the lowest to the highest that it met. To
+/// count them needs no memory and a few instructions, however large the tree.
+/// Other nodes of the arena, between those of the tree, let a walk go on for
+/// longer, by at most one visit for each.
+struct Visits {
+    nodes: usize,
+    lowest: usize,
+    highest: usize,
+}
+
+impl Visits {
+    /// The first nodes do not count. It costs less to walk a few shared nodes
+    /// again, as for most `SET (a, b) = (…)`, than to remember every node.
+    const FREE: usize = 500;
+
+    fn new() -> Visits {
+        Visits {
+            nodes: 0,
+            lowest: usize::MAX,
+            highest: 0,
+        }
+    }
+
+    /// Count `id`. True if the walk must have come to some nodes again.
+    fn show_sharing(&mut self, id: NodeId) -> bool {
+        self.nodes += 1;
+        if self.nodes <= Self::FREE {
+            return false;
+        }
+        self.lowest = self.lowest.min(id.index());
+        self.highest = self.highest.max(id.index());
+        self.nodes - Self::FREE > self.highest - self.lowest + 1
+    }
 }
 
 /// C's `equal()` (equalfuncs.c): whether two trees, possibly in different
@@ -179,6 +349,8 @@ pub(crate) enum Pair {
 
 fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, mode: EqualMode) -> bool {
     let same_arena = std::ptr::eq(a, b);
+    let mut visits = Visits::new();
+    let mut compared = Compared::default();
     let mut pairs = vec![Pair::Nodes(Some(x), Some(y))];
     while let Some(pair) = pairs.pop() {
         match pair {
@@ -187,6 +359,9 @@ fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, mode: EqualMode) -> bool 
             // `if (a == NULL || b == NULL) return false;`.
             Pair::Nodes(None, None) => {}
             Pair::Nodes(Some(x), Some(y)) if same_arena && x == y => {}
+            // Compared before: their children are equal, or still in `pairs`.
+            Pair::Nodes(Some(x), Some(y))
+                if visits.show_sharing(x) && compared_before(&mut compared, x, y) => {}
             Pair::Nodes(Some(x), Some(y)) => {
                 // An id that its arena does not have equals only itself.
                 let (Some(nx), Some(ny)) = (a.try_node(x), b.try_node(y)) else {
@@ -213,6 +388,20 @@ fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, mode: EqualMode) -> bool 
         }
     }
     true
+}
+
+/// The pairs of nodes that [`equal_trees`] compared. The hasher is the
+/// standard one with fixed keys. `HashSet::new()` would ask the system for
+/// random keys, and panic if it got none. They protect a set whose entries an
+/// input can choose, and an input does not choose ids.
+type Compared = HashSet<(NodeId, NodeId), BuildHasherDefault<DefaultHasher>>;
+
+/// Whether [`equal_trees`] compared `x` with `y` before; now it has. Out of
+/// line: only a tree that shares nodes needs it, and its code in the loop
+/// would make each other comparison slower.
+#[cold]
+fn compared_before(compared: &mut Compared, x: NodeId, y: NodeId) -> bool {
+    !compared.insert((x, y))
 }
 
 /// `equalstr` (equalfuncs.c): both NULL, or the same bytes.
@@ -358,6 +547,27 @@ pub(crate) fn copy(ast: &mut Ast, root: NodeId) -> Result<NodeId, ListTooLong> {
     }
     debug_assert_eq!(nodes.len(), 1);
     Ok(nodes.pop().unwrap_or(root))
+}
+
+/// Runs `f` with a 256 KiB native stack (decision D21), on a thread of that
+/// size, joined, so that a panic in `f` fails the test. Where there are no
+/// threads (wasm32-wasip1), `f` runs on the test's own thread, whose stack
+/// `.cargo/config.toml` sets to the same 256 KiB at link time: the same bound.
+#[cfg(test)]
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
+    std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(f)
+        .expect("spawn")
+        .join()
+        .expect("a deep tree overflowed the stack");
+}
+
+#[cfg(test)]
+#[cfg(target_family = "wasm")]
+pub(crate) fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
+    f();
 }
 
 #[cfg(test)]
@@ -648,6 +858,251 @@ mod tests {
         assert!(equal_exact(&ast, l, &ast, c));
     }
 
+    /// [`depth`] by its definition, one path after the other.
+    fn longest_path(ast: &Ast, root: NodeId) -> usize {
+        let mut below = 0;
+        for_each_child(ast, root, &mut |c| {
+            let levels = match c {
+                Child::Node(id) => longest_path(ast, id),
+                Child::List(ListId::NIL) => 0,
+                Child::List(l) => {
+                    let items = ast.lists().items(l).iter().flatten();
+                    1 + items.map(|&e| longest_path(ast, e)).max().unwrap_or(0)
+                }
+            };
+            below = below.max(levels);
+        });
+        1 + below
+    }
+
+    /// `n` nodes that share their children at random, without a cycle: each
+    /// refers to some of the three nodes before it, through its fields and a
+    /// list, which can have NULLs or be another node's list too. The nodes
+    /// are shuffled, so a child's id can be higher than its parent's.
+    fn graph(ast: &mut Ast, n: usize, seed: u64) -> Vec<NodeId> {
+        let mut state = seed;
+        // xorshift64*
+        let mut below = |n: usize| {
+            state ^= state >> 12;
+            state ^= state << 25;
+            state ^= state >> 27;
+            (state.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 32) as usize % n
+        };
+        let mut nodes: Vec<Id<AExpr>> = (0..n).map(|_| ast.alloc(AExpr::default())).collect();
+        for i in (1..n).rev() {
+            nodes.swap(i, below(i + 1));
+        }
+        for i in 1..n {
+            let mut one = || (below(4) > 0).then(|| nodes[i - 1 - below(i.min(3))].node());
+            let (lexpr, rexpr) = (one(), one());
+            let items = [one(), one(), one()];
+            let name = match below(5) {
+                4 => ast.get(nodes[i - 1]).name,
+                len => ast.lists_mut().new_list(&items[..len]).unwrap(),
+            };
+            let node = ast.get_mut(nodes[i]);
+            (node.name, node.lexpr, node.rexpr) = (name, lexpr, rexpr);
+        }
+        nodes.iter().map(|n| n.node()).collect()
+    }
+
+    #[test]
+    fn depth_is_the_longest_path_through_shared_nodes() {
+        for seed in 1..=300 {
+            let mut ast = Ast::new("");
+            for root in graph(&mut ast, 1 + seed as usize % 20, seed) {
+                let levels = longest_path(&ast, root);
+                assert_eq!(depth(&ast, root), levels, "seed {seed}");
+                assert_eq!(depth_by_heights(&ast, root), levels, "seed {seed}");
+            }
+        }
+    }
+
+    /// `levels` nodes, each with two ways to the next: at once, and through a
+    /// node or a list between them. A constant ends them. There are
+    /// 2^`levels` paths, and the longest has 2 * `levels` + 1 levels.
+    fn ladder(ast: &mut Ast, levels: usize, through_list: bool) -> NodeId {
+        let mut next = ast.alloc(Integer { ival: 1 }).node();
+        for level in 0..levels {
+            let mut e = AExpr::default();
+            if through_list {
+                e.name = ast.lists_mut().list_make(&[Some(next), None]);
+                e.rexpr = Some(next);
+            } else {
+                let between = ast.alloc(AExpr {
+                    lexpr: Some(next),
+                    ..AExpr::default()
+                });
+                // The longer way is on the left and on the right in turn, so
+                // no order of the children takes it first at each level.
+                let ways = [Some(next), Some(between.node())];
+                (e.lexpr, e.rexpr) = (ways[level % 2], ways[1 - level % 2]);
+            }
+            next = ast.alloc(e).node();
+        }
+        next
+    }
+
+    /// What `f` returns, or a panic if it takes longer than ten seconds. A
+    /// walk along each path of a [`ladder`] can take years.
+    #[cfg(not(target_family = "wasm"))]
+    fn within_ten_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(f()));
+        let result = receive.recv_timeout(std::time::Duration::from_secs(10));
+        result.expect("an answer within ten seconds")
+    }
+
+    /// Where there are no threads (wasm32-wasip1), `f` runs on the test's own
+    /// thread, and the test fails if it took longer than ten seconds.
+    #[cfg(target_family = "wasm")]
+    fn within_ten_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        let start = std::time::Instant::now();
+        let result = f();
+        let took = start.elapsed();
+        assert!(
+            took < std::time::Duration::from_secs(10),
+            "an answer within ten seconds, not {took:?}"
+        );
+        result
+    }
+
+    #[test]
+    fn depth_does_not_follow_each_path() {
+        for through_list in [false, true] {
+            let mut ast = Ast::new("");
+            let root = ladder(&mut ast, 10, through_list);
+            assert_eq!(longest_path(&ast, root), 21);
+            let root = ladder(&mut ast, 64, through_list);
+            assert_eq!(within_ten_seconds(move || depth(&ast, root)), 129);
+        }
+    }
+
+    #[test]
+    fn depth_reads_a_shared_list_once() {
+        for null in [false, true] {
+            let mut ast = Ast::new("");
+            let one = ast.alloc(Integer { ival: 1 }).node();
+            let element = if null { None } else { Some(one) };
+            let name = ast.lists_mut().new_list(&vec![element; 100_000]).unwrap();
+            let mut e = AExpr {
+                name,
+                ..AExpr::default()
+            };
+            // A chain of nodes that all have the list.
+            for _ in 0..100_000 {
+                e.lexpr = Some(ast.alloc(e).node());
+            }
+            let root = e.lexpr.unwrap();
+            let depth = within_ten_seconds(move || depth(&ast, root));
+            assert_eq!(depth, 100_001 + usize::from(!null));
+        }
+    }
+
+    /// An id of another arena can be any number, and gets no room.
+    #[test]
+    fn a_list_of_another_arena_has_a_height_that_was_not_set() {
+        let (ast, mut other) = (Ast::new(""), Ast::new(""));
+        let list = other.lists_mut().list_make(&[None]);
+        assert_eq!(ast.lists().items(list), []);
+        let heights = Heights {
+            ast: &ast,
+            nodes: ById::default(),
+            lists: ById::default(),
+        };
+        assert_eq!(heights.get(Child::List(list)), 1);
+    }
+
+    #[test]
+    fn visits_show_sharing_only_when_a_node_came_again() {
+        let mut ast = Ast::new("");
+        let nodes = graph(&mut ast, 2_000, 1);
+        let mut visits = Visits::new();
+        assert!(!nodes.iter().any(|&id| visits.show_sharing(id)));
+        // All ids but the first 500 were counted: 501 more are too many.
+        assert!((0..501).any(|_| visits.show_sharing(nodes[0])));
+    }
+
+    /// `levels` levels of `width` equal nodes. Each node refers to the first
+    /// and to the last of the next level, and the last level's to constants.
+    fn mesh(ast: &mut Ast, levels: usize, width: usize) -> NodeId {
+        let one = AExpr::default();
+        let mut next: Vec<NodeId> = (0..width).map(|_| ast.alloc(one).node()).collect();
+        for _ in 0..levels {
+            let e = AExpr {
+                lexpr: next.first().copied(),
+                rexpr: next.last().copied(),
+                ..AExpr::default()
+            };
+            next = next.iter().map(|_| ast.alloc(e).node()).collect();
+        }
+        next[0]
+    }
+
+    #[test]
+    fn equal_compares_two_nodes_once() {
+        type Build = fn(&mut Ast) -> NodeId;
+        let field: Build = |ast| ladder(ast, 64, false);
+        let list: Build = |ast| ladder(ast, 64, true);
+        // Each node of `one` has two of `two` in its place, in turn.
+        let one: Build = |ast| mesh(ast, 64, 1);
+        let two: Build = |ast| mesh(ast, 64, 2);
+        for (x, y, same) in [
+            (field, field, true),
+            (list, list, true),
+            (field, list, false),
+            (one, two, true),
+            (two, one, true),
+        ] {
+            let answers = within_ten_seconds(move || {
+                let (mut a, mut b) = (Ast::new(""), Ast::new(""));
+                let (x, y) = (x(&mut a), y(&mut b));
+                (equal(&a, x, &b, y), equal_exact(&a, x, &b, y))
+            });
+            assert_eq!(answers, (same, same));
+        }
+    }
+
+    #[test]
+    fn equal_remembers_pairs_and_not_single_nodes() {
+        // One constant 1,000 times, and the same with another one at an end.
+        let list = |other: Option<usize>| {
+            let mut ast = Ast::new("");
+            let one = ast.alloc(Integer { ival: 1 }).node();
+            let mut items = vec![Some(one); 1000];
+            if let Some(i) = other {
+                items[i] = Some(ast.alloc(Integer { ival: 2 }).node());
+            }
+            let items = ast.lists_mut().new_list(&items).unwrap();
+            let root = ast.alloc(List { items }).node();
+            (ast, root)
+        };
+        let (a, x) = list(None);
+        for i in [0, 999] {
+            let (b, y) = list(Some(i));
+            assert!(!equal(&a, x, &b, y) && !equal(&b, y, &a, x));
+            assert!(!equal_exact(&a, x, &b, y) && !equal_exact(&b, y, &a, x));
+        }
+    }
+
+    #[test]
+    fn equal_finds_a_difference_below_shared_nodes() {
+        for seed in 1..=300 {
+            let n = 1 + seed as usize % 20;
+            let (mut a, mut b) = (Ast::new(""), Ast::new(""));
+            let (x, y) = (graph(&mut a, n, seed), graph(&mut b, n, seed));
+            let changed = y[seed as usize / 20 % n];
+            let e = b.cast::<AExpr>(changed).unwrap();
+            b.get_mut(e).kind = AExprKind::AexprLike;
+            for (&x, &y) in x.iter().zip(&y) {
+                let mut same = true;
+                preorder(&b, y, &mut |id| same &= id != changed);
+                assert_eq!(equal(&a, x, &b, y), same, "seed {seed}");
+                assert_eq!(equal_exact(&a, x, &b, y), same, "seed {seed}");
+            }
+        }
+    }
+
     #[test]
     fn lists_in_node_fields() {
         let mut ast = Ast::new("");
@@ -785,26 +1240,21 @@ mod tests {
     #[test]
     fn deep_trees_do_not_use_the_native_stack() {
         const LEVELS: usize = 1_000_000;
-        std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(|| {
-                let mut a = Ast::new("");
-                let x = chain(&mut a, LEVELS);
-                assert_eq!(depth(&a, x), LEVELS);
-                // Every level has its A_Expr and the shared `1`.
-                assert_eq!(count(&a, x), 2 * LEVELS - 1);
-                let mut b = Ast::new("");
-                let y = chain(&mut b, LEVELS);
-                assert!(equal(&a, x, &b, y));
-                assert!(equal_exact(&a, x, &b, y));
-                let c = a.copy_subtree(x).unwrap();
-                assert!(equal_exact(&a, x, &a, c));
-                assert_eq!(depth(&a, c), LEVELS);
-                drop(a);
-                drop(b);
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+        on_small_stack(|| {
+            let mut a = Ast::new("");
+            let x = chain(&mut a, LEVELS);
+            assert_eq!(depth(&a, x), LEVELS);
+            // Every level has its A_Expr and the shared `1`.
+            assert_eq!(count(&a, x), 2 * LEVELS - 1);
+            let mut b = Ast::new("");
+            let y = chain(&mut b, LEVELS);
+            assert!(equal(&a, x, &b, y));
+            assert!(equal_exact(&a, x, &b, y));
+            let c = a.copy_subtree(x).unwrap();
+            assert!(equal_exact(&a, x, &a, c));
+            assert_eq!(depth(&a, c), LEVELS);
+            drop(a);
+            drop(b);
+        });
     }
 }

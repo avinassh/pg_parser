@@ -4,9 +4,9 @@
 //! The crash is decision D27's. At the pin, gram.y's `insertSelectOptions`
 //! places the error for a second ORDER BY at `exprLocation` of its sort
 //! clause (gram.y L19038-L19044), and `exprLocation` follows a left-deep `+`
-//! chain one call per term, without `check_stack_depth` (nodeFuncs.c
-//! L1656-L1665). At 2,500,000 terms that overflows even the oracle thread's
-//! 64 MiB stack, and the process aborts
+//! chain one call per term (nodeFuncs.c L1656-L1665), without
+//! `check_stack_depth`. At 2,500,000 terms that overflows even the oracle
+//! thread's 64 MiB stack, and the process aborts
 //! (`crates/pg-difftest/known-differences/<major>.tsv`).
 //!
 //! `cargo test -p pg-difftest --features oracle --test pool`

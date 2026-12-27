@@ -18,8 +18,9 @@ oracle = ["pg-oracle/oracle"]
 # pg-parser's counters, for `coverage`, which also asks the oracle for the
 # message of each error site it hits.
 coverage = ["pg-parser/coverage", "oracle"]
-# `bench` counts allocations instead of timing: alloc-count's counting
-# allocator becomes the binary's global allocator (decision D83).
+# `bench` and `scale` count allocations instead of timing: alloc-count's
+# counting allocator becomes the binary's global allocator (decisions D83
+# and D107).
 count-allocations = ["dep:alloc-count", "oracle"]
 
 [dependencies]

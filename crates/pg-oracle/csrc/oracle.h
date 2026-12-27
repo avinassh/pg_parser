@@ -223,6 +223,24 @@ typedef struct PgoTimeResult
 void		pgo_time_parse(const char *sql, int mode, const PgoGucs *gucs,
 						   PgoTimeResult *out);
 
+/*
+ * Memory of one input, for pg-difftest scale (TODO.md item 15):
+ * raw_parser(sql, mode) once, as pgo_time_parse runs it but untimed, in
+ * pgo_bench_memory's counting context. memory is what the parse asked of
+ * the context up to its return or its ERROR, counted as pgo_bench_memory
+ * counts a statement; elog.c's own allocations are in ErrorContext and
+ * are not counted. accepted is 0 after an ERROR. Notices are not
+ * captured. Nothing is kept.
+ */
+typedef struct PgoMemoryResult
+{
+	PgoStmtMemory memory;
+	int			accepted;
+} PgoMemoryResult;
+
+void		pgo_memory_parse(const char *sql, int mode, const PgoGucs *gucs,
+							 PgoMemoryResult *out);
+
 /* "<tag> <commit>" of the PostgreSQL this library was built from. */
 const char *pgo_pin(void);
 
