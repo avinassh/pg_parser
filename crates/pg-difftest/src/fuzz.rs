@@ -49,8 +49,8 @@
 //!
 //! | Target | Guard | Goes through when |
 //! |---|---|---|
-//! | `lex` | [`lex_guard`] | the lexer and the filter reach its end, past at least one token, and every check holds |
-//! | `parse` | [`parse_guard`] | our parser accepts a statement, a reused parser as a new one, and every check holds over a tree of at least one node |
+//! | `lex` | [`lex_guard`], [`AllocationLimit::guard`] | the lexer and the filter reach its end, past at least one token, and every check holds; its allocations are counted, and under [`LEX_ALLOCATIONS`] |
+//! | `parse` | [`parse_guard`], [`AllocationLimit::guard`] | our parser accepts a statement, a reused parser as a new one, and every check holds over a tree of at least one node; its allocations are counted, and under [`PARSE_ALLOCATIONS`] |
 //! | `diff` | [`Diff::guard`] | the worker answers, PostgreSQL accepts it, and the two sides agree |
 //! | `walk` | [`Diff::guard_walk`] | the same, on the statement that [`WALK_GUARD`] walks to, which the walker's checks pass |
 //! | `cost` | [`Cost::new`] | the worker times it in a release build, and both parsers accept it |
@@ -59,6 +59,7 @@
 //! `tests/fuzz.rs` runs each guard on a worker that dies on every input
 //! (`pool::ABORT_ALL`) and on an input that does not go through.
 
+pub(crate) mod allocations;
 pub(crate) mod seeds;
 
 use std::borrow::Cow;
@@ -905,6 +906,86 @@ pub fn flags(config: LexConfig, mode: RawParseMode) -> u8 {
         }
 }
 
+/// The most bytes that one input of the `lex` or `parse` fuzz target may
+/// ask the allocator for: `per_byte · len + base`, where `len` is the
+/// input's length in bytes, its first byte included (TODO.md item 24,
+/// decision D114). The bytes are alloc-count's: the size of each
+/// allocation and the new size of each reallocation, while the target's
+/// checks run on the input. A target counts them with alloc-count as its
+/// global allocator, and aborts with both numbers on an input over its
+/// limit: a parse whose memory grows faster than its input.
+/// `pg-difftest fuzz-allocations` measures what the inputs of the golden
+/// files, the corpus and the rules sentences allocate, and checks them
+/// against the limits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AllocationLimit {
+    /// `a`: bytes for each byte of input.
+    pub per_byte: u64,
+    /// `b`: bytes for any input.
+    pub base: u64,
+}
+
+impl AllocationLimit {
+    /// The limit for an input of `len` bytes.
+    pub fn bytes(&self, len: usize) -> u64 {
+        self.per_byte
+            .saturating_mul(u64::try_from(len).unwrap_or(u64::MAX))
+            .saturating_add(self.base)
+    }
+
+    /// `Err`, with both numbers, when `bytes`, what an input of `len`
+    /// bytes asked for, is over the limit.
+    pub fn check(&self, len: usize, bytes: u64) -> Result<(), String> {
+        let limit = self.bytes(len);
+        if bytes <= limit {
+            return Ok(());
+        }
+        Err(format!(
+            "an input of {len} bytes allocated {bytes} bytes, over the limit of {limit} bytes \
+             ({} · {len} + {})",
+            self.per_byte, self.base
+        ))
+    }
+
+    /// The target's guard for its limit (module docs, "Guards"): `bytes`,
+    /// what [`GUARD`] or another fixed input of `len` bytes asked for, is
+    /// counted at all, so that the count is the global allocator's, and is
+    /// under the limit.
+    pub fn guard(&self, len: usize, bytes: u64) -> Result<(), String> {
+        if bytes == 0 {
+            return Err(
+                "the guard's input allocated 0 bytes as counted, so alloc-count is not the \
+                 global allocator, and the limit on allocations checks nothing"
+                    .into(),
+            );
+        }
+        self.check(len, bytes)
+            .map_err(|e| format!("the guard's input is over the limit on allocations: {e}"))
+    }
+}
+
+/// The `lex` target's [`AllocationLimit`] (decision D114): twice what
+/// the golden files, the corpus and the rules sentences ask for, the
+/// larger of each value over PostgreSQL 18 and 19. `b`: 1,290 bytes in
+/// 18, from a golden input of 11 bytes with `standard_conforming_strings
+/// = off`, which 19 does not have; 512 in 19. `a`: 20.11 in 18, 25.10 in
+/// 19, from a golden input of 70 bytes with an unterminated literal.
+pub const LEX_ALLOCATIONS: AllocationLimit = AllocationLimit {
+    per_byte: 51,
+    base: 2_580,
+};
+
+/// The `parse` target's [`AllocationLimit`] (decision D114), found as the
+/// `lex` target's is. `b`: 53,814 bytes in 18 and 53,958 in 19, from a
+/// rules sentence of 16 bytes. `a`: 1,168.47 in both, from the 55 bytes of
+/// `(SELECT 1,2,3 UNION SELECT 4,5,6) EXCEPT SELECT 4,5,6;` (union.sql),
+/// of which our parse, a reused parse, our tree code's copy and node
+/// text, and the reader's tree take 118,080 bytes.
+pub const PARSE_ALLOCATIONS: AllocationLimit = AllocationLimit {
+    per_byte: 2_337,
+    base: 107_916,
+};
+
 /// The `lex` fuzz target's checks (`fuzz/fuzz_targets/lex.rs`) on one of
 /// its inputs; a check that fails panics. The first byte picks the
 /// scanner settings, bits 0-3 as [`settings`] reads them but in either
@@ -1323,6 +1404,45 @@ mod tests {
     use super::*;
     use pg_ast::ListRef;
     use pg_parser::Parser;
+
+    /// An input may allocate up to `a·len + b` bytes; one byte more is
+    /// over, with both numbers; the guard also refuses a count of zero.
+    #[test]
+    fn an_allocation_limit_is_a_line_in_the_input_s_length() {
+        let limit = AllocationLimit {
+            per_byte: 10,
+            base: 100,
+        };
+        assert_eq!(limit.bytes(0), 100);
+        assert_eq!(limit.bytes(7), 170);
+        assert_eq!(limit.check(7, 170), Ok(()));
+        assert_eq!(
+            limit.check(7, 171),
+            Err(
+                "an input of 7 bytes allocated 171 bytes, over the limit of 170 bytes \
+                 (10 · 7 + 100)"
+                    .into()
+            )
+        );
+        assert_eq!(limit.guard(7, 1), Ok(()));
+        assert!(
+            limit
+                .guard(7, 0)
+                .unwrap_err()
+                .contains("not the global allocator")
+        );
+        assert!(
+            limit
+                .guard(7, 171)
+                .unwrap_err()
+                .contains("over the limit of 170")
+        );
+        // No overflow, whatever the length.
+        assert_eq!(limit.bytes(usize::MAX), u64::MAX);
+        for limit in [LEX_ALLOCATIONS, PARSE_ALLOCATIONS] {
+            assert!(limit.per_byte > 0 && limit.base > 0, "{limit:?}");
+        }
+    }
 
     /// The `lex` target's guard passes [`GUARD`], and stops the target on
     /// an input that does not lex to its end or lexes to nothing.
