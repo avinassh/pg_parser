@@ -255,7 +255,7 @@ impl<'a> Printer<'a> {
 
     /// Prints everything pushed so far, and the text.
     pub(crate) fn finish(mut self) -> Result<String, DeparseError> {
-        self.check_ids(None)?;
+        self.check_ids()?;
         self.stack.reverse();
         self.pushed?;
         while let Some(item) = self.stack.pop() {
@@ -269,12 +269,12 @@ impl<'a> Printer<'a> {
     /// field's, or a string whose bytes are not UTF-8. The view gives the
     /// same for a field that is not set, so a printer cannot tell the two
     /// apart and would leave a clause out.
-    fn check_ids(&self, tag: Option<NodeTag>) -> R {
+    fn check_ids(&self) -> R {
         if absent_reads() == self.absent_reads {
             Ok(())
         } else {
             Err(invalid(
-                tag,
+                None,
                 "an id that names nothing in the tree, a node of another type, \
                  or a string that is not UTF-8",
             ))
@@ -300,12 +300,7 @@ impl<'a> Printer<'a> {
                     .view(id)
                     .ok_or_else(|| invalid(None, "a node id outside the tree"))?;
                 let start = self.stack.len();
-                self.print(node, |p| {
-                    let printed = p.dispatch(node, role);
-                    // Before the printer's own error, which such an id can cause.
-                    p.check_ids(Some(node.tag()))?;
-                    printed
-                })?;
+                self.print(node, |p| p.dispatch(node, role))?;
                 if let Some(pushed) = self.stack.get_mut(start..) {
                     pushed.reverse();
                 }
@@ -348,10 +343,15 @@ impl<'a> Printer<'a> {
         Ok(())
     }
 
-    /// Runs the printer of `node`. An error, its own or that of what it
-    /// pushed, gets the node.
+    /// Runs the printer of `node`, and checks the ids that it read. An
+    /// error, its own or that of what it pushed or read, gets the node.
     pub(crate) fn print(&mut self, node: NodeRef<'a>, print: impl FnOnce(&mut Self) -> R) -> R {
-        print(self).and(self.pushed).map_err(|e| e.at(node))
+        let printed = print(self);
+        // Before the printer's own error, which such an id can cause.
+        self.check_ids()
+            .and(printed)
+            .and(self.pushed)
+            .map_err(|e| e.at(node))
     }
 
     fn dispatch(&mut self, node: NodeRef<'a>, role: Role) -> R {
