@@ -2459,6 +2459,17 @@ fn elsewhere() -> Option<NodeId> {
     Some(NodeId::from_index(1 << 20))
 }
 
+/// Refused because an id read as absent, and for no other reason.
+fn refused_for_id(printed: Result<String, pg_deparse::DeparseError>, what: &str) {
+    match printed {
+        Ok(text) => panic!("{what} printed as {text:?}"),
+        Err(e) => assert_eq!(
+            e.detail, "an id that names nothing in the tree, or a node of another type",
+            "{what}"
+        ),
+    }
+}
+
 #[test]
 fn a_copy_that_names_a_node_of_another_tree_is_refused() {
     // gram.y gives the columns of a group one node as their value, and
@@ -2506,6 +2517,7 @@ fn a_copy_that_names_a_node_of_another_tree_is_refused() {
     }
     // RETURNS TABLE returns a copy of its one column's type.
     let sql = "CREATE FUNCTION f() RETURNS TABLE (a numeric(1 + 2)) AS 'x'";
+    printed(&parsed(sql)).expect("RETURNS TABLE as parsed prints");
     for n in 0..2 {
         let out = with_nth::<pg_ast::AExpr>(sql, n, |e| e.rexpr = elsewhere());
         refused(&out, sql);
@@ -2572,23 +2584,23 @@ fn a_clause_of_another_tree_is_not_left_out() {
     // not set.
     let sql = "DELETE FROM t WHERE a = 1";
     let delete = with_nth::<pg_ast::DeleteStmt>(sql, 0, |s| s.where_clause = elsewhere());
-    refused(&delete, "a WHERE");
+    refused_for_id(printed(&delete), "a WHERE");
     let sql = "SELECT count(*) FILTER (WHERE a) FROM t HAVING b LIMIT 10";
     let filter = with_nth::<FuncCall>(sql, 0, |f| f.agg_filter = elsewhere());
-    refused(&filter, "a FILTER");
+    refused_for_id(printed(&filter), "a FILTER");
     let having = with_nth::<SelectStmt>(sql, 0, |s| s.having_clause = elsewhere());
-    refused(&having, "a HAVING");
+    refused_for_id(printed(&having), "a HAVING");
     let limit = with_nth::<SelectStmt>(sql, 0, |s| s.limit_count = elsewhere());
-    refused(&limit, "a LIMIT");
+    refused_for_id(printed(&limit), "a LIMIT");
     // INSERT's printer reads the `InferClause` and what it holds.
     let sql = "INSERT INTO t VALUES (1) ON CONFLICT (a) WHERE b DO NOTHING";
     let infer = with_nth::<pg_ast::InferClause>(sql, 0, |i| i.where_clause = elsewhere());
-    refused(&infer, "the WHERE of ON CONFLICT's index");
+    refused_for_id(printed(&infer), "the WHERE of ON CONFLICT's index");
     // A list, and an element of one, which reads as a NULL: NONE here.
     let no_list = ListId::from_raw(1 << 20);
     let sql = "SELECT a FROM t GROUP BY a";
     let group = with_nth::<SelectStmt>(sql, 0, |s| s.group_clause = no_list);
-    refused(&group, "a GROUP BY");
+    refused_for_id(printed(&group), "a GROUP BY");
     let mut out = parsed("DROP OPERATOR - (a, b)");
     let operator = out
         .ast
@@ -2596,28 +2608,29 @@ fn a_clause_of_another_tree_is_not_left_out() {
         .expect("an ObjectWithArgs");
     let types = out.ast.get(operator).objargs;
     out.ast.lists_mut().items_mut(types)[0] = elsewhere();
-    refused(&out, "an operator's left type");
+    refused_for_id(printed(&out), "an operator's left type");
     // A string.
     let no_string = pg_ast::StrId::from_raw(1 << 20);
     let alias = with_nth::<ResTarget>("SELECT a AS b", 0, |t| t.name = no_string);
-    refused(&alias, "a target's name");
+    refused_for_id(printed(&alias), "a target's name");
     let text = with_nth::<AConst>("SELECT 'a'", 0, |c| {
         let sval = no_string.expect("an id");
         c.val = Some(Value::String(PgString { sval }));
     });
-    refused(&text, "a constant");
+    refused_for_id(printed(&text), "a constant");
     // An id that both trees have, but this one as another type of node.
     let with = Ast::new("").alloc(pg_ast::WithClause::default());
     let select = with_nth::<SelectStmt>("SELECT 1", 0, |s| s.with_clause = Some(with));
-    refused(&select, "a WITH");
+    refused_for_id(printed(&select), "a WITH");
     // The statements themselves, and an expression alone.
     let out = parsed("SELECT 1");
-    assert!(deparse(&out.ast, no_list, RawParseMode::Default).is_err());
+    let statements = deparse(&out.ast, no_list, RawParseMode::Default);
+    refused_for_id(statements, "a list of statements");
     let mut out = parsed("SELECT count(*) FILTER (WHERE a)");
     let call = nth::<FuncCall>(&out, 0);
     let f = out.ast.cast::<FuncCall>(call).expect("a FuncCall");
     out.ast.get_mut(f).agg_filter = elsewhere();
-    assert!(pg_deparse::deparse_expr(&out.ast, call).is_err());
+    refused_for_id(pg_deparse::deparse_expr(&out.ast, call), "an expression");
 }
 
 #[test]
