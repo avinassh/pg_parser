@@ -4017,10 +4017,10 @@ parser's remaining allocations come from, per text:
   of its map (hashbrown's capacity overflow), the driver's stacks and the
   three table lookups of `wrapper.rs`, and the two capacities,
   `ids.rs`'s `from_index` and `list.rs`'s `to_u32`.
-- With pg-deparse, which came later (D101), the scan finds 6,671 calls
-  in 202 places in PostgreSQL 18 and 6,826 in 201 in 19, with Rust
-  1.100.1: the same 11 of class `panic`, 166 `alloc` (165 in 19) and 25
-  `fmt`. pg-deparse has 33 of the places, all `alloc` or `fmt`. The
+- With pg-deparse, which came later (D101), the scan finds 6,521 calls
+  in 204 places in PostgreSQL 18 and 6,666 in 203 in 19, with Rust
+  1.100.1: the same 11 of class `panic`, 168 `alloc` (167 in 19) and 25
+  `fmt`. pg-deparse has 35 of the places, all `alloc` or `fmt`. The
   first scan found three more, of class `panic`, in calls of
   `str::contains`, `str::rsplit` and `String::insert`, which the lints
   do not see. They became total.
@@ -4209,12 +4209,13 @@ parser's remaining allocations come from, per text:
   | `parse` | 4,416 (4,544) | 4,480 (4,544) | 95,936 | 97,472 |
   | `reused` | 3,136 (3,264) | 3,264 (3,328) | 93,632 | 95,168 (95,296) |
   | `scan` | 1,792 | 1,664 | 5,440 | 5,440 |
-  | `deparse` | 3,072 | 3,136 | 33,472 | 33,536 |
+  | `deparse` | 3,136 | 3,200 | 34,048 | 34,112 |
 
-  The `deparse` row came later than the others, from CI's `stack` job,
-  without the fuzz corpora, on the 569,932 and 582,293 inputs that
-  `check` had by then. In the same runs, the other engines needed at most
-  64 bytes more than above in release and 192 more in debug.
+  The `deparse` row came later than the others, without the fuzz
+  corpora, on the 569,932 and 582,293 inputs that `check` had by then.
+  When CI's `stack` job first measured `deparse`, the other engines
+  needed at most 64 bytes more than above in release and 192 more in
+  debug.
 
   A run of `check`'s sets takes 27 s in a release build and 3.8 minutes
   in a debug one (4 CPUs, 18), and the fuzz corpora add 4 to 8 seconds.
@@ -4243,13 +4244,15 @@ parser's remaining allocations come from, per text:
     per action, and a debug build keeps separate slots for each call. A
     table of functions in its place would make one call of them all, if
     a debug build ever needs to use less.
-  - the deparser, in release: `select $1 operator ( x . || ) any ( $1 )`,
-    whose `qualified_op` (144 bytes) and `any_op` (176) are below
-    `expr::expr` (1,744 in 19), `Printer::finish` (192) and `deparse`
-    (384), and which grows the printer's stack of work, through
-    `realloc`, into `_int_malloc`. In debug, `select group by $1 at
-    local`: most of it is three frames, `expr::expr`, `sql_syntax` and,
-    below them, `NodeRef::id`, a `match` over every node type.
+  - the deparser, in release: a window with a frame, such as
+    `sum(unique1) over (rows between 2 preceding and 2 following)` in
+    window.sql. Its `frame_bound` (128 bytes) and `window_spec` (224)
+    are below `expr::expr` (1,648 in 19), `Printer::finish` (192) and
+    `deparse` (528), and it needs more than the 16 items for which the
+    printer's stack of work has room at the start, so this stack grows,
+    through `realloc`, into `_int_malloc`. In debug, `select group by $1
+    at local`: most of it is three frames, `expr::expr`, `sql_syntax`
+    and, below them, `NodeRef::id`, a `match` over every node type.
 - turso's release profile (thin LTO, four codegen units, `panic =
   "abort"`) needs 4,864 bytes for `parse`, 3,520 for `reused` and 1,920
   for `scan`, in PostgreSQL 18 with the fuzz corpora, on the same
