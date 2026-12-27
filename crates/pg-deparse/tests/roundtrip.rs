@@ -729,6 +729,7 @@ fn set_operations_keep_their_grouping() {
             "(select 1 limit 1) union select 2 order by 1",
             "(SELECT 1 LIMIT 1) UNION SELECT 2 ORDER BY 1",
         ),
+        // OFFSET alone keeps an arm's parentheses too.
         (
             "(select 1 offset 1) union select 2",
             "(SELECT 1 OFFSET 1) UNION SELECT 2",
@@ -760,6 +761,7 @@ fn from_items_print_their_shapes() {
             "select from (a join b on x) as j",
             "SELECT FROM (a JOIN b ON x) AS j",
         ),
+        // A join with an alias brings its own parentheses, on the right too.
         (
             "select from a cross join (b cross join c) as j",
             "SELECT FROM a CROSS JOIN (b CROSS JOIN c) AS j",
@@ -844,6 +846,7 @@ fn common_table_expressions_print_their_options() {
             "with t as (select 1) cycle a set c to 1 default int '0' using p select 1",
             "WITH t AS (SELECT 1) CYCLE a SET c TO 1 DEFAULT pg_catalog.int4 '0' USING p SELECT 1",
         ),
+        // A typed literal keeps its type's modifiers.
         (
             "with t as (select 1) cycle a set c to u(1, 2) 'y' default u 'n' using p select 1",
             "WITH t AS (SELECT 1) CYCLE a SET c TO u(1, 2) 'y' DEFAULT u 'n' USING p SELECT 1",
@@ -1472,6 +1475,7 @@ fn create_function_prints_its_parameters_and_result() {
             "create function f() returns table (x setof int) language sql return 1",
             "CREATE FUNCTION f() RETURNS TABLE (x SETOF pg_catalog.int4) LANGUAGE 'sql' RETURN 1",
         ),
+        // The return type is SETOF the one column's type, modifiers included.
         (
             "create function f() returns table (x numeric(5, 2)) language sql return 1",
             "CREATE FUNCTION f() RETURNS TABLE (x pg_catalog.numeric(5, 2)) LANGUAGE 'sql' RETURN 1",
