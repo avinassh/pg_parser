@@ -421,7 +421,7 @@ pub fn run(args: &[String]) -> super::CmdResult {
             known::PATH
         ));
     }
-    Ok(())
+    crate::pool::any_input(inputs.len(), "inputs")
 }
 
 /// The oracle's verdict on an input, without the tree.

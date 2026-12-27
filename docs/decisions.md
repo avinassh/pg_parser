@@ -7517,6 +7517,17 @@ is D109.
   not print (54001); none else`. Where `check`, `recognizer-check` and
   `stack` find the stack limits for `--depth`, the oracle must answer
   every probe, or the command stops with the crash.
+- A run with no input fails too (`pool::any_input`): an empty script,
+  corpus or collection, a set that came out empty or a `--class` that
+  no statement of the sets has would otherwise pass having compared
+  nothing, as a dead worker's run did. `check` (of its `--class`, if
+  given), `baseline`, `recognizer-check`, `lexcheck`, `sentences
+  --check`, `coverage` and `server-check` then fail with `no <inputs>
+  to compare in the input sets`. Before, `check --collected DIR` on a
+  collection whose `raw/` held no file, as a `collect.patch` that
+  stopped writing would leave it, passed on 0 statements, and so did
+  `check`, `baseline` and `recognizer-check` on an empty file and
+  `sentences --set walks --count 0 --check`.
 - Each fuzz target runs a fixed input through itself before its first
   input, and exits with status 2 and a message if it does not go all
   the way through. `fuzz::GUARD` is `SELECT 1` under the default
@@ -7579,7 +7590,13 @@ is D109.
   and `tests/pool.rs` and `tests/lexcheck.rs` now expect their one
   crash to fail the run. Unit tests count by why (`pool`), fail a crash
   that no entry explains and count the allowed kinds (`check::report`),
-  and count a candidate without an answer (`reduce::marks`).
+  and count a candidate without an answer (`reduce::marks`). With a
+  live oracle, `tests/dead_oracle.rs` fails `check` on an empty file
+  and on a `--class` that its one statement is not of, and passes it on
+  the class that it is of; it fails `baseline` on an empty corpus,
+  `recognizer-check` on an empty file, `sentences --set walks --count 0
+  --check`, and `coverage` on an empty file; `tests/server_check.rs`
+  fails `server-check` on an empty file.
 - `fuzz.rs`'s tests stop the `lex` guard on an unterminated literal and
   on an input with nothing to lex, and the `parse` guard on `SELECT 1`
   in the `type_name` parse mode and on an input it rejects.

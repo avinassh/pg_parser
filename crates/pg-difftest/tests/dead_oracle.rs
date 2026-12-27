@@ -5,9 +5,11 @@
 //! working would, and still answers the pin, so a command gets as far as
 //! its inputs (`src/pool.rs`, "A crash on demand"). Every command that
 //! runs on the oracle pool then fails, and its report says how many
-//! inputs were not comparable, and why. `server-check`'s test is in
-//! `tests/server_check.rs`, with the server it needs, and each fuzz
-//! target's in `tests/fuzz.rs`.
+//! inputs were not comparable, and why. So does each when its input sets
+//! are empty, with a live oracle: an empty file or corpus, no sentences,
+//! or a `--class` that no statement has (`pool::any_input`).
+//! `server-check`'s tests are in `tests/server_check.rs`, with the server
+//! they need, and each fuzz target's in `tests/fuzz.rs`.
 //!
 //! `cargo test -p pg-difftest --features oracle --test dead_oracle`
 
@@ -22,8 +24,20 @@ const SIGABRT: &str = "because the oracle process was killed by signal 6 (SIGABR
 /// Runs pg-difftest with `args` and every oracle call dying: whether it
 /// succeeded, its stdout and its stderr.
 fn dead(args: &[&str]) -> (bool, String, String) {
-    let out = Command::new(env!("CARGO_BIN_EXE_pg-difftest"))
-        .env("PG_DIFFTEST_WORKER_ABORT_ALL", "1")
+    run(args, true)
+}
+
+/// Runs pg-difftest with `args` and a live oracle.
+fn live(args: &[&str]) -> (bool, String, String) {
+    run(args, false)
+}
+
+fn run(args: &[&str], dead: bool) -> (bool, String, String) {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pg-difftest"));
+    if dead {
+        command.env("PG_DIFFTEST_WORKER_ABORT_ALL", "1");
+    }
+    let out = command
         .args(args)
         .stdin(Stdio::null())
         .output()
@@ -224,6 +238,85 @@ fn coverage_fails() {
                 "coverage: of the inputs whose parse raised something, not comparable: 1 (1 {SIGABRT})"
             ),
             "the oracle had no answer for 1 input(s), whose sites went uncompared",
+        ],
+    );
+}
+
+/// What a run with no input fails with, for inputs named `what`.
+fn nothing(what: &str) -> String {
+    format!(
+        "pg-difftest: no {what} to compare in the input sets, and a run that compares nothing \
+         does not pass"
+    )
+}
+
+#[test]
+fn check_fails_on_an_empty_file_and_a_class_no_statement_has() {
+    let empty = file("empty.sql", "");
+    fails_with(
+        live(&["check", "--jobs", "1", &empty]),
+        &["check: 0 statements in ", &nothing("statements")],
+    );
+    let script = file("select.sql", "SELECT 1;\n");
+    fails_with(
+        live(&["check", "--jobs", "1", "--class", "json_xml", &script]),
+        &[&nothing("statements of class json_xml")],
+    );
+    // A small class passes.
+    let (ok, stdout, stderr) = live(&["check", "--jobs", "1", "--class", "select", &script]);
+    assert!(ok, "{stdout}{stderr}");
+}
+
+#[test]
+fn baseline_fails_on_an_empty_corpus() {
+    let corpus = file("empty.jsonl", "");
+    let out = file("empty-baseline.jsonl", "");
+    fails_with(
+        live(&[
+            "baseline", "--jobs", "1", "--corpus", &corpus, "--out", &out,
+        ]),
+        &["0 statements in ", &nothing("statements")],
+    );
+}
+
+#[test]
+fn recognizer_check_fails_on_an_empty_file() {
+    let empty = file("empty-recognizer.sql", "");
+    fails_with(
+        live(&["recognizer-check", "--jobs", "1", &empty]),
+        &["recognizer-check: 0 inputs in ", &nothing("inputs")],
+    );
+}
+
+#[test]
+fn sentences_fail_without_a_sentence() {
+    fails_with(
+        live(&[
+            "sentences",
+            "--set",
+            "walks",
+            "--count",
+            "0",
+            "--jobs",
+            "1",
+            "--check",
+        ]),
+        &[
+            "sentences (walks): 0 statements",
+            "pg-difftest: sentences: no sentences to compare in the input sets",
+        ],
+    );
+}
+
+#[cfg(feature = "coverage")]
+#[test]
+fn coverage_fails_on_an_empty_file() {
+    let empty = file("empty-coverage.sql", "");
+    fails_with(
+        live(&["coverage", "--jobs", "1", &empty]),
+        &[
+            "coverage: 0 statements in ",
+            "no inputs to compare in the input sets",
         ],
     );
 }
