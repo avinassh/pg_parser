@@ -6388,6 +6388,16 @@ D101 to D104 belong to other branches, so this decision is D105.
   (a jsonb PATH '$' WITH CONDITIONAL WRAPPER))` sets
   `JsonTableColumn.wrapper = JsonWrapper::JSW_CONDITIONAL`. Added to
   `inputs/recognizer.txt` for a trial, it failed the run with `FILLED`.
+- Only an enum field's values are counted one by one. Any other field
+  leaves the list once one tree gives it a value other than its zero
+  fill, whatever that value is, so a field that every tree gives the
+  same value is not a gap, though L2 has compared only that value.
+  `TypeName.typemod` is one: every TypeName that gram.y builds comes
+  from `makeTypeNameFromNameList`, which sets it to -1 (makefuncs.c
+  L530-L540), and gram.y assigns it nothing else (read from the C, not
+  counted by a run). Likewise a bool that every tree sets true never
+  shows false. The list names the fields that no input sets, not the
+  values of an integer, string or bool field that none reaches.
 - The recorder adds no time that shows: three runs of the default
   inputs parsed in 5.7-5.8 s with it and 5.8-6.2 s without it (release
   build, 4 CPUs).
