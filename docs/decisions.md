@@ -7371,6 +7371,100 @@ is D109.
 - `FieldsRead` is public, `#[non_exhaustive]`, and only counts: it
   promises nothing about the order of the reads.
 
+## D112. Our tree code runs on every tree that `check` and the `parse` target build, against the node text; what it gets wrong is a failure of its own kind, `trees`
+
+**Decision.**
+
+- `check::trees` (pg-difftest) runs pg-ast's tree code on our parse of
+  each statement that our parser accepts, and returns what fails:
+  - `equal`, `equal_exact`: a copy of the statement list made with
+    `Ast::copy_subtree`, as `copyObject` copies `raw_parser`'s list,
+    must be `walk::equal` and `walk::equal_exact` to it;
+  - `copy text`: the copy's node text (`pg_node_text::list_to_string`)
+    must be the original's, byte for byte;
+  - `count <type>`: `walk::preorder` and `NodeRef::descendants` over
+    each statement must visit as many nodes of each type as the node
+    text holds. The node text is read back with
+    `pg_node_text::read_list` into a new `Ast`, whose nodes are counted
+    by `Ast::len` and `Ast::tag`, without a walker;
+  - `read`: the reader must read the node text at all.
+- `check`, `check --reuse` and `check --collected` run it on every
+  statement, always. A problem is our bug, whatever the oracle says, so
+  it fails the statement as a panic does: a `TREES` block with the
+  `INPUT` line, `"level":"trees"` in `--failures`, a `trees` column in
+  both tables, and "our tree code got the trees of N wrong" in the
+  verdict. A panic in the tree code is a problem, `panic at <place>`,
+  not a panic of the parser. `reduce` marks each problem by its `what`,
+  without the input's numbers, and `--level trees` keeps only those.
+- The `parse` fuzz target runs it on each tree that it accepts, the
+  first text's, the reused `Parser`'s and the new one's, and panics
+  with the problems. The `diff` target does not: it parses what the
+  `parse` target parses, and its time goes to the oracle.
+- The walkers and the reader treat lists alike, so the counts match as
+  they are. A `List *` field is no node for any of them. A list where C
+  has a `Node *`, in a field or as a list element, is a `List` node for
+  all of them: the parser stores one, the walkers visit it, the writer
+  writes its elements in brackets and the reader makes one for them. A
+  node that gram.y shares between two parents is visited twice, written
+  twice and read twice, and the value inside an `A_Const` is no node
+  for any. The one place they could differ is a `List` node without
+  elements, which the writer writes as `<>` and the reader reads as
+  NIL; `pg_ast::ListPool` makes no such list, and the counts would show
+  one if the parser ever did.
+
+**Why.**
+
+- L2 compares our node text with PostgreSQL's, which checks the parser
+  and the writer. turso also runs the copy (`Ast: Clone` and
+  `copy_subtree`, D77), `equal` and the walkers on every tree, and each
+  is generated or written apart from the writer (`children.rs`,
+  `equal.rs`, `walk.rs`), so a field that one of them misses showed
+  nowhere unless a test of its own chose a statement with it. Checked
+  against the node text, they are checked on every node type and field
+  that `check`'s 569,932 statements reach, which L2 has already
+  compared with PostgreSQL.
+- `equal` and `equal_exact` of a copy are weak alone: a copy and an
+  `equal` that both skip a field agree. The copy's node text is not,
+  since the writer is the code that L2 checks, and the counts tie both
+  walkers to it too.
+- Counting the reader's `Ast` by `len` and `tag` keeps a walker out of
+  the measure of the walkers. The reader is the strict one that L2's
+  round trip checks (D35).
+- Always on, since the cost is below the third that would have put the
+  checks behind a flag. On the 4-CPU machine, with the full sets:
+  - PostgreSQL 18, six runs each: 23.8 s without them and 25.0 s with
+    them, the medians of wall time (+5%); in three of each, 26.1 s and
+    30.7 s of user CPU (+18%).
+  - PostgreSQL 19, three runs each: 22.7 s and 24.6 s (+8%); 24.9 s and
+    29.9 s of user CPU (+20%).
+  - About 15 s of a run reads and makes the sets, which the checks do
+    not touch. The comparing phase alone moved between 6.7 s and
+    11.5 s across identical runs, too much to measure them by.
+- `check` finds no problem: none in the 542,573 statements that our
+  parser accepts in PostgreSQL 18's sets, nor in 19's 554,650, with
+  `--reuse` too. The replay of the 6,876 `parse` seeds finds none.
+- The checks catch what they claim to. With `walk::preorder` made to
+  skip each list's elements after the third, `check --golden --inputs
+  --corpus` fails 3,412 of its 52,571 statements as `trees`, the
+  replay of the `parse` seeds fails, and `reduce --level trees` makes
+  the first of them `SELECT *, *, *, a BETWEEN 7 AND 8` in 273 tests.
+  With `walk::copy` made to drop a list's NULL elements, it fails
+  2,170, with `equal`, `equal_exact` and `copy text`, the first at
+  `SELECT DISTINCT a FROM t`'s `distinctClause`.
+
+**Consequences.**
+
+- A new node type or field is checked by these without a change. New
+  tree code that turso runs on every tree belongs in `check::trees`.
+- The copy stays at the end of the parse's arena until the output is
+  dropped or recycled, so in `check --reuse` and the `parse` target a
+  reused parser's arena keeps room for twice its largest tree.
+- A `List` node without elements, from the parser or from a change to
+  `ListPool`, fails `count List`.
+- `check`'s summary line counts the statements with problems, and
+  `Summary` gains `trees` and `differing`, since failing minus
+  panicked no longer counts the statements that differ at a level.
+
 ## D115. The isolation tests' and the documentation's SQL blocks as corpus sets, each block cut out as its tool reads it and split as a script
 
 **Decision.**
