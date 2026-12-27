@@ -65,7 +65,7 @@ part, to agent sessions, with a prompt for each session.
 | 8 | Every tree read through the view | S | small | open |
 | 9 | A limit on native stack use | M | – | done |
 | 10 | Panic paths | M/L | – | done |
-| 11 | Citation check | S | small | open |
+| 11 | Citation check | S | – | done (D102) |
 | 12 | Code coverage of both parsers | M | small, then large | open; PostgreSQL's C done (D99) |
 | 13 | Mutation testing | M | small, then large | open |
 | 14 | Instruction counts on every push | S/M | small | open |
@@ -582,6 +582,11 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Why:** rule 9 requires the citations, and a pin bump moves lines.
 - **Where:** `cargo xtask check-cites`, run in CI's `check-fresh` job.
 - **Done when:** it passes in CI for both majors.
+- **Done:** decision D102. `cargo xtask check-cites`
+  (`xtask/src/cites.rs`) checks every citation of the code and the docs
+  it lists against the vendored file of the major it names, and the
+  C function named beside a citation against the cited lines. CI's
+  check-fresh job runs it.
 
 ### 32. A safety check of the tables (S/M)
 
