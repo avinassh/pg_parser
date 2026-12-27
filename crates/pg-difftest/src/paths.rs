@@ -81,18 +81,25 @@ pub fn of_major(pattern: &str) -> String {
     pattern.replace("{pg}", FEATURE)
 }
 
+/// The cache that the oracle's build and the external sources' fetch
+/// share: `$TURSO_PG_PARSER_CACHE`, by default `~/.cache/turso-pg-parser`.
+pub fn cache_dir() -> Result<PathBuf, String> {
+    Ok(match std::env::var_os("TURSO_PG_PARSER_CACHE") {
+        Some(dir) => PathBuf::from(dir),
+        None => PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?)
+            .join(".cache/turso-pg-parser"),
+    })
+}
+
 /// The PostgreSQL source tree at the pin, as
 /// `crates/pg-oracle/scripts/build-pg.sh` leaves it in the cache:
 /// `$TURSO_PG_PARSER_CACHE/postgres/<tag>-<commit>`, by default under
 /// `~/.cache/turso-pg-parser`.
 pub fn pg_tree() -> Result<PathBuf, String> {
-    let cache = match std::env::var_os("TURSO_PG_PARSER_CACHE") {
-        Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not set")?)
-            .join(".cache/turso-pg-parser"),
-    };
     let (_, tag, commit) = pin()?;
-    let dir = cache.join("postgres").join(format!("{tag}-{commit}"));
+    let dir = cache_dir()?
+        .join("postgres")
+        .join(format!("{tag}-{commit}"));
     if dir.join("src/test/regress/sql").is_dir() {
         Ok(dir)
     } else {
