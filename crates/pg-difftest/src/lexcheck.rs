@@ -51,8 +51,11 @@
 //! The oracle runs in the pool of `--jobs` subprocesses ([`crate::pool`],
 //! one per CPU by default), so a crash inside PostgreSQL ends one input,
 //! not the run (decision D22). An input with a run whose process died is
-//! "not comparable": counted and printed (up to `--show`), but not a
-//! failure; its other runs are still compared.
+//! "not comparable": counted by why and printed (up to `--show`), and its
+//! other runs are still compared. The run goes on, and fails at its end:
+//! no input is known to crash PostgreSQL's scanner, so a run with an input
+//! it could not compare has checked less than it says (TODO.md item 28,
+//! decision D113).
 //!
 //! Most inputs are a few bytes long, and a round trip to a worker costs
 //! more than lexing them. So the inputs of a set go to the workers in
@@ -76,7 +79,7 @@ use pg_oracle::{Gucs, LexLevel, LexRun, Message};
 
 use crate::golden::{gucs, render_message, render_token};
 use crate::paths;
-use crate::pool::{Crash, Oracle, Pool};
+use crate::pool::{Crash, Oracle, Pool, Unanswered};
 
 /// The symbols of the exhaustive enumeration: the operator characters, the
 /// other `{self}` characters, the three quotes, digits and letters that
@@ -325,10 +328,19 @@ pub fn run(args: &[String]) -> super::CmdResult {
         t.not_comparable,
         started.elapsed().as_secs_f64(),
     );
+    if t.not_comparable > checker.printed.1 as u64 {
+        println!(
+            "... and {} more not comparable (--show N)",
+            t.not_comparable - checker.printed.1 as u64
+        );
+    }
+    println!("lexcheck: {}", checker.unanswered.line());
     if t.differences > 0 {
         return Err(format!("{} difference(s) from the oracle", t.differences));
     }
-    Ok(())
+    // No input is known to crash PostgreSQL's scanner, so every input must
+    // be compared (TODO.md item 28).
+    checker.unanswered.verdict("inputs")
 }
 
 /// Every input of the lexer's golden files of the build's major.
@@ -474,6 +486,8 @@ struct Found {
     totals: Totals,
     differences: Vec<Difference>,
     not_comparable: Vec<NotComparable>,
+    /// The inputs counted in `totals.not_comparable`, by why.
+    unanswered: Unanswered,
 }
 
 /// Collects inputs into batches and checks them on the pool.
@@ -483,6 +497,8 @@ struct Checker<'p> {
     pending: Vec<Batch>,
     pending_inputs: usize,
     totals: Totals,
+    /// The inputs counted in `totals.not_comparable`, by why.
+    unanswered: Unanswered,
     /// How many differences and crashes have been printed.
     printed: (usize, usize),
 }
@@ -495,6 +511,7 @@ impl<'p> Checker<'p> {
             pending: Vec::new(),
             pending_inputs: 0,
             totals: Totals::default(),
+            unanswered: Unanswered::default(),
             printed: (0, 0),
         }
     }
@@ -555,6 +572,7 @@ impl<'p> Checker<'p> {
             .map(&batches, |oracle, batch| check_batch(oracle, batch, show));
         for f in found {
             self.totals.add(f.totals);
+            self.unanswered.merge(f.unanswered);
             for d in f.differences {
                 if self.printed.0 < self.show {
                     self.printed.0 += 1;
@@ -610,6 +628,7 @@ fn check_batch(oracle: &mut Oracle, batch: &Batch, show: usize) -> Found {
                 if !crashed[i] {
                     crashed[i] = true;
                     found.totals.not_comparable += 1;
+                    found.unanswered.crash(&crash);
                     if found.not_comparable.len() < show {
                         found.not_comparable.push(NotComparable {
                             input: input.to_owned(),
