@@ -582,11 +582,21 @@ fn dml_tables_must_be_what_gram_y_builds() {
     // A persistence comes from CREATE's TEMP and UNLOGGED alone.
     let temp = with_nth::<RangeVar>("UPDATE t SET a = 1", 0, |r| r.relpersistence = b't');
     refused(&temp, "a temporary table in UPDATE");
-    // Parse analysis fills in a cursor's parameter, which gram.y leaves 0.
+    // Parse analysis fills in a cursor's parameter and its table, which
+    // gram.y leaves 0; `deparse_expr` refuses them too.
     let param = with_nth::<CurrentOfExpr>("DELETE FROM t WHERE CURRENT OF c", 0, |c| {
         c.cursor_param = 1;
     });
     refused(&param, "a cursor's parameter");
+    let table = with_nth::<CurrentOfExpr>("DELETE FROM t WHERE CURRENT OF c", 0, |c| {
+        c.cvarno = 1;
+    });
+    refused(&table, "a cursor's table");
+    for out in [&param, &table] {
+        let node = nth::<CurrentOfExpr>(out, 0);
+        let refused = pg_deparse::deparse_expr(&out.ast, node).map_err(|e| e.tag);
+        assert_eq!(refused, Err(Some(pg_ast::NodeTag::CurrentOfExpr)));
+    }
 }
 
 #[test]
