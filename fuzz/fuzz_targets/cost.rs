@@ -12,8 +12,13 @@
 //! the fuzzer's address space (diff.rs says why). Each side's time is the
 //! fastest of three runs, which alternate, and an input that is slow is
 //! timed again with nine runs each before it counts
-//! (`pg_difftest::fuzz::Cost::judge`). The worker refuses to time in a
-//! debug build. `PG_DIFFTEST_WORKER` names it, so it is built first:
+//! (`pg_difftest::fuzz::Cost::judge`). Before its first input, the
+//! target times `pg_difftest::fuzz::GUARD`, `SELECT 1`, in the worker,
+//! and exits with a message unless the worker answers, both parsers
+//! accept it, and the worker is a release build (`Cost::new`, TODO.md
+//! item 28): a worker that dies on every input would make every input not
+//! comparable, and the run pass. `PG_DIFFTEST_WORKER` names it, so it is
+//! built first:
 //!
 //! ```text
 //! cargo build --release -p pg-difftest --features oracle
@@ -122,7 +127,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use libfuzzer_sys::{Corpus, fuzz_mutator, fuzz_target, fuzzer_mutate};
-use pg_difftest::fuzz::{Cost, Judgement, Timing, describe, repeat, settings};
+use pg_difftest::fuzz::{Cost, Judgement, Timing, decode, describe, repeat, settings};
 use pg_difftest::splice::Fragments;
 use pg_parser::{LexConfig, ParseOptions, RawParseMode};
 
@@ -156,11 +161,9 @@ static REACHED: Mutex<[[bool; Timing::LEVELS]; Timing::RATIOS]> =
     Mutex::new([[false; Timing::LEVELS]; Timing::RATIOS]);
 
 fuzz_target!(init: init(), |data: &[u8]| -> Corpus {
-    let Some((&flags, sql)) = data.split_first() else {
+    let Some((lex, mode, text)) = decode(data) else {
         return Corpus::Reject;
     };
-    let (lex, mode) = settings(flags);
-    let text = String::from_utf8_lossy(sql);
     // Our parser runs here too, for libFuzzer's coverage of it; a panic in
     // it is a finding.
     let here = pg_parser::parse(&text, &ParseOptions { mode, lex }).is_ok();
@@ -324,6 +327,8 @@ fn init() {
     // program that exits without reading it cannot kill the fuzzer with
     // SIGPIPE unexplained.
     eprintln!("cost: starting {} oracle-worker", worker.display());
+    // `Cost::new` is the guard: it times a fixed statement, which both
+    // parsers must accept, or the target stops before its first input.
     match Cost::new(worker) {
         Ok(cost) => {
             eprintln!(

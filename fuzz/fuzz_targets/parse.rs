@@ -40,6 +40,11 @@
 //! Equality with PostgreSQL is the `diff` target's job and
 //! `pg-difftest check`'s.
 //!
+//! Before its first input, the target runs `pg_difftest::fuzz::GUARD`,
+//! `SELECT 1`, through its checks, and exits with a message unless it is
+//! accepted with a tree whose accessors ran (`fuzz::parse_guard`, TODO.md
+//! item 28): a target that has stopped checking would pass every input.
+//!
 //! The checks are `pg_difftest::fuzz::parse`, so that `cargo test` runs
 //! them on every committed input too:
 //! `crates/pg-difftest/tests/fuzz_inputs.rs` replays the seeds,
@@ -54,4 +59,15 @@
 //! ```
 #![no_main]
 
-libfuzzer_sys::fuzz_target!(|data: &[u8]| pg_difftest::fuzz::parse(data));
+libfuzzer_sys::fuzz_target!(init: init(), |data: &[u8]| {
+    pg_difftest::fuzz::parse(data);
+});
+
+/// The guard: `SELECT 1` goes all the way through the checks, or the
+/// target stops before its first input.
+fn init() {
+    if let Err(e) = pg_difftest::fuzz::parse_guard(pg_difftest::fuzz::GUARD) {
+        eprintln!("parse: {e}");
+        std::process::exit(2);
+    }
+}
