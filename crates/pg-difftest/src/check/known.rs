@@ -305,7 +305,10 @@ mod tests {
             }),
             panic: None,
             trees: Vec::new(),
-            crash: crash.then(|| "died".into()),
+            crash: crash.then(|| crate::pool::Crash {
+                reason: "died".into(),
+                stderr: String::new(),
+            }),
             before: None,
         }
     }
