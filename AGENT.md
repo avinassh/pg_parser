@@ -1549,7 +1549,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 1, 2, 3, 9, 10, 11, 14,
-15, 21, 25, 29, 31, 32 and 34 are done: item 1's corpora are contrib's,
+15, 16, 21, 25, 29, 31, 32 and 34 are done: item 1's corpora are contrib's,
 the procedural languages' and `src/test/modules`' scripts, and the SQL
 blocks of the isolation tests and of the documentation (`corpus --set`,
 decisions D104 and D115). So are the first half of item 23, the first
