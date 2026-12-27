@@ -32,8 +32,14 @@
 //! The oracle runs in a pool of subprocesses (`src/pool.rs`), so a crash
 //! inside PostgreSQL (deep input on an unguarded path, for instance) is
 //! reported as "not comparable" for that statement instead of ending the
-//! run (decision D22). Each worker is this same binary, started with the
-//! hidden command `oracle-worker`. `baseline`, `recognizer-check`,
+//! run (decision D22). The run then fails unless its input sets allow
+//! that crash, so that a worker that died on every input cannot let it
+//! pass having compared nothing: `check` and `server-check` allow the
+//! crashes that a `crash` entry of the known differences explains, and
+//! `check` the trees too deep for the oracle to print; every other
+//! command allows none, and each report says how many inputs were not
+//! comparable, and why (TODO.md item 28, decision D113). Each worker is
+//! this same binary, started with the hidden command `oracle-worker`. `baseline`, `recognizer-check`,
 //! `lexcheck`, `sentences --check`, `check`, `coverage`, `reduce` and
 //! `server-check` run on the pool. So does `deparse`, which leaves out a
 //! statement that kills the worker, and fails when the text that it

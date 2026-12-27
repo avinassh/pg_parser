@@ -56,7 +56,12 @@
 //! the oracle's tree ([`classes`]), and the report counts each class and
 //! each input set: the statements both sides accept and both reject, the
 //! differences at each level, not comparable, panicked, trees our tree
-//! code got wrong, known and failing, and for each set how long it took. `--class NAME` keeps one
+//! code got wrong, known and failing, and for each set how long it took.
+//! A line after the tables counts the statements that were not
+//! comparable, by kind: those whose oracle process died, as a `crash`
+//! entry explains, and those whose tree the oracle could not print, are
+//! allowed; a crash that no entry explains fails the statement and the
+//! run (TODO.md item 28, decision D113). `--class NAME` keeps one
 //! class, in the counts, the listing and the exit status, so `check
 //! --class NAME` succeeding is what "class NAME is at 100%" means.
 //!
@@ -114,7 +119,9 @@
 //! stack check, decision D21) has `node_text_error` instead of the hash: L2
 //! is not comparable there. A statement whose oracle process died
 //! ([`pool`](crate::pool), decision D22) is `not_comparable`, and the run goes
-//! on.
+//! on, and then fails: a baseline records the oracle's answers, so it has
+//! none to record there, `--write` included (TODO.md item 28, decision
+//! D113). The JSON lines are written all the same.
 //!
 //! The outcomes go to `target/pg-difftest/baselines/<corpus>.jsonl`
 //! (about 9 MB for the regression corpus, so not checked in, like the
@@ -172,7 +179,9 @@
 //! line, settings included, which tokens the driver read, and both
 //! verdicts; `--show` caps how many (20). The run fails on any difference
 //! in either run. An input whose oracle process died is "not comparable":
-//! counted and printed, but not a failure.
+//! counted by why and printed, and the run fails on it too, since the
+//! recognizer runs no actions and no input of the sets crashes it (TODO.md
+//! item 28, decision D113).
 //!
 //! ## Known differences
 //!
