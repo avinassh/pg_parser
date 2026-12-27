@@ -1,12 +1,15 @@
 //! The text being written: tokens, the spaces between them, and the
 //! quotes a name needs.
 //!
-//! Spaces only keep tokens apart: two words, two operators, a word and a
-//! string, a prefix operator and a number that starts with `-`, or a
-//! slice's colon and an operator that starts with `=` would otherwise run
-//! together into another token (`e` and `'x'` into `e'x'`, `-` and `-1`
-//! into a comment, `:` and `=@` into `:=`). Everything else is a matter of
-//! taste, and the printers say only what each token is.
+//! The writer puts a space between two tokens where people write one,
+//! as in `f(a, b) + 1`, and none where they write none, as in
+//! `t.a[1]::text` and `-a`. Few of those spaces are needed: two words, two
+//! operators, a word and a string, a prefix operator and a number that
+//! starts with `-`, or a slice's colon and an operator that starts with
+//! `=` would otherwise run together into another token (`e` and `'x'`
+//! into `e'x'`, `-` and `-1` into a comment, `:` and `=@` into `:=`), and
+//! there it always puts one. Everything else is a matter of taste, and
+//! the printers say only what each token is.
 //!
 //! One clause is the writer's too, since it sees which token comes next:
 //! `WITHOUT UNIQUE KEYS`, between an `IS JSON` and a `WITH` that is not
