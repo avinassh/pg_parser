@@ -791,8 +791,9 @@ fn create_statements_must_be_what_gram_y_builds() {
     // A column's type is a `Typename`, which has no %TYPE.
     let pct = with_nth::<TypeName>("CREATE TABLE t (a int)", 0, |t| t.pct_type = true);
     refused(&pct, "a column of %TYPE");
-    // INCLUDING and EXCLUDING set and clear the options' bits, and ALL
-    // sets every bit but the sign (`TableLikeOptionList`, L4166-L4170).
+    // INCLUDING and EXCLUDING set and clear the options' bits
+    // (`TableLikeOptionList`, gram.y L4166-L4170), and ALL sets every bit
+    // but the sign (L4182; `CREATE_TABLE_LIKE_ALL`, parsenodes.h L796).
     let like = with_nth::<TableLikeClause>("CREATE TABLE t (LIKE u)", 0, |l| l.options = 1 << 9);
     refused(&like, "LIKE with a bit of no option");
     // A hash partition's modulus is an `Iconst`.
