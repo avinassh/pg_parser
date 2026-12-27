@@ -13,6 +13,11 @@
 //! and gets each output back with [`Parser::recycle`], as a caller that
 //! parses many statements does (TODO.md item 7). After a panic a new
 //! `Parser` takes its place.
+//!
+//! With `trees`, an accepted parse's trees also go through our tree code
+//! ([`trees`], TODO.md item 27): its problems are part of [`Ours`], and a
+//! panic there is one of them, `panic at <file>:<line>:<column>`, not a
+//! panic of the parser.
 
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -25,20 +30,22 @@ use pg_parser::Parser;
 use super::classes;
 use super::compare::{OurVerdict, Ours};
 use super::inputs::Input;
+use super::trees::{self, Problem};
 
 /// Parse `input`; `want_text` says whether L2 needs our tree's text
-/// (`compare::wants_text`). `Err` holds a panic's message and location.
-pub fn parse(input: &Input, want_text: bool) -> Result<Ours, String> {
-    catching(|| render(input, want_text))
+/// (`compare::wants_text`), and `trees` whether our tree code runs on the
+/// trees ([`trees`]). `Err` holds a panic's message and location.
+pub fn parse(input: &Input, want_text: bool, trees: bool) -> Result<Ours, String> {
+    catching(|| render(input, want_text, trees))
 }
 
-/// [`parse`], without catching a panic.
-pub fn render(input: &Input, want_text: bool) -> Ours {
-    render_with(&mut Parser::new(), input, want_text)
+/// [`parse`], without catching a panic of the parser.
+pub fn render(input: &Input, want_text: bool, trees: bool) -> Ours {
+    render_with(&mut Parser::new(), input, want_text, trees)
 }
 
 /// [`render`] with `parser`, which gets its output back.
-fn render_with(parser: &mut Parser, input: &Input, want_text: bool) -> Ours {
+fn render_with(parser: &mut Parser, input: &Input, want_text: bool, trees: bool) -> Ours {
     // Like the oracle, the parser stops at the first NUL (decision D6);
     // cursors count from there.
     let source = input.sql.split('\0').next().unwrap_or("");
@@ -54,15 +61,34 @@ fn render_with(parser: &mut Parser, input: &Input, want_text: bool) -> Ours {
             .collect()
     };
     match parser.parse(&input.sql, &opts) {
-        Ok(out) => {
-            let verdict = OurVerdict::Accept {
-                text: want_text.then(|| pg_node_text::list_to_string(&out.ast, out.stmts)),
-                spans: out.stmt_spans(),
-                class: classes::of_tree(&out.ast, out.stmts),
-            };
+        Ok(mut out) => {
+            let text =
+                (want_text || trees).then(|| pg_node_text::list_to_string(&out.ast, out.stmts));
+            let spans = out.stmt_spans();
+            let class = classes::of_tree(&out.ast, out.stmts);
             let notices = lines(&out.notices);
+            let problems = match &text {
+                Some(text) if trees => {
+                    let (ast, stmts) = (&mut out.ast, out.stmts);
+                    catching(|| trees::check(ast, stmts, text)).unwrap_or_else(|message| {
+                        vec![Problem {
+                            what: format!("panic at {}", panic_place(&message)),
+                            detail: message,
+                        }]
+                    })
+                }
+                _ => Vec::new(),
+            };
             parser.recycle(out);
-            Ours { verdict, notices }
+            Ours {
+                verdict: OurVerdict::Accept {
+                    text: text.filter(|_| want_text),
+                    spans,
+                    class,
+                },
+                notices,
+                trees: problems,
+            }
         }
         Err(failure) => {
             let mut error = String::new();
@@ -70,6 +96,7 @@ fn render_with(parser: &mut Parser, input: &Input, want_text: bool) -> Ours {
             Ours {
                 verdict: OurVerdict::Reject { error },
                 notices: lines(&failure.notices),
+                trees: Vec::new(),
             }
         }
     }
@@ -94,9 +121,10 @@ impl<'a> Reused<'a> {
         &mut self,
         input: &'a Input,
         want_text: bool,
+        trees: bool,
     ) -> (Result<Ours, String>, Option<&'a Input>) {
         let before = self.last.replace(input);
-        let ours = catching(|| render_with(&mut self.parser, input, want_text));
+        let ours = catching(|| render_with(&mut self.parser, input, want_text, trees));
         if ours.is_err() {
             *self = Reused::default();
         }
@@ -138,6 +166,12 @@ pub fn catching<T>(f: impl FnOnce() -> T) -> Result<T, String> {
             .with(|c| c.borrow_mut().take())
             .unwrap_or_else(|| payload_text(&*payload))
     })
+}
+
+/// Where a panic was raised: what follows the last ` at ` of the message
+/// that [`catching`] builds, `<message> at <file>:<line>:<column>`.
+pub fn panic_place(message: &str) -> &str {
+    message.rsplit_once(" at ").map_or(message, |(_, at)| at)
 }
 
 fn payload_text(payload: &(dyn Any + Send)) -> String {
@@ -187,16 +221,17 @@ mod tests {
         let mut reused = Reused::default();
         let mut before = None;
         for input in &inputs {
-            let (ours, last) = reused.parse(input, true);
-            assert_eq!(ours, Ok(render(input, true)), "{:?}", input.sql);
+            let (ours, last) = reused.parse(input, true, true);
+            assert_eq!(ours, Ok(render(input, true, true)), "{:?}", input.sql);
+            assert_eq!(ours.map(|o| o.trees), Ok(Vec::new()), "{:?}", input.sql);
             assert_eq!(last.map(|i| &i.sql), before.map(|i: &Input| &i.sql));
             before = Some(input);
         }
         assert!(matches!(
-            render(&inputs[1], true).verdict,
+            render(&inputs[1], true, true).verdict,
             OurVerdict::Reject { .. }
         ));
-        assert_eq!(render(&inputs[4], true).notices.len(), 1);
+        assert_eq!(render(&inputs[4], true, true).notices.len(), 1);
     }
 
     #[test]

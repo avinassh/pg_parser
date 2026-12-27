@@ -26,13 +26,16 @@
 //! oracle's writer is a difference.
 //!
 //! A panic in our parser is a failure of its own (AGENT.md rule 6):
-//! nothing is compared.
+//! nothing is compared. So is what our tree code gets wrong on our trees
+//! ([`super::trees`], TODO.md item 27), which has nothing to compare with
+//! the oracle: it goes into [`Outcome::trees`] whatever the levels say.
 
 use pg_node_text::first_difference;
 use pg_oracle::ParseVerdict;
 
 use super::classes::{self, Class, Source};
 use super::inputs::Input;
+use super::trees::Problem;
 use super::{lex_config, render_message};
 use crate::pool::Crash;
 
@@ -78,6 +81,8 @@ pub struct Ours {
     pub verdict: OurVerdict,
     /// The NOTICE and WARNING lines, in order.
     pub notices: Vec<String>,
+    /// What our tree code got wrong on our trees, when it ran.
+    pub trees: Vec<Problem>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -132,6 +137,10 @@ pub struct Outcome {
     /// Indexed by [`Level::index`].
     pub levels: [Status; 5],
     pub panic: Option<Box<Panic>>,
+    /// What our tree code got wrong on our trees ([`super::trees`]):
+    /// a failure of its own, as a panic is, that no entry of
+    /// `known-differences/<major>.tsv` explains.
+    pub trees: Vec<Problem>,
     /// Why the oracle has no answer: its process died.
     pub crash: Option<Box<str>>,
     /// With `check --reuse`, when our parser panicked or a level differs
@@ -143,10 +152,12 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    /// Whether our parser panicked, or a level differs, whether or not
-    /// an entry of `known-differences/<major>.tsv` explains it.
+    /// Whether our parser panicked, our tree code failed, or a level
+    /// differs, whether or not an entry of `known-differences/<major>.tsv`
+    /// explains it.
     pub fn differs(&self) -> bool {
         self.panic.is_some()
+            || !self.trees.is_empty()
             || self
                 .levels
                 .iter()
@@ -182,10 +193,11 @@ pub fn outcome(
         class_from,
         levels: std::array::from_fn(|_| Status::Skipped),
         panic: None,
+        trees: Vec::new(),
         crash: oracle.as_ref().err().map(|c| c.to_string().into()),
         before: None,
     };
-    let ours = match ours {
+    let mut ours = match ours {
         Ok(ours) => ours,
         Err(message) => {
             let oracle = match oracle {
@@ -196,6 +208,7 @@ pub fn outcome(
             return outcome;
         }
     };
+    outcome.trees = std::mem::take(&mut ours.trees);
     let Ok(oracle) = oracle else {
         outcome.levels = std::array::from_fn(|_| Status::NotComparable);
         return outcome;
@@ -285,6 +298,7 @@ pub fn panicked(input: &Input, oracle: &Result<ParseVerdict, Crash>, message: St
                 Err(crash) => crash.to_string(),
             },
         })),
+        trees: Vec::new(),
         crash: oracle.as_ref().err().map(|c| c.to_string().into()),
         before: None,
     }
@@ -432,6 +446,7 @@ mod tests {
         Ours {
             verdict: OurVerdict::Accept { text, spans, class },
             notices: vec![],
+            trees: vec![],
         }
     }
 
@@ -528,6 +543,7 @@ mod tests {
                 error: "ERROR 42601 \"syntax error at or near \\\"x\\\"\" cursor=6".into(),
             },
             notices: vec![],
+            trees: vec![],
         };
         let o = outcome(&input("SHOW x"), &oracle, Ok(ours));
         assert_eq!(
@@ -562,6 +578,7 @@ mod tests {
                 error: render_message(&error),
             },
             notices: vec![render_message(&warning)],
+            trees: vec![],
         };
         let o = outcome(&input("GRANT 'a\\\\' "), &oracle, Ok(same.clone()));
         assert_eq!(
@@ -637,6 +654,7 @@ mod tests {
                 error: "ERROR 42601 \"multiple ORDER BY clauses not allowed\" cursor=23".into(),
             },
             notices: vec![],
+            trees: vec![],
         };
         let o = outcome(
             &input("(SELECT 1 ORDER BY 1) ORDER BY 1"),

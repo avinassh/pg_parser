@@ -150,7 +150,9 @@ impl Diff {
             _ => None,
         };
         // Ours runs even when the oracle died: a panic is still a finding.
-        let ours = ours::render(&input, compare::wants_text(&verdict));
+        // Our tree code runs in the `parse` target's checks, on the same
+        // trees without the oracle (TODO.md item 27).
+        let ours = ours::render(&input, compare::wants_text(&verdict), false);
         if let Err(crash) = verdict {
             return Comparison::NotComparable(crash.to_string());
         }
