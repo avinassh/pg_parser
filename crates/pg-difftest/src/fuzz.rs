@@ -223,8 +223,8 @@ pub enum Reprint {
     Passed(String),
     /// The limit of Bison's stack stops the printed text, and the input
     /// needs a third of that stack or more itself, with a third of an entry
-    /// added for each `OPERATOR(op)` on one path down its tree: no failure
-    /// (decision D101).
+    /// added for each infix `OPERATOR(op)` of gram.y's `MathOp` on one path
+    /// down its tree: no failure (decision D101).
     TooDeep,
     /// A failure, as `pg-difftest deparse` reports one, with the input as
     /// a golden `INPUT` line.

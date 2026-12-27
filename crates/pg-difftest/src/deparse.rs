@@ -40,12 +40,13 @@
 //! `'s'::pg_catalog.numeric(...)` for `numeric(...) 's'`, so a statement
 //! near the limit may print as a text past it (decision D101).
 //! [`stack_need`] measures the statement's need, as the driver counts its
-//! stack, and [`Need`] adds a third of an entry for each `OPERATOR(op)` on
-//! one path down its tree: a chain such as `a OPERATOR(=) b OPERATOR(=) c`
-//! needs little of the stack at any length, and each of its operators can
-//! cost the text a pair of parentheses nested in the others, as in
-//! `(a = b) = c`: an entry of the text, which is what a third of an entry
-//! of the statement may cost it.
+//! stack, and [`Need`] adds a third of an entry for each infix
+//! `OPERATOR(op)` of gram.y's `MathOp` on one path down its tree
+//! ([`operators_written_out`]): a chain such as
+//! `a OPERATOR(=) b OPERATOR(=) c` needs little of the stack at any length,
+//! and each of its operators can cost the text a pair of parentheses
+//! nested in the others, as in `(a = b) = c`: an entry of the text, which
+//! is what a third of an entry of the statement may cost it.
 //!
 //! The statements too deep in the default sets are a list,
 //! [`known_too_deep`], which holds for every set, as `check`'s known
