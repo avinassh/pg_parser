@@ -149,15 +149,22 @@ jobs:
       # targets that read text, none for walk, whose bytes are choices,
       # and longer inputs for cost (decision D97). libFuzzer writes the
       # inputs it finds to the first corpus it is given, the kept one, and
-      # reads the seeds after it.
+      # reads the seeds after it. -max_len and -timeout are ci.yml's, whose
+      # fuzz job says where each comes from (TODO.md item 24, decision
+      # D114): inputs of 4,096 bytes at most, enough for every committed
+      # seed, and a hundred times what the slowest seed takes, in whole
+      # seconds.
       - name: Fuzz
         id: fuzz
         shell: bash
         run: |
           case "$TARGET" in
-            walk) args=() ;;
-            cost) args=(-dict=fuzz/dict/sql.dict -max_len=65536) ;;
-            *) args=(-dict=fuzz/dict/sql.dict) ;;
+            lex) args=(-dict=fuzz/dict/sql.dict -max_len=4096 -timeout=1) ;;
+            parse) args=(-dict=fuzz/dict/sql.dict -max_len=4096 -timeout=3) ;;
+            diff) args=(-dict=fuzz/dict/sql.dict -max_len=4096 -timeout=1) ;;
+            walk) args=(-max_len=4096 -timeout=3) ;;
+            cost) args=(-dict=fuzz/dict/sql.dict -max_len=65536 -timeout=1) ;;
+            *) echo "no arguments for the target $TARGET" >&2; exit 1 ;;
           esac
           # $FEATURES is empty or two words.
           # shellcheck disable=SC2086
