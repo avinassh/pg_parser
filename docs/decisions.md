@@ -3955,7 +3955,10 @@ parser's remaining allocations come from, per text:
   - places each such call by its innermost inlined frame in the four
     crates (`llvm-addr2line -i`), or, where LLVM merged the panics of
     several inlined calls into one call at line 0, by the
-    `core::panic::Location` that the call is given;
+    `core::panic::Location` that the call is given, or else by the one
+    that the compiler folded into the function it calls (since Rust
+    1.101, `unwrap_failed` has a copy for each error type, and fat LTO
+    folds into a copy the Location that all of its calls pass);
   - matches each (file, function, class) with a line of
     `xtask/panics.tsv`: file, function, class and reason, tab-separated,
     `*` for any file or function.
