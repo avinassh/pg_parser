@@ -4020,7 +4020,7 @@ parser's remaining allocations come from, per text:
 - With pg-deparse, which came later (D101), the scan finds 6,671 calls
   in 202 places in PostgreSQL 18 and 6,826 in 201 in 19, with Rust
   1.100.1: the same 11 of class `panic`, 166 `alloc` (165 in 19) and 25
-  `fmt`. pg-deparse has 34 of the places, all `alloc` or `fmt`. The
+  `fmt`. pg-deparse has 33 of the places, all `alloc` or `fmt`. The
   first scan found three more, of class `panic`, in calls of
   `str::contains`, `str::rsplit` and `String::insert`, which the lints
   do not see. They became total.
