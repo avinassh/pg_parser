@@ -147,8 +147,14 @@
 //! not answer in time, is "not comparable" and printed the same way, with
 //! what the server did. Then a table by set: inputs, how many the oracle
 //! rejects, how many it reports a NOTICE or WARNING for, compared, equal,
-//! different, not comparable. The command fails on any difference, in the
-//! settings or in the sample; it never writes expected results.
+//! different, not comparable, and a line that counts the inputs that were
+//! not comparable by why. The command fails on any difference, in the
+//! settings or in the sample, and on any input that was not comparable
+//! but one whose oracle process died as a `crash` entry of
+//! `known-differences/<major>.tsv` explains, as `check` allows it: the
+//! `--depth` set's `exprLocation` statement (TODO.md item 28, decision
+//! D113). The first 20 of the others are printed. It never writes
+//! expected results.
 
 mod protocol;
 mod server;

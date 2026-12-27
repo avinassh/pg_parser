@@ -432,6 +432,17 @@ with a finding:
 PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -max_total_time=60
 ```
 
+Before its first input, each target runs a fixed input through itself,
+`SELECT 1` under the default settings (`pg_difftest::fuzz::GUARD`), and
+exits with a message if it does not go all the way through (TODO.md
+item 28, decision D113): a target that has stopped checking would pass
+every input. For `lex` and `parse`, every check must run on it and the
+lexer reach its end, or the parser accept it; for `diff` and `cost`, the
+worker must answer, PostgreSQL accept it and the two sides agree, and
+`cost`'s worker must be a release build; `walk` does the same with the
+statement that sixteen zero bytes walk to, `abort and chain ; abort and
+chain ; abort`.
+
 The same six targets run for an hour each, for PostgreSQL 18 and 19,
 once a day at 03:17 UTC, in `.github/workflows/fuzz.yml` (TODO.md items
 5 and 25, decisions D105 and D109), or when run by hand from the
@@ -732,7 +743,9 @@ inputs that contain a quote also run under six other combinations of the
 three scanner settings. It runs on the oracle pool (`--jobs N`, one
 process per CPU by default; decision D38), in batches of inputs: an
 input whose oracle process dies is printed as `NOT COMPARABLE` and
-counted, and the run goes on (decision D45). Without flags it runs every
+counted, and the run goes on (decision D45), and fails at its end: no
+input is known to crash PostgreSQL's scanner (decision D113). Without
+flags it runs every
 input set, in one to two minutes (release build, 4 CPUs):
 
 - the golden inputs;
@@ -925,6 +938,13 @@ from that text, and
 `walk::preorder` and `NodeRef::descendants` must visit as many nodes of
 each type as `pg_node_text::read_list` reads back from that text. That
 adds 5-8% to a run's time and a fifth to its CPU.
+A statement that the oracle has no answer for is not comparable, and a
+line after the tables counts them by kind: those whose oracle process
+died, as a `crash` entry of the known differences explains, and those
+whose tree the oracle accepts and cannot print (54001), are allowed,
+one of each in a full run; a crash that no entry explains fails the
+run, and the first `--limit` are printed (TODO.md item 28, decision
+D113).
 `--golden`, `--inputs`, `--keywords`, `--depth`, `--corpus`,
 `--corpus-file FILE`, `--multi` (in under a second) and
 `--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|accepted|spellings|operands|chains|all`
@@ -1062,8 +1082,11 @@ it takes `check`'s set flags (not `--multi`) and scripts, `--multibyte`, `--coun
 `--corpus-set NAME` sends one of the other corpora whole, whatever
 `--count` says: the five take 23,600 inputs (25,545 for PostgreSQL 19)
 in about three seconds once the server runs.
-A difference prints the input as an `INPUT` line, then both outcomes. As
-root, pass `--user NAME` ([Environment](#environment)):
+A difference prints the input as an `INPUT` line, then both outcomes.
+An input that is not comparable fails the run too, but the oracle's
+crash that a `crash` entry of the known differences explains, as in
+`check`: the `--depth` set's `exprLocation` statement (decision D113).
+As root, pass `--user NAME` ([Environment](#environment)):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- server-check
@@ -1581,8 +1604,13 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   Every golden file is its output. `pg-difftest` runs it in a pool of
   subprocesses, so that a crash inside PostgreSQL makes one statement "not
   comparable" (decisions D22 and D38); `lexcheck`, `baseline`,
-  `recognizer-check`, `sentences --check`, `check` and `server-check`
-  all run on that pool.
+  `recognizer-check`, `sentences --check`, `check`, `coverage`,
+  `reduce` and `server-check` all run on that pool. Each fails when more
+  of its inputs are not comparable than its sets allow, and says how
+  many were and why (decision D113). `PG_DIFFTEST_WORKER_ABORT_ALL`, a
+  test hook, makes every worker abort on every input; `cargo test -p
+  pg-difftest --features oracle --test dead_oracle` shows that each
+  command then fails.
 - **The M1 splitter, corpus and baseline are done** (`pg-psql-split`,
   `pg-difftest corpus` and `baseline`, decisions D36 and D37). psql's own
   statement log of a regression run confirms the split. The corpus (51,936
@@ -1738,14 +1766,17 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 1, 2, 3, 7, 8, 9, 10,
-11, 14, 15, 16, 21, 22, 25, 27, 29, 31, 32 and 34 are done: item 1's
-corpora are
-contrib's, the procedural languages' and `src/test/modules`' scripts,
-and the SQL blocks of the isolation tests and of the documentation
-(`corpus --set`, decisions D104 and D115). So are the first half of item
-23, the first bullet of item 24 (the `cost` target), the third bullet of
-item 28 (the `walk` target's guards), item 12's coverage of PostgreSQL's
-C (`cargo xtask c-coverage`, decision D99), item 4's queries of ORMs,
+11, 14, 15, 16, 21, 22, 25, 27, 28, 29, 31, 32 and 34 are done: item 1's
+corpora are contrib's, the procedural languages' and `src/test/modules`'
+scripts, and the SQL blocks of the isolation tests and of the
+documentation (`corpus --set`, decisions D104 and D115), and item 28's
+guards are the `walk` target's checks (decision D98), a fixed statement
+that each fuzz target runs through itself before its first input, and
+commands on the oracle pool that fail when more inputs go uncompared
+than their sets allow (decision D113). So are the first half of item
+23, the first bullet of item 24 (the `cost` target), item 12's coverage
+of PostgreSQL's C (`cargo xtask c-coverage`, decision D99), item 4's
+queries of ORMs,
 collected from the test suites of client drivers and ORMs
 (`clients-pg.sh`, decision D100), and item 13's measurements, the
 numbers to plan a run of cargo-mutants
