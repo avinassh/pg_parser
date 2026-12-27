@@ -5,7 +5,8 @@
 //! cargo run --release -p pg-difftest --features oracle -- deparse \
 //!     [--class NAME[,NAME...]] [--limit N] [--failures FILE] [--jobs N]
 //!     [--golden] [--inputs] [--keywords] [--depth] [--corpus]
-//!     [--corpus-file FILE] [--collected DIR]
+//!     [--corpus-file FILE] [--multi]
+//!     [--corpus-set contrib|pl|modules|isolation|docs] [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
 //!                  accepted|spellings|operands|chains|all]
 //!     [SCRIPT...]
@@ -166,6 +167,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             keywords: true,
             depth: true,
             corpus: true,
+            multi: true,
             sentences: inputs::ALL_SENTENCES.to_vec(),
             ..Selection::default()
         };
