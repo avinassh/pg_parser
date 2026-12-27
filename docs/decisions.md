@@ -7451,6 +7451,13 @@ is D109.
   With `walk::copy` made to drop a list's NULL elements, it fails
   2,170, with `equal`, `equal_exact` and `copy text`, the first at
   `SELECT DISTINCT a FROM t`'s `distinctClause`.
+- Ten minutes of the `parse` target with these checks, from the seeds
+  on the pinned nightly (D109), found nothing for either major:
+  1,228,646 inputs for PostgreSQL 18 and 1,210,364 for 19, about 2,000
+  a second, with the two runs and the test suite sharing 4 CPUs. The
+  checks are code to fuzz too: the seeds alone reach 51,971 edges for
+  18 and 52,540 for 19, against D111's 43,139 and 43,604, and the runs
+  ended at 52,398 and 52,922.
 
 **Consequences.**
 
