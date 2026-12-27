@@ -731,9 +731,10 @@ tree that has the most of them. The default sets have eight such
 statements, the list `known_too_deep`, and any other one fails, in a
 script, `--corpus-file` or `--collected` too. The `deparse` fuzz target
 runs the same round trip on fuzzed text, without the list (decision
-D103). In about 30 s for `check`'s sets, and about 20 s for the other
-four: 1,132,450 statements in all, 1,155,079 for PostgreSQL 19 (release
-build, 4 CPUs):
+D103), and `cargo test` runs the steps that need no oracle on the
+statements of `rules`. In about 30 s for `check`'s sets, and about 20 s
+for the other four: 1,132,450 statements in all, 1,155,079 for
+PostgreSQL 19 (release build, 4 CPUs):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse
