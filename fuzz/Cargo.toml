@@ -53,6 +53,11 @@ pg-node-text = { path = "../crates/pg-node-text", default-features = false }
 # PostgreSQL is not linked into the fuzzer: they talk to `pg-difftest
 # oracle-worker`, built with the feature, in another process.
 pg-difftest = { path = "../crates/pg-difftest", default-features = false }
+# For `lex` and `parse`: the global allocator, which counts the bytes that
+# each input asks for, so the targets can put a limit on them (TODO.md
+# item 24, decision D114). It forwards every call to the system's
+# allocator, which AddressSanitizer replaces.
+alloc-count = { path = "../crates/alloc-count" }
 
 [[bin]]
 name = "lex"

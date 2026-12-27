@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "alloc-count"
+version = "0.0.0"
+
+[[package]]
 name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -147,6 +151,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 name = "turso-pg-parser-fuzz"
 version = "0.0.0"
 dependencies = [
+ "alloc-count",
  "libfuzzer-sys",
  "pg-difftest",
  "pg-lexer",
