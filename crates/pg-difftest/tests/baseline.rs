@@ -2,8 +2,10 @@
 //! (`crates/pg-difftest/baselines/<major>-<set>.tsv`): the same verdicts,
 //! errors, statement spans and node-text hashes, statement for statement,
 //! for the regression corpus, the corpora of contrib, the procedural
-//! languages and `src/test/modules`, and those of the isolation tests' and
-//! the documentation's SQL blocks (TODO.md item 1).
+//! languages and `src/test/modules`, those of the isolation tests' and the
+//! documentation's SQL blocks (TODO.md item 1), and those of the sources of
+//! SQL from outside PostgreSQL that `corpus/external.tsv` lists (TODO.md
+//! item 4).
 //!
 //! `cargo test -p pg-difftest --features oracle`
 
@@ -11,7 +13,15 @@
 
 #[test]
 fn each_baseline_matches_its_summary() {
-    for set in ["regress", "contrib", "pl", "modules", "isolation", "docs"] {
+    for set in [
+        "regress",
+        "contrib",
+        "pl",
+        "modules",
+        "isolation",
+        "docs",
+        "ext-pgvector",
+    ] {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_pg-difftest"))
             .args(["baseline", "--set", set])
             .output()
