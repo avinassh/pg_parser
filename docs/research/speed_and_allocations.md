@@ -411,12 +411,15 @@ takes 2 s (10 s under callgrind) or until the shape's last size. Before
 anything is measured, both sides must agree on each input at every level
 that `check` compares. They did on every input of every run.
 
-These numbers are from 2026-12-23, on main's parser at `9ef6415`. The
-branch adds only the command and `pg_oracle::memory_parse`. They were
-taken on the 4-CPU machine of the rest of this note. The timing build
-ran pinned to one CPU with nothing else running. The counting build and
-callgrind ran two at a time on two other CPUs, which their counts do not
-feel. Growth is per doubling of n, ours / PostgreSQL's: the geometric
+These numbers are from 2026-12-23, on the parser of `9ef6415`, then
+main's last commit, which left main with the deparser's commits. Its
+parser crates are `40129ef`'s but for pg-ast's `equal` and walks, which
+no parse of these shapes calls. The branch adds only the command and
+`pg_oracle::memory_parse`. The `plus-signs` rows of sections 7.4 and 7.5
+are from later runs (section 7.5). They were taken on the 4-CPU machine
+of the rest of this note. The timing build ran pinned to one CPU with
+nothing else running. The counting build and callgrind ran two at a
+time on two other CPUs, which their counts do not feel. Growth is per doubling of n, ours / PostgreSQL's: the geometric
 mean over the last four doublings, where ×2.00 is linear and ×4.00
 quadratic.
 
@@ -552,7 +555,7 @@ collect both sides in one run (D107).
 | `u-amp` | 2^20 | 1.69 G | 1.88 G | 0.90 | ×1.98 / ×2.00 |
 | `unterminated` | 2^26 | 1.17 G | 1.25 G | 0.93 | ×2.00 / ×2.00 |
 | `comments` | 2^14 | 825 K | 6.44 G | 0.0001 | ×1.96 / ×4.00 |
-| `plus-signs` | 2^13 | 3.26 G | 1.01 G | 3.22 | ×3.98 / ×3.91 |
+| `plus-signs` | 2^13 | 1.25 G | 1.01 G | 1.23 | ×3.94 / ×3.91 |
 
 - Ours runs 1.15-1.38 times PostgreSQL's instructions on the lists, the
   chains, the dotted column name, `1.`, `$1` and the literal. That is
@@ -560,9 +563,9 @@ collect both sides in one run (D107).
   statement, against `raw_parser` with a new context (14,348 / 12,276,
   section 4.3). On the other long tokens and near-matches (`exponent`,
   `dollar-tags`, `u-amp` and `unterminated`) it runs 0.44-0.93 times.
-- On `plus-signs`, the ratio climbs from 2.28 at 64 signs to 3.22 at
-  2^13, as the quadratic part takes over: per sign of the run, ours
-  does about three times C's work.
+- On `plus-signs`, the ratio is 1.15 at 64 signs and 1.23 from 2^12
+  on: each sign costs both sides the rest of the run, and ours about a
+  quarter more instructions for it (section 7.5).
 
 ### 7.5 Times
 
@@ -587,39 +590,42 @@ side that took 2 s or more, or the shape's last size.
 | `u-amp` | 2^23 | 16.8 M | 1.34 s | 1.52 s | 0.88 | ×1.89 / ×1.97 | its last size |
 | `unterminated` | 2^28 | 268.4 M | 761 ms | 2.29 s | 0.33 | ×2.13 / ×2.09 | `raw_parser` |
 | `comments` | 2^14 | 66 K | 41 µs | 2.79 s | 1e-05 | ×1.85 / ×4.10 | `raw_parser` |
-| `plus-signs` | 2^15 | 33 K | 2.54 s | 1.23 s | 2.07 | ×3.45 / ×3.36 | ours |
+| `plus-signs` | 2^16 | 66 K | 1.96 s | 3.34 s | 0.59 | ×2.98 / ×2.92 | `raw_parser` |
 
 - At the largest sizes, the lists and the dotted column name run at
   1.11-1.43 times `raw_parser`'s time, the chains (`union`,
-  `statements`, `u-amp`) at 0.74-0.88, and the long tokens and the
-  errors at 0.20-0.35.
+  `statements`, `u-amp`) at 0.74-0.88, the long tokens and the errors
+  at 0.20-0.35, and runs of `+` at 0.59.
 - A few middle rows grew more than 2.5 times in wall time and were
   marked. In PostgreSQL 18's run they were `exponent` at 2^24, `u-amp`
   at 2^19 and `unterminated` at 2^23; 19's run had the same three and
   three others. Each was one jump that the next doubling gave back, and
   the counts and instructions at the same sizes grow ×2.00. Only a
   shape's last row counts as a finding, and none was marked.
-- `plus-signs` runs at about twice `raw_parser`'s time here, 1.9-2.1 in
-  three runs of PostgreSQL 18's binary and 2.8-3.2 in PostgreSQL 19's.
-  The same code built with cargo's default release profile, no LTO and
-  16 codegen units, runs it at 1.14-1.37 from 2^12 to 2^14 signs, in a
-  scratch program that calls `pg_difftest::fuzz::time`. Built in that
-  program with the workspace's profile, fat LTO and one codegen unit,
-  it runs at 1.90-2.01 again. So the profile lays out the operator
-  rule's loop worse; where in the code is not traced.
-- D97's "one run of 9,000 signs takes 78 ms on ours and 143 ms in
-  `raw_parser`" does not reproduce. In the default profile, five
-  spellings of such a run took ours 0.23-0.26 s and `raw_parser`
-  0.18-0.22 s: with a number before it or not, with spaces around it,
-  with a `-` before it, or as `+-` repeated. A run with no operand after
-  it took ours 0.70 of `raw_parser`'s time. D97 does not record its
-  input, so which run it timed is UNVERIFIED.
+- `plus-signs` runs at 0.47-0.75 of `raw_parser`'s time at every size,
+  in PostgreSQL 18 and 19, as D97 found ("one run of 9,000 signs takes
+  78 ms on ours and 143 ms in `raw_parser`"). At 2^13 signs ours took
+  96-105 ms and `raw_parser` 182-201 ms, in seven runs of the shape on
+  2026-12-27 with Rust 1.100.1, four of PostgreSQL 18's binary and three
+  of 19's, on the machine shared with other work. Its row in the table
+  is from one of them, on this branch's binary for PostgreSQL 18, where
+  `raw_parser` reaches 2 s first, at 2^16. Under callgrind ours runs 1.23 times
+  `raw_parser`'s instructions there (section 7.4), in both majors.
+- The first runs of this section gave other numbers for this shape
+  alone: ours at 1.9-2.1 times `raw_parser`'s time in PostgreSQL 18 and
+  2.8-3.2 in 19, 2.54 s against 1.23 s at 2^15, and 3.26 G
+  instructions at 2^13, 3.22 times `raw_parser`'s 1.01 G. Their binary,
+  rebuilt on 2026-12-27 from the same code on `9ef6415` with Rust
+  1.100.1, gives 0.50-0.84 of the time and 1.25 G instructions, as the
+  branch does, and `raw_parser`'s count is the same in every run. The
+  first runs record no toolchain, so what gave our side 2.6 times the
+  instructions on the operator rule there is UNVERIFIED.
 
 ### 7.6 PostgreSQL 19, limits and run times
 
 PostgreSQL 19's runs give the same allocation counts as 18's at every
 size, on both sides, and instructions within 1.3%. Its times are within
-the noise of 18's, but for `plus-signs` (section 7.5). Each of its runs
+the noise of 18's. Each of its runs
 stops each shape at the same size as 18's. Nothing grows faster on our
 side there either.
 
@@ -638,10 +644,9 @@ side there either.
 ## 8. What is left
 
 - **Runs of `+` signs** (section 7). They are quadratic on both sides,
-  and TODO-TASKS.md item 12 asks for a lexer that is linear on them. In
-  the workspace's release profile ours takes about twice `raw_parser`'s
-  time on them, against 1.14-1.37 times in cargo's default profile. The
-  loop that the profile lays out worse is not found.
+  and TODO-TASKS.md item 12 asks for a lexer that is linear on them.
+  The first runs of section 7.5 gave our side 2.6 times the
+  instructions that it runs on them now, and why is not found.
 - **Our bytes on long lists**, 1.5 to 6 times PostgreSQL's palloc bytes
   (section 7.3). They grow linearly, and where they go is not traced.
 
