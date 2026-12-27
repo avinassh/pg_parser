@@ -2,7 +2,8 @@
 //! never panic or overflow the stack (nothing recurses over the input or
 //! the tree, decision D21), and a `Parser` that parsed one statement must
 //! parse the next as a new one does (TODO.md item 7), with every field
-//! of every tree read through the view (item 8).
+//! of every tree read through the view (item 8) and our tree code run on
+//! every tree (item 27).
 //!
 //! The input is one statement text or two, split at its first 0xFF byte
 //! after the first byte: `flags text`, or `flags text 0xFF flags text`.
@@ -27,6 +28,12 @@
 //!   name's too, and `NodeRef::read_fields` reads each node, and the
 //!   nodes that a node's accessors return are the ones the walk visits
 //!   next;
+//! * our tree code gets an accepted parse's trees right (TODO.md item 27,
+//!   `pg-difftest`'s `check::trees`): a copy of the statement list made
+//!   with `Ast::copy_subtree` is `walk::equal` and `walk::equal_exact` to
+//!   it and has its node text, and `walk::preorder` and
+//!   `NodeRef::descendants` visit as many nodes of each type as the node
+//!   text holds, read back with `pg_node_text::read_list`;
 //! * an error's position, and every notice's, is inside the text, and its
 //!   cursor can be computed.
 //!

@@ -54,6 +54,7 @@ use crate::check::inputs::Input;
 use crate::check::known::{self, Entry};
 use crate::check::ours;
 use crate::check::report::{self, Options};
+use crate::check::trees;
 use crate::check::{classes, compare};
 use crate::deparse::{self, Miss};
 use crate::golden;
@@ -866,7 +867,10 @@ fn lex_to_the_end(text: &str, mut tokens: impl TokenSource) {
 /// (TODO.md item 7). On each parse, an accepted one has statement spans
 /// inside the text and in order (or at -1, for an empty PL/pgSQL
 /// expression) and a depth, every accessor of every node of its trees
-/// runs ([`read_view`], TODO.md item 8), and a rejected one's error has a position
+/// runs ([`read_view`], TODO.md item 8), our tree code gets its trees
+/// right (`check::trees`: a copy equal to them, with their node text,
+/// and walks that visit the nodes of each type that the node text
+/// holds; TODO.md item 27), and a rejected one's error has a position
 /// inside the text, whose cursor can be computed; every notice's position
 /// is inside the text. Equality with PostgreSQL is the `diff` target's
 /// job and `check`'s.
@@ -875,13 +879,16 @@ pub fn parse(data: &[u8]) {
         return;
     };
     let mut parser = Parser::new();
-    let result = parser.parse(&first.text, &first.opts);
-    parsed(&first.text, &result);
+    let mut result = parser.parse(&first.text, &first.opts);
+    parsed(&first.text, &mut result);
     if let Ok(out) = result {
         parser.recycle(out);
     }
-    let reused = parsed(&second.text, &parser.parse(&second.text, &second.opts));
-    let new = parsed(&second.text, &pg_parser::parse(&second.text, &second.opts));
+    let reused = parsed(&second.text, &mut parser.parse(&second.text, &second.opts));
+    let new = parsed(
+        &second.text,
+        &mut pg_parser::parse(&second.text, &second.opts),
+    );
     assert!(
         reused == new,
         "after {:?}, a reused Parser parses {:?} unlike a new one:\n\
@@ -993,7 +1000,11 @@ pub fn read_view(
 }
 
 /// Check one parse of `text`, as [`parse`] says, and say what it gave.
-fn parsed(text: &str, result: &Result<pg_parser::ParseOutput, pg_parser::ParseFailure>) -> Parsed {
+/// The checks of the trees leave a copy of them at the end of the arena.
+fn parsed(
+    text: &str,
+    result: &mut Result<pg_parser::ParseOutput, pg_parser::ParseFailure>,
+) -> Parsed {
     // What the parser reads: the text up to the first NUL.
     let len = text.find('\0').unwrap_or(text.len());
     let notices = match result {
@@ -1026,9 +1037,20 @@ fn parsed(text: &str, result: &Result<pg_parser::ParseOutput, pg_parser::ParseFa
             }
             let _ = out.max_depth();
             read_view(out, |_, _| {});
+            let node_text = pg_node_text::list_to_string(&out.ast, out.stmts);
+            let problems = trees::check(&mut out.ast, out.stmts, &node_text);
+            assert!(
+                problems.is_empty(),
+                "our tree code on the trees of {text:?}:\n{}",
+                problems
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            );
             Parsed::Accept {
                 source: out.ast.source().to_owned(),
-                node_text: pg_node_text::list_to_string(&out.ast, out.stmts),
+                node_text,
                 spans,
                 notices: out.notices.clone(),
             }
