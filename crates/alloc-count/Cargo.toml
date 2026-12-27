@@ -1,6 +1,6 @@
 [package]
 name = "alloc-count"
-description = "A counting global allocator, for tests that bound allocations and for pg-difftest's allocation counts"
+description = "A counting global allocator, for tests that bound allocations, pg-difftest's allocation counts and the fuzz targets' limits"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,9 +8,10 @@ publish.workspace = true
 license.workspace = true
 
 # Implementing `GlobalAlloc` needs `unsafe`, so this crate does not inherit the
-# workspace lints (AGENT.md rule 7). A dev-dependency, and an optional
+# workspace lints (AGENT.md rule 7). A dev-dependency, an optional
 # dependency of pg-difftest behind its `count-allocations` feature (decision
-# D83); never a dependency of the parser's crates. Every method forwards to
-# `System`.
+# D83), and a dependency of the fuzz targets, which limit what the `lex`
+# and `parse` targets' inputs allocate (decision D114); never a dependency
+# of the parser's crates. Every method forwards to `System`.
 [lints.rust]
 unsafe_code = "deny"
