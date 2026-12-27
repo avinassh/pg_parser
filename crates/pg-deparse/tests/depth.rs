@@ -53,6 +53,17 @@ fn cases() -> Vec<(String, usize)> {
             format!("SELECT {}1{}", "(SELECT ".repeat(500), ")".repeat(500)),
             500,
         ),
+        // After `||` the NOT goes in front: in the middle it would need
+        // parentheses, an entry more for each level. 1,249 levels do not
+        // parse.
+        (
+            format!(
+                "SELECT {}1{}",
+                "y || NOT x IN (SELECT ".repeat(1_248),
+                ")".repeat(1_248)
+            ),
+            1_248,
+        ),
         (
             format!("SELECT ARRAY{}1{}", "[".repeat(9_000), "]".repeat(9_000)),
             9_000,

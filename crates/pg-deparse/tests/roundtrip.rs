@@ -343,14 +343,16 @@ fn a_not_prints_in_the_middle_of_its_predicate() {
             "select a is json is not json, (a in (select 1)) not in (select 1)",
             "SELECT a IS JSON IS NOT JSON, a IN (SELECT 1) NOT IN (SELECT 1)",
         ),
-        // NOT IN has the level of IN, between those of = and ||.
+        // NOT IN has the level of IN, between those of = and ||. After an
+        // operator at its level or above, the NOT in front needs no
+        // parentheses, and the NOT in the middle would.
         (
             "select (a = b) not in (select 1), (a like b) not in (select 1), (a || b) not in (select 1)",
             "SELECT (a = b) NOT IN (SELECT 1), (a LIKE b) NOT IN (SELECT 1), a || b NOT IN (SELECT 1)",
         ),
         (
             "select a = (b not in (select 1)), a like (b not in (select 1)), a || (b not in (select 1))",
-            "SELECT a = b NOT IN (SELECT 1), a LIKE (b NOT IN (SELECT 1)), a || (b NOT IN (SELECT 1))",
+            "SELECT a = b NOT IN (SELECT 1), a LIKE NOT b IN (SELECT 1), a || NOT b IN (SELECT 1)",
         ),
         // The others have the level of IS, between those of NOT and =.
         (
@@ -359,11 +361,11 @@ fn a_not_prints_in_the_middle_of_its_predicate() {
         ),
         (
             "select a = (b is not document), a = (b is not nfc normalized), a = (b is not json), a and (b is not json)",
-            "SELECT a = (b IS NOT DOCUMENT), a = (b IS NOT NFC NORMALIZED), a = (b IS NOT JSON), a AND b IS NOT JSON",
+            "SELECT a = NOT b IS DOCUMENT, a = NOT b IS NFC NORMALIZED, a = NOT b IS JSON, a AND b IS NOT JSON",
         ),
         (
             "select a is distinct from (b is not document), (a is not json) is distinct from b",
-            "SELECT a IS DISTINCT FROM (b IS NOT DOCUMENT), a IS NOT JSON IS DISTINCT FROM b",
+            "SELECT a IS DISTINCT FROM NOT b IS DOCUMENT, a IS NOT JSON IS DISTINCT FROM b",
         ),
         // Each ends with a token of its own, so any operator can follow.
         (
@@ -391,6 +393,39 @@ fn a_not_prints_in_the_middle_of_its_predicate() {
         (
             "select (a is not document).b, (a is not json)[1], (a not in (select 1)).*",
             "SELECT (a IS NOT DOCUMENT).b, (a IS NOT JSON)[1], (a NOT IN (SELECT 1)).*",
+        ),
+    ]);
+}
+
+#[test]
+fn a_not_prints_in_front_where_only_that_fits() {
+    expect(&[
+        // After an operator that binds tighter than the predicate, the NOT
+        // in the middle would need parentheses, and the NOT in front needs
+        // none.
+        (
+            "select y || not x in (select 1), y <> not a is json, y - (a is not document), y like (a is not nfc normalized)",
+            "SELECT y || NOT x IN (SELECT 1), y <> NOT a IS JSON, y - NOT a IS DOCUMENT, y LIKE NOT a IS NFC NORMALIZED",
+        ),
+        // In a chain, each term is the operand of the next, where the NOT
+        // in the middle fits: after `||` the outer NOT goes in front, and
+        // the inner one stays.
+        (
+            "select x is not json is not json is not json, y || (x not in (select 1) not in (select 1))",
+            "SELECT x IS NOT JSON IS NOT JSON IS NOT JSON, y || NOT x NOT IN (SELECT 1) IN (SELECT 1)",
+        ),
+        // The NOT stays in the middle where that fits, and where neither
+        // fits, since both need the same parentheses.
+        (
+            "select y = not x in (select 1), y and not a is json, y || (not x in (select 1)) || z",
+            "SELECT y = x NOT IN (SELECT 1), y AND a IS NOT JSON, y || (x NOT IN (SELECT 1)) || z",
+        ),
+        // Before a WITH, an IS JSON without its uniqueness clause goes in
+        // parentheses wherever it stands, and with the NOT in front they
+        // would go inside the NOT.
+        (
+            "select json_query(js, a = not (p is json) with wrapper)",
+            "SELECT JSON_QUERY(js, a = (p IS NOT JSON) WITH WRAPPER)",
         ),
     ]);
 }

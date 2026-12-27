@@ -6035,9 +6035,9 @@ faults and 226 MB with copies.
   `BOTH`, each less for each level of nesting; a NOT in the middle of
   its predicate (`x IS NOT JSON`, `x IS NOT DOCUMENT`, `x IS NOT
   NORMALIZED`, `x NOT IN (SELECT ...)`), which adds nothing for each
-  term of a chain, where a NOT in front adds a pair of parentheses, and
-  takes an entry more only after some operators
-  (`y || (x NOT IN (SELECT ...))`); and `OVERLAY(...)`,
+  term of a chain, where a NOT in front adds a pair of parentheses, but
+  a NOT in front where only it needs no parentheses, as after a tighter
+  operator (`y || NOT x IN (SELECT ...)`); and `OVERLAY(...)`,
   `SUBSTRING(...)` and `JSON_OBJECT(...)` as the keyword calls whose
   trees they share with `"overlay"(...)` and the others, the same for
   each level and an entry or two less in all (4,997 nested
