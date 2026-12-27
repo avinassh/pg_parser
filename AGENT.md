@@ -702,7 +702,8 @@ and fails on a failure, a tree that the deparser refuses included: it
 prints every node type that a parse builds (decision D102). A text
 that Bison's stack limit stops is counted as too deep when its
 statement needs a third of that stack itself, with a third of an entry
-added for each operator written as `OPERATOR(op)` on the path down its
+added for each infix operator written as `OPERATOR(op)`, with an `op`
+of `+ - * / % ^ < > = <= >= <>` and no schema, on the path down its
 tree that has the most of them. The default sets have eight such
 statements, the list `known_too_deep`, and any other one fails, in a
 script, `--corpus-file` or `--collected` too. The `deparse` fuzz target
