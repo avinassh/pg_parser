@@ -20,6 +20,7 @@
 //! | `reduce` | TODO.md item 33 | make a finding, a text on which `Parser::parse` and the oracle differ (or our parser panics, or our tree code gets its trees wrong), smaller while its difference stays, by its derivation by gram.y's tables (hierarchical delta debugging, with the shortest text of each nonterminal and nested fragments of the same nonterminal put in place of fragments), then by tokens, spellings, white space and characters; from an `INPUT` line, an input of the `diff` or `walk` fuzz target or a line of `check --failures` |
 //! | `deparse` | TODO.md item 22 | print each statement that the oracle accepts with `pg_deparse::deparse`, parse the text again, and require the same tree without its locations (`walk::equal_except_locations`), the same text when the new tree prints, and no difference between the oracle and `Parser::parse` on the text; a tree that the deparser refuses fails too (decisions D101 and D117) |
 //! | `fuzz-seeds` | TODO.md item 25 | write the golden inputs, the regression corpus and the eight sets of sentences as inputs of the `lex`, `parse` and `diff` fuzz targets, one file each, named by its SHA-1, which `cargo fuzz cmin` minimizes into `fuzz/seeds/` (decision D109) |
+//! | `fuzz-allocations` | TODO.md item 24 | built with `count-allocations`: the bytes that each statement of the golden files, the regression corpus and the rules sentences allocates in the `lex` and the `parse` fuzz target's checks, the limit `a·len + b` that twice their largest values give, and whether every one is under the targets' limits (decision D114) |
 //! | `stack` | TODO.md item 9 | the most native stack that `pg_parser::parse`, a reused `Parser` and `pg_lexer::scan`, with the reads of their output, and `pg_deparse`'s functions, on the trees that the parser builds, use below their caller, on each of `check`'s input sets and on fuzz corpora (`--fuzz DIR`): the smallest thread stack on which every input runs, by bisection in worker processes; fails above the build's budget (decision D89) |
 //!
 //! Every command is written. Commands that run the oracle need the
@@ -117,6 +118,7 @@ pub fn run(args: &[String]) -> ExitCode {
         "stack" => stack::run(rest),
         "deparse" => deparse::run(rest),
         "fuzz-seeds" => fuzz::seeds::run(rest),
+        "fuzz-allocations" => fuzz::allocations::run(rest),
         pool::WORKER_COMMAND => pool::worker(rest),
         stack::WORKER_COMMAND => stack::worker(rest),
         "help" | "--help" | "-h" => {
@@ -134,5 +136,5 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|scale|server-check|reduce|stack|fuzz-seeds|deparse> [args]
+const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|scale|server-check|reduce|stack|fuzz-seeds|deparse|fuzz-allocations> [args]
 see crates/pg-difftest/src/lib.rs for what each command does";
