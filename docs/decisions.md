@@ -6226,9 +6226,9 @@ printer.
   statement whose tree the printer refuses fails, as `invalid` in the
   report's table of failures, wherever it is. `--class` narrows the
   report and the run's verdict to some classes, as `check --class`
-  does, and nothing else. CI runs `deparse` once, on every class,
-  where it ran it a second time with `--class` naming the classes that
-  printed in full.
+  does, and nothing else. CI's `oracle` job runs `deparse` once, on
+  every class, where it ran it a second time with `--class` naming the
+  classes that printed in full.
 
 **Why.**
 
