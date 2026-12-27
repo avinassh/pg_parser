@@ -1,0 +1,779 @@
+//! `check-cites` (TODO.md item 11): each citation of PostgreSQL's source in
+//! the hand-written code and docs names a vendored file and lines that exist
+//! in it (AGENT.md rule 9). A pin bump moves lines, so this finds the
+//! citations that it moved.
+//!
+//! A citation is a file's name and a line or a range of lines, as in
+//! `scan.l L1140-L1152`. It may list more lines of the same file
+//! (`copy.c L112-L123, L163`) and may end with a tag: `at REL_19_0` names
+//! PostgreSQL 19's copy of the file, and a citation with no tag names
+//! PostgreSQL 18's (decision D68). Another tag is counted and not checked.
+//! A C function named beside a citation, before it (`check_uescapechar
+//! (parser.c L351-L362)`) or after it (`scansup.c L92-L105 (`truncate_identifier`)`),
+//! must appear in the cited lines when the cited file defines or calls it.
+//! Names of variables and fields are not checked.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+
+use crate::pin;
+use crate::vendored;
+
+/// The major of a citation with no tag: the oldest, which the crates'
+/// default feature builds (`DEFAULT_MAJOR` in `main.rs`).
+const DEFAULT_FEATURE: &str = "pg18";
+
+/// Cited files that `vendor/postgres/FILES` does not vendor, each with the
+/// reason. Their citations are counted and skipped. Any other cited file
+/// that is not vendored fails the check.
+const NOT_VENDORED: &[(&str, &str)] = &[
+    // PostgreSQL headers that the port's own code cites (the actions' C
+    // types and node fields, gen_actions/env.rs and actions/support.rs).
+    (
+        "lockdefs.h",
+        "PostgreSQL's src/include/storage/lockdefs.h, which FILES does not list",
+    ),
+    (
+        "pg_trigger.h",
+        "PostgreSQL's src/include/catalog/pg_trigger.h, which FILES does not list",
+    ),
+    (
+        "pg_attribute.h",
+        "PostgreSQL's src/include/catalog/pg_attribute.h, which FILES does not list",
+    ),
+    (
+        "pg_am.h",
+        "PostgreSQL's src/include/catalog/pg_am.h, which FILES does not list",
+    ),
+    (
+        "pg_type_d.h",
+        "PostgreSQL's src/include/catalog/pg_type_d.h, which FILES does not list",
+    ),
+    (
+        "index.h",
+        "PostgreSQL's src/include/catalog/index.h, which FILES does not list",
+    ),
+    (
+        "trigger.h",
+        "PostgreSQL's src/include/commands/trigger.h, which FILES does not list",
+    ),
+    (
+        "xml.h",
+        "PostgreSQL's src/include/utils/xml.h, which FILES does not list",
+    ),
+    (
+        "c.h",
+        "PostgreSQL's src/include/c.h, which FILES does not list",
+    ),
+    (
+        "postgres_ext.h",
+        "PostgreSQL's src/include/postgres_ext.h, which FILES does not list",
+    ),
+    (
+        "relpath.h",
+        "PostgreSQL's src/include/common/relpath.h, which FILES does not list",
+    ),
+    // Other PostgreSQL sources, cited by the notes on the server and the oracle
+    // (crates/pg-difftest, crates/pg-oracle, pg-parser's tests).
+    (
+        "postgres.c",
+        "PostgreSQL's src/backend/tcop/postgres.c, which FILES does not list",
+    ),
+    (
+        "postmaster.c",
+        "PostgreSQL's src/backend/postmaster/postmaster.c, which FILES does not list",
+    ),
+    (
+        "guc.c",
+        "PostgreSQL's src/backend/utils/misc/guc.c, which FILES does not list",
+    ),
+    (
+        "guc_tables.c",
+        "PostgreSQL's src/backend/utils/misc/guc_tables.c, which FILES does not list",
+    ),
+    (
+        "ruleutils.c",
+        "PostgreSQL's src/backend/utils/adt/ruleutils.c, which FILES does not list",
+    ),
+    // Other grammars of PostgreSQL, cited by TODO-TASKS.md (the PL/pgSQL and
+    // JSON path grammars, which the port does not reproduce).
+    (
+        "pl_gram.y",
+        "PostgreSQL's src/pl/plpgsql/src/pl_gram.y, which FILES does not list",
+    ),
+    (
+        "pl_scanner.c",
+        "PostgreSQL's src/pl/plpgsql/src/pl_scanner.c, which FILES does not list",
+    ),
+    (
+        "pl_funcs.c",
+        "PostgreSQL's src/pl/plpgsql/src/pl_funcs.c, which FILES does not list",
+    ),
+    (
+        "pl_comp.c",
+        "PostgreSQL's src/pl/plpgsql/src/pl_comp.c, which FILES does not list",
+    ),
+    (
+        "jsonpath_gram.y",
+        "PostgreSQL's src/backend/utils/adt/jsonpath_gram.y, which FILES does not list",
+    ),
+];
+
+/// The directories whose files are checked (`generated/` folders aside).
+const CHECKED_DIRS: &[&str] = &["crates", "xtask", "fuzz/fuzz_targets"];
+
+/// The files at the root, and under `docs/`, that are checked.
+const CHECKED_FILES: &[&str] = &[
+    "README.md",
+    "AGENT.md",
+    "TODO.md",
+    "TODO-TASKS.md",
+    "docs/design.md",
+    "docs/decisions.md",
+];
+
+/// One citation: a file name, the lines it cites and what follows them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cite {
+    /// The name as written, such as `scan.l` or `utils/timestamp.h`.
+    pub name: String,
+    /// The first and last line cited, 1-based; equal for one line.
+    pub start: usize,
+    pub end: usize,
+    /// The tag after `at`, such as `REL_19_0`, if there is one.
+    pub tag: Option<String>,
+    /// C function names beside the citation.
+    pub funcs: Vec<String>,
+}
+
+fn is_name_byte(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'/' | b'-')
+}
+
+fn is_ident_byte(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_'
+}
+
+/// The extension of a file name (`l` for `scan.l`), if it has one.
+fn extension(name: &str) -> Option<&str> {
+    let (stem, ext) = name.rsplit_once('.')?;
+    let well_formed =
+        !stem.is_empty() && !ext.is_empty() && ext.bytes().all(|c| c.is_ascii_alphabetic());
+    well_formed.then_some(ext)
+}
+
+/// Every citation on one line, in order. A citation's `L` follows a space,
+/// which follows the name.
+pub fn scan_line(line: &str) -> Vec<Cite> {
+    let b = line.as_bytes();
+    let mut out = Vec::new();
+    for j in 1..b.len().saturating_sub(1) {
+        if b[j] != b'L' || b[j - 1] != b' ' || !b[j + 1].is_ascii_digit() {
+            continue;
+        }
+        let name_end = j - 1;
+        let mut name_start = name_end;
+        while name_start > 0 && is_name_byte(b[name_start - 1]) {
+            name_start -= 1;
+        }
+        let name = &line[name_start..name_end];
+        if extension(name).is_none() {
+            continue;
+        }
+        let Some((start, end, mut next)) = parse_range(b, j) else {
+            continue;
+        };
+        let mut ranges = vec![(start, end)];
+        while let Some((s, e, after)) = continuation(b, next) {
+            ranges.push((s, e));
+            next = after;
+        }
+        // A function after the citation comes before its tag, if both are there.
+        let (right_func, after_func) = match paren_ident(b, next) {
+            Some((f, after)) => (Some(f), after),
+            None => (None, next),
+        };
+        let tag = at_tag(b, after_func);
+        let right_funcs: Vec<String> = right_func.into_iter().collect();
+        // A function before the citation names only its first line range.
+        let left_func = (name_start >= 2 && b[name_start - 1] == b'(' && b[name_start - 2] == b' ')
+            .then(|| ident_before(b, name_start - 2))
+            .flatten();
+        for (i, (start, end)) in ranges.into_iter().enumerate() {
+            let mut funcs = Vec::new();
+            if i == 0 {
+                funcs.extend(left_func.clone());
+            }
+            funcs.extend(right_funcs.iter().cloned());
+            out.push(Cite {
+                name: name.to_owned(),
+                start,
+                end,
+                tag: tag.as_ref().map(|(t, _)| t.clone()),
+                funcs,
+            });
+        }
+    }
+    out
+}
+
+/// The line range that starts at `b[j]`, an `L`: `L12`, or `L12-L15` (or
+/// `L12-15`). Returns the range and the index after it.
+fn parse_range(b: &[u8], j: usize) -> Option<(usize, usize, usize)> {
+    let (start, mut k) = digits(b, j + 1)?;
+    let mut end = start;
+    if b.get(k) == Some(&b'-') {
+        let p = if b.get(k + 1) == Some(&b'L') {
+            k + 2
+        } else {
+            k + 1
+        };
+        if let Some((e, after)) = digits(b, p) {
+            end = e;
+            k = after;
+        }
+    }
+    if b.get(k).is_some_and(|c| is_ident_byte(*c)) {
+        return None;
+    }
+    Some((start, end, k))
+}
+
+/// The number at `b[p..]`, and the index after it.
+fn digits(b: &[u8], p: usize) -> Option<(usize, usize)> {
+    let n = b
+        .get(p..)?
+        .iter()
+        .take_while(|c| c.is_ascii_digit())
+        .count();
+    if n == 0 {
+        return None;
+    }
+    let value = std::str::from_utf8(&b[p..p + n]).ok()?.parse().ok()?;
+    Some((value, p + n))
+}
+
+/// Another line range of the same file after a comma, `and` or `or`.
+fn continuation(b: &[u8], k: usize) -> Option<(usize, usize, usize)> {
+    [", L", " and L", " or L"].into_iter().find_map(|prefix| {
+        b.get(k..)?
+            .starts_with(prefix.as_bytes())
+            .then(|| parse_range(b, k + prefix.len() - 1))
+            .flatten()
+    })
+}
+
+/// ` at REL_…` at `b[k..]`: the tag, and the index after it.
+fn at_tag(b: &[u8], k: usize) -> Option<(String, usize)> {
+    let rest = b.get(k..)?.strip_prefix(b" at ")?;
+    let n = rest
+        .iter()
+        .take_while(|c| c.is_ascii_alphanumeric() || **c == b'_' || **c == b'.')
+        .count();
+    let token = std::str::from_utf8(&rest[..n]).ok()?.trim_end_matches('.');
+    token
+        .starts_with("REL_")
+        .then(|| (token.to_owned(), k + 4 + token.len()))
+}
+
+/// ` (`name`)` at `b[k..]`: the name, and the index after the `)`.
+fn paren_ident(b: &[u8], k: usize) -> Option<(String, usize)> {
+    let rest = b.get(k..)?.strip_prefix(b" (`")?;
+    let n = rest.iter().take_while(|c| is_ident_byte(**c)).count();
+    if n == 0 || rest[0].is_ascii_digit() || rest.get(n..n + 2) != Some(b"`)".as_slice()) {
+        return None;
+    }
+    let name = std::str::from_utf8(&rest[..n]).ok()?.to_owned();
+    Some((name, k + 3 + n + 2))
+}
+
+/// The C name that ends just before `b[end]`: an identifier, or one in
+/// backticks.
+fn ident_before(b: &[u8], end: usize) -> Option<String> {
+    let backticked = end > 0 && b[end - 1] == b'`';
+    let e = if backticked { end - 1 } else { end };
+    let mut s = e;
+    while s > 0 && is_ident_byte(b[s - 1]) {
+        s -= 1;
+    }
+    if s == e || b[s].is_ascii_digit() {
+        return None;
+    }
+    if backticked && (s == 0 || b[s - 1] != b'`') {
+        return None;
+    }
+    std::str::from_utf8(&b[s..e]).ok().map(str::to_owned)
+}
+
+/// The byte offsets of the whole-word occurrences of `word` in `line`.
+fn word_starts<'a>(line: &'a str, word: &'a str) -> impl Iterator<Item = usize> + 'a {
+    let b = line.as_bytes();
+    line.match_indices(word).filter_map(move |(i, _)| {
+        let end = i + word.len();
+        let whole =
+            (i == 0 || !is_ident_byte(b[i - 1])) && (end == b.len() || !is_ident_byte(b[end]));
+        whole.then_some(i)
+    })
+}
+
+/// `text` with its comments and preprocessor lines blanked, line by line,
+/// so that a name in a comment, or a macro such as `#define yyextra (...)`,
+/// is not taken for a function. Line numbers are kept.
+fn code_only(text: &str) -> String {
+    let mut in_block = false;
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        let mut b = line.as_bytes().to_vec();
+        if !in_block && line.trim_start().starts_with('#') {
+            b.iter_mut().for_each(|c| *c = b' ');
+        } else {
+            let mut i = 0;
+            while i < b.len() {
+                if in_block {
+                    if b[i..].starts_with(b"*/") {
+                        b[i] = b' ';
+                        b[i + 1] = b' ';
+                        i += 2;
+                        in_block = false;
+                    } else {
+                        b[i] = b' ';
+                        i += 1;
+                    }
+                } else if b[i..].starts_with(b"/*") {
+                    b[i] = b' ';
+                    b[i + 1] = b' ';
+                    i += 2;
+                    in_block = true;
+                } else if b[i..].starts_with(b"//") {
+                    b[i..].iter_mut().for_each(|c| *c = b' ');
+                    break;
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        // Only ASCII bytes were overwritten with spaces, so this is UTF-8.
+        out.push_str(&String::from_utf8_lossy(&b));
+        out.push('\n');
+    }
+    out
+}
+
+/// Whether `ident` is defined or called in `code` (the output of
+/// [`code_only`]): followed by `(`.
+fn defines_or_calls(code: &str, ident: &str) -> bool {
+    code.lines().any(|line| {
+        word_starts(line, ident).any(|i| line[i + ident.len()..].trim_start().starts_with('('))
+    })
+}
+
+/// Whether `word` occurs as a whole word in lines `start..=end` (1-based).
+fn word_in_lines(text: &str, start: usize, end: usize, word: &str) -> bool {
+    text.lines()
+        .skip(start - 1)
+        .take(end + 1 - start)
+        .any(|line| word_starts(line, word).next().is_some())
+}
+
+/// Why the lines `start..=end` do not exist in a file of `line_count`
+/// lines, if they do not.
+fn range_problem(line_count: usize, start: usize, end: usize) -> Option<String> {
+    if start == 0 || start > end {
+        Some(format!("L{start}-L{end} is not a range"))
+    } else if end > line_count {
+        Some(format!("L{start}-L{end} is past its {line_count} lines"))
+    } else {
+        None
+    }
+}
+
+/// One vendored major: its feature, its release tag and its files.
+struct Major {
+    feature: String,
+    tag: String,
+    files: Vec<String>,
+}
+
+/// The major a citation names: `None` for another tag, which is not checked.
+fn feature_of<'a>(majors: &'a [Major], tag: Option<&str>) -> Option<&'a str> {
+    match tag {
+        None => Some(DEFAULT_FEATURE),
+        Some(t) => majors
+            .iter()
+            .find(|m| m.tag == t)
+            .map(|m| m.feature.as_str()),
+    }
+}
+
+/// The vendored paths that a cited name can mean: the same path, or one
+/// that ends with `/name`.
+fn resolve<'a>(files: &'a [String], name: &str) -> Vec<&'a str> {
+    let suffix = format!("/{name}");
+    files
+        .iter()
+        .filter(|f| *f == name || f.ends_with(&suffix))
+        .map(String::as_str)
+        .collect()
+}
+
+/// Every file to check, sorted, with paths under `root`.
+fn scanned_files(root: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut out: Vec<PathBuf> = CHECKED_FILES
+        .iter()
+        .map(|f| root.join(f))
+        .filter(|p| p.is_file())
+        .collect();
+    // A work list, not recursion, as AGENT.md rule 5 asks for trees.
+    let mut pending: Vec<PathBuf> = CHECKED_DIRS
+        .iter()
+        .map(|d| root.join(d))
+        .filter(|p| p.is_dir())
+        .collect();
+    while let Some(dir) = pending.pop() {
+        let entries =
+            std::fs::read_dir(&dir).map_err(|e| format!("reading {}: {e}", dir.display()))?;
+        for entry in entries {
+            let path = entry
+                .map_err(|e| format!("reading {}: {e}", dir.display()))?
+                .path();
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if path.is_dir() {
+                if name != "generated" && name != "target" {
+                    pending.push(path);
+                }
+            } else {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+#[derive(Default)]
+struct Stats {
+    citations: usize,
+    checked: usize,
+    functions: usize,
+    other_extension: usize,
+    other_tag: usize,
+}
+
+/// `cargo xtask check-cites`: every citation of the checked files must name
+/// a vendored file and lines that exist in it.
+pub fn run(root: &Path) -> super::CmdResult {
+    let pins = pin::parse(
+        &std::fs::read_to_string(root.join("pins.tsv"))
+            .map_err(|e| format!("reading pins.tsv: {e}"))?,
+    )?;
+    let majors = pins
+        .iter()
+        .map(|p| -> Result<Major, String> {
+            Ok(Major {
+                feature: p.feature.clone(),
+                tag: p.tag.clone(),
+                files: vendored::sums(root, &p.feature)?
+                    .into_iter()
+                    .map(|(_, file)| file)
+                    .collect(),
+            })
+        })
+        .collect::<Result<Vec<Major>, String>>()?;
+    if !majors.iter().any(|m| m.feature == DEFAULT_FEATURE) {
+        return Err(format!("pins.tsv has no {DEFAULT_FEATURE} line"));
+    }
+
+    let mut stats = Stats::default();
+    let mut problems = Vec::new();
+    let mut skipped: BTreeMap<String, usize> = BTreeMap::new();
+    // Each vendored file's text, and the same text with its comments blanked.
+    let mut texts: HashMap<(String, String), (String, String)> = HashMap::new();
+    for file in scanned_files(root)? {
+        // Files that are not UTF-8 are not code or docs.
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let shown = file
+            .strip_prefix(root)
+            .unwrap_or(&file)
+            .display()
+            .to_string();
+        for (n, line) in text.lines().enumerate() {
+            for cite in scan_line(line) {
+                stats.citations += 1;
+                let here = |msg: String| {
+                    format!(
+                        "{shown}:{}: {} L{}-L{} {msg}",
+                        n + 1,
+                        cite.name,
+                        cite.start,
+                        cite.end
+                    )
+                };
+                let Some(ext) = extension(&cite.name) else {
+                    stats.other_extension += 1;
+                    continue;
+                };
+                if !matches!(ext, "c" | "h" | "y" | "l") {
+                    stats.other_extension += 1;
+                    continue;
+                }
+                let Some(feature) = feature_of(&majors, cite.tag.as_deref()) else {
+                    stats.other_tag += 1;
+                    continue;
+                };
+                let major = majors
+                    .iter()
+                    .find(|m| m.feature == feature)
+                    .ok_or_else(|| format!("no major {feature}"))?;
+                let paths = resolve(&major.files, &cite.name);
+                let path = match paths.as_slice() {
+                    [] => {
+                        let base = cite.name.rsplit('/').next().unwrap_or(&cite.name);
+                        match NOT_VENDORED.iter().find(|(name, _)| *name == base) {
+                            Some(_) => *skipped.entry(base.to_owned()).or_default() += 1,
+                            None => problems.push(here(format!(
+                                "is not vendored in vendor/postgres/{feature}, and is not in NOT_VENDORED"
+                            ))),
+                        }
+                        continue;
+                    }
+                    [path] => (*path).to_owned(),
+                    many => {
+                        problems.push(here(format!("matches {}", many.join(" and "))));
+                        continue;
+                    }
+                };
+                let key = (feature.to_owned(), path.clone());
+                if !texts.contains_key(&key) {
+                    let full = vendored::dir(root, feature).join(&path);
+                    let raw = std::fs::read_to_string(&full)
+                        .map_err(|e| format!("reading {}: {e}", full.display()))?;
+                    let code = code_only(&raw);
+                    texts.insert(key.clone(), (raw, code));
+                }
+                let (vendored_text, vendored_code) = &texts[&key];
+                stats.checked += 1;
+                if let Some(msg) =
+                    range_problem(vendored_text.lines().count(), cite.start, cite.end)
+                {
+                    problems.push(here(format!("in {feature}/{path}: {msg}")));
+                    continue;
+                }
+                for func in &cite.funcs {
+                    if defines_or_calls(vendored_code, func) {
+                        stats.functions += 1;
+                        if !word_in_lines(vendored_text, cite.start, cite.end, func) {
+                            problems.push(here(format!(
+                                "cites {func}, which {feature}/{path} defines or calls, but L{}-L{} do not contain it",
+                                cite.start, cite.end
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    for (name, _) in NOT_VENDORED {
+        if majors.iter().all(|m| !resolve(&m.files, name).is_empty()) {
+            problems.push(format!(
+                "NOT_VENDORED lists {name}, which every major vendors; remove the entry"
+            ));
+        }
+    }
+
+    for problem in &problems {
+        eprintln!("{problem}");
+    }
+    println!(
+        "check-cites: {} citations: {} checked, {} C functions among them, {} skipped as not vendored, {} with another tag, {} in other file types",
+        stats.citations,
+        stats.checked,
+        stats.functions,
+        skipped.values().sum::<usize>(),
+        stats.other_tag,
+        stats.other_extension,
+    );
+    for (name, count) in &skipped {
+        println!("  skipped {name} ({count}): not vendored");
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} citation(s) do not match the vendored files",
+            problems.len()
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cite(name: &str, start: usize, end: usize) -> Cite {
+        Cite {
+            name: name.to_owned(),
+            start,
+            end,
+            tag: None,
+            funcs: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_range_and_a_single_line() {
+        assert_eq!(
+            scan_line("see scan.l L1140-L1152 for"),
+            vec![cite("scan.l", 1140, 1152)]
+        );
+        assert_eq!(scan_line("`gram.y L924`"), vec![cite("gram.y", 924, 924)]);
+        assert_eq!(
+            scan_line("(gram.y L924-928)"),
+            vec![cite("gram.y", 924, 928)]
+        );
+    }
+
+    #[test]
+    fn a_tag_names_its_major() {
+        let mut c = cite("nodeFuncs.c", 1740, 1742);
+        c.tag = Some("REL_19_0".to_owned());
+        assert_eq!(scan_line("nodeFuncs.c L1740-L1742 at REL_19_0`;"), vec![c]);
+        // The tag's full stop ends the sentence, not the tag.
+        let mut c = cite("scan.l", 69, 69);
+        c.tag = Some("REL_19_0".to_owned());
+        assert_eq!(scan_line("(scan.l L69 at REL_19_0)."), vec![c]);
+    }
+
+    #[test]
+    fn a_list_of_lines_of_one_file() {
+        assert_eq!(
+            scan_line("copy.c L112-L123, L163"),
+            vec![cite("copy.c", 112, 123), cite("copy.c", 163, 163)]
+        );
+        assert_eq!(
+            scan_line("gram.y L19356 and L19396"),
+            vec![cite("gram.y", 19356, 19356), cite("gram.y", 19396, 19396)]
+        );
+    }
+
+    #[test]
+    fn a_function_before_or_after_the_citation() {
+        let mut c = cite("parser.c", 351, 362);
+        c.funcs = vec!["check_uescapechar".to_owned()];
+        assert_eq!(scan_line("check_uescapechar (parser.c L351-L362)"), vec![c]);
+        let mut c = cite("scansup.c", 92, 105);
+        c.funcs = vec!["truncate_identifier".to_owned()];
+        assert_eq!(
+            scan_line("scansup.c L92-L105 (`truncate_identifier`)"),
+            vec![c]
+        );
+        let mut c = cite("scan.l", 1140, 1152);
+        c.funcs = vec!["scanner_errposition".to_owned()];
+        assert_eq!(
+            scan_line("`scanner_errposition` (scan.l L1140-L1152)"),
+            vec![c]
+        );
+    }
+
+    #[test]
+    fn prose_and_other_forms_are_not_citations() {
+        assert!(scan_line("gram.y and L3 of the list").is_empty());
+        assert!(scan_line("gram_y::L19041 is a site").is_empty());
+        assert!(scan_line("gram.y L19041_PG19 is a call").is_empty());
+        assert!(scan_line("scan.l L1140-L1152x").is_empty());
+        assert!(scan_line("at REL_19_0 with no name").is_empty());
+        // Not a file name: no extension.
+        assert!(scan_line("step L3 of the plan").is_empty());
+        // The other file types are scanned, so that they can be counted.
+        assert_eq!(
+            scan_line("errcodes.txt L12"),
+            vec![cite("errcodes.txt", 12, 12)]
+        );
+    }
+
+    #[test]
+    fn a_range_is_checked_against_the_file_length() {
+        assert_eq!(range_problem(10, 1, 10), None);
+        assert_eq!(
+            range_problem(10, 9, 11),
+            Some("L9-L11 is past its 10 lines".to_owned())
+        );
+        assert_eq!(
+            range_problem(10, 0, 3),
+            Some("L0-L3 is not a range".to_owned())
+        );
+        assert_eq!(
+            range_problem(10, 5, 4),
+            Some("L5-L4 is not a range".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_function_must_appear_in_the_cited_lines_only_when_defined_or_called() {
+        let text = "int f(int x)\n{\n    return g(x);\n}\nint g(int x)\n{\n    return x;\n}\n";
+        assert!(defines_or_calls(text, "f"));
+        assert!(defines_or_calls(text, "g"));
+        assert!(!defines_or_calls(text, "x"));
+        assert!(word_in_lines(text, 1, 1, "f"));
+        assert!(!word_in_lines(text, 1, 1, "g"));
+        // Whole words only: `f` is not in `ff`.
+        assert!(!word_in_lines("ff(1);\n", 1, 1, "f"));
+    }
+
+    #[test]
+    fn comments_and_macros_are_not_code() {
+        let text =
+            "/* f(x) */\n#define g(x) x\n// h(x)\n/*\n * m(x)\n */ int k(int y) { return y; }\n";
+        let code = code_only(text);
+        assert_eq!(code.lines().count(), text.lines().count());
+        for name in ["f", "g", "h", "m"] {
+            assert!(
+                !defines_or_calls(&code, name),
+                "{name} is in a comment or a macro"
+            );
+        }
+        assert!(defines_or_calls(&code, "k"));
+        assert!(
+            word_in_lines(text, 4, 6, "m"),
+            "comments still count as lines"
+        );
+    }
+
+    #[test]
+    fn a_name_matches_by_basename_or_path_suffix() {
+        let files = vec![
+            "src/include/datatype/timestamp.h".to_owned(),
+            "src/include/utils/timestamp.h".to_owned(),
+            "src/backend/parser/gram.y".to_owned(),
+        ];
+        assert_eq!(resolve(&files, "gram.y"), vec!["src/backend/parser/gram.y"]);
+        assert_eq!(
+            resolve(&files, "utils/timestamp.h"),
+            vec!["src/include/utils/timestamp.h"]
+        );
+        assert_eq!(resolve(&files, "timestamp.h").len(), 2);
+        assert!(resolve(&files, "ram.y").is_empty());
+    }
+
+    #[test]
+    fn a_tag_selects_pg19_and_another_tag_is_not_checked() {
+        let majors = vec![
+            Major {
+                feature: "pg18".to_owned(),
+                tag: "REL_18_7".to_owned(),
+                files: Vec::new(),
+            },
+            Major {
+                feature: "pg19".to_owned(),
+                tag: "REL_19_0".to_owned(),
+                files: Vec::new(),
+            },
+        ];
+        assert_eq!(feature_of(&majors, None), Some("pg18"));
+        assert_eq!(feature_of(&majors, Some("REL_18_7")), Some("pg18"));
+        assert_eq!(feature_of(&majors, Some("REL_19_0")), Some("pg19"));
+        assert_eq!(feature_of(&majors, Some("REL_18_STABLE")), None);
+    }
+}
