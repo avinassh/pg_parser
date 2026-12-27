@@ -9,6 +9,7 @@
 //! | `gen-errors --pg 18` | M4 (done) | `crates/pg-lexer/src/generated/pg18/errcodes.rs`: a constant per SQLSTATE of errcodes.txt, named as errcodes.h names it; `sites.rs`: a constant per error site (`ereport`, `elog` or yyerror-style call) of gram.y, scan.l, parser.c and the helpers of other files the port reproduces, named by file and line, and `SITES`, the table of them |
 //! | `gen-actions --pg 18` | M3 (done) | `crates/pg-parser/src/actions/generated/pg18/*`: gram.y's actions translated to Rust from `actions.manifest` (`gen_actions.rs`), with the dispatcher, the registry, the slot accessors and the list of actions left to port by hand |
 //! | `check-fresh` | M0 (done) | nothing: checks `vendor/` against its SHA256SUMS, regenerates everything into a temp dir and fails on any diff (CI) |
+//! | `check-cites` | TODO item 11 | nothing: checks each citation of PostgreSQL's source (`scan.l L1140-L1152`) in the code and docs against the vendored file it names and the lines it cites (`cites.rs`; CI's check-fresh job) |
 //! | `vendor --pg 18` | done | runs `scripts/vendor-pg.sh pg18` |
 //! | `bump-pin --pg 18 <tag>` | M7 (done) | `pins.tsv`, `vendor/postgres/pg18/` and every generator's output for another release of the same major (the tag's commit from `git ls-remote`), and when that major is the oldest, the other majors' `gen-errors` and `gen-actions` output, whose site names are its lines; prints the vendored files and the actions whose C changed, hand ports marked, the error sites renamed, added or removed, and the checks to run next (`bump.rs`) |
 //! | `add-major --pg 19 <tag>` | M7 (done) | the same for a major `pins.tsv` does not have yet, compared with the newest major before it; the hand-written side is a checklist (AGENT.md) |
@@ -26,6 +27,7 @@ mod bump;
 mod c_coverage;
 mod c_header;
 mod cfg;
+mod cites;
 mod fresh;
 mod gen_actions;
 mod gen_ast;
@@ -60,6 +62,7 @@ fn main() -> ExitCode {
         "gen-errors" => pg_feature(rest).and_then(|pg| gen_errors::run(&root, &pg)),
         "gen-actions" => pg_feature(rest).and_then(|pg| gen_actions::run(&root, &pg)),
         "check-fresh" => fresh::run(&root),
+        "check-cites" => cites::run(&root),
         "vendor" => pg_feature(rest).and_then(|pg| vendor(&root, &pg)),
         "bump-pin" => bump::bump_pin(&root, rest),
         "add-major" => bump::add_major(&root, rest),
@@ -82,7 +85,7 @@ fn main() -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: cargo xtask <gen-grammar|gen-keywords|gen-ast|gen-node-text|gen-errors|gen-actions|check-fresh|vendor> [--pg 18]
+const USAGE: &str = "usage: cargo xtask <gen-grammar|gen-keywords|gen-ast|gen-node-text|gen-errors|gen-actions|check-fresh|check-cites|vendor> [--pg 18]
        cargo xtask <bump-pin|add-major> --pg <major> <tag>
        cargo xtask automaton-diff <old> <new> [--states FILE]
        cargo xtask panics [--pg 18] [--list]
