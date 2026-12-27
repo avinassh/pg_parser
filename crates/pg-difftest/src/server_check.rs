@@ -4,7 +4,8 @@
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- server-check
 //!     [--user NAME] [--golden] [--inputs] [--keywords] [--depth] [--multibyte]
-//!     [--corpus] [--corpus-file FILE] [--collected DIR]
+//!     [--corpus] [--corpus-file FILE]
+//!     [--corpus-set contrib|pl|modules|isolation|docs] [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
 //!                  accepted|spellings|operands|chains|all]
 //!     [--count N] [--seed N] [--timeout SECONDS] [--jobs N] [SCRIPT...]
@@ -85,9 +86,12 @@
 //!
 //! ## The sample
 //!
-//! The sets of `check` (`check::inputs`), with its flags, and one more.
-//! Without flags, every set below, as `check` runs them by default, and
-//! the multibyte inputs:
+//! The sets of `check` (`check::inputs`), with its flags, but one, and
+//! one more. Without flags, every set below, as `check` runs them by
+//! default, and the multibyte inputs. `check`'s `multi` set is left out,
+//! and `--multi` refused: each of its inputs is several statements, and
+//! the sample is of inputs that a Parse message holds, one statement each
+//! (decision D103).
 //!
 //! * `--golden`: every input of the golden files of pg-lexer, pg-parser
 //!   and pg-node-text, with the settings their `INPUT` lines name;
@@ -109,6 +113,11 @@
 //!   `--count N` sends every statement that the oracle rejects, reports
 //!   a notice for or cannot answer, and a sample of the others, `N` in
 //!   all, drawn with `--seed` (0);
+//! * `--corpus-set contrib|pl|modules|isolation|docs`: the corpus of
+//!   contrib's, the procedural languages' or `src/test/modules`' scripts,
+//!   or of the isolation tests' or the documentation's SQL blocks, every
+//!   statement, whatever `--count` says (TODO.md item 1); not in the
+//!   default run;
 //! * `--collected DIR`: the inputs that PostgreSQL's own tests gave
 //!   `raw_parser`, which `crates/pg-oracle/scripts/collect-pg.sh` wrote
 //!   down (TODO.md item 2, decision D95);
@@ -211,6 +220,12 @@ impl Options {
         };
         let mut args = args.iter();
         while let Some(arg) = args.next() {
+            if arg == "--multi" {
+                // A Parse message holds one statement (module docs).
+                return Err("server-check: --multi is check's alone: \
+                            its inputs hold several statements, and a Parse message one"
+                    .into());
+            }
             if opts.selection.take(arg, &mut args)? {
                 continue;
             }
@@ -1384,6 +1399,8 @@ mod tests {
         let opts = Options::parse(&[]).expect("no arguments");
         assert!(opts.multibyte && opts.selection.golden && opts.selection.corpus);
         assert_eq!(opts.selection.sentences, inputs::SENTENCES);
+        // check's set of several statements per input is not one of them.
+        assert!(!opts.selection.multi);
         assert_eq!(opts.count, None);
         let opts = Options::parse(&args(&["--multibyte", "--count", "300", "--user", "u"]))
             .expect("arguments");
@@ -1394,5 +1411,12 @@ mod tests {
         assert_eq!(opts.selection.scripts, [PathBuf::from("x.sql")]);
         assert!(Options::parse(&args(&["--count", "all"])).is_err());
         assert!(Options::parse(&args(&["--write"])).is_err());
+        let refused = Options::parse(&args(&["--golden", "--multi"])).err();
+        assert!(
+            refused
+                .as_ref()
+                .is_some_and(|e| e.contains("Parse message")),
+            "{refused:?}"
+        );
     }
 }

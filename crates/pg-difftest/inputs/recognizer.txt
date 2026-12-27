@@ -447,7 +447,7 @@ INPUT "(SELECT 1 ORDER BY 1) ORDER BY (a).b"
 INPUT "(SELECT 1 ORDER BY 1) ORDER BY (a).b, 2"
 INPUT "(SELECT 1 ORDER BY 1) ORDER BY f((a).b)"
 
-# The lexer: two asterisks inside a comment (scan.l L478), U& before
+# The lexer: two asterisks inside a comment at scan.l L478, U& before
 # something other than a quote ({xufailed}, L827), a surrogate pair in
 # E'' (L670-L689), a backslash just before the end (L738), escapes of
 # NUL and of bytes above 0x7F, valid and not (L722-L736, L1414-L1419,

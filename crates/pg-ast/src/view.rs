@@ -347,7 +347,9 @@ impl<'a> NodeRef<'a> {
     /// The node and every node below it, parent before children, children
     /// in C field order and list elements in order, with an explicit
     /// stack: [`crate::walk::preorder`] as an iterator. NULL list elements
-    /// are skipped, and a node reachable twice is visited twice.
+    /// are skipped, and a node reachable twice is visited twice. Where
+    /// shared nodes are nested, that can be exponentially more visits than
+    /// nodes: 2.7 billion for an UPDATE of 775 bytes (see [`crate::walk`]).
     ///
     /// pg_query.rs's `nodes()` differs: it goes breadth first, through a
     /// chosen subset of each type's fields, and gives the depth and a
@@ -941,33 +943,28 @@ mod tests {
     /// a 256 KiB stack (decision D21).
     #[test]
     fn descendants_need_no_native_stack() {
-        std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(|| {
-                let mut ast = Ast::new("");
-                let mut top = ast
-                    .alloc(AConst {
-                        val: Some(Value::Integer(Integer { ival: 1 })),
-                        location: Loc(0),
+        crate::walk::on_small_stack(|| {
+            let mut ast = Ast::new("");
+            let mut top = ast
+                .alloc(AConst {
+                    val: Some(Value::Integer(Integer { ival: 1 })),
+                    location: Loc(0),
+                })
+                .node();
+            for _ in 0..1_000_000 {
+                top = ast
+                    .alloc(AExpr {
+                        lexpr: Some(top),
+                        ..AExpr::default()
                     })
                     .node();
-                for _ in 0..1_000_000 {
-                    top = ast
-                        .alloc(AExpr {
-                            lexpr: Some(top),
-                            ..AExpr::default()
-                        })
-                        .node();
-                }
-                let root = ast.view(top).unwrap();
-                assert_eq!(root.descendants().count(), 1_000_001);
-                assert_eq!(
-                    root.descendants().last().map(NodeRef::tag),
-                    Some(NodeTag::AConst)
-                );
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+            }
+            let root = ast.view(top).unwrap();
+            assert_eq!(root.descendants().count(), 1_000_001);
+            assert_eq!(
+                root.descendants().last().map(NodeRef::tag),
+                Some(NodeTag::AConst)
+            );
+        });
     }
 }

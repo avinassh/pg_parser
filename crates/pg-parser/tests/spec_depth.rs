@@ -27,7 +27,7 @@
 //! agrees with it (`tests/driver_vs_yacc.rs`).
 
 use pg_ast::walk;
-use pg_parser::errors::ERRCODE_SYNTAX_ERROR;
+use pg_parser::errors::{ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_SYNTAX_ERROR};
 use pg_parser::{ParseOptions, parse};
 
 fn parens(n: usize) -> String {
@@ -70,6 +70,18 @@ fn nested_calls(n: usize) -> String {
 /// Right-nested scalar sub-selects, `n` deep.
 fn nested_subselects(n: usize) -> String {
     format!("SELECT {}1{}", "(SELECT ".repeat(n), ")".repeat(n))
+}
+
+/// A multi-column `SET` whose row comes from a query with a CTE that has the
+/// next one, `n` deep. gram.y gives both columns the same source node
+/// (`set_clause`, L12520-L12547), so 2^`n` paths lead to the innermost
+/// query, which comes first in the text.
+fn nested_sets(n: usize) -> String {
+    let mut query = "SELECT 1, 1".to_owned();
+    for _ in 1..n {
+        query = format!("WITH w AS (UPDATE t SET (a, b) = ({query}) RETURNING 1) SELECT 1, 1");
+    }
+    format!("UPDATE t SET (a, b) = ({query})")
 }
 
 fn assert_accepts(sql: &str) {
@@ -119,6 +131,87 @@ fn minus_exhausts_at_9996() {
     assert_exhausted(&minuses(10_000), "-", 20_000);
 }
 
+/// What `f` returns, or a panic if it takes longer than ten seconds.
+#[cfg(not(target_family = "wasm"))]
+fn within_ten_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || send.send(f()));
+    let result = receive.recv_timeout(std::time::Duration::from_secs(10));
+    result.expect("an answer within ten seconds")
+}
+
+/// Where there are no threads (wasm32-wasip1), `f` runs on the test's own
+/// thread, and the test fails if it took longer than ten seconds.
+#[cfg(target_family = "wasm")]
+fn within_ten_seconds<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    let start = std::time::Instant::now();
+    let result = f();
+    let took = start.elapsed();
+    assert!(
+        took < std::time::Duration::from_secs(10),
+        "an answer within ten seconds, not {took:?}"
+    );
+    result
+}
+
+/// A walk that takes each path to a shared node would need years for the
+/// last of these, a statement of 3.6 KB.
+#[test]
+fn nested_multi_column_sets_are_measured_at_once() {
+    for n in [1, 2, 3, 60] {
+        let depth = within_ten_seconds(move || {
+            let out = parse(&nested_sets(n), &ParseOptions::default()).expect("accepted");
+            out.max_depth()
+        });
+        // RawStmt; UpdateStmt, targetList, ResTarget, MultiAssignRef,
+        // SubLink, SelectStmt, WithClause, ctes and CommonTableExpr for each
+        // SET but the last, whose SelectStmt has a targetList, a ResTarget
+        // and an A_Const.
+        assert_eq!(depth, 1 + 9 * n, "{n} deep");
+    }
+}
+
+/// The parse itself compares the types of the two `VARIADIC` arguments with
+/// `equal()` (`makeOrderedSetArgs`, gram.y L19003). The second aggregate's
+/// differ in the innermost query. Up to 10 deep, the oracle gives the same
+/// answers; it takes each path.
+#[test]
+fn nested_multi_column_sets_are_compared_at_once() {
+    let argument = |sets: &str| format!("VARIADIC t((WITH w AS ({sets} RETURNING 1) SELECT 1))");
+    for n in [1, 2, 3, 60] {
+        let sets = nested_sets(n);
+        let other = sets.replacen("SELECT 1, 1", "SELECT 1, 2", 1);
+        for (aggregated, error) in [(&sets, None), (&other, Some(ERRCODE_FEATURE_NOT_SUPPORTED))] {
+            let sql = format!(
+                "CREATE AGGREGATE a({} ORDER BY {}) (SFUNC = f, STYPE = int)",
+                argument(&sets),
+                argument(aggregated)
+            );
+            let parsed = within_ten_seconds(move || parse(&sql, &ParseOptions::default()));
+            assert_eq!(parsed.err().map(|f| f.error.sqlstate), error, "{n} deep");
+        }
+    }
+}
+
+/// Runs `f` with a 256 KiB native stack (decision D21), on a thread of that
+/// size, joined, so that a panic in `f` fails the test. Where there are no
+/// threads (wasm32-wasip1), `f` runs on the test's own thread, whose stack
+/// `.cargo/config.toml` sets to the same 256 KiB at link time: the same bound.
+#[cfg(not(target_family = "wasm"))]
+fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
+    std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(f)
+        .expect("spawn")
+        .join()
+        .expect("a deep tree overflowed the stack");
+}
+
+#[cfg(target_family = "wasm")]
+fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
+    f();
+}
+
 /// Nothing may recurse per tree level: parse, measure, walk, write and drop
 /// trees far deeper than `YYMAXDEPTH` on a thread with a deliberately small
 /// stack.
@@ -129,33 +222,29 @@ fn minus_exhausts_at_9996() {
 /// down, so it is at least the nesting depth).
 #[test]
 fn deep_trees_do_not_use_the_native_stack() {
-    let handle = std::thread::Builder::new()
-        .stack_size(256 * 1024)
-        .spawn(|| {
-            let cases = [
-                (plus_chain(1_000_000), 1_000_000),
-                (cast_chain(100_000), 100_000),
-                (union_chain(20_000), 20_000),
-                (minus_column(9_000), 9_000),
-                (nots(9_995), 9_995),
-                (nested_calls(1_000), 1_000),
-                (nested_subselects(500), 500),
-            ];
-            for (sql, min_depth) in cases {
-                let mut out = parse(&sql, &ParseOptions::default()).expect("accepted");
-                assert!(out.max_depth() >= min_depth, "{} bytes", sql.len());
-                for i in 0..out.ast.lists().len(out.stmts) {
-                    let stmt = out.ast.lists().nth(out.stmts, i).expect("a RawStmt");
-                    let copy = out.ast.copy_subtree(stmt).expect("short lists");
-                    assert!(walk::equal_exact(&out.ast, stmt, &out.ast, copy));
-                    assert_eq!(walk::count(&out.ast, stmt), walk::count(&out.ast, copy));
-                }
-                // The node-text writer keeps its own stack too (D35).
-                let text = pg_node_text::list_to_string(&out.ast, out.stmts);
-                assert!(text.starts_with("({RAWSTMT :stmt {") && text.len() > min_depth);
-                drop(out);
+    on_small_stack(|| {
+        let cases = [
+            (plus_chain(1_000_000), 1_000_000),
+            (cast_chain(100_000), 100_000),
+            (union_chain(20_000), 20_000),
+            (minus_column(9_000), 9_000),
+            (nots(9_995), 9_995),
+            (nested_calls(1_000), 1_000),
+            (nested_subselects(500), 500),
+        ];
+        for (sql, min_depth) in cases {
+            let mut out = parse(&sql, &ParseOptions::default()).expect("accepted");
+            assert!(out.max_depth() >= min_depth, "{} bytes", sql.len());
+            for i in 0..out.ast.lists().len(out.stmts) {
+                let stmt = out.ast.lists().nth(out.stmts, i).expect("a RawStmt");
+                let copy = out.ast.copy_subtree(stmt).expect("short lists");
+                assert!(walk::equal_exact(&out.ast, stmt, &out.ast, copy));
+                assert_eq!(walk::count(&out.ast, stmt), walk::count(&out.ast, copy));
             }
-        })
-        .expect("spawn");
-    handle.join().expect("deep tree overflowed the stack");
+            // The node-text writer keeps its own stack too (D35).
+            let text = pg_node_text::list_to_string(&out.ast, out.stmts);
+            assert!(text.starts_with("({RAWSTMT :stmt {") && text.len() > min_depth);
+            drop(out);
+        }
+    });
 }

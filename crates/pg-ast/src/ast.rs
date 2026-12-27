@@ -270,6 +270,8 @@ impl Ast {
     /// `(a, b) = expr` gives both `MultiAssignRef`s the same `expr`). The
     /// copy is [`crate::walk::equal_exact`] to the original. Children are
     /// copied before parents with explicit stacks, so any depth works.
+    /// Where shared subtrees are nested, the copy can be exponentially
+    /// larger than the original, and take all memory (see [`crate::walk`]).
     ///
     /// It fails as `copyObject` does where a list is too long to copy:
     /// `list_copy_deep` makes each copy with `new_list`, which stops at
@@ -281,7 +283,8 @@ impl Ast {
 
     /// What [`Ast::copy_subtree`] of `id` would add to this arena: its
     /// nodes, and its lists with their elements (no strings, which a copy
-    /// shares). pg-parser checks it before it copies (decision D88).
+    /// shares). pg-parser checks it before it copies (decision D88). It
+    /// walks the tree as the copy does, so it can take as long.
     pub fn copy_size(&self, id: NodeId) -> ArenaRoom {
         crate::walk::copy_size(self, id)
     }

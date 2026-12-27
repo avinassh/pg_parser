@@ -59,14 +59,23 @@ fn list_chain_text(levels: usize) -> String {
     ["(".repeat(levels), "1".into(), ")".repeat(levels)].concat()
 }
 
-/// Run `f` on a thread with a 256 KiB stack.
-fn on_small_stack(f: impl FnOnce() + Send + 'static) {
+/// Runs `f` with a 256 KiB native stack (decision D21), on a thread of that
+/// size, joined, so that a panic in `f` fails the test. Where there are no
+/// threads (wasm32-wasip1), `f` runs on the test's own thread, whose stack
+/// `.cargo/config.toml` sets to the same 256 KiB at link time: the same bound.
+#[cfg(not(target_family = "wasm"))]
+fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
     std::thread::Builder::new()
         .stack_size(256 * 1024)
         .spawn(f)
         .expect("spawn")
         .join()
         .expect("a deep tree overflowed the stack");
+}
+
+#[cfg(target_family = "wasm")]
+fn on_small_stack<F: FnOnce() + Send + 'static>(f: F) {
+    f();
 }
 
 /// `text == expected`, without printing megabytes when it fails.

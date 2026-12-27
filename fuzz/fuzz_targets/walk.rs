@@ -24,7 +24,12 @@
 //!
 //! No dictionary: the bytes are choices, not text. For the same reason the
 //! corpus is the target's own (`fuzz/corpus/walk`), not the other
-//! targets'.
+//! targets', and so are its committed seeds, `fuzz/seeds/walk/`, the
+//! minimized corpus of one of its runs (TODO.md item 25, decision D109).
+//! `crates/pg-difftest/tests/fuzz_inputs.rs` walks each seed in every
+//! `cargo test`, checks the walk, and compares it with the `oracle`
+//! feature. A reduced walk is no longer a walk, so a finding of this
+//! target is kept as the `diff` target's (`fuzz/findings/README.md`).
 //!
 //! The oracle's automaton accepts every walk, since it is Bison's for the
 //! same gram.y. So when `raw_parser` rejects one, one of PostgreSQL's

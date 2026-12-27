@@ -1,0 +1,77 @@
+# The oracle's outcome for every statement of the pg18-pl corpus, as
+# crates/pg-difftest/src/check.rs computes it. Written by `cargo run
+# -p pg-difftest --features oracle -- baseline --set pl --write`; do not edit.
+# The outcomes are in target/pg-difftest/baselines/pg18-pl.jsonl, whose
+# SHA-256 is `jsonl_sha256`. Then the count of each SQLSTATE among the
+# rejected, and per script: its blob id, statements, accepted, rejected
+# and not comparable.
+pin	REL_18_7	f5c41f6681c910b3f69951bf6fb97c6d74605d25
+corpus_sha256	e07ab9edbe95b17928cb592bd730b0105916f9c02cfc8c65585ff4ecb5a399e2
+statements	2476
+accept	2476
+reject	0
+not_comparable	0
+node_text_error	0
+with_notices	0
+jsonl_sha256	c90629e6a6dfe24f63f862c60d585be720751ede7429f3c89a8b89f428c9ea51
+src/pl/plperl/sql/plperl.sql	e1acde764cc5df59f5ce83a7ba29dee0170f824a	149	149	0	0
+src/pl/plperl/sql/plperl_array.sql	db745d0a23a619c3ed52432df273202e51f1a02e	45	45	0	0
+src/pl/plperl/sql/plperl_call.sql	bbea85fc9f50177e4f405a0f1262043c9f1440d3	18	18	0	0
+src/pl/plperl/sql/plperl_elog.sql	032fd8b8ba74a570bafc1e00a7f91ddb697567be	17	17	0	0
+src/pl/plperl/sql/plperl_end.sql	90f49dc6f97249445cfd52e092bbf425806c141c	1	1	0	0
+src/pl/plperl/sql/plperl_env.sql	fa5f04146cccb9bab8f1e9b6f144c7e36310f825	4	4	0	0
+src/pl/plperl/sql/plperl_init.sql	2aa381103340e8ecd018f284490378efeefe73a5	15	15	0	0
+src/pl/plperl/sql/plperl_lc.sql	a4a06e722f87c4119634ff40a6efac5b3008823f	2	2	0	0
+src/pl/plperl/sql/plperl_plperlu.sql	bbd79b662e99c0a1457b551f4e7ee6fb1ed0d2cc	20	20	0	0
+src/pl/plperl/sql/plperl_setup.sql	0eac91562941dd19868cf156387cbb29311e7884	34	34	0	0
+src/pl/plperl/sql/plperl_shared.sql	b60e114fafc7619b981ec9138d81eea0024c8170	9	9	0	0
+src/pl/plperl/sql/plperl_tied.sql	c6c486a05239b6017cd5cd0992809e0910904575	29	29	0	0
+src/pl/plperl/sql/plperl_transaction.sql	d10c8bee8978be00457fdac125ddc4b7162da4c5	44	44	0	0
+src/pl/plperl/sql/plperl_trigger.sql	2798a02fa12ea39f84d7df3b2aa76ca69bbb3094	70	70	0	0
+src/pl/plperl/sql/plperl_unicode.sql	7e1ad745cdd51b629525fce63ad78e1614ba08a5	4	4	0	0
+src/pl/plperl/sql/plperl_util.sql	5b31605ccdec7a54e8dc776a608c82c1495c1401	23	23	0	0
+src/pl/plperl/sql/plperlu.sql	be43df5d90a6e1cc275609cda6035d937781b1f6	4	4	0	0
+src/pl/plpgsql/src/sql/plpgsql_array.sql	da984a99414d93181bfed6274df7ff8dfedaac01	32	32	0	0
+src/pl/plpgsql/src/sql/plpgsql_cache.sql	a48f9b2afa7cc2d2313c7e2b07bd668c512ae60d	13	13	0	0
+src/pl/plpgsql/src/sql/plpgsql_call.sql	08c1659ef1564dc80f531d8a6e144901871df970	83	83	0	0
+src/pl/plpgsql/src/sql/plpgsql_control.sql	8e007c51dcaeb242b196dc1eb07f97495040b79c	53	53	0	0
+src/pl/plpgsql/src/sql/plpgsql_copy.sql	37f1fa132b277ef632dfc375f6ba55725bfc96d1	16	16	0	0
+src/pl/plpgsql/src/sql/plpgsql_domain.sql	4c5dd7dc7072d24e55a7ee688813f65b1baed216	84	84	0	0
+src/pl/plpgsql/src/sql/plpgsql_misc.sql	d3a7f703a758d3324e1174c67fd59a3a811642fe	14	14	0	0
+src/pl/plpgsql/src/sql/plpgsql_record.sql	93d2902f28ff8d21020f9b6b4eb1d6d816d69336	232	232	0	0
+src/pl/plpgsql/src/sql/plpgsql_simple.sql	72d8afe4500d13ee13acac4f1b82601bb1032e55	24	24	0	0
+src/pl/plpgsql/src/sql/plpgsql_transaction.sql	c73fca7e03e85336285c88a29ca1dae9ebecca9f	117	117	0	0
+src/pl/plpgsql/src/sql/plpgsql_trap.sql	731d592040ed2c40c46cb40eadf2d4820a0d2381	42	42	0	0
+src/pl/plpgsql/src/sql/plpgsql_trigger.sql	e04c273c51a86ecb71cfbea8d83d73bfe49aa6ea	6	6	0	0
+src/pl/plpgsql/src/sql/plpgsql_varprops.sql	778119d223babe7937b2a5560a7cf5814d93de0e	37	37	0	0
+src/pl/plpython/sql/plpython_call.sql	daa4bc377d739791556ff22f088234c493d20b92	18	18	0	0
+src/pl/plpython/sql/plpython_composite.sql	b401b3f2f6b93c24ade5040bf23861b6f0b06f9d	95	95	0	0
+src/pl/plpython/sql/plpython_do.sql	d49413268e902f0f3539bd1f217323aff6bff5d4	2	2	0	0
+src/pl/plpython/sql/plpython_drop.sql	e4f373b2bc7dd9f7594b308455f556d24435d863	2	2	0	0
+src/pl/plpython/sql/plpython_ereport.sql	13d6ce70be80f400564fe865a7e5c3b6d01b4810	17	17	0	0
+src/pl/plpython/sql/plpython_error.sql	35dd16440c4a3d69d37dbc7d50c3fb5e4e45b82b	59	59	0	0
+src/pl/plpython/sql/plpython_global.sql	96d204928618ce8ed032e2954e3396318439498c	7	7	0	0
+src/pl/plpython/sql/plpython_import.sql	3031eef2e697caec0b910273c653fb3bf8529e30	8	8	0	0
+src/pl/plpython/sql/plpython_newline.sql	cb22ba923f99ffe79385a3b89f659e89c0ed9b91	6	6	0	0
+src/pl/plpython/sql/plpython_params.sql	8bab4888592efdb4c96731a51b45fe3a83ca8fa3	9	9	0	0
+src/pl/plpython/sql/plpython_populate.sql	cc1e19b5dd38b345b266e07e6b3d96c63d05474b	20	20	0	0
+src/pl/plpython/sql/plpython_quote.sql	a1133e7e26629115e1172ad167f00d4540a7a4c7	4	4	0	0
+src/pl/plpython/sql/plpython_record.sql	52bad8bccea8e386954a8b1ae33f116af9c04dc9	69	69	0	0
+src/pl/plpython/sql/plpython_schema.sql	a5bdbda2a329119ccd9aa1fa44d10f9cb2746712	11	11	0	0
+src/pl/plpython/sql/plpython_setof.sql	1a0472b7a3ba966325ef57717b7b67e1f013f52c	33	33	0	0
+src/pl/plpython/sql/plpython_spi.sql	276d130431e569edc3b2a34cf3208c365bb75668	63	63	0	0
+src/pl/plpython/sql/plpython_subtransaction.sql	c65c380f40c0fe29c4585782fb922cccffb6d854	62	62	0	0
+src/pl/plpython/sql/plpython_test.sql	aa22a2741550c5ffd23a37f14a00ce1d4510fe93	11	11	0	0
+src/pl/plpython/sql/plpython_transaction.sql	c939ba76d486cff954e4d30fdcce99b3eedd1525	45	45	0	0
+src/pl/plpython/sql/plpython_trigger.sql	440549c0785da91f78569a78591b4f3cfa3dfee4	143	143	0	0
+src/pl/plpython/sql/plpython_types.sql	31549c7f4f1314a963dcd4d3a3359e46d0d99387	200	200	0	0
+src/pl/plpython/sql/plpython_unicode.sql	f45844b906e470d405d231b35200820a66a8c990	13	13	0	0
+src/pl/plpython/sql/plpython_void.sql	5a1a6711fb0d742928f0865355589a63d9a381dd	6	6	0	0
+src/pl/tcl/sql/pltcl_call.sql	fe64361c732841c8c0a5396824c6c61ea72f0f68	20	20	0	0
+src/pl/tcl/sql/pltcl_queries.sql	4f49b81ada8901e34c936f75c72abf8f5fb3e230	94	94	0	0
+src/pl/tcl/sql/pltcl_setup.sql	b9892ea4f7607748de7a45bf084f087cd4b07c09	40	40	0	0
+src/pl/tcl/sql/pltcl_start_proc.sql	7a8e68e2663e19816c0f9214d2782c7ca56561ac	9	9	0	0
+src/pl/tcl/sql/pltcl_subxact.sql	0625736ea4bf7561f07a191b4d5f4491204bbe90	26	26	0	0
+src/pl/tcl/sql/pltcl_transaction.sql	0784b7cd9fe449b14eac0c4c48a93b3e35bfaac1	33	33	0	0
+src/pl/tcl/sql/pltcl_trigger.sql	0ed00f495263b645966e98357fff862578934bea	99	99	0	0
+src/pl/tcl/sql/pltcl_unicode.sql	a09e4998b2bf699ae84a5a7cc13e094a2bbb5ac4	11	11	0	0

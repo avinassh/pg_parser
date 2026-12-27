@@ -499,39 +499,34 @@ mod tests {
     #[test]
     fn deep_trees_do_not_use_the_native_stack() {
         const N: usize = 1_000_000;
-        std::thread::Builder::new()
-            .stack_size(256 * 1024)
-            .spawn(|| {
-                let mut ast = Ast::new("");
-                let mut e = int(&mut ast, 7);
-                for i in 0..N {
-                    let r = int(&mut ast, 11 + 4 * i as i32);
-                    e = op(&mut ast, Some(e), Some(r), 9 + 4 * i as i32);
-                }
-                assert_eq!(loc(&ast, e), 7);
+        crate::on_small_stack(|| {
+            let mut ast = Ast::new("");
+            let mut e = int(&mut ast, 7);
+            for i in 0..N {
+                let r = int(&mut ast, 11 + 4 * i as i32);
+                e = op(&mut ast, Some(e), Some(r), 9 + 4 * i as i32);
+            }
+            assert_eq!(loc(&ast, e), 7);
 
-                let mut c = col(&mut ast, -1);
-                for _ in 0..N {
-                    c = cast(&mut ast, Some(c), -1, -1);
-                }
-                assert_eq!(loc(&ast, c), -1);
-                let c = cast(&mut ast, Some(c), 3, 5);
-                assert_eq!(loc(&ast, c), 3);
+            let mut c = col(&mut ast, -1);
+            for _ in 0..N {
+                c = cast(&mut ast, Some(c), -1, -1);
+            }
+            assert_eq!(loc(&ast, c), -1);
+            let c = cast(&mut ast, Some(c), 3, 5);
+            assert_eq!(loc(&ast, c), 3);
 
-                let mut l = col(&mut ast, 12);
-                for i in 0..N {
-                    let before = if i % 2 == 0 {
-                        None
-                    } else {
-                        Some(col(&mut ast, -1))
-                    };
-                    let list = ast.lists_mut().list_make(&[before, Some(l)]);
-                    l = ast.list_node(list).unwrap();
-                }
-                assert_eq!(loc(&ast, l), 12);
-            })
-            .unwrap()
-            .join()
-            .unwrap();
+            let mut l = col(&mut ast, 12);
+            for i in 0..N {
+                let before = if i % 2 == 0 {
+                    None
+                } else {
+                    Some(col(&mut ast, -1))
+                };
+                let list = ast.lists_mut().list_make(&[before, Some(l)]);
+                l = ast.list_node(list).unwrap();
+            }
+            assert_eq!(loc(&ast, l), 12);
+        });
     }
 }

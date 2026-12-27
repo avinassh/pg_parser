@@ -959,7 +959,7 @@ detail, hint and cursor.
 
 **Unreachable sites.** Two error sites cannot be reached from SQL, and the
 coverage gate (M4) should count them as unreachable, not as missed:
-gram.y L19479 (`processCASbits`, INITIALLY DEFERRED without
+gram.y L19479, in `processCASbits` (INITIALLY DEFERRED without
 `initdeferred`: every caller passes both), and `defGetInt32`'s error
 (define.c, called at gram.y L3166 and L3175: `hash_partbound_elem` takes
 only an `Iconst`).
@@ -1433,7 +1433,7 @@ seed and the count.
 
 **Why.** The automaton-derived sentences put each keyword only where a
 rule names it. A keyword's category decides where it may stand for a
-name (gram.y L17632-L17660), so swapping keywords across categories
+name, gram.y L17632-L17660, so swapping keywords across categories
 tests exactly the positions where reserved-ness matters, in realistic
 statements: `select left from t` fails at `from` (oracle: cursor 13)
 because a type_func_name keyword may not be a column. Accepted sources
@@ -3197,7 +3197,7 @@ trying the SQLite parser.
   Every failure asks for exactly 2^30 bytes, since no list is longer than
   2^26 cells, and mcxt.c checks the size of all three allocators in one
   function, so PostgreSQL reports each failure from the same `elog`:
-  `MemoryContextSizeFailure`, mcxt.c L1180 at 18's pin and L1224 at 19's.
+  `MemoryContextSizeFailure`, mcxt.c L1180, and mcxt.c L1224 at REL_19_0.
 - pg-ast's API: `ListPool::lappend`, `lcons`, `list_concat`, `list_copy`
   and `list_copy_tail` return `Result<ListId, ListTooLong>`;
   `ListPool::new_list(&[..])` makes a list of any length and can fail;
@@ -3301,7 +3301,7 @@ section 2).
 
   Neither error has a cursor: it is raised inside `errmsg` (or
   `errdetail`, `errhint`), before the `errposition` that follows. And
-  `errstart` (elog.c L423-L443) drops the report it interrupts, so a
+  in `errstart`, elog.c L423-L443 drops the report it interrupts, so a
   NOTICE whose text fails ends the parse with that error, and the NOTICE
   is never sent.
 - It is applied wherever a text can get that long, which takes a text
@@ -3527,6 +3527,9 @@ What it shows for PostgreSQL 18, at `e4d575d`:
 | PostgreSQL, deep expressions | 849 pallocs and 2.2 blocks |
 
 ## D84. Instruction counts: callgrind on the bench binary, by hand; no iai-callgrind
+
+**Partly superseded by D116**: CI's `instructions` job runs this
+command on every push.
 
 **Decision.** iai-callgrind is not used. `bench`'s module docs give a
 callgrind command for the release bench binary (the timing build):
@@ -4001,10 +4004,10 @@ parser's remaining allocations come from, per text:
 
   | | PostgreSQL 18 | PostgreSQL 19 |
   |---|---|---|
-  | calls that can panic | 5,229 | 5,357 |
-  | places (file, function, class) | 164 | 163 |
-  | class `panic` | 11 | 11 |
-  | class `alloc` | 130 | 129 |
+  | calls that can panic | 5,253 | 5,381 |
+  | places (file, function, class) | 174 | 173 |
+  | class `panic` | 12 | 12 |
+  | class `alloc` | 139 | 138 |
   | class `fmt` | 23 | 23 |
 
   The `alloc` and `fmt` places share two lines of the list, one for each
@@ -4012,9 +4015,10 @@ parser's remaining allocations come from, per text:
   all Rust code, and a capacity overflow needs a vector of more than
   `isize::MAX` bytes. Formatting into a `String` fails only when a
   `Display` impl returns an error, and neither the standard library's
-  nor ours does. The 11 `panic` places have a line each: the three
-  documented preconditions of `ast.rs`, `intern` and the derived `Clone`
-  of its map (hashbrown's capacity overflow), the driver's stacks and the
+  nor ours does. The 12 `panic` places have a line each: the three
+  documented preconditions of `ast.rs`, `intern`, the derived `Clone` of
+  its map and `walk.rs`'s `compared_before` (hashbrown's capacity
+  overflow), the driver's stacks and the
   three table lookups of `wrapper.rs`, and the two capacities,
   `ids.rs`'s `from_index` and `list.rs`'s `to_u32`.
 - With pg-deparse, which came later (D101), the scan finds 6,521 calls
@@ -4041,8 +4045,17 @@ parser's remaining allocations come from, per text:
   The first makes 8n + 15 nodes from 2n + 48 bytes, because
   `TableFuncTypeName` copies the column's type (gram.y L19315). At D25's
   limit of 2^30 - 3 bytes, that is 2^32 - 193 nodes, 192 ids short of
-  the end, and nothing shows that no input makes more. Strings stay
-  below one per two bytes, within D33's bound.
+  the end. Strings stay below one per two bytes, within D33's bound.
+
+  Nested shared nodes in such a type make far more, because the copy has
+  a shared node once for each path to it, and `SET (a, b) = (…)` gives
+  each column the same source (`set_clause`, gram.y L12520-L12547). With
+  seven such SETs of ten columns, one inside the other, 565 bytes make
+  44,444,672 nodes, and each level more makes ten times as many.
+  PostgreSQL copies the same: `raw_parser` takes 1.5 s and 3.3 GB for
+  those 565 bytes, and our parser 1.7 s and 1.9 GB, in both majors. At
+  nine levels, 709 bytes, the copy would pass the budget below, and our
+  parse fails after 41 s, in which `Ast::copy_size` counts each path.
 - 2^29 is more than one action makes outside a copy:
   - most actions make a few nodes and lists;
   - a list operation makes at most 2^27 cells;
@@ -6395,6 +6408,986 @@ faults and 226 MB with copies.
   these trees with its own at L2: both count the six as not comparable,
   and `deparse` passes them. With the chain of `+` above, its report
   counts seven not comparable, for either major.
+
+## D102. Citations name their major and their lines; a record names its major by its pin
+
+**Context.** Rule 9 cites PostgreSQL's source by file and line
+(`scan.l L1140-L1152`), and a pin bump moves the lines. About 1,080 citations
+in the code and docs name a line. Nothing checked them, so a bump could
+leave them pointing at other code (TODO.md item 11).
+
+**Decision.** `cargo xtask check-cites` (`xtask/src/cites.rs`) checks every
+citation of `crates/`, `xtask/`, `fuzz/fuzz_targets/` (not `generated/`)
+and the docs it lists, in CI's check-fresh job:
+
+- A citation with no tag, or with the pin of PostgreSQL 18, names 18's
+  copy. `at REL_19_0` names 19's (D68). Any other tag is counted, not
+  checked.
+- A record that states its pin on a `pin` line, as the coverage and C
+  coverage records do (`pin<TAB>REL_19_0<TAB>...`), cites that pin's
+  files: its citations with no tag name the major whose pin has the same
+  version. A record not yet rewritten after a bump of its major is then
+  checked against the files that replaced the old pin's.
+- A citation is read whole where a comment wraps it: a name, or a list's
+  comma, `and` or `or`, at the end of a line goes on with the `L` that
+  starts the next line. A note in parentheses between two ranges of a
+  list (`L328-L330 (definitions), L443-L485`) does not end the list.
+- A name matches a vendored file by its basename, or by a path that ends
+  with it. Two matches fail, naming both.
+- A name that is not vendored is skipped only when `NOT_VENDORED` lists
+  it with its reason. Any other name fails.
+- A C function named beside a citation (`f (file L1-L2)` or
+  `file L1-L2 (`f`)`) must appear in the cited lines when the file
+  defines or calls it, that is, `f(` in code. The name can be written as
+  a call (`` `equal(a, b)` (equalfuncs.c L223-L234) ``), and other text
+  can follow it in the parentheses after a citation (`` (`f`, which
+  ... ``). Comments and `#define` lines do not count as code. Words that
+  are not functions are not checked.
+
+**Why.** A citation without its tag is read as PostgreSQL 18's, so a
+pg19 line that happens to exist in 18's file passes silently. The tags
+are what make the check mean something for both majors. A record already
+names its pin once, and every key and reason in it cites that pin's
+lines, so the pin line is the record's tag. A tag on each key instead
+would change every key of a pg19 record at each bump of 19's pin, and
+`coverage` would report every listed site as lost.
+
+**Consequences.**
+
+- Citations of a name that is in `NOT_VENDORED` are not checked. Vendoring
+  those files would check them; that is a follow-up, since each one
+  changes `vendor/postgres/FILES` and the pins. The list also holds what
+  cannot be vendored: the gram.c and scan.c that a build of PostgreSQL
+  generates, and this repository's own `csrc/oracle.c`.
+- A citation whose wording puts a function's name right before its
+  parenthesis is checked as a function. Where the cited lines are the
+  function's body, the name goes outside the parenthesis instead
+  (`` `errstart`, elog.c L423-L443 ``).
+
+## D103. Several statements in one string: `check`'s `multi` set, joined from the corpus by a seeded generator, and left out of `server-check`
+
+**Decision.**
+
+- `check` has an input set `multi` (TODO.md item 3,
+  `crates/pg-difftest/src/check/inputs/multi.rs`), in its default run
+  and behind `--multi`. Each input is 2 to 5 statements of the
+  regression corpus in one string, parsed under the default settings in
+  the default mode, as turso gets a string through the simple query
+  protocol.
+- A *source* is a corpus statement under the default settings that
+  `pg_lexer` lexes and filters without an error and that gram.y's tables
+  accept (`Parser::recognize`), so that an input fails only where the
+  generator makes it fail, or where an action raises. Its body is its
+  text without its trailing `;` and with a newline at its end, so that a
+  statement that ends in a `--` comment does not swallow the next. 51,550
+  of PostgreSQL 18's 51,936 corpus statements are sources, and 54,802 of
+  19's 55,130. A source is *noisy* when the scanner raises a notice on
+  it. Under the default settings only an identifier of 64 bytes or more
+  does, with scansup.c's NOTICE that it will be truncated, since scan.l's
+  warnings need `standard_conforming_strings` off; one source of each
+  major is noisy (`create_view.sql:688`).
+- The rng module's SplitMix64, with seed 0, makes 12,288 inputs. Each
+  picks its sources at random, with repeats, then, in one input in 8,
+  puts 1 or 2 noisy sources in the place of random ones, and joins them:
+
+  ```text
+  sql    = [lead] body_1 sep ... sep body_n (sep | filler)
+  sep    = filler ';' filler
+  filler = 0 to 3 of: ' ', '\t', '\n', "-- a comment; not the end\n",
+           "--\n", "/* a comment */", "/* a /* nested; */ comment */",
+           "/**/", and ';' (an empty statement)
+  lead   = a filler, in one input in four
+  ```
+
+  The last body is followed by a `sep` in half the inputs and by a
+  filler without `;` in the others. In one input in four, a random token
+  of a random body, as `pg_lexer::scan` spans it, gives way to a space,
+  which keeps its neighbours' tokens apart, and the input keeps the
+  change only if the tables then reject the whole input; up to 8 tokens
+  are tried, else the input stays whole (1 input of 3,058 for 18, 3 of
+  3,054 for 19). An input's label names its statements by file and line,
+  and the token that went with its offset:
+  `date.sql:88 + portals_p2.sql:60 + insert.sql:273 + triggers.sql:1823 without "," at 84 (#14)`.
+- The count makes the set take about as long in `check`'s default run
+  as `sentences-mutations`: 0.72-0.83 s (0.19-0.22 s to make, 0.50-0.64
+  s to check) against 0.81-0.93 s, in three runs for 18 on 4 CPUs; for
+  19, 0.78-0.96 s against 0.92-0.94 s in two. The noisy sources, added
+  later, left that as it was: 0.69 s against 0.80 s for 18 and 0.94 s
+  against 0.82 s for 19, in one run each on a shared machine. With it,
+  `check` runs 582,220 statements for 18 (30,437 rejected by both sides)
+  and 594,581 for 19, in about 30 s, as before. 3,079 inputs fail for
+  18: the 3,057 with a token gone and 22 more, whose actions raise
+  (3,065 for 19: 3,051 and 14). 1,566 inputs for 18 have a noisy source,
+  and 1,405 of them give notices that `check` compares: from a statement
+  after the first in 1,073, and from two or more statements in 462
+  (1,539, 1,370, 1,015 and 448 for 19).
+- `server-check` leaves the set out of its default run and refuses
+  `--multi`: it sends each input as one Parse message, and its sample is
+  of inputs that a Parse holds, one statement each. `stack` measures the
+  set by default, as it measures every set of `check`'s. `coverage`
+  takes `--multi`, but leaves the set out of the default inputs that its
+  record counts.
+
+**Why.**
+
+- Until now `check`'s inputs were single statements, nearly all at
+  offset 0 and ending in their own `;`, so statement spans (L3) were
+  compared mostly for the first statement of a string. turso splits a
+  string with the spans of one parse (D20, `ParseOutput::statements`).
+  Here every statement after the first starts after other text, the
+  spans run across empty statements and comments, an error's cursor
+  falls in the third or fifth statement, and the notices of several
+  statements arrive in one list. A planted bug that added one byte to
+  the length of every statement not at offset 0 failed 8,329 of the
+  set's inputs, against 119 of the corpus's statements, those that
+  start with a comment.
+- Sources that the tables accept make the failing inputs the ones the
+  generator chose, a quarter, so that three quarters reach their last
+  statement. The space in place of the token keeps `5-(-3)` from
+  becoming `5--3)`, a comment, and `2/(*)` from opening one.
+- Noisy sources are drawn on purpose because the default settings leave
+  the corpus one: drawn as the others are, it would be in about one
+  input of 12,288, and is in none with seed 0, so that the set at first
+  compared no notice at all, and TODO.md item 3 asks for the order of
+  notices across statements. Its NOTICE has no position, so `check`
+  compares how many there are and their order, and that the statements
+  after a failing one raise none.
+- A seeded generator and a fixed count keep the set the same from run
+  to run, a function of the corpus (pinned by its manifest), the seed
+  and the count, as the mutations, splices and walks are (D46, D92,
+  D93).
+
+**Consequences.**
+
+- `cargo xtask c-coverage` runs `check`'s default sets, so it runs this
+  one: the set reaches no line or branch of PostgreSQL's C that the
+  other sets did not, and both majors' records stand as they were.
+- A change to the corpus, the seed, the count, the fillers, the share
+  of noisy inputs or the sources' rule changes the inputs; what `check`
+  compares stays PostgreSQL's answer to each.
+- `server-check`'s probe already sends a string of several statements
+  in one Parse message (D56), and the server's raw parser runs on all of
+  it before it refuses more than one, so a later change could give it
+  the set; this decision keeps it out.
+
+## D104. More corpus sets: contrib's, the procedural languages' and `src/test/modules`' scripts, each with its manifest and baseline, outside `check`'s default run
+
+**Decision.**
+
+- `pg-difftest corpus --set NAME` builds a corpus from one of four
+  sets of scripts that pg_regress runs in PostgreSQL's own tests
+  (`corpus::Source`; TODO.md item 1, first part):
+
+  | Set | Scripts | 18.7 | 19.0 |
+  |---|---|---|---|
+  | `regress` (the default) | `src/test/regress/sql/*.sql` | 51,936 from 237 | 55,130 from 245 |
+  | `contrib` | `*.sql` in every directory named `sql` under `contrib` | 10,497 from 201 | 11,756 from 215 |
+  | `pl` | the same under `src/pl` | 2,476 from 61 | 2,503 from 61 |
+  | `modules` | the same under `src/test/modules` | 2,579 from 63 | 2,938 from 70 |
+
+  The scripts are sorted by path, and links are not followed. Each set
+  is split as D36 splits the regression scripts, with one change: the
+  paths that pg_regress puts in `PG_ABS_SRCDIR`, `PG_ABS_BUILDDIR` and
+  `PG_LIBDIR` are the script's own test directory, the parent of its
+  `sql` directory, under `/postgres` (`/postgres/contrib/dblink`),
+  where the regression corpus has `/postgres/src/test/regress`. psql's
+  variables are the regression corpus's in every set.
+- Each set has its own files, named `<major>-<set>` as D69 names the
+  regression corpus's: the corpus `target/pg-difftest/corpus/<major>-<set>.jsonl`
+  and its manifest `crates/pg-difftest/corpus/<major>-<set>.tsv`, and
+  `baseline --set NAME`'s outcomes and summary
+  `crates/pg-difftest/baselines/<major>-<set>.tsv` (D37). The
+  regression corpus's manifest and summary did not change, byte for
+  byte.
+- `check --corpus-set contrib|pl|modules` (repeated for more than
+  one) checks a corpus as sets `corpus-contrib`, `corpus-pl` and
+  `corpus-modules`, after set `corpus`, and holds each to its baseline
+  as D37 holds the regression corpus: its digest and the oracle's
+  outcomes on it must be the summary's. `server-check`, `stack` and
+  `coverage` take the flag too, as they take `check`'s other set
+  flags; `server-check` sends such a corpus whole, whatever `--count`
+  says. `--corpus-set regress` is refused: `--corpus` names it.
+- No default run changes: `check`, `server-check`, `stack`, `coverage`
+  and `c-coverage` without flags read the corpora they read before.
+  CI's `oracle` job runs `check` and `server-check` on the three sets
+  for both majors, in steps of their own, and its `cargo test` step
+  checks each set's manifest and baseline (`tests/corpus.rs`,
+  `tests/baseline.rs`) and runs `check` on the three
+  (`tests/check.rs`).
+
+**Why.**
+
+- These are more real SQL, written by PostgreSQL's developers for
+  features that the regression scripts use less: extensions' types and
+  operators, function bodies in four languages, the hooks of the test
+  modules (TODO.md item 1; corpus tiers T2 and T3 of
+  `docs/research/verification_and_project.md`, section 3).
+- Separate sets rather than one larger corpus keep the regression
+  corpus, its baseline and everything built from it as they were: the
+  mutations and splices, the `diff` fuzz target's fragments and the
+  bench. A change to contrib's scripts at a pin bump then moves only
+  contrib's files, which a reviewer reads as that set's counts.
+- They stay out of the default runs, as prompt 1a of TODO-PROMPTS.md
+  asks of `check`, because the default sets are also what `coverage`
+  and `c-coverage` record and what `stack` measures: adding inputs
+  there moves those records, which is a change of its own. A step of
+  their own costs CI seconds: 0.7 s for 18's 15,552 statements in
+  `check` and about 2 s in `server-check` once its server runs, and a
+  first run found no difference in any of them.
+- The test directory is where pg_regress points `PG_ABS_SRCDIR` and
+  `PG_ABS_BUILDDIR` for those tests, at pg_regress.c L734-L737: its
+  `--inputdir`, which the make rules set to the test's own directory
+  (`pg_regress_check` and `pg_regress_installcheck` in
+  src/Makefile.global.in at the pin), and its output directory, by
+  default the one it runs in. `PG_LIBDIR` takes the same path, as the
+  regression corpus's does, though pg_regress gives it `--dlpath`
+  (pg_regress.c L118, L736): `src/test/regress` for dblink and
+  injection_points, whose Makefiles' `REGRESS_OPTS` set it, and the
+  installation's library directory for the other tests, which set none.
+  Only file names inside string literals change, which the parser does
+  not look into, as D36 says of the fixed paths.
+- No script is left out. Every script of the three sets at both pins
+  is UTF-8, and one that is not would still be split as the regression
+  corpus's `collate.windows.win1252.sql` is, under the encoding that
+  it sets. The manifests list what the splitter did not model: an
+  `\if` on a value that only a server can give in 11 scripts (12 in
+  19), the `*_utf8` and `*_unicode` tests and three others, which take
+  the branch where the test runs, as D36 does; `\gexec` in two; and
+  `pgcrypto/sql/pgp-zlib-DISABLED.sql`, a comment without statements.
+
+**Consequences.**
+
+- Prompt 1b of TODO-PROMPTS.md adds the isolation specs and the
+  documentation's examples as sets in the same way: a variant of
+  `Source` with its own way of finding scripts, a name for `check`'s
+  set, and manifests and baselines written by `--write`.
+- A pin bump runs `corpus --set NAME --write` and `baseline --set NAME
+  --write` for each set whose scripts changed, as it runs them for the
+  regression corpus.
+- `recognizer-check` and `lexcheck` still read only the regression
+  scripts.
+
+## D105. The nightly fuzzing: each target for an hour a day for both majors, with its corpus kept as an asset of the pre-release `fuzz-corpora`
+
+D101 to D104 belong to other branches, so this decision is D105.
+
+**Decision.**
+
+- `.github/workflows/fuzz.yml` runs on a schedule, every day at 03:17
+  UTC, and by hand (`workflow_dispatch`), with an input for the
+  minutes per target (60 by default). It has twelve jobs:
+  - ten that fuzz, one for each of the five targets (`lex`, `parse`,
+    `diff`, `walk` and `cost`) and each major. Each builds what it
+    needs as CI's fuzz job does (nightly, `cargo-fuzz`, the targets'
+    default sanitizer, and for `diff`, `walk` and `cost` the worker in
+    release, from the PostgreSQL build cached under the oracle job's
+    key), with the same arguments;
+  - two, one per major, that check the walks of the day (D93):
+    `sentences --set walks --seed N --count 65536 --check`, where N is
+    the day's UTC date as a number, such as 20261222.
+- Each target and major keeps its corpus as one archive,
+  `<target>-<major>.tar.gz`, among the assets of a GitHub release
+  `fuzz-corpora` that holds nothing else. It is a pre-release, made by
+  the first run that finds it missing, on the default branch. A job
+  downloads its archive, fuzzes from it, keeps only the inputs that add
+  coverage (`cargo fuzz cmin`), and uploads the archive again (`gh
+  release upload --clobber`). The jobs that fuzz get `contents:
+  write`, and one concurrency group per target and major, so that two
+  runs never write one archive at once.
+- A finding fails its job: a crash, a panic of the target (a
+  difference from PostgreSQL, a walker error, too few walks accepted,
+  a slow input) or a sanitizer's report. The job uploads
+  `fuzz/artifacts/<target>/` and the fuzzer's log as the run's
+  artifact `findings-<target>-<major>`, and keeps its corpus all the
+  same: the finding is in the artifacts, not in the corpus. A walks
+  job that fails uploads its log as `walks-<major>`.
+- Each job writes a step summary. A fuzz job gives the inputs run, the
+  corpus's size when fetched, after the run and after `cmin`, and the
+  files it found. A walks job gives the counts, and for a failure the
+  command that writes each failing walk again (`--seed N --count I+1`,
+  whose last record is walk I).
+
+**Why.**
+
+- TODO.md item 5 asks for the corpora "in a branch or an artifact
+  store, not only in `actions/cache`, which can evict them". A
+  release's assets keep each corpus as long as the release exists, and
+  a job replaces its own archive in place. A branch would add a commit
+  of archives a day to the history that every clone fetches. A cache
+  entry unused for seven days is evicted, so is the oldest once a
+  repository's caches pass 10 GB, and one saved on another branch is
+  not seen from the default branch.
+  Workflow artifacts expire, and a run's id is needed to find one. A
+  pre-release is never shown as the repository's latest release.
+- `cmin` keeps an archive about as large as the coverage it holds, not
+  as the inputs a run tried.
+- Without the concurrency group, a run by hand during the scheduled
+  one would start from the same archive, and whichever uploaded last
+  would drop what the other added. With it, the second waits, then
+  starts from the first's corpus.
+- D75 keeps CI's minute per target to PostgreSQL 18, because a minute
+  more per push adds little. A scheduled hour costs runner time but
+  delays no push, and the gated lines of 19 then get fuzzed too.
+- The date as the seed gives each day other walks, and the label
+  `walk N:I` alone is enough to write a failing walk again. 65,536
+  walks are 32 times the default count, in about 45 s on 4 CPUs
+  (PostgreSQL 19: 64,794 statements of the 65,536 walks of seed
+  20261223, checked against the oracle, with no failure).
+
+**Consequences.**
+
+- GitHub sends the notice of a failed scheduled run to whoever last
+  changed the workflow's schedule.
+- A change to a target's input format leaves its kept corpus valid as
+  bytes but not as the inputs it was (D93 says so of the walks). To
+  start afresh, delete the archive: `gh release delete-asset
+  fuzz-corpora walk-pg18.tar.gz`.
+- TODO.md item 25 seeds these corpora and replays them in `cargo
+  test`.
+
+## D106. The fields of node types that no tree sets, and the values of enum fields that none holds: an exact list, with a reason for each
+
+**Decision.**
+
+- `pg-difftest coverage` also records, for each tree that a parse of its
+  inputs builds, which fields of each node type hold a value other than
+  their default, and which values each enum field holds (TODO.md item
+  26; `crates/pg-difftest/src/coverage/fields.rs`):
+  - the fields are those of `pg_ast::NODES`, read by position with
+    `pg_node_text::field`, the generated access that the node-text
+    writer uses (now public, with `pg_node_text::Field`). Location fields
+    are left out. `List`, `A_Const` and the value nodes are written by
+    hand and have no fields in `NODES`, so `A_Const.isnull` and the value
+    nodes' one field each are not counted;
+  - a field's default is its value in the type's `Default`, which pg-ast
+    makes `makeNode`'s zero fill: `Field::zero` of its kind, NULL, NIL,
+    zero, `false`, or the enumerator whose value is 0;
+  - an enum field's values are the C enumerators of its enum in
+    `pg_ast::ENUMS`. The `Undefined` that gen-ast adds to an enum without
+    a zero enumerator is not one. The enumerator 0 is held as soon as
+    one node of the type has the field at its default;
+  - each tree is walked from the parse's result list with an explicit
+    stack (AGENT.md rule 5), each node once, by a flag for each node of
+    the arena. gram.y gives each column of `SET (a, b) = (…)` the same
+    source node (`set_clause`, L12520-L12547), and nested, that makes
+    exponentially many paths to a node, which `walk::preorder` would
+    follow: `coverage` ran for more than two minutes on an UPDATE of
+    1.6 KB nested 28 deep, and takes 1.2 s on it now, most of that the
+    analysis of the tables. A parse that fails builds no tree and sets
+    nothing. The pool's threads share one recorder of atomic flags, one
+    per field and one per pair of an enum field and its enumerator.
+- The list is `crates/pg-difftest/baselines/<major>-field-coverage.txt`.
+  After a header of comments, with the pin and the counts, it has one
+  gap per line, in `NODES`' order and then the field's, a tab, and a
+  reason written by hand:
+
+  ```text
+  IntoClause.viewQuery	unexplained
+  IntoClause.onCommit = OnCommitAction::ONCOMMIT_DROP	unexplained
+  ```
+
+  `Node.field` is a field that never holds a value other than its
+  default, and `Node.field = Enum::VALUE` an enumerator that the field
+  never holds. Types, fields, enums and enumerators all go by their C
+  names, where the prompt's sketch wrote `Enum::Variant`. An enum field
+  can be a gap both ways: as a field when it never leaves its
+  enumerator 0, and for each enumerator it never holds.
+- The list is exact both ways. `coverage` fails on a gap that the list
+  does not have (`NEW GAP`), and on a listed gap that is no longer one
+  (`FILLED`): an input filled it, or the key no longer names a field or
+  an enumerator. `coverage --write`, which takes only the default
+  inputs, as for D50's record, rewrites it beside that record and keeps
+  the reason of each gap that stays; a new gap's reason is
+  `unexplained`. A line with no tab, an empty reason or a key listed
+  twice fails the read.
+- Every reason is `unexplained` for now. The next part of item 26 gives
+  each gap an input or a reason.
+
+**Why.**
+
+- L2 compares the text that outfuncs.c writes, which has every field.
+  But a field that no input sets prints as its default on both sides,
+  so a port that gets it wrong still passes. The same goes for an enum
+  value that no input reaches. The list names each such field and value,
+  so it can be given an input, or a reason why no input can set it.
+- D50's record drops a line that is covered now and only reports it.
+  This list fails instead, because its reasons are claims: "only parse
+  analysis sets it" or "gram.y never makes this value". An input that
+  sets the field disproves the claim, and the run should say so rather
+  than leave the claim in place until the next `--write`. A new gap is
+  a field that some input used to set and none sets now, or a field
+  that a new pin adds.
+- C names are what the reasons will cite: gram.y's actions assign C
+  enumerators (`$$ = ONCOMMIT_DROP`), and outfuncs.c writes C field
+  names (`:intoClause`). The Rust names follow D11 and differ in places
+  (`SQLValueFunction` is `SqlvalueFunction`, `intoClause` is
+  `into_clause`).
+- `pg_node_text::field` already reads every field that the writer
+  writes, by position, so the recorder needs no generator of its own,
+  and it covers every node type that has fields in `NODES`.
+- Flags shared across threads cost a byte per field and value (2,242
+  in 18, 2,318 in 19), where results per input would carry them for
+  each of 85,229 inputs. The flags are only ever set, so the order in which the
+  threads set them does not matter.
+
+**Consequences.**
+
+- The counts at the pins:
+
+  | Major | Fields set | Values held | Gaps: fields | Gaps: values | Node types with gaps |
+  |---|---|---|---|---|---|
+  | 18 | 817 of 975 | 612 of 1,189 | 158 | 577 | 65 |
+  | 19 | 831 of 992 | 641 of 1,242 | 161 | 601 | 67 |
+
+  507 of PostgreSQL 18's value gaps (522 of 19's) are ObjectType values:
+  15 fields take that enum, each of its 52 enumerators (53 in 19), and
+  gram.y gives most of them only a few. `Query` has 62 gaps, since gram.y
+  never makes one. Many other field gaps are fields that only parse
+  analysis or the planner fill (`IndexStmt.primary`,
+  `CommonTableExpr.cterecursive`, `ColumnDef.inhcount`). Some gaps can
+  be filled from SQL: `SELECT * FROM JSON_TABLE(jsonb '1', '$' COLUMNS
+  (a jsonb PATH '$' WITH CONDITIONAL WRAPPER))` sets
+  `JsonTableColumn.wrapper = JsonWrapper::JSW_CONDITIONAL`. Added to
+  `inputs/recognizer.txt` for a trial, it failed the run with `FILLED`.
+- Only an enum field's values are counted one by one. Any other field
+  leaves the list once one tree gives it a value other than its zero
+  fill, whatever that value is, so a field that every tree gives the
+  same value is not a gap, though L2 has compared only that value.
+  `TypeName.typemod` is one: every TypeName that gram.y builds comes
+  from `makeTypeNameFromNameList`, which sets it to -1 (makefuncs.c
+  L530-L540), and gram.y assigns it nothing else (read from the C, not
+  counted by a run). Likewise a bool that every tree sets true never
+  shows false. The list names the fields that no input sets, not the
+  values of an integer, string or bool field that none reaches.
+- The recorder adds no time that shows: three runs of the default
+  inputs parsed in 5.7-5.8 s with it and 5.8-6.2 s without it (release
+  build, 4 CPUs).
+- A new input that sets a listed field, a change to the actions, and a
+  pin bump that adds a field, a node type or an enumerator all change
+  the list. The run fails until `coverage --write` rewrites it, and the
+  commit says why each gap joins or leaves the list.
+
+## D107. Growth with the input's size: `pg-difftest scale` doubles 15 shapes of input and compares each side's growth in times, allocations and instructions
+
+**Decision.**
+
+- `pg-difftest scale` (TODO.md item 15) runs `pg_parser::parse` and
+  `raw_parser` on inputs of growing size, a command beside `bench` that
+  runs on request and not in CI. Each of its 15 shapes is a statement
+  in which one part repeats n times:
+  - TODO.md's: an IN list, a VALUES, a UNION chain, a literal, many
+    statements in one string, and a dotted name, in `SET` (libpg_query
+    #374's `var_name`) and in a column reference;
+  - lexer inputs that nearly match a longer token: `1.`, a number with
+    an `e` and no exponent, `$1`, `$a` inside a `$$` string, `U&` with
+    no quote, a `U&'` string with no end, `/*` nested n deep, and runs
+    of `+`.
+
+  `1e` alone is not a shape. It is an error at its first occurrence on
+  both sides (scan.l L1054-L1069), so n of them cost what one does. The
+  `exponent` shape makes the near-match long instead: n digits, then
+  `e`.
+- n doubles from the shape's first size, 64 or 2^10, until a side's
+  parse takes `--seconds`, or until the shape's last size. The budget
+  is 2 s, and 10 s under callgrind. Each last size keeps one process
+  within about 6.5 GB:
+  - the literal reaches 2^27 bytes, past TODO.md's 100 MB, and the
+    statements 2^21, past its million;
+  - `SET`'s name stops at 2^16 dots, where PostgreSQL asks for 4.3 GB,
+    since it formats the name so far at each dot.
+- Before anything is measured, both sides parse each input and must
+  agree at every level that `check` compares, L0-L3 and the notices,
+  through `check::compare`. An error is fine if both raise the same
+  one. This is stronger than `bench`'s check (the verdict and the
+  statement spans). Where PostgreSQL accepts but its writer cannot print
+  the tree, L2 is left out, every other level is compared, and the
+  report marks the outcome with `*`. That happens when the tree is too
+  deep (54001, as `check` treats it, D35), or when its text would pass
+  1 GB (54000, from stringinfo.c), which an IN list of 2^25 items
+  reaches. `check`'s own rule is unchanged, since none of its inputs
+  makes such a text.
+- Three measures, one for each way the command runs:
+  - **Times**, in the timing build: each side's fastest of three runs,
+    alternating, on the oracle's thread, with `raw_parser` timed inside
+    C (`fuzz::time`, as the `cost` target times, D97).
+  - **Allocations**, in the `count-allocations` build. Ours are the
+    calls and bytes at the global allocator for `pg_parser::parse` and
+    the drop of its output, as `bench` counts a new parser (D83).
+    PostgreSQL's are the pallocs and their bytes at `raw_parser`'s
+    memory context, from a new entry point, `pg_oracle::memory_parse`.
+    It counts through an ERROR, where `bench_memory` stops at one, so
+    the two error shapes are counted too.
+  - **Instructions**, with `--callgrind`, in the timing build. The
+    command runs itself under callgrind twice, once a side, collecting
+    only inside an out-of-line function that runs our parse, or inside
+    C's `pgo_time_parse`, with a dump after each call. The parent then
+    joins the two runs' rows by size.
+- Growth is printed for each size: each side's value against its value
+  at n / 2, where ×2.00 is linear. A row is marked `faster` when our
+  value grew more than 2.5 times and more than 1.25 times PostgreSQL's
+  growth, once ours passes a floor: 1 ms, 10^6 instructions, 1,000
+  calls or 1 MB. A shape whose last row is marked is a finding, and
+  the run fails. A row in the middle that is marked is reported but
+  does not fail. In the timing build, a last row that a time marks is
+  first timed again, with the row before it, the fastest of nine more
+  runs a side (`fuzz::Cost::CONFIRM_RUNS`), each side keeping its
+  fastest of all its runs, and it is a finding only if it is still
+  marked, as the `cost` target confirms a slow input (D97).
+
+**Why.**
+
+- TODO.md item 15 asks that our time and memory grow as PostgreSQL's
+  do, and names counts as the measure, since they do not move with the
+  load as wall time does (D83, D84). Growth is a property of each side
+  alone, so the two sides need not count the same thing: a palloc and a
+  `malloc` are not the same call (D83), but each one's growth per
+  doubling is comparable.
+- Doubling until a time limit finds each shape's largest size on the
+  machine at hand without a table of sizes to keep. The last sizes only
+  stop the shapes whose parse stays fast at sizes that memory cannot
+  hold.
+- The full comparison catches more than `bench`'s check could, on inputs
+  that no other command makes. Leaving L2 out where the oracle cannot
+  print keeps the largest sizes comparable at every other level.
+- Callgrind 3.22, given two `--toggle-collect` functions with a
+  `--dump-after` for each, writes every dump empty. With no dumps it
+  collects both, so the toggles work but the dumps do not, and one
+  function per run avoids it. Collecting PostgreSQL's side in a Rust
+  function instead would have counted pg-oracle's copy of the text into
+  a C string, about six instructions a byte. That is three quarters of
+  what `raw_parser` spends on a byte of a long literal: with the copy,
+  ours looked 0.75 times PostgreSQL's on a 128 MB literal, and without
+  it, 1.29 times.
+- Only the last row fails a run, since a middle row's wall time can jump
+  once, for instance on the first touch of new memory, and the next
+  doubling gives it back. The counts at the same sizes do not jump.
+  A last row's time can jump too where other work shares the machine:
+  a run capped at 2^22, at a load of 4 to 10 on 4 CPUs, marked
+  `unterminated`'s last row (ours ×2.75 against ×2.09) and failed. A
+  busy moment slows a run and never speeds one up, so with each side
+  keeping its fastest of all its runs, a jump stays only if it lasts
+  through nine more runs, and a growth that is real stays.
+
+**Consequences.**
+
+- No shape grows faster on our side, in any measure, for either major
+  (`docs/research/speed_and_allocations.md`, section 7).
+  - On 12 shapes both sides grow linearly.
+  - On `set-name` and `comments`, PostgreSQL's cost grows with the
+    square of n and ours linearly: at 2^16 dots, PostgreSQL takes 0.70 s
+    and 4.3 GB, and ours 6 ms and 2.8 MB.
+  - On `plus-signs`, both are quadratic, as D97 found.
+- What the runs show that is not growth, recorded in the note and not
+  fixed:
+  - on long lists, our bytes are 1.5 to 6 times PostgreSQL's;
+  - on runs of `+`, ours takes 0.5-0.75 of `raw_parser`'s time, as D97
+    found, and 1.23 times its instructions. The first runs gave ours
+    about twice its time and 3.22 times its instructions there, which a
+    rebuild of the same code with Rust 1.100.1 does not reproduce; their
+    cause is not known.
+- `pg_oracle::memory_parse` and `ParseMemory` are part of pg-oracle's
+  API, with a test in `tests/bench.rs`.
+- A new shape is a line of `scale::SHAPES`, with a first and a last
+  size; its doubling, check and measures come with it.
+
+## D108. Coverage of our crates: cargo-llvm-cov with branch coverage on the pinned nightly, around `check`, in a release build without LTO
+
+**Decision.**
+
+- `scripts/coverage-rust.sh [18] [19]` measures which code of our
+  crates `pg-difftest check` runs (TODO.md item 12, for our side), by
+  hand: `cargo llvm-cov run --release --branch` (cargo-llvm-cov 0.9.4,
+  `nightly-2026-12-20` with `llvm-tools-preview`) around `check` with
+  no flags, every default set, in a release build of pg-difftest with
+  the oracle, in `target/coverage-rust/build-<major>/`. It writes
+  llvm-cov's lcov and JSON exports, its annotated source and its
+  summary, and `scripts/coverage-rust.py`'s report, in
+  `target/coverage-rust/`.
+- The build turns off the release profile's fat LTO
+  (`CARGO_PROFILE_RELEASE_LTO=off`), and keeps the rest of the profile.
+- Each run first removes the workspace's artifacts and profiles
+  (`cargo llvm-cov clean --workspace`) and builds our crates again:
+  the reports read every executable of pg-difftest in the target
+  directory, and an earlier tree's build would stay there beside this
+  one's.
+- The report counts branches as llvm-cov does: each way of a condition
+  of an `if`, a `while`, an `if let`, a `while let`, a `let ... else`,
+  or an operand of `&&` or `||`, without the folded ways, whose counter
+  rustc made the constant zero. It merges a condition's records across
+  the instantiations of a generic function: a way that one took counts
+  as taken.
+- It gives the totals per crate, the totals per file of pg-lexer,
+  pg-parser's driver.rs, actions/ (the generated actions as one line)
+  and runtime/, and the branches of those files that did not go both
+  ways, by file and function. `docs/research/code_coverage.md` records
+  both majors' at main's `40129ef`.
+
+**Why.**
+
+- `coverage` counts the rules reduced and the error sites hit (D50,
+  D65), and `cargo xtask c-coverage` PostgreSQL's C (D99). Neither sees
+  the branches inside our lexer, driver, actions and helpers, which
+  item 12 asks an input or a reason for.
+- Branch coverage needs nightly: cargo-llvm-cov's `--branch` passes
+  `-Z coverage-options=branch`. The pinned nightly is the one that
+  `cargo xtask stack-sizes` already pins (D89). The counts belong to
+  that compiler: another can lay out the regions and conditions
+  differently.
+- Without LTO, because fat LTO loses counts. With the workspace's
+  profile, llvm-cov warns that about 300 functions "have mismatched
+  data" (288 and 338 in two builds of the same tree) and counts them as
+  never run: on `check --golden`, 1,342 functions run
+  against 1,383 in a debug build. Without LTO it warns of none and
+  counts 1,383 functions, and lines equal to the debug build's but for
+  ten in five files that hold `debug_assert!`s, which a release build
+  leaves out. A release build is the one that `check` runs, and it runs
+  `check` under coverage in about two minutes.
+- Folded ways left out, as llvm-cov's own totals leave them, so that
+  the report's counts and llvm-cov's summary agree; they agree on every
+  file of the report, in both majors. The report still lists the folded
+  conditions, apart: those of a function that the binary never
+  compiled, such as a `const fn` that runs only at compile time, and
+  those of a `debug_assert!`.
+- A `match`, and so `matches!` and `?`, gets no branch counter from
+  rustc, so their arms count only as regions and lines.
+- The JSON export has no folded mark, and llvm-cov's annotated source
+  has, so the report reads both.
+
+**Consequences.**
+
+- PostgreSQL 18: in the four areas, 89 branches did not go both ways
+  (62 of pg-lexer, 7 of the driver, 4 of the actions, 2 of them
+  generated, and 16 of the runtime), and 10 conditions are folded.
+  PostgreSQL 19: 92, the same ones and three conditions more: one on a
+  line that each major builds differently (`LexConfig::standard_strings`)
+  and two in a function that only 19 builds
+  (`preprocess_pub_all_objtype_list`). pg-parser runs 97.7% of its lines and 90.3% of its
+  branches in 18.
+- A run takes about three minutes a major on 4 CPUs, and about
+  115 MB of disk. Nothing runs it in CI.
+- Item 12's next part gives each listed branch an input or a reason, as
+  D99 does for the C. A record of those reasons, checked in CI as
+  `c-coverage` checks the C's, would rest on these counts, so it would
+  name the nightly and cargo-llvm-cov versions.
+
+## D109. Each fuzz target starts from committed, minimized seeds and keeps its findings beside them; `cargo test` replays both; the fuzzing runs on the nightly that `stack-sizes` pins
+
+D101 is the deparser's, and D102 to D108 are the decisions of
+TODO-PROMPTS.md prompts 11, 3, 1a, 5, 26a, 15 and 12a, so this decision
+is D109.
+
+**Decision.**
+
+- The checks of the `lex` and `parse` targets are functions of the
+  workspace, `pg_difftest::fuzz::lex` and `parse`, beside the `diff`
+  target's comparison, and the targets only call them. What they check
+  did not change.
+- Each target has seeds, minimized inputs committed under
+  `fuzz/seeds/<target>/`, each in a file named by its SHA-1, as
+  libFuzzer names the inputs it keeps:
+  - `lex`, `parse` and `diff`: the golden inputs, the regression corpus
+    and the eight sets of sentences of PostgreSQL 18 and of 19, written
+    by `pg-difftest fuzz-seeds` in each target's format, a first byte
+    for the input's scanner settings and parse mode (0 for the defaults
+    and the default mode; `pg_difftest::fuzz::flags`) and then its text.
+    `parse` and `diff` read one format, so both start from the same
+    inputs. An input longer than 4,096 bytes is left out. `cargo fuzz
+    cmin` keeps the inputs that give each target's PostgreSQL 18 build
+    its coverage, and a merge with the 19 build (`-merge=1`) adds those
+    that give 19 more;
+  - `walk`: the minimized corpus of a ten-minute run of its own from
+    nothing, in PostgreSQL 18, since its bytes are choices, not text
+    (D93);
+  - `cost`: none. It reads the `diff` target's format, and every run of
+    it starts from the `diff` target's seeds (D97).
+
+  `scripts/fuzz-seeds.sh` writes them all again.
+- `fuzz/findings/<target>/` keeps minimized inputs that once failed,
+  each committed with its fix. It starts with a README that says how
+  each target's gets there: `pg-difftest reduce --artifact ...
+  --fuzz-out FILE` for a difference that `diff` finds (D91), which
+  writes the reduced text in the `diff` target's format, a first byte
+  for its settings and mode and then its text; `reduce --walk ...
+  --fuzz-out FILE` for one that `walk` finds, into `findings/diff/`,
+  since a reduced text is no longer a walk; `cargo fuzz tmin` for what
+  `lex` and `parse` find. A slow input that `cost` finds is kept as a
+  shape of `pg-difftest bench` or a test of its own, not here.
+- `crates/pg-difftest/tests/fuzz_inputs.rs` replays every file of
+  `fuzz/seeds/` and `fuzz/findings/` in the build's major, so every
+  `cargo test --workspace` runs it for both majors in CI: the `lex` and
+  `parse` targets' through their functions, and the `walk` target's
+  through the walker, which must walk each to the statement that its
+  tokens say. With the `oracle` feature, as CI's oracle job runs
+  pg-difftest's tests, the `diff` target's inputs and the walks are
+  compared with PostgreSQL too, and each must agree. It times nothing.
+- CI's `fuzz` job and `fuzz.yml` install and run one dated nightly,
+  `nightly-2026-12-20`, the one that `cargo xtask stack-sizes` pins
+  (D89), and xtask's `NIGHTLY` names it. A test of xtask fails when a
+  workflow, AGENT.md, the READMEs of `fuzz/findings/` and `fuzz/seeds/`
+  or `scripts/fuzz-seeds.sh` names another nightly.
+- Every run starts from the seeds: libFuzzer writes what it finds to an
+  empty `fuzz/corpus/<target>/` and reads `fuzz/seeds/<target>/`. Each
+  of `fuzz.yml`'s fuzz jobs gives it its kept corpus as the first
+  directory instead, and keeps what the run added, with no `cmin`: the
+  weekly `minimize` job below replaces the `cmin` that D105 ran in each
+  daily job.
+- The seeds and findings are bytes, named by their SHA-1 and replayed as
+  they are, so `.gitattributes` marks `fuzz/seeds/` and `fuzz/findings/`
+  `-text`: git takes some seeds for text, some of them hold a carriage
+  return, and a checkout that converts line endings would change them.
+- `fuzz.yml` gets two jobs more:
+  - `minimize`, on Sundays at 09:43 UTC, or by hand with `-f
+    minimize=true`, which runs alone: for each target and major, `cargo
+    fuzz cmin` of the kept archive, uploaded again, in the fuzz job's
+    concurrency group;
+  - `issues`, after the fuzz and walks jobs, when one failed, on a
+    scheduled run or on the default branch: it downloads the run's
+    artifacts and files an issue for each finding that no issue's
+    title names yet, `fuzz: <file> from <target> (<major>)` or `fuzz:
+    the walks of <date> fail (<major>)`, with the run, the commands
+    that run it again, its first bytes and the fuzzer's report. It
+    alone has `permissions: issues: write`, and it checks out no code.
+
+**Why.**
+
+- A run from nothing spends its minutes finding what the tests already
+  know. CI's minute of the `parse` target from nothing ended at 5,412
+  coverage points; from the seeds it starts at 39,530, once it has read
+  them after 12 s, and ends at 39,729. The `walk` target starts from its
+  seeds at 32,698, about where the ten-minute run that they come from
+  ended. CI's minute per target now starts where the tests end, and so
+  does a run on a new machine, without the kept corpora.
+- In git, the seeds move with the code that reads them, are the same
+  for every run, and need nothing fetched. They are small once
+  minimized: 17,227 files and 1.7 MB in all (1,668,818 bytes), 1.6 MiB
+  once git packs them. A checkout spends 69 MB of disk on them, a block
+  for each file.
+- libFuzzer's longest input is the longest input of its corpora, or
+  4,096 bytes if none is longer, unless `-max_len` says otherwise. A
+  longer seed would make every run try longer inputs, fewer per second.
+  229 inputs of PostgreSQL 18 are longer, the 222 statements of the
+  `depth` set among them, whose nesting `check` covers.
+- One set of seeds serves both majors: most inputs give both the same
+  coverage, and the merge adds only what 19's build reaches and 18's
+  does not (6 inputs for `lex`, 88 for `parse`, 66 for
+  `diff`).
+- A seed that once passed and fails now is a regression, and a finding
+  committed with its fix keeps it fixed. Replaying them in `cargo test`
+  finds both on the push that causes them, not in the next night's
+  run, and on stable.
+- A replay that timed inputs would fail with the load of the machine
+  (D97).
+- A nightly moves the sanitizers, libFuzzer and the compiler's lints.
+  Pinned, a run that fails fails for the code, and moving the pin is a
+  change of its own, which moves `stack-sizes` with it.
+- TODO.md item 25 asks for a weekly minimization of the kept corpora.
+  Each run keeps only inputs that gave it new coverage, so a corpus
+  grows by what a week of runs found, and the weekly `cmin` drops what
+  later inputs cover. A `cmin` in each of the ten daily jobs took
+  minutes of each.
+- The job that files issues reads only what the fuzzing jobs uploaded,
+  and the jobs that run fuzzed inputs cannot write issues. The title
+  names the input's file, `crash-<sha1>` of its bytes, so the same
+  input is filed once, however many runs find it. A run by hand on
+  another branch files nothing, since what it finds may be in code
+  that is not merged.
+
+**Consequences.**
+
+- A change to a target's input format, or many new golden inputs or
+  sentences, calls for `scripts/fuzz-seeds.sh` again, about two hours on
+  4 CPUs. The replay keeps the old seeds valid as tests
+  either way: each must still pass.
+- A seed of `walk` walks to another statement once the tables or the
+  walker change, as D93 says of its corpus. The replay checks only that
+  it walks to a statement that passes.
+- A difference that the replay finds in the `diff` target's inputs, or
+  in the walks, fails CI's oracle job for that major, and its message
+  names the file. `pg-difftest reduce --artifact FILE` reduces it.
+- Moving the nightly means changing xtask's `NIGHTLY` and every file
+  that the test names, in one commit.
+- The decisions D102 to D109 of the open branches may need new numbers
+  when they merge, in the order they do.
+
+## D115. The isolation tests' and the documentation's SQL blocks as corpus sets, each block cut out as its tool reads it and split as a script
+
+**Decision.**
+
+- `pg-difftest corpus --set isolation` and `--set docs` build two more
+  corpora (TODO.md item 1, second part), each a set as D104 makes
+  them: its own corpus, manifest and baseline per major, `check
+  --corpus-set` and `server-check --corpus-set` as sets
+  `corpus-isolation` and `corpus-docs`, outside every default run. CI's
+  `oracle` job adds both to D104's two steps.
+
+  | Set | Blocks | 18.7 | 19.0 |
+  |---|---|---|---|
+  | `isolation` | the `setup`, `teardown` and `step` blocks of `src/test/isolation/specs/*.spec` | 2,522 statements from 1,846 blocks of 132 specs | 2,695 from 1,980 of 141 |
+  | `docs` | the `<programlisting>` blocks of `doc/src/sgml/**/*.sgml` | 5,526 from 2,483 blocks of 275 files, 147 left out | 5,653 from 2,550 of 298, 146 left out |
+
+- `corpus/isolation.rs` cuts a spec's blocks as the isolation tester's
+  scanner does, rule for rule (specscanner.l L49-L144): a block starts
+  at `{` and drops the spaces, tabs, carriage returns and form feeds
+  after it; the first `}` ends it, wherever it is, and drops those
+  before it, but not a newline; `#` comments and quoted identifiers
+  outside a block hide its braces. A spec that the scanner refuses
+  fails the build, with the scanner's message and line.
+- `corpus/docs.rs` reads the `<programlisting>` blocks outside
+  comments and CDATA sections. Inside a block it drops the tags (their
+  text stays), comments and processing instructions, keeps a CDATA
+  section's text as it is, and decodes `&lt;`, `&gt;`, `&amp;`,
+  `&quot;`, `&apos;` and the numeric entities; an `&` that starts no
+  entity stays. A block with any other entity is left out as
+  `entity`, and one with a `<replaceable>` tag as `replaceable` (a
+  block with both counts as `entity`). At 18.7, 40 are left out for an
+  entity and 107 for a placeholder.
+- Each block is split by pg-psql-split as a script of its own, from
+  the options of D104 with `/postgres/src/test/isolation` or
+  `/postgres/doc/src/sgml` as the test directory, so a `SET` in one
+  block does not reach the next. A block's statements are numbered on
+  from the block before, through the file, and each statement's line
+  is the file's line, as for a script (`corpus::split_blocks`).
+- These two manifests say `files` where a script set's say `scripts`,
+  add `blocks`, and give each file a column of its blocks after its
+  blob id. The docs manifest gives the blocks left out, by reason, in
+  a `left_out` line per reason and a last column per file, and lists
+  only the files that have a block. The four script sets' manifests
+  did not change, byte for byte.
+
+**Why.**
+
+- The tester sends each block's text as one string, with `PQexec` or
+  `PQsendQuery` (isolationtester.c L537-L731), and the scanner decides
+  what that text is. It knows nothing of quotes, so a matcher that
+  skips braces in literals would cut text that the tester never sends.
+  At both pins no block is cut inside a literal: PostgreSQL accepts
+  every statement of the set, and one cut there would be an unterminated
+  literal. The blocks per spec equal those of a separate scanner written
+  for the check, and every statement's first line is on the spec's line
+  that it names.
+- TODO-PROMPTS.md's prompt 1b asks for each block split with
+  pg-psql-split, so that each statement is compared alone, as in the
+  other corpora. The whole block in one string, as the tester sends
+  it, is a string of several statements, which is TODO.md item 3's
+  case.
+- Settings start afresh for each block. No spec at either pin sets
+  `standard_conforming_strings`, `backslash_quote` or
+  `escape_string_warning`, and the documentation's blocks are separate
+  examples. No isolation statement has a note: no spec refers to a
+  psql variable, so psql's variables change nothing in that set.
+- The prompt asks not to guess which of the documentation's blocks are
+  SQL. A block of C, shell or a psql session's output is split as psql
+  would split it and fails on both sides, and the errors are compared
+  too: at 18.7, 3,226 of the 5,526 statements are rejected, all with
+  42601, mostly ecpg's and the server's C, psql prompts and output, and
+  SQL with `...` in it. Both sides give the same error for each.
+- The other entities (`&zwsp;`, `&majorversion;`, `&mdash;`, Latin
+  letters) take their text from the documentation's own definitions,
+  which a block's reader sees and this reader does not have. A
+  `<replaceable>` tag shows a placeholder, not SQL.
+- Results, all with no difference: `check --corpus-set isolation
+  --corpus-set docs` on 8,048 statements for 18 and 8,348 for 19 in
+  0.2 s each, `server-check` on the same in 1.2 s each; with D104's
+  three sets, 23,600 statements for 18 and 25,545 for 19, `check`
+  compares in 0.3-0.5 s once the corpora are read and `server-check`
+  takes 2.3 s for 18 and 2.9 s for 19.
+
+**Consequences.**
+
+- TODO.md item 1 is done when CI's `oracle` job passes both new sets
+  for both majors.
+- A pin bump runs `corpus --set isolation --write`, `corpus --set docs
+  --write` and their `baseline --set ... --write` when the specs or the
+  documentation changed, as D104 says for the other sets.
+- A new kind of block (another tag, another tool's file) is another
+  variant of `corpus::Source` that gives `corpus::Block`s to
+  `split_blocks`.
+
+## D116. Instruction counts in CI: callgrind on every push, with Rust and Valgrind pinned, against a baseline per major
+
+**Decision.**
+
+- CI's `instructions` job (`.github/workflows/ci.yml`), one row per
+  major, runs on every push. It builds the release `pg-difftest` with
+  the oracle and runs `scripts/instructions.sh`. The script runs D84's
+  callgrind command (one round, no warm-up, collecting only inside
+  `Engine::run`, a dump after each pass). It divides pass 3, the reused
+  `Parser`, and pass 4, the fresh `parse()`, by the statements of the
+  set.
+- It compares the two counts with
+  `crates/pg-difftest/baselines/<major>-instructions.tsv`. That file
+  names the Rust that built the binary, read from the binary's
+  `.comment` section, the Valgrind, the statements and the two counts.
+  The job fails in any of these cases:
+  - either count is more than 1% above its baseline;
+  - the statements differ;
+  - the Rust or the Valgrind differs from the baseline's;
+  - a pass has no count, which would otherwise read as zero.
+- The job pins Rust 1.97.0 (`dtolnay/rust-toolchain@1.97.0`) and
+  Valgrind 3.22.0, Ubuntu 24.04's package (`1:3.22.0-0ubuntu3`).
+- Only a run replaces a baseline, never a hand edit. Build with the
+  pinned Rust, run the script and copy what it prints. Do this in the
+  commit that changes Rust, Valgrind or the parser, and say in that
+  commit's message why the counts moved (AGENT.md). A count that moved
+  when nobody meant it to is a finding, not a baseline to update, and
+  the threshold is not raised to let it pass.
+- Before it builds, the job runs `scripts/test-instructions.sh`. With
+  stand-ins for valgrind and readelf on the `PATH`, it shows in under a
+  second that each of those failures fails (20 cases).
+- This partly supersedes D84, which said that nothing runs its command
+  in CI. The rest of D84 stands: there is no iai-callgrind, and
+  instruction counts are not the gate's measure. Time is the gate (M5,
+  `bench.yml`), and the two measures can move in opposite directions.
+
+**Why.**
+
+- TODO.md item 14 asks for this check. `bench.yml` runs only on
+  request, timings on shared runners are noisy, and the load does not
+  change instruction counts.
+- D84 objected to the minutes, since callgrind runs the code tens of
+  times slower. On CI's runner a row takes 2 to 3.5 minutes: about 45 s
+  to build and about a minute under callgrind. The oracle's build comes
+  from the oracle job's cache, and the rows run beside the other jobs.
+- Pins. A new Rust's code generation and Valgrind's instrumentation
+  move the counts with no change of ours. turso's
+  `codspeed-drift.yml` notes that a change of tools "changed every
+  benchmark's value once".
+- The script reads the Rust from the binary, not from the `rustc` on
+  the `PATH`. A build with `cargo +1.97.0` under another default
+  toolchain is 1.97.0's. When the script asked the `PATH`, it printed
+  1.100.1 for such a binary, so a baseline copied from that run would
+  have named the wrong compiler. A version that differs fails rather
+  than warns. Otherwise a pin moved in `ci.yml` alone would pass
+  whenever the counts moved by less than the threshold, and the
+  baseline would still name the old version.
+- The threshold. The prompt started at 2%. Three pushes measured both
+  majors on the runner. Their counts agreed with each other, and with a
+  local run's, to a tenth of an instruction per statement (under
+  0.001%), so there is no run-to-run noise to allow for. The 1% is for
+  drift in the runner's image, which the pins do not cover.
+- The baselines when the job was added, after D96's speed changes, with
+  local runs and CI's giving the same counts:
+
+  | Major | Statements | Reused | Fresh |
+  |---|---|---|---|
+  | PostgreSQL 18 | 51,595 | 13,456.7 | 14,740.0 |
+  | PostgreSQL 19 | 54,775 | 13,688.9 | 15,016.0 |
+
+**Consequences.**
+
+- The gate fails only on a rise. A change that lowers a count passes
+  with the old baseline, and leaves that much room for a later rise
+  unless it brings a new baseline.
+- A new Rust for this job means measuring both baselines again in the
+  same commit. The `stack` job pins its own Rust (1.100.1, D89), and
+  moving one pin does not move the other.
+- The script finds the passes by position, because round 0 runs the
+  engines in `Engine`'s order. A change to that order, or a warm-up
+  round before the counted one, changes which engine is pass 3 or 4,
+  and the script's header has to follow. A corpus bump changes the
+  statements and fails the job until both baselines are measured again.
+- Only the two Rust parse passes are gated. The C engines' passes, the
+  lexer's and the groups' are written but not compared.
 
 ## D117. Every node type of a raw parse tree prints: the deparser refuses only trees that no parse builds, and the round trip fails on any refusal
 

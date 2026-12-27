@@ -2,20 +2,26 @@
 # plus a build with the oldest supported Rust, the generated files'
 # freshness, a scan of the compiled crates for calls that can panic, the
 # comparisons with the oracle, the lines and branches of PostgreSQL's
-# parser C that they run, the most native stack the crates use and a
-# minute of fuzzing per target. The bench runs on demand instead
-# (bench.yml).
+# parser C that they run, the most native stack the crates use, the
+# instructions per statement that callgrind counts, and a minute of
+# fuzzing per target. The timing bench runs on demand instead
+# (bench.yml), and the long fuzzing runs once a day (fuzz.yml).
 #
 # Every job that builds the crates runs once per PostgreSQL major, a row
 # of its matrix each: the default feature, PostgreSQL 18, then each other
 # major alone (decision D68). A new major is one row more. fmt needs no
-# row, check-fresh regenerates every major of pins.tsv, and fuzz runs the
-# default major only (decision D75).
+# row, check-fresh regenerates every major of pins.tsv, and fuzz
+# (decision D75) and platforms (TODO.md item 16) run the default major
+# only.
 name: CI
 
 on:
   push:
   pull_request:
+  # Weekly, on main, so that a failure that nothing pushed shows up (TODO.md item
+  # 21): the report-scheduled-failure job then opens an issue.
+  schedule:
+    - cron: "41 5 * * 1"
 
 permissions:
   contents: read
@@ -121,6 +127,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y bison
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
       - run: cargo xtask check-fresh
+      - run: cargo xtask check-cites
       - run: cargo test -p pg-grammar-tables
       - run: cargo test -p pg-grammar-tables --no-default-features --features pg19
       - run: cargo test -p pg-parser --test driver_vs_yacc
@@ -152,10 +159,134 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y llvm
       - run: cargo xtask panics --pg ${{ matrix.pg }}
 
+  instructions:
+    # Instructions per statement of the reused Parser and of the fresh
+    # parse(), counted by callgrind on the release `pg-difftest bench` binary
+    # (decisions D84 and D116; scripts/instructions.sh), against the baseline
+    # checked in for the row's major,
+    # crates/pg-difftest/baselines/<major>-instructions.tsv.
+    # The job fails when either count is more than THRESHOLD percent above its
+    # baseline, or when the statement count differs (the baseline is stale),
+    # or when the Rust that built the binary or the Valgrind differs from the
+    # baseline's (a pin moved without a new baseline).
+    # Counts do not move with the machine's load, so this runs on every push,
+    # where the timing bench runs on demand (bench.yml).
+    #
+    # Rust and Valgrind are pinned to the versions the baselines were measured
+    # with (each baseline names them): a compiler's code generation or
+    # Valgrind's instrumentation moves the counts, so a new stable release
+    # would move them with no change of ours. Rust is 1.97.0; Valgrind is
+    # Ubuntu 24.04's 3.22.0 package.
+    #
+    # THRESHOLD is 1 percent. Three pushes measured both majors on this
+    # runner, and the counts agreed with each other and with a local run's to
+    # within a tenth of an instruction per statement (under 0.001 percent), so
+    # there is no run-to-run noise to allow for. The 1 percent is for drift in
+    # the runner's image, which the pins cannot catch.
+    name: instructions (${{ matrix.major }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            build: "--features oracle"
+          - major: pg19
+            build: "--no-default-features --features pg19,oracle"
+    env:
+      THRESHOLD: "1"
+    steps:
+      - uses: actions/checkout@v7
+      # The script's own tests, with stand-ins for valgrind and rustc: each
+      # way the gate must fail fails (scripts/test-instructions.sh).
+      - run: bash scripts/test-instructions.sh
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - run: sudo apt-get update && sudo apt-get install -y bison flex valgrind=1:3.22.0-0ubuntu3
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - run: valgrind --version | grep -qx 'valgrind-3.22.0'
+      # The oracle job's cache, so that the two share the PostgreSQL build.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      - run: cargo build --release -p pg-difftest ${{ matrix.build }}
+      # `shell: bash` sets pipefail, so the step fails when the count does.
+      - shell: bash
+        env:
+          BASELINE: crates/pg-difftest/baselines/${{ matrix.major }}-instructions.tsv
+        run: scripts/instructions.sh --baseline "$BASELINE" --threshold "$THRESHOLD" | tee instructions.tsv
+      - if: always()
+        run: |
+          {
+            echo '```text'
+            cat instructions.tsv 2>/dev/null || echo "(no counts)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  platforms:
+    # The parser crates' tests, without the oracle, on platforms that are not
+    # x86-64 Linux (TODO.md item 16): 32-bit x86, WebAssembly (run by wasmtime),
+    # big-endian s390x (under a pinned `cross`, which runs the tests in QEMU),
+    # macOS and Windows. The five crates are the four parser crates and
+    # pg-node-text, whose depth test checks the same stack bound. Tests that need
+    # Bison, cc or the oracle print a note and pass here, as on any machine
+    # without them (TURSO_PG_PARSER_REQUIRE_BISON and _ORACLE are not set).
+    # Each row stays under about 15 minutes.
+    name: platform (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: i686
+            os: ubuntu-24.04
+            target: i686-unknown-linux-gnu
+          - name: wasm32-wasip1
+            os: ubuntu-24.04
+            target: wasm32-wasip1
+          - name: s390x
+            os: ubuntu-24.04
+            target: s390x-unknown-linux-gnu
+          - name: macos
+            os: macos-latest
+            target: ""
+          - name: windows
+            os: windows-2022
+            target: ""
+    env:
+      CRATES: -p pg-grammar-tables -p pg-lexer -p pg-ast -p pg-parser -p pg-node-text
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      # 32-bit libc and its headers, for linking i686 test binaries.
+      - if: matrix.name == 'i686'
+        run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+      # wasm32-wasip1 has no threads: the tests run on the test's own thread,
+      # and wasmtime runs the binaries with the repository mapped at its own path,
+      # so the golden files resolve. The version is pinned.
+      - if: matrix.name == 'wasm32-wasip1'
+        uses: bytecodealliance/actions/wasmtime/setup@v1
+        with:
+          version: "36.0.2"
+      - if: matrix.name == 'wasm32-wasip1'
+        shell: bash
+        run: echo "CARGO_TARGET_WASM32_WASIP1_RUNNER=wasmtime run --dir $GITHUB_WORKSPACE --" >> "$GITHUB_ENV"
+      # `cross` (pinned) builds and runs the s390x tests in a container, under
+      # QEMU; the container needs Docker, which the runner has.
+      - if: matrix.name == 's390x'
+        run: cargo install cross --version 0.2.5 --locked
+      - if: matrix.name == 's390x'
+        run: cross test ${{ env.CRATES }} --target s390x-unknown-linux-gnu --no-fail-fast
+      - if: matrix.name != 's390x'
+        shell: bash
+        run: cargo test ${{ env.CRATES }} ${{ matrix.target != '' && format('--target {0}', matrix.target) || '' }} --no-fail-fast
+
   oracle:
     # Vanilla PostgreSQL at each major's pin, one row per major, built and
     # linked by pg-oracle's build.rs (decision D27): the oracle's own
-    # tests, then every golden file, the corpus, the baseline, the
+    # tests, then every golden file, the corpora and their baselines, the
     # recognizer, the sentences, `check` (M3's and M4's gate) and
     # `coverage` against it (`pg-difftest`), the oracle against a server
     # built from the same tree (`server-check`), and the tests of the
@@ -239,9 +370,10 @@ jobs:
       # recognizer on the golden inputs, inputs/recognizer.txt, the stack
       # limits of eleven kinds of nesting and the regression corpus, in
       # about two seconds (decision D39). The `cargo test` step above has already run it
-      # (tests/recognizer.rs), along with `corpus` and `baseline` against
-      # their checked-in summaries and the pool's crash test; this step
-      # prints the table for each set.
+      # (tests/recognizer.rs), along with `corpus --set` and `baseline --set`
+      # for each corpus against its checked-in summaries (the regression
+      # corpus, contrib, pl, modules, isolation and docs) and the pool's
+      # crash test; this step prints the table for each set.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} --
           recognizer-check
@@ -286,9 +418,10 @@ jobs:
       # L0-L3 and in the notices, class by class, on the golden inputs,
       # inputs/recognizer.txt and inputs/modes.txt, every keyword in every
       # position of its category, the stack limits, the regression corpus
-      # (held to its baseline, decision D37) and the eight sets of
-      # sentences: 569,932 statements for PostgreSQL 18 and 582,293 for 19,
-      # in about 30 s (decisions D47-D49). A difference at any level
+      # (held to its baseline, decision D37), strings of several corpus
+      # statements (decision D103) and the eight sets of sentences: 582,220
+      # statements for PostgreSQL 18 and 594,581 for 19, in about 30 s
+      # (decisions D47-D49). A difference at any level
       # fails, L1 included (decision D62); the major's
       # known-differences/<major>.tsv explains what it lists (decision
       # D69), and an entry that explains nothing fails.
@@ -311,6 +444,16 @@ jobs:
       # failure fails the run, a tree that the printer refuses included.
       # 35 to 70 s.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
+      # The corpora of contrib's, the procedural languages' and
+      # src/test/modules' scripts, and of the SQL blocks of the isolation
+      # tests' specs and of the documentation's examples, which `check`
+      # leaves out by default (TODO.md item 1, decisions D104 and D115),
+      # each held to its baseline as the regression corpus is: 23,600
+      # statements for PostgreSQL 18 and 25,545 for 19, in about a second.
+      - run: >-
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
+          --corpus-set contrib --corpus-set pl --corpus-set modules
+          --corpus-set isolation --corpus-set docs
       # The rules of gram.y that Parser::parse reduces, the error sites of
       # the parser's C that it hits with PostgreSQL's message and site, the
       # keywords it sees in each position of their category, and the
@@ -318,6 +461,9 @@ jobs:
       # record, crates/pg-difftest/baselines/<major>-coverage.txt
       # (decisions D50, D65, D66, D69 and D90). An input that reaches a
       # context that the analysis of the tables calls unreachable fails.
+      # The fields of node types that no tree sets, and the values of
+      # enum fields that none holds, must be exactly the gaps of
+      # baselines/<major>-field-coverage.txt (decision D106).
       # The coverage feature rebuilds pg-parser with its counters and
       # links the oracle, which parses each input whose parse raises an
       # error or a notice.
@@ -332,6 +478,12 @@ jobs:
       # `cargo test` step above has already run it on the golden, depth and
       # multibyte inputs (tests/server_check.rs).
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
+      # The same five corpora against the server: 23,600 inputs for
+      # PostgreSQL 18 and 25,545 for 19, in about three seconds.
+      - run: >-
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
+          --corpus-set contrib --corpus-set pl --corpus-set modules
+          --corpus-set isolation --corpus-set docs
 
   collected:
     # Every input that PostgreSQL's own tests give raw_parser, in each
@@ -558,8 +710,10 @@ jobs:
       - run: cargo +1.100.1 xtask stack-sizes --pg ${{ matrix.pg }}
 
   fuzz:
-    # One minute of each target under AddressSanitizer, from an empty
-    # corpus. The lexer and the parser give tokens, a tree or one error on
+    # One minute of each target under AddressSanitizer, from the committed
+    # seeds, fuzz/seeds/<target> (the cost target from diff's), on the
+    # nightly that xtask's stack-sizes pins too (TODO.md item 25, decision
+    # D109). The lexer and the parser give tokens, a tree or one error on
     # any input, never a panic, with spans in bounds and in order
     # (fuzz/fuzz_targets/lex.rs, parse.rs); and the parser agrees with
     # PostgreSQL at L0-L3 and in the notices, on fuzzed text (diff.rs,
@@ -569,20 +723,26 @@ jobs:
     # decision D118); and, once our parse takes 1 ms, it takes less than
     # four times as long as raw_parser's on the same input (cost.rs,
     # decision D97).
-    # That finds regressions, not deep bugs; long runs are done by hand
-    # (AGENT.md, "Environment"). It fuzzes PostgreSQL 18, the default
-    # major, only (decision D75).
+    # That finds regressions, not deep bugs; fuzz.yml runs each target for
+    # an hour a day, for both majors, from corpora it keeps (decision
+    # D105). This job fuzzes PostgreSQL 18, the default major, only
+    # (decision D75).
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-12-20
       - run: cargo install cargo-fuzz --locked
-      - run: cargo +nightly fuzz run lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
+      # Each run writes what it finds to its corpus directory, the first
+      # it names, which must exist, and reads the seeds after it.
+      - run: mkdir -p fuzz/corpus/lex fuzz/corpus/parse fuzz/corpus/diff fuzz/corpus/walk fuzz/corpus/deparse fuzz/corpus/cost
+      - run: cargo +nightly-2026-12-20 fuzz run lex fuzz/corpus/lex fuzz/seeds/lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
       # The same for the parser: any input parses or fails with one error,
       # with spans, positions and the node text in order, and a second
       # parse on recycled buffers gives the same tree
       # (fuzz/fuzz_targets/parse.rs).
-      - run: cargo +nightly fuzz run parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/dict/sql.dict -max_total_time=60
       # The parser against PostgreSQL. raw_parser runs in a worker
       # process, pg-difftest built with the oracle from the oracle job's
       # cached PostgreSQL build, so the fuzzer never links it
@@ -596,7 +756,7 @@ jobs:
           path: ~/.cache/turso-pg-parser/postgres
           key: pg-oracle-pg18-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
       - run: cargo build --release -p pg-difftest --features oracle
-      - run: cargo +nightly fuzz run diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run diff fuzz/corpus/diff fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
       # The same comparison on statements that the tables accept: the
@@ -607,16 +767,17 @@ jobs:
       # that its tokens say, and fails if PostgreSQL accepts fewer than
       # one walk in eight, as it would if the walks reached it in another
       # parse mode (decision D98).
-      - run: cargo +nightly fuzz run walk -- -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run walk fuzz/corpus/walk fuzz/seeds/walk -- -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
       # The deparser's round trip on fuzzed text: each tree that the parser
       # gives prints, parses back to the same tree under every setting of
-      # the scanner, and prints again as the same
-      # text, and the worker's raw_parser reads the text as ours does. Its
-      # input and its mutations are diff's, and what the parser rejects
-      # stays out of its corpus (fuzz/fuzz_targets/deparse.rs).
-      - run: cargo +nightly fuzz run deparse -- -dict=fuzz/dict/sql.dict -max_total_time=60
+      # the scanner, and prints again as the same text, and the worker's
+      # raw_parser reads the text as ours does. Its input and its mutations
+      # are diff's, it starts from diff's seeds as cost does (decision
+      # D118), and what the parser rejects stays out of its corpus
+      # (fuzz/fuzz_targets/deparse.rs).
+      - run: cargo +nightly-2026-12-20 fuzz run deparse fuzz/corpus/deparse fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
       # Our parse's time against raw_parser's on the same input, both
@@ -624,7 +785,37 @@ jobs:
       # input is timed again before it fails. -max_len lets inputs grow
       # past libFuzzer's 4,096 bytes, as a cost that grows faster than
       # PostgreSQL's may need to pass the 1 ms from which an input is slow
-      # (fuzz/fuzz_targets/cost.rs).
-      - run: cargo +nightly fuzz run cost -- -dict=fuzz/dict/sql.dict -max_len=65536 -max_total_time=60
+      # (fuzz/fuzz_targets/cost.rs). It reads the diff target's inputs, and
+      # starts from its seeds (decision D97).
+      - run: cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
+
+  report-scheduled-failure:
+    # Runs only when a scheduled run of this workflow fails: it opens one issue
+    # for the weekly failure, or comments on the open one (TODO.md item 21). The
+    # job needs issues: write, which the workflow does not grant to the others.
+    # `needs` must name every other job of this file, or a failure of the one
+    # it leaves out goes unreported: scripts/test-upstream-check.sh checks it.
+    needs: [fmt, clippy, test, doc, msrv, check-fresh, panics, instructions, platforms, oracle, collected, clients, c-coverage, stack, fuzz]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open the issue, or comment on the open one
+        run: |
+          title="CI failed on main in its weekly run"
+          number=$(gh issue list --state open --limit 500 --json number,title \
+            --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body "The weekly run failed again: $RUN_URL"
+          else
+            gh issue create --title "$title" \
+              --body "The weekly run of CI on main failed: $RUN_URL"
+          fi

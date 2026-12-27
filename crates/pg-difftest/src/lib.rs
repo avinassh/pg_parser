@@ -6,26 +6,28 @@
 //!
 //! | Command | Milestone | What it does |
 //! |---|---|---|
-//! | `corpus` | M1 | split psql scripts (`pg-psql-split`) into a frozen corpus, keyed by git blob id; a manifest in `corpus/` pins it |
-//! | `baseline` | M1 | run `pg-oracle` over a corpus and record the L0-L3 outcome per statement; a summary in `baselines/` pins it |
+//! | `corpus` | M1, TODO.md item 1 | split psql scripts (`pg-psql-split`) into a frozen corpus, keyed by git blob id: the regression scripts, or those of contrib, the procedural languages or `src/test/modules`, or the SQL blocks of the isolation tests' specs or the documentation's examples (`--set`); a manifest in `corpus/` pins it |
+//! | `baseline` | M1, TODO.md item 1 | run `pg-oracle` over a corpus (`--set`) and record the L0-L3 outcome per statement; a summary in `baselines/` pins it |
 //! | `recognizer-check` | M1, M2 | `Parser::recognize` vs the oracle's action-free parser, on the oracle's own tokens, then on `pg_lexer`'s |
 //! | `golden` | M1 | check the golden files of `pg-lexer` and `pg-parser` against the oracle, or write their expected lines from it (`--write`) |
 //! | `lexcheck` | M2 | token streams of `pg-lexer` vs the oracle (`core_yylex` and `base_yylex`) |
-//! | `check` | M3/M4 | `Parser::parse` vs the oracle at levels L0-L3 and in the notices, per statement class, on its input sets (the corpus against its baseline), honouring `known-differences/<major>.tsv`; a difference at any level fails the run, L1 (M4) included, unless `--level` leaves it out; `--collected DIR` adds every distinct input that PostgreSQL's own tests gave `raw_parser` (TODO.md item 2, decision D95), or that the test suites of client drivers and ORMs sent (decision D100) |
+//! | `check` | M3/M4 | `Parser::parse` vs the oracle at levels L0-L3 and in the notices, per statement class, on its input sets (the corpus against its baseline), and on the corpora of contrib, the procedural languages, `src/test/modules`, the isolation tests or the documentation, each against its own (`--corpus-set`, TODO.md item 1), honouring `known-differences/<major>.tsv`; a difference at any level fails the run, L1 (M4) included, unless `--level` leaves it out; `--collected DIR` adds every distinct input that PostgreSQL's own tests gave `raw_parser` (TODO.md item 2, decision D95), or that the test suites of client drivers and ORMs sent (decision D100) |
 //! | `sentences` | M3 | generate the automaton-derived sentence corpus: one short statement per rule (`--set rules`), per (state, lookahead) action, resolved conflicts included (`--set actions`), or on either side of the stack's depth limit for each nesting cycle (`--set depth`), or each state's path, then each token that the tables reject after the reductions it causes (`--set errors`), or each context of a rule that `Parser::parse` can reach, its items, goto edges and the rules that build its nonterminals (`--set contexts`); or corpus statements with one keyword swapped for another (`--set mutations [--seed N] [--count N]`), or with one node of their derivation replaced by another statement's fragment for the same nonterminal (`--set splices [--seed N] [--count N]`, TODO.md item 31); or statements that seeded walks of the tables write, a token at a time among those they shift next (`--set walks [--seed N] [--count N]`, TODO.md item 6); or the actions set for the (state, lookahead) actions that a file of `cargo xtask automaton-diff` names, those that changed between two grammars (`--set actions --states FILE`, TODO.md item 34); or the sets for `deparse`: statements written by hand for the rules whose derived one an action rejects, and for names and operands that the others may lack (`--set accepted`), the derived ones again with names that need quotes and operators of every shape (`--set spellings`), each form of an expression in place of `$1` (`--set operands`) and a long chain of each left-recursive rule (`--set chains`); `--out` writes it, `--check` runs it through the oracle and our driver, on the oracle's tokens and on ours |
-//! | `coverage` | M3/M4, TODO.md item 29 | the rules of gram.y that `Parser::parse` reduces (one action arm runs per reduction), the error sites of the parser's C (`pg_lexer::site`) it hits with the oracle's message and site, the keywords it sees in each position of their category, and the contexts of rules it reaches (items, goto edges, the rule that built each nonterminal) against an analysis of what can be reached; fails if a rule, a site, a keyword pair or a context that `baselines/<major>-coverage.txt` does not list is not covered, a message names the wrong site, or an input reaches a context that the analysis calls unreachable |
+//! | `coverage` | M3/M4, TODO.md items 26 and 29 | the rules of gram.y that `Parser::parse` reduces (one action arm runs per reduction), the error sites of the parser's C (`pg_lexer::site`) it hits with the oracle's message and site, the keywords it sees in each position of their category, the contexts of rules it reaches (items, goto edges, the rule that built each nonterminal) against an analysis of what can be reached, and the fields of node types that its trees set and the values of enum fields they hold; fails if a rule, a site, a keyword pair or a context that `baselines/<major>-coverage.txt` does not list is not covered, a message names the wrong site, an input reaches a context that the analysis calls unreachable, or the fields and values that no tree sets are not exactly those that `baselines/<major>-field-coverage.txt` lists |
 //! | `bench` | M5 | same-run ratio against the C parser (`raw_parser`) and scanners (`core_yylex`, `base_yylex`), timed inside C, in one process with the order rotated each round: median and p25-p75 of the ratio and of the time per statement, for a reused and a fresh `Parser`, over the corpus and, from the same rounds, by statement class, by size and on deep expressions; built with `count-allocations`, allocation counts instead, ours and PostgreSQL's, and no timing |
+//! | `scale` | TODO.md item 15 | our parse and `raw_parser` on inputs of growing size, n doubling for each of 15 shapes (lists, chains, a long literal, many statements, dotted names, near-matches of longer tokens), once both agree at every level that `check` compares; times, or with `count-allocations` allocations and pallocs, or under callgrind (`--callgrind`) instructions, with each side's growth per doubling; fails where ours grows faster than PostgreSQL's (decision D107) |
 //! | `server-check` | M4 | once per pin, compare a sample of the oracle's L1 outcomes (errors, cursors, details, hints, notices, depth limits) with a real server built from the same commit, through Parse messages that never execute; `--user NAME` when run as root; `--collected DIR` as for `check` |
 //! | `reduce` | TODO.md item 33 | make a finding, a text on which `Parser::parse` and the oracle differ (or our parser panics), smaller while its difference stays, by its derivation by gram.y's tables (hierarchical delta debugging, with the shortest text of each nonterminal and nested fragments of the same nonterminal put in place of fragments), then by tokens, spellings, white space and characters; from an `INPUT` line, an input of the `diff` or `walk` fuzz target or a line of `check --failures` |
 //! | `deparse` | TODO.md item 22 | print each statement that the oracle accepts with `pg_deparse::deparse`, parse the text again, and require the same tree without its locations (`walk::equal_except_locations`), the same text when the new tree prints, and no difference between the oracle and `Parser::parse` on the text; a tree that the deparser refuses fails too (decisions D101 and D117) |
+//! | `fuzz-seeds` | TODO.md item 25 | write the golden inputs, the regression corpus and the eight sets of sentences as inputs of the `lex`, `parse` and `diff` fuzz targets, one file each, named by its SHA-1, which `cargo fuzz cmin` minimizes into `fuzz/seeds/` (decision D109) |
 //! | `stack` | TODO.md item 9 | the most native stack that `pg_parser::parse`, a reused `Parser` and `pg_lexer::scan`, with the reads of their output, and `pg_deparse`'s functions, on the trees that the parser builds, use below their caller, on each of `check`'s input sets and on fuzz corpora (`--fuzz DIR`): the smallest thread stack on which every input runs, by bisection in worker processes; fails above the build's budget (decision D89) |
 //!
 //! Every command is written. Commands that run the oracle need the
 //! `oracle` feature: `cargo run -p pg-difftest --features oracle --
 //! <command>`; `coverage` needs the `coverage` feature, which turns on
 //! `pg-parser`'s counters and the oracle. The `count-allocations` feature
-//! turns on the oracle too, and makes `bench` count allocations instead of
-//! timing.
+//! turns on the oracle too, and makes `bench` and `scale` count
+//! allocations instead of timing.
 //!
 //! The oracle runs in a pool of subprocesses (`src/pool.rs`), so a crash
 //! inside PostgreSQL (deep input on an unguarded path, for instance) is
@@ -74,6 +76,7 @@ mod paths;
 mod pool;
 mod reduce;
 mod rng;
+mod scale;
 mod sentences;
 mod server_check;
 pub mod splice;
@@ -101,10 +104,12 @@ pub fn run(args: &[String]) -> ExitCode {
         "sentences" => sentences::run(rest),
         "coverage" => coverage::run(rest),
         "bench" => bench::run(rest),
+        "scale" => scale::run(rest),
         "server-check" => server_check::run(rest),
         "reduce" => reduce::run(rest),
         "stack" => stack::run(rest),
         "deparse" => deparse::run(rest),
+        "fuzz-seeds" => fuzz::seeds::run(rest),
         pool::WORKER_COMMAND => pool::worker(rest),
         stack::WORKER_COMMAND => stack::worker(rest),
         "help" | "--help" | "-h" => {
@@ -122,5 +127,5 @@ pub fn run(args: &[String]) -> ExitCode {
     }
 }
 
-const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|server-check|reduce|stack|deparse> [args]
+const USAGE: &str = "usage: pg-difftest <corpus|baseline|recognizer-check|golden|lexcheck|check|sentences|coverage|bench|scale|server-check|reduce|stack|fuzz-seeds|deparse> [args]
 see crates/pg-difftest/src/lib.rs for what each command does";
