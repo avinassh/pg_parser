@@ -822,9 +822,11 @@ mod tests {
         assert!(printed > 2_500, "only {printed} statements parse");
         assert!(
             failures.is_empty(),
-            "{} of {printed} statements do not come back from the text that they print as. \
-             A printer in crates/pg-deparse/src does not print the node or the field that a \
-             report names last: extend that printer.\n{}",
+            "{} of {printed} statements fail steps 3-5 of `pg-difftest deparse`. Each report \
+             names its failure: INVALID, a printer in crates/pg-deparse/src refuses the tree; \
+             OTHER-TREE, the text parses to a tree that differs at the field that the report \
+             names last, which a printer leaves out or misprints; TEXT-REJECTED, the text does \
+             not parse; UNSTABLE, the text's tree prints as another text.\n{}",
             failures.len(),
             failures.concat()
         );
