@@ -1047,11 +1047,12 @@ GB. Before anything is measured, both sides must agree on each input at
 every level that `check` compares; L2 is left out where PostgreSQL's
 writer cannot print the tree. For each n it gives each measure for both
 sides, their ratio and how each grew from n / 2 (`x2.00` is linear). It
-fails when ours grows faster than PostgreSQL's at a shape's last size.
-`--shape a,b`, `--max N` and `--runs N` narrow the run, and `--list`
-prints the shapes. Nothing runs it in CI. The timing build times both
-sides, the fastest of three runs each, in about seven minutes for
-either major (pin it to one CPU, as for `bench`):
+fails when ours grows faster than PostgreSQL's at a shape's last size;
+the timing build first times the last two sizes again, with nine more
+runs a side. `--shape a,b`, `--max N` and `--runs N` narrow the run,
+and `--list` prints the shapes. Nothing runs it in CI. The timing build
+times both sides, the fastest of three runs each, in about seven
+minutes for either major (pin it to one CPU, as for `bench`):
 
 ```bash
 cargo build --release -p pg-difftest --features oracle
