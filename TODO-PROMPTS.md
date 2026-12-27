@@ -71,7 +71,7 @@ merge conflicts there: keep both sides.
 | [28](#prompt-28-guards-against-a-run-that-checks-nothing) | 3 | 28, first two bullets | `todo-28-guards` | 27 | open |
 | [24a](#prompt-24a-limits-on-the-fuzz-targets) | 3 | 24, second and third bullets | `todo-24a-fuzz-limits` | 28 | open |
 | [11](#prompt-11-citation-check) | 4 | 11 | `todo-11-check-cites` | | merged |
-| [14](#prompt-14-instruction-counts-on-every-push) | 4 | 14 | `todo-14-instruction-counts` | | open |
+| [14](#prompt-14-instruction-counts-on-every-push) | 4 | 14 | `todo-14-instruction-counts` | | merged |
 | [16](#prompt-16-other-platforms) | 4 | 16 | `todo-16-platforms` | | open |
 | [21](#prompt-21-watch-postgresql-upstream) | 4 | 21 | `todo-21-upstream` | | open |
 | [12a](#prompt-12a-code-coverage-of-our-crates) | 5 | 12, our crates | `todo-12a-rust-coverage` | | merged |
