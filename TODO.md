@@ -66,7 +66,7 @@ part, to agent sessions, with a prompt for each session.
 | 9 | A limit on native stack use | M | – | done |
 | 10 | Panic paths | M/L | – | done |
 | 11 | Citation check | S | – | done (D102) |
-| 12 | Code coverage of both parsers | M | small, then large | open; PostgreSQL's C done (D99) |
+| 12 | Code coverage of both parsers | M | large | open; PostgreSQL's C done (D99), our crates' report made (D108) |
 | 13 | Mutation testing | M | large | open; measurements done (docs/research/mutation_testing.md) |
 | 14 | Instruction counts on every push | S/M | small | open |
 | 15 | Scaling | S/M | small | open |
