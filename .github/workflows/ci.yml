@@ -460,6 +460,12 @@ jobs:
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
           --corpus-set contrib --corpus-set pl --corpus-set modules
           --corpus-set isolation --corpus-set docs
+      # The same corpora with a reused Parser on each thread (TODO.md
+      # item 7, decision D110).
+      - run: >-
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
+          --corpus-set contrib --corpus-set pl --corpus-set modules
+          --corpus-set isolation --corpus-set docs --reuse
       # The deparser's round trip on the same five corpora, which its run
       # without flags leaves out as `check`'s does: 20,260 of the 23,600
       # statements pass for PostgreSQL 18 and 22,117 of 25,545 for 19, and
