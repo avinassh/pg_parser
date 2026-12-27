@@ -1,9 +1,11 @@
 //! # alloc-count
 //!
 //! A global allocator that counts allocations per thread, so a test can
-//! bound how many allocations a piece of code makes (decision D19), and
+//! bound how many allocations a piece of code makes (decision D19),
 //! `pg-difftest bench` and `scale`, built with its `count-allocations`
-//! feature, can report them (decisions D83 and D107).
+//! feature, can report them (decisions D83 and D107), and the `lex` and
+//! `parse` fuzz targets can limit what each input allocates (decision
+//! D114).
 //!
 //! ```ignore
 //! #[global_allocator]
@@ -22,8 +24,9 @@
 //! kind of call and the bytes too ([`Counts`]).
 //!
 //! Not for the parser's crates, which never depend on it. Tests use it,
-//! and so does the `pg-difftest` binary built with its `count-allocations`
-//! feature, a build that only counts and never times (decision D83). It is
+//! and so do the `pg-difftest` binary built with its `count-allocations`
+//! feature, a build that only counts and never times (decision D83), and
+//! the fuzz targets, outside the workspace (decision D114). It is
 //! the second exception to the workspace's `unsafe_code = "forbid"`, after
 //! pg-oracle's FFI, because `GlobalAlloc` is an unsafe trait. Using it as
 //! `#[global_allocator]` needs no `unsafe` in the user.

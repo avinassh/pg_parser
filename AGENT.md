@@ -94,9 +94,11 @@ working around it.
 7. **No `unsafe`.** The workspace sets `unsafe_code = "forbid"`. There are
    two exceptions, neither in the parser's crates: the C FFI in
    `crates/pg-oracle/src/ffi.rs`, and the counting allocator in
-   `crates/alloc-count` (decision D19). Only tests use the allocator, and
-   the `pg-difftest` binary built with its `count-allocations` feature, a
-   build that counts allocations and times nothing (decision D83).
+   `crates/alloc-count` (decision D19). Only tests use the allocator, the
+   `pg-difftest` binary built with its `count-allocations` feature, a
+   build that counts allocations and times nothing (decision D83), and
+   the fuzz targets, whose `lex` and `parse` limit what each input
+   allocates (decision D114).
 8. **Dependencies.** The skeleton has none, so it builds offline. To add one,
    declare it in `[workspace.dependencies]` in the root `Cargo.toml`, use it
    with `{ workspace = true }`, and add it to the table in decision D10. The
@@ -2167,8 +2169,9 @@ crates/
                             chosen ones (recognizer.txt), those in the other parse modes
                             (modes.txt) and those written by hand for the deparser's round
                             trip (accepted.txt, D101); paths.rs names each major's files (D69)
-  alloc-count/              counting global allocator: allocation tests, and pg-difftest's
-                            `count-allocations` build of `bench` (D83)
+  alloc-count/              counting global allocator: allocation tests, pg-difftest's
+                            `count-allocations` builds of `bench` and `scale` (D83, D107),
+                            and the fuzz targets' limits on allocations (D114)
 xtask/                      generators (gen_*.rs, all done; gen_actions/ holds the action
                             translator: cparse.rs, env.rs, emit.rs, output.rs; gen_errors/sites.rs
                             finds the error sites in the vendored C), c_header.rs (reads
