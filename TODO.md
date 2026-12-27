@@ -79,7 +79,7 @@ part, to agent sessions, with a prompt for each session.
 | 22 | A round trip through the deparser | later | – | open |
 | 23 | Statements that must fail | S/M | small | open; first bullet done |
 | 24 | A search for slow inputs | S/M | small | open; first bullet done (D97) |
-| 25 | Fuzzing from a kept corpus | S | small | open |
+| 25 | Fuzzing from a kept corpus | S | – | done (D109) |
 | 26 | Coverage of fields and enum values | S/M | large | open; first part done (D106) |
 | 27 | Our tree code on every tree | S | small | open |
 | 28 | Guards against a run that checks nothing | S | small | open; third bullet done (D98) |
