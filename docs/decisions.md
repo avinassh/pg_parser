@@ -6025,9 +6025,14 @@ would change every key of a pg19 record at each bump of 19's pin, and
   text without its trailing `;` and with a newline at its end, so that a
   statement that ends in a `--` comment does not swallow the next. 51,550
   of PostgreSQL 18's 51,936 corpus statements are sources, and 54,802 of
-  19's 55,130.
+  19's 55,130. A source is *noisy* when the scanner raises a notice on
+  it. Under the default settings only an identifier of 64 bytes or more
+  does, with scansup.c's NOTICE that it will be truncated, since scan.l's
+  warnings need `standard_conforming_strings` off; one source of each
+  major is noisy (`create_view.sql:688`).
 - The rng module's SplitMix64, with seed 0, makes 12,288 inputs. Each
-  picks its sources at random, with repeats, and joins them:
+  picks its sources at random, with repeats, then, in one input in 8,
+  puts 1 or 2 noisy sources in the place of random ones, and joins them:
 
   ```text
   sql    = [lead] body_1 sep ... sep body_n (sep | filler)
@@ -6043,17 +6048,23 @@ would change every key of a pg19 record at each bump of 19's pin, and
   of a random body, as `pg_lexer::scan` spans it, gives way to a space,
   which keeps its neighbours' tokens apart, and the input keeps the
   change only if the tables then reject the whole input; up to 8 tokens
-  are tried, else the input stays whole (1 input of 3,015 for 18, 2 of
-  2,998 for 19). An input's label names its statements by file and line,
+  are tried, else the input stays whole (1 input of 3,058 for 18, 3 of
+  3,054 for 19). An input's label names its statements by file and line,
   and the token that went with its offset:
-  `timestamp.sql:178 + arrays.sql:359 without "FROM" at 274 (#5)`.
+  `date.sql:88 + portals_p2.sql:60 + insert.sql:273 + triggers.sql:1823 without "," at 84 (#14)`.
 - The count makes the set take about as long in `check`'s default run
   as `sentences-mutations`: 0.72-0.83 s (0.19-0.22 s to make, 0.50-0.64
   s to check) against 0.81-0.93 s, in three runs for 18 on 4 CPUs; for
-  19, 0.78-0.96 s against 0.92-0.94 s in two. With it, `check` runs 582,220
-  statements for 18 (30,391 rejected by both sides) and 594,581 for 19,
-  in about 30 s, as before. 3,033 inputs fail for 18: the 3,014 with a
-  token gone and 19 more, whose actions raise.
+  19, 0.78-0.96 s against 0.92-0.94 s in two. The noisy sources, added
+  later, left that as it was: 0.69 s against 0.80 s for 18 and 0.94 s
+  against 0.82 s for 19, in one run each on a shared machine. With it,
+  `check` runs 582,220 statements for 18 (30,437 rejected by both sides)
+  and 594,581 for 19, in about 30 s, as before. 3,079 inputs fail for
+  18: the 3,057 with a token gone and 22 more, whose actions raise
+  (3,065 for 19: 3,051 and 14). 1,566 inputs for 18 have a noisy source,
+  and 1,405 of them give notices that `check` compares: from a statement
+  after the first in 1,073, and from two or more statements in 462
+  (1,539, 1,370, 1,015 and 448 for 19).
 - `server-check` leaves the set out of its default run and refuses
   `--multi`: it sends each input as one Parse message, and its sample is
   of inputs that a Parse holds, one statement each. `stack` measures the
@@ -6078,6 +6089,13 @@ would change every key of a pg19 record at each bump of 19's pin, and
   generator chose, a quarter, so that three quarters reach their last
   statement. The space in place of the token keeps `5-(-3)` from
   becoming `5--3)`, a comment, and `2/(*)` from opening one.
+- Noisy sources are drawn on purpose because the default settings leave
+  the corpus one: drawn as the others are, it would be in about one
+  input of 12,288, and is in none with seed 0, so that the set at first
+  compared no notice at all, and TODO.md item 3 asks for the order of
+  notices across statements. Its NOTICE has no position, so `check`
+  compares how many there are and their order, and that the statements
+  after a failing one raise none.
 - A seeded generator and a fixed count keep the set the same from run
   to run, a function of the corpus (pinned by its manifest), the seed
   and the count, as the mutations, splices and walks are (D46, D92,
@@ -6088,9 +6106,9 @@ would change every key of a pg19 record at each bump of 19's pin, and
 - `cargo xtask c-coverage` runs `check`'s default sets, so it runs this
   one: the set reaches no line or branch of PostgreSQL's C that the
   other sets did not, and both majors' records stand as they were.
-- A change to the corpus, the seed, the count, the fillers or the
-  sources' rule changes the inputs; what `check` compares stays
-  PostgreSQL's answer to each.
+- A change to the corpus, the seed, the count, the fillers, the share
+  of noisy inputs or the sources' rule changes the inputs; what `check`
+  compares stays PostgreSQL's answer to each.
 - `server-check`'s probe already sends a string of several statements
   in one Parse message (D56), and the server's raw parser runs on all of
   it before it refuses more than one, so a later change could give it
