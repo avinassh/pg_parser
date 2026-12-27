@@ -11,7 +11,7 @@ did not, and it adds no input: an input or a reason for each branch is
 the next part of item 12. `c_coverage.md` does the same for
 PostgreSQL's parser C, with gcov.
 
-The numbers are those of main at `6278664` (2026-12-24), with the
+The numbers are those of main at `40129ef` (2026-12-23), with the
 script, on cargo-llvm-cov 0.9.4 and `nightly-2026-12-20`. Line numbers
 are that commit's.
 
@@ -69,7 +69,8 @@ profile with `llvm-profdata` and reports with `llvm-cov`, both from the
 toolchain's `llvm-tools-preview`. Its `--branch` adds `-Z
 coverage-options=branch`, which only nightly takes, hence the pinned
 nightly that `cargo xtask stack-sizes` also uses. It also sets
-`--cfg coverage`, which no code of ours reads.
+`--cfg coverage` and `--cfg coverage_nightly`, which no code of ours
+reads.
 
 **What a branch is.** rustc counts a condition both ways, true and
 false: the condition of an `if`, a `while`, an `if let`, a `while let`
@@ -86,9 +87,12 @@ lines.
 **Release, without LTO.** The workspace's release profile builds with
 fat LTO and one codegen unit (`Cargo.toml`). Under coverage, llvm-cov
 cannot then match some functions' counters with their code: it warns
-`288 functions have mismatched data` and counts them as never run. With
-16 codegen units it is 332. On `check --golden`, 204 statements, the
-same code ran in each build, but llvm-cov counted:
+that about 300 `functions have mismatched data`, and counts them as
+never run. The number moves between builds of the same tree: 288 in
+the run of the table below, and 338 in a run in another checkout,
+which counted the same functions and lines run. With 16 codegen units
+it was 332. On `check --golden`, 204 statements, the same code ran in
+each build, but llvm-cov counted:
 
 | Build | Mismatched | Functions run | Lines run |
 |---|---|---|---|
