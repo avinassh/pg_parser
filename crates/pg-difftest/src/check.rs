@@ -36,7 +36,8 @@
 //! made with `Ast::copy_subtree` must be `walk::equal` and
 //! `walk::equal_exact` to the statement list and have its node text, and
 //! `walk::preorder` and `NodeRef::descendants` must visit as many nodes of
-//! each type as `pg_node_text::read_list` reads back from the node text.
+//! each type as `pg_node_text::read_list` reads back from the node text,
+//! and `walk::depth` must give each statement the depth of the one read.
 //! What fails is our bug, whatever the oracle says, and is a failure of
 //! its own kind, `trees`, as a panic is.
 //! Without flags it runs the default input sets ([`inputs`]): the golden
