@@ -232,6 +232,14 @@ fn an_error_says_which_node_it_is_about() {
     let (node, tag, _) = at(&out, RawParseMode::TypeName);
     assert_eq!((node, tag), (Some(raw), Some(NodeTag::RawStmt)));
 
+    // An id that the tree does not have, which the view reads as absent.
+    let mut out = parsed("DELETE FROM t WHERE a = 1");
+    let delete = nth::<pg_ast::DeleteStmt>(&out, 0);
+    let stmt = out.ast.cast::<pg_ast::DeleteStmt>(delete).expect("it");
+    out.ast.get_mut(stmt).where_clause = elsewhere();
+    let (node, tag, _) = at(&out, default);
+    assert_eq!((node, tag), (Some(delete), Some(NodeTag::DeleteStmt)));
+
     // The functions that print one node call its printer themselves.
     let out = with_nth::<CurrentOfExpr>("DELETE FROM t WHERE CURRENT OF c", 0, |c| {
         c.cursor_param = 1;
