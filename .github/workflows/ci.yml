@@ -10,8 +10,9 @@
 # Every job that builds the crates runs once per PostgreSQL major, a row
 # of its matrix each: the default feature, PostgreSQL 18, then each other
 # major alone (decision D68). A new major is one row more. fmt needs no
-# row, check-fresh regenerates every major of pins.tsv, and fuzz runs the
-# default major only (decision D75).
+# row, check-fresh regenerates every major of pins.tsv, and fuzz
+# (decision D75) and platforms (TODO.md item 16) run the default major
+# only.
 name: CI
 
 on:
