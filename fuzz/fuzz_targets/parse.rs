@@ -45,6 +45,14 @@
 //! accepted with a tree whose accessors ran (`fuzz::parse_guard`, TODO.md
 //! item 28): a target that has stopped checking would pass every input.
 //!
+//! The bytes that one input allocates, while the checks run, must stay
+//! under `pg_difftest::fuzz::PARSE_ALLOCATIONS`, `a·len + b` for an input
+//! of `len` bytes: alloc-count, the target's global allocator, counts
+//! them, and an input over the limit panics with both numbers (TODO.md
+//! item 24, decision D114). `pg-difftest fuzz-allocations` measures what
+//! the golden files, the corpus and the rules sentences allocate. The
+//! guard checks that the count counts.
+//!
 //! The checks are `pg_difftest::fuzz::parse`, so that `cargo test` runs
 //! them on every committed input too:
 //! `crates/pg-difftest/tests/fuzz_inputs.rs` replays the seeds,
@@ -59,14 +67,24 @@
 //! ```
 #![no_main]
 
+use pg_difftest::fuzz::{GUARD, PARSE_ALLOCATIONS, parse, parse_guard};
+
+#[global_allocator]
+static ALLOC: alloc_count::Counting = alloc_count::Counting;
+
 libfuzzer_sys::fuzz_target!(init: init(), |data: &[u8]| {
-    pg_difftest::fuzz::parse(data);
+    let (_, counts) = alloc_count::counting(|| parse(data));
+    if let Err(e) = PARSE_ALLOCATIONS.check(data.len(), counts.bytes) {
+        panic!("parse: {e}");
+    }
 });
 
-/// The guard: `SELECT 1` goes all the way through the checks, or the
-/// target stops before its first input.
+/// The guard: `SELECT 1` goes all the way through the checks, and its
+/// allocations are counted and under the limit, or the target stops
+/// before its first input.
 fn init() {
-    if let Err(e) = pg_difftest::fuzz::parse_guard(pg_difftest::fuzz::GUARD) {
+    let (guard, counts) = alloc_count::counting(|| parse_guard(GUARD));
+    if let Err(e) = guard.and_then(|()| PARSE_ALLOCATIONS.guard(GUARD.len(), counts.bytes)) {
         eprintln!("parse: {e}");
         std::process::exit(2);
     }

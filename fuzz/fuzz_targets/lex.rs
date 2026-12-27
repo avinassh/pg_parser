@@ -20,6 +20,14 @@
 //! lexer and the filter both reach its end (`fuzz::lex_guard`, TODO.md
 //! item 28): a target that has stopped checking would pass every input.
 //!
+//! The bytes that one input allocates, while the checks run, must stay
+//! under `pg_difftest::fuzz::LEX_ALLOCATIONS`, `a·len + b` for an input of
+//! `len` bytes: alloc-count, the target's global allocator, counts them,
+//! and an input over the limit panics with both numbers (TODO.md item 24,
+//! decision D114). `pg-difftest fuzz-allocations` measures what the
+//! golden files, the corpus and the rules sentences allocate. The guard
+//! checks that the count counts.
+//!
 //! Dictionary: `fuzz/dict/sql.dict`, the 494 keywords plus the pieces of
 //! scan.l's rules that random bytes rarely assemble. A run names its
 //! corpus directory first, which must exist, then the seeds:
@@ -30,14 +38,24 @@
 //! ```
 #![no_main]
 
+use pg_difftest::fuzz::{GUARD, LEX_ALLOCATIONS, lex, lex_guard};
+
+#[global_allocator]
+static ALLOC: alloc_count::Counting = alloc_count::Counting;
+
 libfuzzer_sys::fuzz_target!(init: init(), |data: &[u8]| {
-    pg_difftest::fuzz::lex(data);
+    let (_, counts) = alloc_count::counting(|| lex(data));
+    if let Err(e) = LEX_ALLOCATIONS.check(data.len(), counts.bytes) {
+        panic!("lex: {e}");
+    }
 });
 
-/// The guard: `SELECT 1` goes all the way through the checks, or the
-/// target stops before its first input.
+/// The guard: `SELECT 1` goes all the way through the checks, and its
+/// allocations are counted and under the limit, or the target stops
+/// before its first input.
 fn init() {
-    if let Err(e) = pg_difftest::fuzz::lex_guard(pg_difftest::fuzz::GUARD) {
+    let (guard, counts) = alloc_count::counting(|| lex_guard(GUARD));
+    if let Err(e) = guard.and_then(|()| LEX_ALLOCATIONS.guard(GUARD.len(), counts.bytes)) {
         eprintln!("lex: {e}");
         std::process::exit(2);
     }
