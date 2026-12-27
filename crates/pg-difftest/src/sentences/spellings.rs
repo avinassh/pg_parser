@@ -85,7 +85,7 @@ const NAME: &str = "\"X \"\"y\"";
 
 /// An operator for each character that one can start with (`op_chars`,
 /// scan.l L367), and two that end in `-` and `+`, which only an operator
-/// with a character such as `@` can (scan.l L908-L940).
+/// with a character such as `@` can (scan.l L908-L943).
 const OPERATORS: [&str; 19] = [
     "~", "!", "@", "#", "&", "|", "`", "?", "+@", "-@", "*@", "/@", "%@", "^@", "<@", ">@", "=@",
     "@-", "@+",
