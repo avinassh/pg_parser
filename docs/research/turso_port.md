@@ -511,14 +511,18 @@ about the same on both paths.
 ## 7. What is left
 
 - **turso's `NOTICE.md`** names the crates, under the MIT License and,
-  for what comes from PostgreSQL, PostgreSQL's (decision D86), when the
-  series moves past `21d3006`.
+  for what comes from PostgreSQL, PostgreSQL's (decision D86), on the
+  fork's branch `pg-parser-on-main`
+  (<https://github.com/avinassh/limbo/pull/16>), which is not merged
+  into `pg-parser-experiment` yet.
 - **turso's review** of the port, and the choice of when turso parses
   with this parser by default. Until it removes pg_query, a change to
   code that reads trees is made in both copies.
-- **The dependency.** turso names the four crates as git dependencies
-  on this repository at `21d3006`, the commit its suites last ran
-  against (section 2); a release needs published versions.
+- **The dependency.** `pg-parser-experiment` names the four crates as
+  git dependencies on this repository at `21d3006` (section 2).
+  `pg-parser-on-main` moves them to `504962b`, the commit that the
+  suites of section 2.1 ran against. A release needs published
+  versions.
 - **CI.** `--all-features` builds and tests the new path in turso's
   nextest and clippy jobs, while the conformance jobs, without
   `FEATURES`, test pg_query's. The jobs that need a server (section
