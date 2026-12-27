@@ -952,7 +952,14 @@ network and Bison 3.8.2.
    the diff. Where `deparse` fails with `invalid`, `text-rejected`,
    `other-tree` or `unstable`, a printer of `pg-deparse` does not know
    what the release changed: step 4 of "A new major" below.
-   `ours-rejects` and `oracle` are the parser's failures, as in `check`.
+   `ours-rejects` and `oracle` are the parser's failures, as in `check`,
+   and `crash` is PostgreSQL's process dying on the printed text. A
+   `too-deep` failure is a statement too deep for its text that the list
+   `known_too_deep` (pg-difftest's `deparse.rs`) does not hold, or one
+   on the list that is no longer too deep. The list holds statements of
+   the depth set (`sentences --set depth`), which a change to gram.y's
+   nesting changes: read why a statement is too deep before changing
+   the list (decision D101).
    If the regression scripts changed, run `corpus --write` and
    `baseline --write` (a corpus bump); if rules or sites changed,
    `coverage --write`. Then `cargo xtask c-coverage --write`: it keeps
@@ -1012,11 +1019,18 @@ network and Bison 3.8.2.
    It also copies parts of PostgreSQL's C by hand, so compare them with
    the new major's. Among them are the pairs of parser.c's lookahead
    filter, the keywords that a function or a window cannot have as a
-   bare name, and what scan.l reads as one operator or as one number,
-   all in `out.rs`; gram.y's precedence declarations in `prec.rs`; and
-   constants of the headers: the frame options (parsenodes.h) in
-   `expr.rs` and the masks of an interval's fields (datetime.h,
-   timestamp.h) in `parts.rs`.
+   bare name, the column names that a window frame would read as its
+   own syntax (gram.y's `frame_extent` and BETWEEN's precedence), and
+   what scan.l reads as one operator or as one number, all in `out.rs`;
+   gram.y's precedence declarations in `prec.rs`; and constants of the
+   headers: the frame options (parsenodes.h) in `expr.rs` and the masks
+   of an interval's fields (datetime.h, timestamp.h) in `parts.rs`.
+
+   pg-difftest's list `known_too_deep` (`deparse.rs`) holds the depth
+   set's statements that are too deep for their texts, the same in every
+   major so far. Where the new major's are others, `deparse` fails with
+   `too-deep` (step 3 of "A new release of a major" above): read why,
+   then put each major's statements under its gate.
 5. Expected results, all from the new oracle: copy the newest major's
    golden inputs, drop the settings the new major lacks, add cases for
    what changed, then `golden --write` (and `TURSO_PG_NODE_TEXT_WRITE=1`
