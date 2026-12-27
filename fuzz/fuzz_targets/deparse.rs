@@ -36,7 +36,12 @@
 //! `cargo +nightly fuzz run deparse fuzz/corpus/deparse fuzz/corpus/diff
 //! fuzz/corpus/parse -- -dict=fuzz/dict/sql.dict`. An input that our
 //! parser rejects has no tree to print, and stays out of the corpus, which
-//! keeps the corpus to statements that reach the printers.
+//! keeps the corpus to statements that reach the printers. CI's runs name
+//! the `diff` target's seeds, `fuzz/seeds/diff/`, second in the same way:
+//! this target has none of its own, as the `cost` target has none, and
+//! none of its findings is kept in `fuzz/findings/`, since a fixed one
+//! becomes a case of the deparser's tests (below; TODO.md item 25,
+//! decision D109).
 //!
 //! Half of the mutations splice, as the `diff` target's do (TODO.md item
 //! 31, decision D92): a node of the input's derivation gives way to a

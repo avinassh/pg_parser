@@ -7589,4 +7589,13 @@ as the `walk` target does.
   fifteen of `diff` 529,126, and ten of `walk` 58,067, of whose first
   32,768 walks PostgreSQL accepted 28,256.
 - CI's `fuzz` job fuzzes for six minutes, one more than before.
+- The target has no seeds of its own: it reads the `diff` target's
+  inputs and starts from the `diff` target's seeds, `fuzz/seeds/diff/`,
+  as the `cost` target does (D109). The seeds were minimized for the
+  `diff` target's coverage, and an input that our parser rejects among
+  them stays out of this target's corpus. `fuzz.yml` (D105) runs the
+  target for an hour a day for both majors, as it runs the others,
+  and minimizes its kept corpus once a week. A fixed finding becomes a
+  case of `crates/pg-deparse/tests/roundtrip.rs`, not a file of
+  `fuzz/findings/`.
 - TODO.md item 22 is done.
