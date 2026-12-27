@@ -667,4 +667,37 @@ mod tests {
         out.kw("ASC");
         assert_eq!(out.into_string(), "nulls ASC");
     }
+
+    #[test]
+    fn a_with_right_after_an_open_is_json_gets_the_clause_first() {
+        // `x IS JSON` and then the word, or a `)` and then the word.
+        let write = |close: bool, word: &str| {
+            let mut out = Out::default();
+            out.name("x", Class::ColId);
+            out.kw("IS");
+            out.kw("JSON");
+            out.open_json();
+            if close {
+                out.punct(Punct::Close);
+            }
+            out.kw(word);
+            out.into_string()
+        };
+        // The parser would shift the WITH or WITHOUT as the start of the
+        // uniqueness clause (gram.y L17147-L17153).
+        assert_eq!(
+            write(false, "WITH CHECK OPTION"),
+            "x IS JSON WITHOUT UNIQUE KEYS WITH CHECK OPTION"
+        );
+        assert_eq!(
+            write(false, "WITHOUT WRAPPER"),
+            "x IS JSON WITHOUT UNIQUE KEYS WITHOUT WRAPPER"
+        );
+        // Any other word ends the predicate, and so does a token between.
+        assert_eq!(write(false, "AND"), "x IS JSON AND");
+        assert_eq!(
+            write(true, "WITH CHECK OPTION"),
+            "x IS JSON) WITH CHECK OPTION"
+        );
+    }
 }
