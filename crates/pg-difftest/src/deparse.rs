@@ -40,10 +40,11 @@
 //! `'s'::pg_catalog.numeric(...)` for `numeric(...) 's'`, so a statement
 //! near the limit may print as a text past it (decision D101).
 //! [`stack_need`] measures the statement's need, as the driver counts its
-//! stack, and [`Need`] adds an entry for each `OPERATOR(op)`: a chain such
-//! as `a OPERATOR(=) b OPERATOR(=) c` needs little of the stack at any
-//! length, and each of its operators can cost the text a pair of
-//! parentheses, as in `(a = b) = c`.
+//! stack, and [`Need`] adds an entry for each `OPERATOR(op)` on one path
+//! down its tree: a chain such as `a OPERATOR(=) b OPERATOR(=) c` needs
+//! little of the stack at any length, and each of its operators can cost
+//! the text a pair of parentheses nested in the others, as in
+//! `(a = b) = c`.
 //!
 //! The statements too deep in the default sets are a list,
 //! [`known_too_deep`]: another one fails, and so does one of the list that
@@ -85,11 +86,11 @@ use std::fmt::{self, Write as _};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use pg_ast::ListRef;
 use pg_ast::meta::FieldKind;
-use pg_ast::walk::equal_except_locations;
+use pg_ast::view::NodeRef;
+use pg_ast::walk::{self, Child, equal_except_locations};
+use pg_ast::{AExprKind, ListRef, NodeId};
 use pg_grammar_tables::Active;
-use pg_grammar_tables::active::tok;
 use pg_lexer::dump::{write_error, write_input};
 use pg_lexer::{Filter, LexConfig, Lexer, PgResult, Sink, Token};
 use pg_oracle::ParseVerdict;
@@ -116,7 +117,8 @@ const SHOWN: usize = 300;
 /// that the stack's limit stops to count as too deep, not as a failure: a
 /// third of `YYMAXDEPTH`. The printer's spellings need at most about two
 /// and a half times their source's stack, which [`tests`] measure, and one
-/// entry more for each `OPERATOR(op)`, which [`Need`] adds.
+/// entry more for each `OPERATOR(op)` on a path down the tree, which
+/// [`Need`] adds.
 const TOO_DEEP_SOURCE: usize = YYMAXDEPTH / 3;
 
 pub fn run(args: &[String]) -> crate::CmdResult {
@@ -540,16 +542,18 @@ pub(crate) fn reprint(first: &ParseOutput, sql: &str, opts: &ParseOptions) -> Re
 pub(crate) struct Need {
     /// What parsing the statement takes ([`stack_need`]).
     stack: usize,
-    /// One entry for the pair of parentheses that each `OPERATOR(op)` can
-    /// cost the text ([`operators_written_out`]).
+    /// The most operators written as `OPERATOR(op)` on one path down the
+    /// statement's tree, each of which can cost the text an entry, for a
+    /// pair of parentheses ([`operators_written_out`]).
     operators: usize,
 }
 
 impl Need {
+    /// The need of `sql`, which reads `sql` alone, as [`stack_need`] does.
     fn of(sql: &str, opts: &ParseOptions) -> Need {
         Need {
             stack: stack_need(sql, opts),
-            operators: operators_written_out(sql, opts.lex),
+            operators: operators_written_out(sql, opts),
         }
     }
 
@@ -618,43 +622,86 @@ fn stack_need(sql: &str, opts: &ParseOptions) -> usize {
     depth.most
 }
 
-/// How many operators `sql` writes as `OPERATOR(op)`, without a schema:
-/// each can cost the printed text one nested pair of parentheses.
+/// gram.y's `MathOp`: the names that its operators of one character, and
+/// `<=`, `>=` and `<>`, build (gram.y L16644-L16656).
+const MATH_OP: [&str; 12] = [
+    "+", "-", "*", "/", "%", "^", "<", ">", "=", "<=", ">=", "<>",
+];
+
+/// The most infix operators that `sql` writes as `OPERATOR(op)`, with an
+/// `op` of [`MATH_OP`] and no schema, on one path down its tree: each can
+/// cost the printed text a pair of parentheses, nested in those of the
+/// operators above it, so an entry of Bison's stack.
 ///
-/// The printer writes them bare where gram.y has the bare form, since the
-/// tree is the same. gram.y gives every `OPERATOR(...)` the level of `Op`,
-/// left associative (gram.y L884; PostgreSQL 19 L893), and the bare
-/// comparisons and arithmetic operators levels of their own (L831,
-/// L885-L887; L840, L894-L896), so that `a OPERATOR(=) b OPERATOR(=) c`
-/// prints as `(a = b) = c`. Every other operator has `Op`'s level when it
-/// is bare too, and costs nothing. It counts all the same, for a simpler
-/// rule.
-fn operators_written_out(sql: &str, lex: LexConfig) -> usize {
-    // gram.y's `all_Op`.
-    let all_op = |code: u16| {
-        matches!(
-            code,
-            tok::Op | tok::LESS_EQUALS | tok::GREATER_EQUALS | tok::NOT_EQUALS
-        ) || u8::try_from(code).is_ok_and(|c| b"+-*/%^<>=".contains(&c))
-    };
-    let (open, close) = (u16::from(b'('), u16::from(b')'));
-    // The scanner finds no error in a statement that parses.
-    let Ok(scan) = pg_lexer::scan(sql, lex) else {
+/// The tree does not say how an operator was written, and the printer
+/// writes it bare, as people do. gram.y gives every `OPERATOR(...)` the
+/// level of `Op`, left associative (gram.y L884; PostgreSQL 19 L893), and
+/// the bare comparisons and arithmetic operators levels of their own
+/// (L831, L885-L887; L840, L894-L896), so that `a OPERATOR(=) b
+/// OPERATOR(=) c` prints as `(a = b) = c`, and `a + b OPERATOR(*) c` as
+/// `(a + b) * c`. These do not count:
+///
+/// - an operator of the `Op` token, such as `||`, which has the level of
+///   `OPERATOR(...)` when it is bare too;
+/// - an operator beside another, as in `a OPERATOR(=) b, c OPERATOR(=) d`,
+///   whose parentheses do not nest in the other's;
+/// - a prefix one, `OPERATOR(-) a`, which waits on the statement's stack
+///   as its bare form waits on the text's, so that [`stack_need`] counts
+///   it.
+///
+/// One on the path that needs no parentheses when it is bare, as in
+/// `a OPERATOR(+) b OPERATOR(+) c`, counts all the same.
+///
+/// Such an operator is an `A_Expr` of kind `AEXPR_OP` with a left operand,
+/// a name of one string, and the location of its `qual_Op`, which is
+/// where the keyword `OPERATOR` is (gram.y L15009-L15010, L15488-L15489
+/// and L16658-L16662, with `any_operator` at L9112-L9117;
+/// `YYLLOC_DEFAULT`, L72-L82). This parses `sql` again rather than read
+/// the caller's tree, so that what a statement needs is a function of its
+/// text alone, as [`stack_need`] is.
+fn operators_written_out(sql: &str, opts: &ParseOptions) -> usize {
+    let Ok(out) = Parser::new().parse(sql, opts) else {
         return 0;
     };
-    scan.tokens()
-        .windows(4)
-        .filter(|w| {
-            matches!(
-                w,
-                [operator, before, op, after]
-                    if operator.code == tok::OPERATOR
-                        && before.code == open
-                        && all_op(op.code)
-                        && after.code == close
-            )
-        })
-        .count()
+    let ast = &out.ast;
+    let written_out = |id: NodeId| {
+        let Some(NodeRef::AExpr(e)) = ast.view(id) else {
+            return false;
+        };
+        let name = e.name();
+        let math_op = match (name.len(), name.first()) {
+            (1, Some(Some(NodeRef::String(s)))) => MATH_OP.contains(&s.sval()),
+            _ => false,
+        };
+        let keyword = usize::try_from(e.location())
+            .ok()
+            .and_then(|at| sql.get(at..at.checked_add("OPERATOR".len())?))
+            .is_some_and(|word| word.eq_ignore_ascii_case("OPERATOR"));
+        e.kind() == AExprKind::AexprOp && e.lexpr().is_some() && math_op && keyword
+    };
+    // Each node to visit, with how many such operators are above it.
+    let mut work: Vec<(NodeId, usize)> = ListRef::new(ast, out.stmts)
+        .ids()
+        .iter()
+        .flatten()
+        .map(|&id| (id, 0))
+        .collect();
+    let mut most = 0;
+    while let Some((id, above)) = work.pop() {
+        let here = above + usize::from(written_out(id));
+        most = most.max(here);
+        walk::for_each_child(ast, id, &mut |child| match child {
+            Child::Node(n) => work.push((n, here)),
+            Child::List(l) => work.extend(
+                ListRef::new(ast, l)
+                    .ids()
+                    .iter()
+                    .flatten()
+                    .map(|&n| (n, here)),
+            ),
+        });
+    }
+    most
 }
 
 /// Our error, as `check` writes one.
@@ -876,7 +923,8 @@ impl Report {
             format!(
                 "too deep: {} statement(s) whose printed text Bison's stack limit \
                  (YYMAXDEPTH, {YYMAXDEPTH}) stops; each needs {TOO_DEEP_SOURCE} or more \
-                 of that stack itself, counting an entry for each OPERATOR(op)",
+                 of that stack itself, counting an entry for each OPERATOR(op) on one \
+                 path down its tree",
                 too_deep.len()
             ),
             &too_deep,
@@ -1095,12 +1143,21 @@ mod tests {
     }
 
     #[test]
-    fn the_operators_written_out_are_counted_in_the_tokens() {
+    fn the_operators_written_out_are_counted_on_one_path() {
         for (sql, count) in [
-            ("SELECT a OPERATOR(=) b, a = b, OPERATOR(-) a", 2),
+            // Side by side, bare, or prefix.
+            ("SELECT a OPERATOR(=) b, a = b, OPERATOR(-) a", 1),
+            ("SELECT a OPERATOR(=) b AND c OPERATOR(=) d", 1),
             ("SELECT a operator /* c */ ( <> ) b OPERATOR(!=) c", 2),
-            ("SELECT a OPERATOR(<=) ANY (b) OR a OPERATOR(>=) ALL (c)", 2),
-            ("SELECT a OPERATOR(@>) b OPERATOR(||) c", 2),
+            ("SELECT (a OPERATOR(=) b) OPERATOR(=) (c OPERATOR(=) d)", 2),
+            (
+                "SELECT f(a OPERATOR(<=) b OPERATOR(>=) c) FROM t WHERE a OPERATOR(=) b",
+                2,
+            ),
+            // With one of `Op`'s level between them, or a bare one above.
+            ("SELECT a OPERATOR(=) b || c OPERATOR(=) d || e", 2),
+            ("SELECT x = y OPERATOR(=) z OPERATOR(=) w", 2),
+            ("SELECT a + b OPERATOR(*) c OPERATOR(^) d", 2),
             (
                 "SELECT a OPERATOR(+) b OPERATOR(-) b OPERATOR(*) b OPERATOR(/) b",
                 4,
@@ -1109,6 +1166,9 @@ mod tests {
                 "SELECT a OPERATOR(%) b OPERATOR(^) b OPERATOR(<) b OPERATOR(>) b",
                 4,
             ),
+            // Not a `MathOp`, or not `AEXPR_OP`.
+            ("SELECT a OPERATOR(@>) b OPERATOR(||) c", 0),
+            ("SELECT a OPERATOR(<=) ANY (b) OR a OPERATOR(>=) ALL (c)", 0),
             // With a schema it prints as it is written.
             ("SELECT a OPERATOR(pg_catalog.=) b", 0),
             // Not an operator, or not a token.
@@ -1116,7 +1176,7 @@ mod tests {
         ] {
             let opts = ParseOptions::default();
             assert!(pg_parser::parse(sql, &opts).is_ok(), "{sql}");
-            assert_eq!(operators_written_out(sql, opts.lex), count, "{sql}");
+            assert_eq!(operators_written_out(sql, &opts), count, "{sql}");
         }
     }
 
@@ -1151,8 +1211,12 @@ mod tests {
         let chain = |unit: &str, n: usize| format!("SELECT a{}", unit.repeat(n));
         for (sql, need) in [
             ("SELECT 1".into(), "10"),
-            // A long chain, but of operators that print as they are written.
+            // Long chains, but of operators that print as they are written,
+            // or that have the level of `OPERATOR(...)` when bare too.
             (chain(" OPERATOR(s.=) a", 9_995), "10"),
+            (chain(" OPERATOR(||) a", 9_995), "10"),
+            // Side by side, they cost the text nothing.
+            (chain(", a OPERATOR(=) a", 9_995), "11 (1 for OPERATOR(op))"),
             // One operator more would be a third of the stack.
             (
                 chain(" OPERATOR(=) a", 3_322),

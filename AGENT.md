@@ -702,10 +702,11 @@ and fails on a failure, a tree that the deparser refuses included: it
 prints every node type that a parse builds (decision D102). A text
 that Bison's stack limit stops is counted as too deep when its
 statement needs a third of that stack itself, with an entry added for
-each operator written as `OPERATOR(op)`. `check`'s sets have eight such
-statements, and any other one in them fails. The `deparse` fuzz target
-runs the same round trip on fuzzed text (decision D103). In about 30 s
-for either major (release build, 4 CPUs):
+each operator written as `OPERATOR(op)` on the path down its tree that
+has the most of them. `check`'s sets have eight such statements, and
+any other one in them fails. The `deparse` fuzz target runs the same
+round trip on fuzzed text (decision D103). In about 30 s for either
+major (release build, 4 CPUs):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse
