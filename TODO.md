@@ -70,7 +70,7 @@ part, to agent sessions, with a prompt for each session.
 | 13 | Mutation testing | M | large | open; measurements done (docs/research/mutation_testing.md) |
 | 14 | Instruction counts on every push | S/M | – | done (D116) |
 | 15 | Scaling | S/M | – | done (D107) |
-| 16 | Other platforms | S | small | open |
+| 16 | Other platforms | S | – | done |
 | 17 | turso's own lints on the port | S | small | open |
 | 18 | Both parsers through turso's translator | M | small, then large | open |
 | 19 | turso's suites that need a PostgreSQL server | S/M | small | open |
