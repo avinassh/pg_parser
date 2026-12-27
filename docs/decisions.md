@@ -7489,6 +7489,148 @@ is D109.
   `Summary` gains `trees` and `differing`, since failing minus
   panicked no longer counts the statements that differ at a level.
 
+## D113. A run that checks nothing fails: each fuzz target runs a fixed input through itself first, and each command on the oracle pool fails when more of its inputs go uncompared than its sets allow
+
+**Decision.**
+
+- A test hook, `PG_DIFFTEST_WORKER_ABORT_ALL` (`pool::ABORT_ALL`),
+  makes a worker abort before every call that takes an input, as a
+  worker that has stopped working would. It still answers the pin,
+  which takes none, so a command gets as far as its inputs. Like
+  `ABORT_ON` (D45's tests), it is for tests alone.
+- `pool::Unanswered` counts a command's inputs that were not
+  comparable, by why, and gives the line that each report prints, as
+  in `not comparable: 3 (2 because the oracle process was killed by
+  signal 6 (SIGABRT); 1 because the server did not answer in 10 s)`, or
+  `not comparable: 0`. Each command on the pool fails when more of its
+  inputs were not comparable than its sets allow:
+
+  | Command | Allowed | What fails |
+  |---|---|---|
+  | `check` | an oracle crash that a `crash` entry of the known differences explains; a tree that the oracle accepts and cannot print (54001, L2 not comparable, D48) | any other crash: the statement fails, printed as `NOT COMPARABLE <set> <label>: <crash>` up to `--limit` and counted in the failing column, and is not written to `--failures`, which holds differences |
+  | `server-check` | an oracle crash on the input that a `crash` entry explains, matched as `check` matches it | every other input not comparable, the server's timeouts included; the first 20 are printed |
+  | `baseline`, `recognizer-check`, `lexcheck`, `sentences --check`, `coverage`, `reduce` | none | any input, sentence or candidate text the oracle has no answer for; `baseline` fails before it writes or compares the summary, `reduce` after it prints its result |
+
+  `check`'s line names each kind: `not comparable: 2 statement(s): 1
+  whose oracle process died, as a crash entry of
+  known-differences/pg18.tsv explains; 1 whose tree the oracle could
+  not print (54001); none else`. Where `check`, `recognizer-check` and
+  `stack` find the stack limits for `--depth`, the oracle must answer
+  every probe, or the command stops with the crash.
+- Each fuzz target runs a fixed input through itself before its first
+  input, and exits with status 2 and a message if it does not go all
+  the way through. `fuzz::GUARD` is `SELECT 1` under the default
+  settings and parse mode, as the targets read an input:
+
+  | Target | Guard | Goes through when |
+  |---|---|---|
+  | `lex` | `fuzz::lex_guard` | `fuzz::lex`, every check, runs, and the lexer and the filter each reach the end of input past a token |
+  | `parse` | `fuzz::parse_guard` | `fuzz::parse` accepts a statement, and the accessors of its tree's nodes run |
+  | `diff` | `Diff::guard` | the worker answers, PostgreSQL accepts, and the two sides agree at every level |
+  | `walk` | `Diff::guard_walk` on `fuzz::WALK_GUARD` | sixteen zero bytes walk to `abort and chain ; abort and chain ; abort`, in 18 and 19; the walk passes `Walker::check`, and then as `diff` |
+  | `cost` | `Cost::new` | the worker times the guard's statement, both parsers accept it, and the worker is a release build |
+
+  `Cost::new` already timed `SELECT 1` and refused a debug build; it
+  now compares the two verdicts first. The `walk` target's checks of
+  each walk and of the share that PostgreSQL accepts (D98) stay as
+  they are.
+- A crash is no longer "not a failure" (D22, D45; D49's reason for the
+  `crash` entry): it fails a run, unless an entry explains it. An
+  input that crashes the oracle still costs one input, not the run.
+
+**Why.**
+
+- A worker that stops, from a broken build, a stale cache or a signal,
+  made every input not comparable. Each command counted them, printed
+  the count and passed, having compared nothing; so did the fuzz
+  targets, which reject such an input. With every oracle call killed
+  and its guard left out, the `diff` target ran 13,405 inputs in 20 s
+  and passed.
+- The allowances are what the sets hold today. Of `check`'s sets, the
+  `--depth` set's 2,500,000-term `exprLocation` statement crashes the
+  oracle (open question 14), and its `crash` entry, which goes stale
+  when the pin moves past the fix, explains it; the 1,000,000-term `+`
+  chain is accepted and too deep for the oracle's writer (open question
+  6). No input of the other commands is known to crash the oracle or
+  its scanner.
+- `server-check` takes `check`'s sets, the `--depth` set and its crash
+  included. Allowing it none, as TODO.md item 28 asks of every command
+  but `check`, would fail every run of it, which the item also forbids
+  ("every existing check still passes"). It allows that one crash
+  through the same entries, read the same way; it does not fail on an
+  entry that explains nothing, which stays `check`'s to say.
+- A statement whose oracle crashed has no oracle outcome to compare, so
+  `--failures`, whose lines `reduce` reads as differences, leaves it
+  out; the report prints it.
+- A guard runs before the first input because libFuzzer gives a target
+  no other place to stop a run cleanly. A fixed input that the target's
+  own code takes all the way, the worker included, shows that each
+  part answers. The guard for `walk` is a walk, since its inputs are
+  choices and not text, and its statement is one that PostgreSQL
+  accepts in both majors.
+
+**Tests.**
+
+- `tests/dead_oracle.rs` runs each command with `ABORT_ALL`: `check`,
+  `baseline`, `recognizer-check`, `lexcheck`, `sentences --check`,
+  `reduce`, `coverage` (with the `coverage` feature), and the `--depth`
+  sets of `check`, `recognizer-check` and `stack`; each fails, with
+  its count. `tests/server_check.rs` does the same for `server-check`,
+  and `tests/pool.rs` and `tests/lexcheck.rs` now expect their one
+  crash to fail the run. Unit tests count by why (`pool`), fail a crash
+  that no entry explains and count the allowed kinds (`check::report`),
+  and count a candidate without an answer (`reduce::marks`).
+- `fuzz.rs`'s tests stop the `lex` guard on an unterminated literal and
+  on an input with nothing to lex, and the `parse` guard on `SELECT 1`
+  in the `type_name` parse mode and on an input it rejects.
+  `tests/fuzz.rs` stops the `diff`, `walk` and `cost` guards on a
+  worker that dies on every input, and the `diff` and `cost` guards on a
+  statement that PostgreSQL rejects.
+
+**Results.**
+
+- Every command passes on its sets in both majors, release builds, 4
+  CPUs, with what it counts not comparable:
+
+  | Command | PostgreSQL 18 | PostgreSQL 19 |
+  |---|---|---|
+  | `check` | 569,932 statements in 24.8 s; 2 not comparable, both allowed: the `exprLocation` crash and the 54001 | 582,293 in 23.0 s; the same 2 |
+  | `check --reuse` | 30.2 s; the same 2 | 26.5 s; the same 2 |
+  | `server-check` | 565,351 inputs in 55.8 s; 1, the explained crash | 577,662 in 59.2 s; the same 1 |
+  | `lexcheck` | 4,099,420 inputs in 63.9 s; 0 | 4,107,846 in 21.8 s; 0 |
+  | `baseline`, `recognizer-check`, the eight `sentences --check` sets, `coverage` | 0 each, in 0.2 to 11.2 s | 0 each, in 0.2 to 9.3 s |
+
+- With `ABORT_ALL`, each command fails: `tests/dead_oracle.rs`'s nine
+  tests take 4.7 s in a debug build, and 9.4 s with the tenth, for
+  `coverage`.
+- Each fuzz target, built on the pinned nightly (D109), passes its
+  guard and runs, from its seeds: for PostgreSQL 18, in 20 s each,
+  367,244 inputs to `lex`, 19,491 to `parse` and 30,935 to `diff`; for
+  19, in 15 s each, 251,643 to `lex`, 7,186 to `parse`, 17,613 to
+  `diff`, 6,277 to `walk` and 26,538 to `cost`. With `ABORT_ALL` in
+  the worker, `diff`, `walk` and `cost` stop before their first input,
+  with the crash, for both majors. With the lexer given an empty text, the `lex` target
+  stops (`the lexer gives 0 token(s), then the end of input`); with the
+  input cut to its first byte, the `parse` target stops (`0
+  statement(s) accepted, 0 node(s) read`); and with its guard ignored
+  and every oracle call killed, the `diff` target passes, the run that
+  **Why** cites.
+
+**Consequences.**
+
+- A new command on the pool counts its inputs with `Unanswered` and
+  fails through `Unanswered::verdict`, unless its sets hold an input
+  known to crash the oracle; a new fuzz target gets a guard.
+- An input found to crash PostgreSQL's scanner or parser needs a
+  `crash` entry before `check` passes, as before, and now before
+  `server-check` passes too; any other command fails on it until it
+  leaves the input out.
+- The guards run once. A worker that starts, answers the guard and then
+  dies on every input still makes each later input not comparable, and
+  the target rejects it and goes on: the `diff`, `walk` and `cost`
+  targets do not count those. A target that failed past a number or a
+  share of such inputs would close that.
+
 ## D115. The isolation tests' and the documentation's SQL blocks as corpus sets, each block cut out as its tool reads it and split as a script
 
 **Decision.**
