@@ -2404,7 +2404,7 @@ fn copy_must_be_what_gram_y_builds() {
 }
 
 #[test]
-fn a_node_that_no_raw_parse_builds_is_refused_as_one() {
+fn a_refusal_tells_a_misplaced_node_from_one_no_raw_parse_builds() {
     let mut out = parsed("SELECT a FROM t");
     let raw = out
         .ast
