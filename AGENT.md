@@ -182,7 +182,7 @@ with no tag names PostgreSQL 18's, except in a record that states its pin
 not checked. A C function named beside a citation must appear in the
 cited lines when that file defines or calls it; where the lines are the
 function's body, write its name outside the parenthesis (decision D102).
-The command needs no Bison and takes under a second:
+The command needs no Bison and takes about a second:
 
 ```bash
 cargo xtask check-cites
@@ -1456,7 +1456,8 @@ xtask/                      generators (gen_*.rs, all done; gen_actions/ holds t
                             translator: cparse.rs, env.rs, emit.rs, output.rs; gen_errors/sites.rs
                             finds the error sites in the vendored C), c_header.rs (reads
                             node headers as gen_node_support.pl does), skeleton/rust.m4, fresh.rs
-                            (check-fresh, every generator),
+                            (check-fresh, every generator), cites.rs (check-cites: each
+                            citation of PostgreSQL's source against the vendored file; D102),
                             bison.rs, vendored.rs, sha256.rs, tmp.rs, pin.rs, bump.rs (bump-pin
                             and add-major; D71), automaton.rs (automaton-diff: two of Bison's
                             reports, their states matched and compared; D94), cfg.rs (the

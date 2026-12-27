@@ -3287,7 +3287,7 @@ section 2).
 
   Neither error has a cursor: it is raised inside `errmsg` (or
   `errdetail`, `errhint`), before the `errposition` that follows. And
-  In `errstart`, elog.c L423-L443 drops the report it interrupts, so a
+  in `errstart`, elog.c L423-L443 drops the report it interrupts, so a
   NOTICE whose text fails ends the parse with that error, and the NOTICE
   is never sent.
 - It is applied wherever a text can get that long, which takes a text
@@ -5956,7 +5956,7 @@ faults and 226 MB with copies.
 ## D102. Citations name their major and their lines; a record names its major by its pin
 
 **Context.** Rule 9 cites PostgreSQL's source by file and line
-(`scan.l L1140-L1152`), and a pin bump moves the lines. About 780 citations
+(`scan.l L1140-L1152`), and a pin bump moves the lines. About 1,080 citations
 in the code and docs name a line. Nothing checked them, so a bump could
 leave them pointing at other code (TODO.md item 11).
 
@@ -5977,7 +5977,7 @@ and the docs it lists, in CI's check-fresh job:
   starts the next line. A note in parentheses between two ranges of a
   list (`L328-L330 (definitions), L443-L485`) does not end the list.
 - A name matches a vendored file by its basename, or by a path that ends
-  with it. Two matches fail, and naming both.
+  with it. Two matches fail, naming both.
 - A name that is not vendored is skipped only when `NOT_VENDORED` lists
   it with its reason. Any other name fails.
 - A C function named beside a citation (`f (file L1-L2)` or
