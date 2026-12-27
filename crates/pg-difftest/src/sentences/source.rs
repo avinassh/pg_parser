@@ -184,40 +184,62 @@ pub fn makes_a_name(a: &Automaton) -> Result<Vec<bool>, String> {
     Ok((0..=a.nrules()).map(|r| r > 0 && of_name(r)).collect())
 }
 
-/// Checks that each position that can hold `symbol` and nothing else, in a
-/// rule of gram.y with more than one symbol, is either in `places` or in
-/// `without`, which has a rule's signature and positions in it. One that a
-/// later major adds may need a statement in `inputs/accepted.txt`.
+/// Checks that each position that can hold one of the symbols and nothing
+/// else, in a rule of gram.y with more than one symbol, is either in that
+/// symbol's places or in `without`, which has a rule's signature and
+/// positions in it, and that each of these positions can hold one of the
+/// symbols: an exception that explains nothing is an error too. A position
+/// that a later major adds may need a statement in `inputs/accepted.txt`.
 pub fn check_places(
     g: &Generator<'_>,
-    symbol: SymbolKind,
-    places: &HashSet<(RuleId, u16)>,
+    places: &[(SymbolKind, &HashSet<(RuleId, u16)>)],
     without: &[(&str, &[u16])],
 ) -> Result<(), String> {
     let a = g.automaton();
     let mut wrong = Vec::new();
+    // The entries of `without`, by index, and positions that hold a symbol.
+    let mut explained = HashSet::new();
     for rule in (2..=a.nrules()).filter(|&r| a.rhs(r).len() > 1) {
         let signature = a.signature(rule);
-        let listed = without.iter().find(|w| w.0 == signature);
+        let entry = without.iter().enumerate().find(|(_, w)| w.0 == signature);
         for (at, &x) in (0..).zip(a.rhs(rule)) {
-            let has = places.contains(&(rule, at));
-            let listed = listed.is_some_and(|w| w.1.contains(&at));
-            if has == listed && g.yields().alone(a, x).contains(&symbol) {
-                let how = if has {
-                    "a place, but is listed"
-                } else {
-                    "no place"
-                };
-                wrong.push(format!("position {at} of `{signature}` has {how}"));
+            let alone = g.yields().alone(a, x);
+            let listed = entry.filter(|(_, w)| w.1.contains(&at)).map(|(i, _)| i);
+            for &(symbol, places) in places {
+                if !alone.contains(&symbol) {
+                    continue;
+                }
+                if let Some(i) = listed {
+                    explained.insert((i, at));
+                }
+                let has = places.contains(&(rule, at));
+                if has == listed.is_some() {
+                    let how = if has {
+                        "a place, but is listed"
+                    } else {
+                        "no place"
+                    };
+                    let name = a.name(symbol);
+                    wrong.push(format!("{name}: position {at} of `{signature}` has {how}"));
+                }
             }
+        }
+    }
+    for (i, (signature, positions)) in without.iter().enumerate() {
+        for &at in positions
+            .iter()
+            .filter(|&&at| !explained.contains(&(i, at)))
+        {
+            wrong.push(format!(
+                "position {at} of `{signature}` is listed, but explains nothing"
+            ));
         }
     }
     if wrong.is_empty() {
         return Ok(());
     }
     Err(format!(
-        "{}: {}. A position without a place needs a statement in {ACCEPTED}",
-        a.name(symbol),
+        "{}. A position without a place needs a statement in {ACCEPTED}",
         wrong.join("; ")
     ))
 }
@@ -295,6 +317,30 @@ mod tests {
             .collect();
         never.sort_by_key(|s| s.to_lowercase());
         assert_eq!(never, NEVER);
+    }
+
+    #[test]
+    fn an_exception_that_explains_nothing_is_an_error() {
+        let g = Generator::new(gram_y()).expect("a generator");
+        let [c_expr] = symbols(g.automaton(), ["c_expr"]).expect("c_expr");
+        let places = HashSet::new();
+        let without: &[(&str, &[u16])] = &[
+            // The start of a signature is none.
+            ("a_expr: NOT_LA", &[1]),
+            // NOT_LA takes no expression.
+            ("a_expr: NOT_LA a_expr", &[0, 1]),
+        ];
+        let e = check_places(&g, &[(c_expr, &places)], without).expect_err("errors");
+        for wrong in [
+            "position 1 of `a_expr: NOT_LA` is listed, but explains nothing",
+            "position 0 of `a_expr: NOT_LA a_expr` is listed, but explains nothing",
+            // Not listed, and so without a place.
+            "c_expr: position 1 of `a_expr: '+' a_expr` has no place",
+        ] {
+            assert!(e.contains(wrong), "{wrong}");
+        }
+        assert!(!e.contains("of `a_expr: NOT_LA a_expr` has no place"));
+        assert!(!e.contains("position 1 of `a_expr: NOT_LA a_expr` is listed"));
     }
 
     #[test]
