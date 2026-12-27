@@ -114,3 +114,24 @@ rewrites the file and keeps each function's and rule's reason. A gap
 that some input can reach gets one in `inputs/recognizer.txt` instead
 of a reason. `docs/research/c_coverage.md` describes the measure and the
 kinds of reason.
+
+## Instructions per statement
+
+`pg18-instructions.tsv` and `pg19-instructions.tsv` are not oracle
+baselines either: each records, for its major, the instructions per
+statement of the reused `Parser` and of a fresh `parse()` over the
+regression corpus, as valgrind's callgrind counts them in the release
+`pg-difftest bench` binary (decision D84). After a header of comments,
+it holds the Rust that built the binary, the Valgrind that counted, the
+statements and the two counts. CI's `instructions` job pins that Rust
+and that Valgrind, and fails when a count is more than 1% above its
+baseline, or when the statements, the Rust or the Valgrind differ:
+
+```bash
+scripts/instructions.sh --baseline crates/pg-difftest/baselines/pg18-instructions.tsv
+```
+
+prints the counts and compares them (AGENT.md says how to build the
+binary for it). The values come from that output, never by hand, and a
+commit that changes them says why: a new Rust or Valgrind, or a change
+to the parser that moves them on purpose.

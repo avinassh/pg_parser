@@ -2,8 +2,9 @@
 # plus a build with the oldest supported Rust, the generated files'
 # freshness, a scan of the compiled parser for calls that can panic, the
 # comparisons with the oracle, the lines and branches of PostgreSQL's
-# parser C that they run, the most native stack the parser uses and a
-# minute of fuzzing per target. The bench runs on demand instead
+# parser C that they run, the most native stack the parser uses, the
+# instructions per statement that callgrind counts, and a minute of
+# fuzzing per target. The timing bench runs on demand instead
 # (bench.yml), and the long fuzzing runs once a day (fuzz.yml).
 #
 # Every job that builds the crates runs once per PostgreSQL major, a row
@@ -158,7 +159,9 @@ jobs:
     # (decision D84; scripts/instructions.sh), against the baseline checked in
     # for the row's major, crates/pg-difftest/baselines/<major>-instructions.tsv.
     # The job fails when either count is more than THRESHOLD percent above its
-    # baseline, or when the statement count differs (the baseline is stale).
+    # baseline, or when the statement count differs (the baseline is stale),
+    # or when the Rust that built the binary or the Valgrind differs from the
+    # baseline's (a pin moved without a new baseline).
     # Counts do not move with the machine's load, so this runs on every push,
     # where the timing bench runs on demand (bench.yml).
     #
@@ -168,11 +171,11 @@ jobs:
     # would move them with no change of ours. Rust is 1.97.0; Valgrind is
     # Ubuntu 24.04's 3.22.0 package.
     #
-    # THRESHOLD is 1 percent. Pushes measured both majors on this runner, and
-    # the counts agreed with this machine's to within a tenth of an instruction
-    # per statement (under 0.001 percent), so there is no run-to-run noise to
-    # allow for. The 1 percent is for drift in the runner's image or the
-    # toolchain, which the pins cannot catch.
+    # THRESHOLD is 1 percent. Three pushes measured both majors on this
+    # runner, and the counts agreed with each other and with a local run's to
+    # within a tenth of an instruction per statement (under 0.001 percent), so
+    # there is no run-to-run noise to allow for. The 1 percent is for drift in
+    # the runner's image, which the pins cannot catch.
     name: instructions (${{ matrix.major }})
     runs-on: ubuntu-24.04
     strategy:
