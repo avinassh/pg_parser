@@ -411,8 +411,9 @@ thread_local! {
 }
 
 /// How many ids the view has read as absent on this thread so far: ids in
-/// a field or a list that name no node, list or string of the tree, or a
-/// node of another type than the field's.
+/// a field or a list that name no node, list or string of the tree, a
+/// node of another type than the field's, or a string whose bytes are not
+/// UTF-8.
 ///
 /// A field that is not set, NIL and a NULL element do not count. So if the
 /// count is the same before and after some code reads a tree, every
@@ -808,6 +809,11 @@ mod tests {
         assert_eq!(count(|| assert_eq!(str_of(&ast, no_string), None)), 1);
         let no_string = no_string.unwrap();
         assert_eq!(count(|| assert_eq!(text(&ast, no_string), "")), 1);
+        // A string of the heap whose bytes are not UTF-8: half of an `é`.
+        let mut split = Ast::new("é");
+        let half = split.strs_mut().span(0, 1);
+        assert_eq!(count(|| assert_eq!(str_of(&split, Some(half)), None)), 1);
+        assert_eq!(count(|| assert_eq!(text(&split, half), "")), 1);
         // The walk skips the two nodes, the list and the element.
         let walk = || assert_eq!(NodeRef::from(bad).descendants().count(), 2);
         assert_eq!(count(walk), 4);
