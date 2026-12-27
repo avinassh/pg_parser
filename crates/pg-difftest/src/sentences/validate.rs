@@ -66,7 +66,7 @@ use super::generate::Sentence;
 #[cfg(test)]
 use super::generate::Set;
 use super::render::Mode;
-use crate::pool::{Oracle, Pool};
+use crate::pool::{Oracle, Pool, Unanswered};
 
 /// What the checks found.
 #[derive(Default)]
@@ -74,6 +74,8 @@ pub struct Report {
     pub checked: usize,
     /// Sentences whose oracle process died: `(index, how)`.
     pub not_comparable: Vec<(usize, String)>,
+    /// The same sentences, counted by how the process died.
+    pub unanswered: Unanswered,
     /// Sentences whose oracle tokens differ from the intended ones:
     /// `(index, what the oracle lexed)`.
     pub lex_mismatch: Vec<(usize, String)>,
@@ -229,14 +231,16 @@ pub fn without_oracle(a: &Automaton, sentences: &[Sentence]) -> Report {
 
 /// All four steps, with the oracle in `pool`.
 pub fn with_oracle(a: &Automaton, sentences: &[Sentence], pool: &Pool) -> Report {
-    let findings = pool.map(sentences, |oracle, s| {
-        check_one(a, oracle, s).unwrap_or_else(|crash| Finding {
-            problems: vec![(Problem::NotComparable, crash.to_string())],
-            ..Finding::default()
-        })
-    });
+    let findings = pool.map(sentences, |oracle, s| check_one(a, oracle, s));
     let mut report = Report::new(a);
     for (n, f) in findings.into_iter().enumerate() {
+        let f = f.unwrap_or_else(|crash| {
+            report.unanswered.crash(&crash);
+            Finding {
+                problems: vec![(Problem::NotComparable, crash.to_string())],
+                ..Finding::default()
+            }
+        });
         report.add(n, f);
     }
     report
@@ -555,14 +559,19 @@ mod tests {
         assert_eq!(unreduced, ["opt_with: WITH_LA"]);
     }
 
-    /// A sentence whose oracle process died is listed, and the check
-    /// still passes (decision D22).
+    /// A sentence whose oracle process died is listed and counted, and
+    /// the check fails: no sentence may go uncompared (TODO.md item 28,
+    /// decision D113; until then, decision D22 let it pass).
     #[test]
-    fn a_crash_is_not_comparable_and_not_a_failure() {
+    fn a_crash_is_not_comparable_and_a_failure() {
         let a = gram_y();
         let sentences = &rules().sentences[..1];
         let mut report = Report::new(a);
         let crash = "the oracle process was killed by signal 6 (SIGABRT)";
+        report.unanswered.crash(&crate::pool::Crash {
+            reason: "was killed by signal 6 (SIGABRT)".into(),
+            stderr: String::new(),
+        });
         report.add(
             0,
             Finding {
@@ -574,9 +583,16 @@ mod tests {
         assert_eq!(report.accepted + report.rejected, 0);
         let mut out = String::new();
         let failed = crate::sentences::describe(a, Set::Rules, sentences, &report, true, &mut out);
-        assert!(!failed, "{out}");
+        assert!(failed, "{out}");
         assert!(
             out.contains("not comparable (the oracle's process died): 1"),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "  not comparable: 1 (1 because the oracle process was killed by signal 6 \
+                 (SIGABRT))"
+            ),
             "{out}"
         );
     }
