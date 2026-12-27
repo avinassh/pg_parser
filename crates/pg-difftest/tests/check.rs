@@ -59,8 +59,9 @@ fn a_script_is_counted_class_by_class() {
     let (ok, out) = check(&[script]);
     assert!(ok, "{out}");
     // statements, accepted and rejected by both, differences at L0-L3
-    // and in the notices, not comparable, panicked, known, failing
-    let zeros = ["0"; 9];
+    // and in the notices, not comparable, panicked, trees our tree code
+    // got wrong (TODO.md item 27), known, failing
+    let zeros = ["0"; 10];
     let counts = |statements, accepted, rejected| {
         let mut row = vec![statements, accepted, rejected];
         row.extend(zeros);
@@ -94,12 +95,18 @@ fn a_script_is_counted_class_by_class() {
 fn the_golden_inputs_and_a_sentence_per_rule_agree() {
     let (ok, out) = check(&["--golden", "--inputs", "--sentences", "rules"]);
     assert!(ok, "{out}");
-    assert!(out.contains("; 0 failing, 0 panicked"), "{out}");
+    assert!(
+        out.contains("; 0 failing, 0 panicked, 0 with trees our tree code got wrong"),
+        "{out}"
+    );
     // The same with a reused parser on each thread (TODO.md item 7).
     let (ok, out) = check(&["--golden", "--inputs", "--sentences", "rules", "--reuse"]);
     assert!(ok, "{out}");
     assert!(
-        out.contains(", a reused Parser on each thread; 0 failing, 0 panicked"),
+        out.contains(
+            ", a reused Parser on each thread; 0 failing, 0 panicked, 0 with trees our tree \
+             code got wrong"
+        ),
         "{out}"
     );
 }

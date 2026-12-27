@@ -356,7 +356,10 @@ accessor of the view runs (TODO.md item 8, decision D111):
 `NodeRef::descendants` walks each tree and `NodeRef::read_fields`,
 which `cargo xtask gen-ast` writes, calls every accessor of each node
 it visits, and the nodes that a node's accessors return must be the
-ones the walk visits next.
+ones the walk visits next. Our tree code then runs on the tree, as
+`check` runs it (TODO.md item 27, decision D112): a copy of the
+statement list must be equal to it and have its node text, and the
+walkers must visit as many nodes of each type as the node text holds.
 
 The `diff` target compares `Parser::parse` with PostgreSQL on fuzzed
 input (decision D60). The oracle runs in a worker process, the
@@ -519,7 +522,8 @@ bash scripts/fuzz-seeds.sh
 
 Make a finding small before it becomes a golden case (decision D91). A
 finding is a difference from PostgreSQL, from the `diff` or `walk`
-target or `check`, or a panic in our parser. `pg-difftest reduce` reads
+target or `check`, a panic in our parser, or a tree that our tree code
+gets wrong in `check` (`--level trees`, decision D112). `pg-difftest reduce` reads
 it from one of four places:
 
 - an `INPUT` line (`--input FILE`, `-` for standard input);
@@ -911,7 +915,14 @@ any level, L1 included (decision D62), or in the notices, that the major's
 `crates/pg-difftest/known-differences/<major>.tsv` does not explain, on
 a panic in our parser, and on an entry of that file that explains
 nothing (decision D49); `--level` names the failing levels (`--level
-L0,L2,L3,notices` only counts differences at L1).
+L0,L2,L3,notices` only counts differences at L1). It also runs our own
+tree code on each tree that our parser builds, and fails, as on a
+panic, when it gets one wrong (`trees`, TODO.md item 27, decision
+D112): a copy made with `Ast::copy_subtree` must be `walk::equal` and
+`walk::equal_exact` to the statement list and have its node text, and
+`walk::preorder` and `NodeRef::descendants` must visit as many nodes of
+each type as `pg_node_text::read_list` reads back from that text. That
+adds 5-8% to a run's time and a fifth to its CPU.
 `--golden`, `--inputs`, `--keywords`, `--depth`, `--corpus`,
 `--corpus-file FILE`, `--multi` (in under a second) and
 `--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|accepted|spellings|operands|chains|all`
@@ -1747,7 +1758,9 @@ and `cargo test` replays the seeds and the findings (decision D109).
 Item 7's reused `Parser` is compared with a new one by `check --reuse`
 and the `parse` target (decision D110). Item 8's `NodeRef::read_fields`
 calls every accessor of the view on each tree that the `parse` target
-builds (decision D111). The others need nothing that is unbuilt.
+builds (decision D111). Item 27's checks of our tree code, the copy,
+`equal` and the walkers, run on every tree that `check` and the `parse`
+target build (decision D112). The others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
@@ -2045,7 +2058,8 @@ crates/
                             (MainLoop, SendQuery); checked against psql's own log
   pg-difftest/              a library (lib.rs; main.rs only calls it): golden, lexcheck, corpus,
                             baseline, recognizer-check, sentences, check (L0-L3 by statement
-                            class, known-differences/), coverage (rules, error sites,
+                            class, known-differences/; check/trees.rs, our tree code on our
+                            trees, D112), coverage (rules, error sites,
                             keyword positions, rules in context and the fields of trees;
                             coverage/fields.rs, D106), server-check
                             (server_check/: protocol.rs, a protocol 3.0 client; server.rs, the
