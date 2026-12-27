@@ -6123,9 +6123,16 @@ faults and 226 MB with copies.
      answer, is left out;
   2. `Parser::parse` parses it, in its mode and under its settings;
   3. `pg_deparse::deparse` prints the tree;
-  4. `Parser::parse` parses the text in the same mode, under every
-     combination of the scanner's settings, 12 in PostgreSQL 18 and 3 in
-     19, and each tree must equal the first;
+  4. `Parser::parse` parses the text in the same mode, under the
+     statement's settings, then under a setting of each other way that
+     the scanner can read a text, and each tree must equal the first.
+     There are 4 ways in PostgreSQL 18, `backslash_quote` off or not by
+     `standard_conforming_strings` on or off, and 2 in 19, whose
+     scanner reads `backslash_quote` alone (D70). Every other setting
+     reads a text as one of those does: `escape_string_warning` only
+     decides whether a WARNING is raised (scan.l L1428, L1438, L1453),
+     and `safe_encoding` refuses `\'` as `off` does with a client-only
+     encoding and takes it as `on` does with any other (L709-L716);
   5. the new tree must print as the same text;
   6. the oracle parses the text, and `check`'s comparison with
      `Parser::parse` must find no difference at any level, so that the
@@ -6472,8 +6479,9 @@ and D102 run on every input set.
   In the `parse` target the round trip added 60 µs to the 79: 15 to
   print, 15 to parse the text, 5 to compare the trees, 11 and 3 to
   parse and compare again under the defaults, and 11 to print again.
-  Each other setting of the scanner, which came later, costs a parse
-  and a comparison too.
+  Step 4 came to parse the text under a setting of each way that the
+  scanner can read it (D101), 4 in PostgreSQL 18 and 2 in 19, and each
+  but the input's own costs a parse and a comparison too.
   In its fuzz build, under AddressSanitizer, the 883 inputs of the
   first 3,000 of its corpus by name that our parser accepts took 4.14 s
   against 2.25 s, 1.84 times as long; the 2,117 that it rejects, 0.59 s

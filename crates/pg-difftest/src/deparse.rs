@@ -18,10 +18,14 @@
 //! 2. `Parser::parse` parses it, in its parse mode and under its scanner
 //!    settings; `check` shows that this gives the oracle's tree.
 //! 3. [`pg_deparse::deparse`] prints the tree.
-//! 4. `Parser::parse` parses the text in the same mode, under every
-//!    combination of the scanner's settings, 12 in PostgreSQL 18 and 3 in
-//!    19, and each tree must equal the first under
+//! 4. `Parser::parse` parses the text in the same mode, under the
+//!    statement's settings, then under a setting of each other way that the
+//!    scanner can read a text, 4 ways in PostgreSQL 18 and 2 in 19, and
+//!    each tree must equal the first under
 //!    [`walk::equal_except_locations`](pg_ast::walk::equal_except_locations).
+//!    The other settings read every text as one of those does:
+//!    `escape_string_warning` only gates WARNINGs, and `safe_encoding`
+//!    reads `\'` as `on` or `off` does, by the client's encoding.
 //! 5. Printing the new tree gives the same text: printing is stable.
 //! 6. The oracle parses the text, and `check`'s comparison of it with
 //!    `Parser::parse` finds no difference at any level (`check`,
@@ -541,7 +545,9 @@ fn reprint_with(
         Ok(second)
     };
     let second = reparse(opts.lex)?;
-    for lex in every_setting().filter(|lex| *lex != opts.lex) {
+    // A setting that reads the text as the statement's own does gives the
+    // same tree again.
+    for lex in every_setting().filter(|lex| !reads_alike(lex, &opts.lex)) {
         reparse(lex)?;
     }
     // Step 5.
@@ -745,20 +751,36 @@ fn error_line(failure: &ParseFailure, sql: &str) -> String {
     line
 }
 
-/// Every combination of the scanner's settings: 12 in PostgreSQL 18, of
-/// which the first three differ in `backslash_quote` alone, the one setting
-/// that PostgreSQL 19's scanner reads (decision D70).
+/// One setting of the scanner for each way that it can read a text: 4 in
+/// PostgreSQL 18, `backslash_quote` off or not (scan.l L709-L716) by
+/// `standard_conforming_strings` on or off (L549, L564), and 2 in 19,
+/// whose scanner reads only `backslash_quote` (decision D70). Each of the
+/// other settings reads every text as one of these does ([`reads_alike`]).
 fn every_setting() -> impl Iterator<Item = LexConfig> {
-    let count = if cfg!(feature = "pg18") { 12 } else { 3 };
+    let count = if cfg!(feature = "pg18") { 4 } else { 2 };
     (0..count).map(|n| LexConfig {
-        backslash_quote: match n % 3 {
-            0 => BackslashQuote::SafeEncoding,
-            1 => BackslashQuote::On,
-            _ => BackslashQuote::Off,
+        backslash_quote: if n % 2 == 0 {
+            BackslashQuote::SafeEncoding
+        } else {
+            BackslashQuote::Off
         },
-        standard_conforming_strings: n / 3 % 2 == 0,
-        escape_string_warning: n < 6,
+        standard_conforming_strings: n < 2,
+        ..LexConfig::default()
     })
+}
+
+/// Whether the scanner reads every text under `a` as under `b`: to the
+/// same tokens, or to the same error. `escape_string_warning` decides only
+/// whether a WARNING is raised (scan.l L1428, L1438, L1453; pg-lexer's
+/// `escape_warning`). `safe_encoding` refuses `\'` as `off` does with a
+/// client-only encoding, and takes it as `on` does with any other (scan.l
+/// L709-L716), such as pg-lexer's UTF-8. PostgreSQL 19's scanner reads
+/// `backslash_quote` alone.
+fn reads_alike(a: &LexConfig, b: &LexConfig) -> bool {
+    let off = |lex: &LexConfig| lex.backslash_quote == BackslashQuote::Off;
+    off(a) == off(b)
+        && (cfg!(not(feature = "pg18"))
+            || a.standard_conforming_strings == b.standard_conforming_strings)
 }
 
 /// Two parses' result lists, equal but for the locations.
@@ -1267,12 +1289,65 @@ mod tests {
         assert_eq!((report.total.passed, report.total.failing), (1, 9));
     }
 
+    /// The 12 combinations of the scanner's three settings.
+    fn every_combination() -> Vec<LexConfig> {
+        let mut all = Vec::new();
+        for backslash_quote in [
+            BackslashQuote::SafeEncoding,
+            BackslashQuote::On,
+            BackslashQuote::Off,
+        ] {
+            for standard_conforming_strings in [true, false] {
+                for escape_string_warning in [true, false] {
+                    all.push(LexConfig {
+                        standard_conforming_strings,
+                        backslash_quote,
+                        escape_string_warning,
+                    });
+                }
+            }
+        }
+        all
+    }
+
     #[test]
-    fn every_setting_comes_once() {
-        let all: Vec<LexConfig> = every_setting().collect();
-        assert_eq!(all.len(), if cfg!(feature = "pg18") { 12 } else { 3 });
-        for (i, lex) in all.iter().enumerate() {
-            assert!(!all[..i].contains(lex), "{lex:?} comes twice");
+    fn every_combination_reads_like_one_setting() {
+        let settings: Vec<LexConfig> = every_setting().collect();
+        assert_eq!(settings.len(), if cfg!(feature = "pg18") { 4 } else { 2 });
+        for lex in every_combination() {
+            let alike = settings.iter().filter(|s| reads_alike(s, &lex)).count();
+            assert_eq!(alike, 1, "{lex:?}");
+        }
+    }
+
+    #[test]
+    fn reads_alike_agrees_with_the_parser() {
+        // A text for each place where pg-lexer reads a setting: `\'` in an
+        // escape string, a plain string with an escape, which also warns,
+        // and Unicode escapes.
+        let texts = [r"SELECT E'it\'s'", r"SELECT 'a\nb'", r"SELECT U&'d\0061t'"];
+        let read = |lex: LexConfig| -> Vec<Result<ParseOutput, String>> {
+            let opts = ParseOptions {
+                mode: RawParseMode::Default,
+                lex,
+            };
+            let parse = |sql: &str| Parser::new().parse(sql, &opts);
+            texts
+                .iter()
+                .map(|sql| parse(sql).map_err(|f| error_line(&f, sql)))
+                .collect()
+        };
+        let all = every_combination();
+        let reads: Vec<_> = all.iter().map(|lex| read(*lex)).collect();
+        for (a, x) in std::iter::zip(&all, &reads) {
+            for (b, y) in std::iter::zip(&all, &reads) {
+                let same = std::iter::zip(x, y).all(|pair| match pair {
+                    (Ok(x), Ok(y)) => same_trees(x, y),
+                    (Err(x), Err(y)) => x == y,
+                    _ => false,
+                });
+                assert_eq!(same, reads_alike(a, b), "{a:?} and {b:?}");
+            }
         }
     }
 
