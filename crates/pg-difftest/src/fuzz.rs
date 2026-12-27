@@ -37,9 +37,30 @@
 //! A target that counts what it saw, as the `walk` target counts what
 //! PostgreSQL rejects, has to know when libFuzzer runs an input again
 //! ([`Reruns`], decision D98).
+//!
+//! ## Guards
+//!
+//! A target that has stopped checking passes on every input. So each
+//! target, in libFuzzer's initialize hook, runs a fixed input through
+//! itself before its first, and exits with a message if it does not go
+//! all the way through (TODO.md item 28, decision D113). The input is
+//! [`GUARD`], `SELECT 1` under the default settings and parse mode, read
+//! as the target reads an input:
+//!
+//! | Target | Guard | Goes through when |
+//! |---|---|---|
+//! | `lex` | [`lex_guard`] | the lexer and the filter reach its end, past at least one token, and every check holds |
+//! | `parse` | [`parse_guard`] | our parser accepts a statement, a reused parser as a new one, and every check holds over a tree of at least one node |
+//! | `diff` | [`Diff::guard`] | the worker answers, PostgreSQL accepts it, and the two sides agree |
+//! | `walk` | [`Diff::guard_walk`] | the same, on the statement that [`WALK_GUARD`] walks to, which the walker's checks pass |
+//! | `cost` | [`Cost::new`] | the worker times it in a release build, and both parsers accept it |
+//!
+//! `tests/fuzz.rs` runs each guard on a worker that dies on every input
+//! (`pool::ABORT_ALL`) and on an input that does not go through.
 
 pub(crate) mod seeds;
 
+use std::borrow::Cow;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -62,6 +83,7 @@ use crate::paths;
 use crate::pool::Oracle;
 use crate::rng::Rng;
 use crate::sentences::Mode;
+use crate::walk::Walker;
 
 /// What [`Diff::compare`] found for one input.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -213,6 +235,58 @@ impl Diff {
             other => other,
         }
     }
+
+    /// The `diff` target's guard (module docs, "Guards"): `data`, read as
+    /// the target reads an input ([`decode`]), is compared, PostgreSQL
+    /// accepts it, and the two sides agree. The target runs it on
+    /// [`GUARD`] before its first input.
+    pub fn guard(&mut self, data: &[u8]) -> Result<(), String> {
+        let (config, mode, text) = decode(data).ok_or("the guard's input is empty")?;
+        self.goes_through(&text, mode, config)
+    }
+
+    /// The `walk` target's guard (module docs, "Guards"): the walk of
+    /// `data` passes the walker's checks, is compared, PostgreSQL accepts
+    /// it, and the two sides agree. Gives the walk's text. The target runs
+    /// it on [`WALK_GUARD`] before its first input.
+    pub fn guard_walk(&mut self, walker: &Walker, data: &[u8]) -> Result<String, String> {
+        let walk = walker
+            .walk(data)
+            .map_err(|e| format!("the walker fails on the guard's bytes {data:?}: {e}"))?;
+        walker.check(&walk).map_err(|e| {
+            format!(
+                "the guard's walk {:?} is not the statement it claims: {e}",
+                walk.sql
+            )
+        })?;
+        self.goes_through(&walk.sql, walk.mode, LexConfig::default())?;
+        Ok(walk.sql)
+    }
+
+    /// `Ok` when `sql` is compared, PostgreSQL accepts it, and the two
+    /// sides agree: it has gone all the way through the comparison.
+    fn goes_through(
+        &mut self,
+        sql: &str,
+        mode: RawParseMode,
+        config: LexConfig,
+    ) -> Result<(), String> {
+        match self.compare(sql, mode, config) {
+            Comparison::Agree => match self.rejected() {
+                None => Ok(()),
+                Some(error) => Err(format!(
+                    "PostgreSQL rejects the guard's statement {sql:?} in mode {mode:?} ({error}), \
+                     so no tree of it is compared"
+                )),
+            },
+            Comparison::NotComparable(why) => Err(format!(
+                "the worker has no answer for the guard's statement {sql:?}: {why}"
+            )),
+            Comparison::Differs(report) => Err(format!(
+                "our parser and PostgreSQL disagree on the guard's statement {sql:?}:\n{report}"
+            )),
+        }
+    }
 }
 
 /// `sql` as an input of `check`'s, in `mode` and under `config`. Both
@@ -266,6 +340,28 @@ pub fn reprint(first: &ParseOutput, sql: &str, opts: &ParseOptions) -> Reprint {
             Reprint::Fails(with_whole_input(text, sql, opts.lex))
         }
     }
+}
+
+/// The fixed input that each fuzz target runs through itself before its
+/// first (module docs, "Guards"; TODO.md item 28): the first byte 0, for
+/// PostgreSQL's default scanner settings and the default parse mode
+/// ([`settings`]), then `SELECT 1`, which every major accepts.
+pub const GUARD: &[u8] = b"\0SELECT 1";
+
+/// The bytes whose walk the `walk` target compares before its first
+/// input (module docs, "Guards"): sixteen zeros, which pick the default
+/// parse mode and walk to `abort and chain ; abort and chain ; abort` in
+/// PostgreSQL 18 and 19, which both accept.
+pub const WALK_GUARD: &[u8] = &[0; 16];
+
+/// An input of the `diff` and `cost` targets as they read it: the first
+/// byte's scanner settings and parse mode ([`settings`]), and the rest as
+/// text, decoded with `String::from_utf8_lossy`. `None` for an empty
+/// input, which the targets reject.
+pub fn decode(data: &[u8]) -> Option<(LexConfig, RawParseMode, Cow<'_, str>)> {
+    let (&flags, sql) = data.split_first()?;
+    let (config, mode) = settings(flags);
+    Some((config, mode, String::from_utf8_lossy(sql)))
 }
 
 /// Tells a fuzz target that libFuzzer is running the input of the call
@@ -474,21 +570,40 @@ impl Cost {
 
     /// Start `worker`, which must be `pg-difftest` built with `--features
     /// oracle` for the pin in `pins.tsv`, and in release: a debug build's
-    /// times are not the parser's.
+    /// times are not the parser's. This is the `cost` target's guard
+    /// (module docs, "Guards"): the worker times [`GUARD`], and both
+    /// parsers must accept it.
     pub fn new(worker: &Path) -> Result<Cost, String> {
+        Cost::guarded(worker, GUARD)
+    }
+
+    /// [`Cost::new`], with `data` for [`GUARD`], read as the target reads
+    /// an input ([`decode`]).
+    pub fn guarded(worker: &Path, data: &[u8]) -> Result<Cost, String> {
         let (mut oracle, pin) = start(worker)?;
-        let probe = oracle.time("SELECT 1", Mode::Default, Gucs::default(), 1);
+        let (config, mode, text) = decode(data).ok_or("the guard's input is empty")?;
+        let probe = oracle.time(&text, mode_of(mode), golden::gucs(config), 1);
+        let accepts = |yes: bool| if yes { "accepts" } else { "rejects" };
         match probe {
+            Err(crash) => Err(format!(
+                "{} oracle-worker cannot time a parse of the guard's statement {text:?} ({crash})",
+                worker.display()
+            )),
+            // A worker whose parsers do not both accept the statement
+            // times something else than a parse of it.
+            Ok(timing) if !(timing.ours_accepted && timing.theirs_accepted) => Err(format!(
+                "on the guard's statement {text:?} in mode {mode:?}, our parser {} it and \
+                 raw_parser {} it, in {} oracle-worker",
+                accepts(timing.ours_accepted),
+                accepts(timing.theirs_accepted),
+                worker.display()
+            )),
             Ok(timing) if timing.debug => Err(format!(
                 "{} is a debug build, whose times say little about the parser's; build it with \
                  `cargo build --release -p pg-difftest --features oracle`",
                 worker.display()
             )),
             Ok(_) => Ok(Cost { oracle, pin }),
-            Err(crash) => Err(format!(
-                "{} oracle-worker cannot time a parse ({crash})",
-                worker.display()
-            )),
         }
     }
 
@@ -770,25 +885,71 @@ pub fn flags(config: LexConfig, mode: RawParseMode) -> u8 {
 /// tokens than bytes, every notice's position is in the text, and an
 /// error's cursor can be computed. Equality with PostgreSQL is
 /// `lexcheck`'s job.
-pub fn lex(data: &[u8]) {
+///
+/// Returns how far the lexer and the filter went ([`Lexed`]), for the
+/// target's guard.
+pub fn lex(data: &[u8]) -> Lexed {
     let Some((&flags, sql)) = data.split_first() else {
-        return;
+        return Lexed::default();
     };
     let config = flag_settings(flags);
     let text = String::from_utf8_lossy(sql).replace('\0', "");
-    lex_to_the_end(&text, Lexer::new(&text, config));
-    lex_to_the_end(&text, Filter::new(Lexer::new(&text, config)));
+    let core = lex_to_the_end(&text, Lexer::new(&text, config));
+    let filtered = lex_to_the_end(&text, Filter::new(Lexer::new(&text, config)));
+    Lexed {
+        tokens: [core.0, filtered.0],
+        ended: [core.1, filtered.1],
+    }
+}
+
+/// How far [`lex`] went on one input, the core [`Lexer`]'s pass first,
+/// then the [`Filter`]'s: the tokens before the end of input or the first
+/// error, and whether the pass reached the end of input.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Lexed {
+    pub tokens: [usize; 2],
+    pub ended: [bool; 2],
+}
+
+/// The `lex` target's guard (module docs, "Guards"): [`lex`] on `data`
+/// checks every token, and both passes reach the end of input past at
+/// least one token. The target runs it on [`GUARD`] before its first
+/// input; a check that fails panics, as on any input.
+pub fn lex_guard(data: &[u8]) -> Result<(), String> {
+    let lexed = lex(data);
+    if lexed.ended == [true, true] && lexed.tokens[0] > 0 && lexed.tokens[1] > 0 {
+        return Ok(());
+    }
+    let pass = |i: usize| {
+        format!(
+            "{} token(s), then {}",
+            lexed.tokens[i],
+            if lexed.ended[i] {
+                "the end of input"
+            } else {
+                "an error"
+            }
+        )
+    };
+    Err(format!(
+        "the guard's input {:?} does not go through the lex target: the lexer gives {}, the \
+         filter {}",
+        String::from_utf8_lossy(data),
+        pass(0),
+        pass(1)
+    ))
 }
 
 /// Lex `text` to its end or its first error and check every token, as
-/// [`lex`] says.
-fn lex_to_the_end(text: &str, mut tokens: impl TokenSource) {
+/// [`lex`] says. Returns the tokens before the end or the error, and
+/// whether it reached the end.
+fn lex_to_the_end(text: &str, mut tokens: impl TokenSource) -> (usize, bool) {
     let len = u32::try_from(text.len()).expect("fuzz inputs are small");
     let mut buf = Vec::new();
     let mut notices = Vec::new();
     let mut previous_end = 0;
     let mut count = 0;
-    loop {
+    let ended = loop {
         let mut sink = Sink {
             buf: &mut buf,
             notices: &mut notices,
@@ -798,7 +959,7 @@ fn lex_to_the_end(text: &str, mut tokens: impl TokenSource) {
             Err(err) => {
                 // Computing the cursor walks the text; it must not panic.
                 let _ = err.cursor(text);
-                break;
+                break false;
             }
         };
         assert!(
@@ -829,15 +990,16 @@ fn lex_to_the_end(text: &str, mut tokens: impl TokenSource) {
                 (len, len),
                 "EOF must be at the end"
             );
-            break;
+            break true;
         }
         // Every token but EOF consumes input, so the stream is finite.
         count += 1;
         assert!(count <= text.len(), "more tokens than bytes");
-    }
+    };
     for notice in &notices {
         assert!(notice.position.is_none_or(|p| p <= len), "{notice:?}");
     }
+    (count, ended)
 }
 
 /// The `parse` fuzz target's checks (`fuzz/fuzz_targets/parse.rs`) on
@@ -874,9 +1036,12 @@ fn lex_to_the_end(text: &str, mut tokens: impl TokenSource) {
 /// inside the text, whose cursor can be computed; every notice's position
 /// is inside the text. Equality with PostgreSQL is the `diff` target's
 /// job and `check`'s.
-pub fn parse(data: &[u8]) {
+///
+/// Returns how far the second part's parse went ([`Checked`]), for the
+/// target's guard.
+pub fn parse(data: &[u8]) -> Checked {
     let Some((first, second)) = parse_parts(data) else {
-        return;
+        return Checked::default();
     };
     let mut parser = Parser::new();
     let mut result = parser.parse(&first.text, &first.opts);
@@ -896,6 +1061,41 @@ pub fn parse(data: &[u8]) {
         first.text,
         second.text,
     );
+    match new {
+        Parsed::Accept { spans, nodes, .. } => Checked {
+            statements: spans.len(),
+            nodes,
+        },
+        Parsed::Reject { .. } => Checked::default(),
+    }
+}
+
+/// How far [`parse`] went on one input, in the parse of its second part,
+/// by a reused parser and by a new one alike: the statements accepted,
+/// none if it was rejected, and the nodes of their trees whose accessors
+/// ran ([`read_view`]), which our tree code checked too.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Checked {
+    pub statements: usize,
+    pub nodes: usize,
+}
+
+/// The `parse` target's guard (module docs, "Guards"): [`parse`] on
+/// `data` checks the parses, and the second part's is accepted, with at
+/// least one statement and one node. The target runs it on [`GUARD`]
+/// before its first input; a check that fails panics, as on any input.
+pub fn parse_guard(data: &[u8]) -> Result<(), String> {
+    let checked = parse(data);
+    if checked.statements > 0 && checked.nodes > 0 {
+        return Ok(());
+    }
+    Err(format!(
+        "the guard's input {:?} does not go through the parse target: {} statement(s) accepted, \
+         {} node(s) read",
+        String::from_utf8_lossy(data),
+        checked.statements,
+        checked.nodes
+    ))
 }
 
 /// One statement text of a `parse` target's input, and what it is parsed
@@ -946,6 +1146,8 @@ enum Parsed {
         node_text: String,
         spans: Vec<(i32, i32)>,
         notices: Vec<pg_lexer::Notice>,
+        /// The nodes that [`read_view`] visited.
+        nodes: usize,
     },
     Reject {
         error: pg_lexer::PgError,
@@ -1036,7 +1238,7 @@ fn parsed(
                 previous = start;
             }
             let _ = out.max_depth();
-            read_view(out, |_, _| {});
+            let nodes = read_view(out, |_, _| {});
             let node_text = pg_node_text::list_to_string(&out.ast, out.stmts);
             let problems = trees::check(&mut out.ast, out.stmts, &node_text);
             assert!(
@@ -1053,6 +1255,7 @@ fn parsed(
                 node_text,
                 spans,
                 notices: out.notices.clone(),
+                nodes,
             }
         }
         Err(failure) => {
@@ -1086,6 +1289,64 @@ mod tests {
     use super::*;
     use pg_ast::ListRef;
     use pg_parser::Parser;
+
+    /// The `lex` target's guard passes [`GUARD`], and stops the target on
+    /// an input that does not lex to its end or lexes to nothing.
+    #[test]
+    fn the_lex_guard_stops_on_an_input_that_does_not_go_through() {
+        assert_eq!(
+            lex(GUARD),
+            Lexed {
+                tokens: [2, 2],
+                ended: [true, true]
+            }
+        );
+        assert_eq!(lex_guard(GUARD), Ok(()));
+        let error = lex_guard(b"\0SELECT 'x").unwrap_err();
+        assert_eq!(
+            error,
+            "the guard's input \"\\0SELECT 'x\" does not go through the lex target: the lexer \
+             gives 1 token(s), then an error, the filter 1 token(s), then an error"
+        );
+        // Nothing to lex: no input, no text, a text of spaces.
+        for nothing in [&b""[..], b"\0", b"\0   "] {
+            assert!(lex_guard(nothing).is_err(), "{nothing:?}");
+        }
+    }
+
+    /// The `parse` target's guard passes [`GUARD`], and stops the target
+    /// on an input whose parse is rejected: here `SELECT 1` in the
+    /// type_name mode, which the first byte picks.
+    #[test]
+    fn the_parse_guard_stops_on_an_input_that_does_not_go_through() {
+        let checked = parse(GUARD);
+        assert!(checked.statements == 1 && checked.nodes >= 4, "{checked:?}");
+        assert_eq!(parse_guard(GUARD), Ok(()));
+        let type_name = [&[3u8 << 4][..], &GUARD[1..]].concat();
+        assert_eq!(settings(type_name[0]).1, RawParseMode::TypeName);
+        assert_eq!(
+            parse_guard(&type_name),
+            Err(
+                "the guard's input \"0SELECT 1\" does not go through the parse target: 0 \
+                 statement(s) accepted, 0 node(s) read"
+                    .into()
+            )
+        );
+        assert!(parse_guard(b"").is_err());
+        assert!(parse_guard(b"\0SELECT 1 +").is_err());
+    }
+
+    #[test]
+    fn decode_reads_an_input_as_the_diff_and_cost_targets_do() {
+        assert_eq!(decode(b""), None);
+        let (config, mode, text) = decode(GUARD).expect("an input");
+        assert_eq!((config, mode), settings(0));
+        assert_eq!(text, "SELECT 1");
+        assert_eq!(
+            decode(b"\x30\xFFx").map(|d| d.2.into_owned()),
+            Some("\u{FFFD}x".into())
+        );
+    }
 
     #[test]
     fn every_parse_mode_maps_to_the_mode_of_the_same_name() {
