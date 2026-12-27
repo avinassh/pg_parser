@@ -991,10 +991,15 @@ network and Bison 3.8.2.
      others too: a new `AlterTableType` is refused when it prints
      (`invalid`), and a new `DropBehavior`, which `parts.rs` compares
      with `==`, is left out.
-   - A new node type: the build fails at a `match` on `NodeTag` until it
-     lists the type. Give a statement an arm in `stmt.rs` and an
-     expression one in `expr.rs`, and print any other node where the
-     node that holds it prints.
+   - A new node type: the build fails until each `match` on `NodeTag`
+     without a wildcard lists it, such as `role` in pg-difftest's
+     `check/classes.rs` (`check`'s statement classes). The printers'
+     dispatches match on pg-ast's `NodeRef`, which is
+     `#[non_exhaustive]`, so they compile without an arm for it, and
+     their wildcards refuse it (`invalid`): `deparse` fails on each
+     statement that holds one (decision D102). Give a statement an arm
+     in `stmt.rs` and an expression one in `expr.rs`, and print any
+     other node where the node that holds it prints.
    - A new clause: its node's printer refuses the tree (`invalid`), or
      does not read the new field, leaves the clause out and returns `Ok`
      (`other-tree`, and the report names the field). Extend that
