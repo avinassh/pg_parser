@@ -6441,7 +6441,7 @@ D101 to D104 belong to other branches, so this decision is D105.
   pg-parser's driver.rs, actions/ (the generated actions as one line)
   and runtime/, and the branches of those files that did not go both
   ways, by file and function. `docs/research/code_coverage.md` records
-  both majors' at main's `6278664`.
+  both majors' at main's `40129ef`.
 
 **Why.**
 
@@ -6455,8 +6455,9 @@ D101 to D104 belong to other branches, so this decision is D105.
   that compiler: another can lay out the regions and conditions
   differently.
 - Without LTO, because fat LTO loses counts. With the workspace's
-  profile, llvm-cov warns that 288 functions "have mismatched data" and
-  counts them as never run: on `check --golden`, 1,342 functions run
+  profile, llvm-cov warns that about 300 functions "have mismatched
+  data" (288 and 338 in two builds of the same tree) and counts them as
+  never run: on `check --golden`, 1,342 functions run
   against 1,383 in a debug build. Without LTO it warns of none and
   counts 1,383 functions, and lines equal to the debug build's but for
   ten in five files that hold `debug_assert!`s, which a release build
