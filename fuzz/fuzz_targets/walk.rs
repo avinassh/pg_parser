@@ -59,6 +59,14 @@
 //! another parse mode. libFuzzer runs some inputs twice in a row, to look
 //! for a leak; the second run is compared, and not counted
 //! (`pg_difftest::fuzz::Reruns`).
+//!
+//! And before its first input, the target walks
+//! `pg_difftest::fuzz::WALK_GUARD`, sixteen zeros, to `abort and chain ;
+//! abort and chain ; abort`, and exits with a message unless that walk
+//! passes `Walker::check`, the worker answers, PostgreSQL accepts it and
+//! both sides agree (`Diff::guard_walk`, TODO.md item 28): a worker that
+//! dies on every input would make every walk not comparable, and the run
+//! pass.
 #![no_main]
 
 use std::collections::BTreeMap;
@@ -66,7 +74,7 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use libfuzzer_sys::{Corpus, fuzz_target};
-use pg_difftest::fuzz::{Comparison, Diff, Reruns};
+use pg_difftest::fuzz::{Comparison, Diff, Reruns, WALK_GUARD};
 use pg_difftest::walk::{ACCEPTED_ONE_IN, Walker, too_few_accepted};
 use pg_lexer::LexConfig;
 
@@ -205,28 +213,36 @@ fn init() {
     // so that SIGPIPE, which a `#![no_main]` binary does not ignore, cannot
     // be the first thing to go wrong.
     eprintln!("walk: starting {} oracle-worker", worker.display());
-    match Diff::new(worker) {
-        Ok(diff) => {
-            eprintln!("walk: comparing with PostgreSQL {}", diff.pin());
-            *STATE.lock().unwrap_or_else(PoisonError::into_inner) = Some(State {
-                diff,
-                walks: 0,
-                rejected: BTreeMap::new(),
-                reruns: Reruns::default(),
-            });
+    let mut diff = match Diff::new(worker) {
+        Ok(diff) => diff,
+        Err(e) => {
+            eprintln!("walk: {e}");
+            std::process::exit(2);
         }
+    };
+    let walker = match Walker::new() {
+        Ok(walker) => walker,
+        Err(e) => {
+            eprintln!("walk: gram.y's tables: {e}");
+            std::process::exit(2);
+        }
+    };
+    // The guard: the statement that fixed bytes walk to goes all the way
+    // through the walker's checks and the comparison, or the target stops
+    // before its first input.
+    match diff.guard_walk(&walker, WALK_GUARD) {
+        Ok(sql) => eprintln!("walk: the guard's walk goes through: {sql:?}"),
         Err(e) => {
             eprintln!("walk: {e}");
             std::process::exit(2);
         }
     }
-    match Walker::new() {
-        Ok(walker) => {
-            let _ = WALKER.set(walker);
-        }
-        Err(e) => {
-            eprintln!("walk: gram.y's tables: {e}");
-            std::process::exit(2);
-        }
-    }
+    eprintln!("walk: comparing with PostgreSQL {}", diff.pin());
+    *STATE.lock().unwrap_or_else(PoisonError::into_inner) = Some(State {
+        diff,
+        walks: 0,
+        rejected: BTreeMap::new(),
+        reruns: Reruns::default(),
+    });
+    let _ = WALKER.set(walker);
 }
