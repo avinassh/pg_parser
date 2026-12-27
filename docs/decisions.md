@@ -6179,7 +6179,7 @@ would change every key of a pg19 record at each bump of 19's pin, and
   `check` and about 2 s in `server-check` once its server runs, and a
   first run found no difference in any of them.
 - The test directory is where pg_regress points `PG_ABS_SRCDIR` and
-  `PG_ABS_BUILDDIR` for those tests (pg_regress.c L734-L737): its
+  `PG_ABS_BUILDDIR` for those tests, at pg_regress.c L734-L737: its
   `--inputdir`, which the make rules set to the test's own directory
   (`pg_regress_check` and `pg_regress_installcheck` in
   src/Makefile.global.in at the pin), and its output directory, by
