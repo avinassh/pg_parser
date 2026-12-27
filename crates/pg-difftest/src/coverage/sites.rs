@@ -28,7 +28,7 @@ use pg_oracle::{Message, ParseVerdict};
 
 use crate::check::inputs::Input;
 use crate::golden::render_message;
-use crate::pool::Oracle;
+use crate::pool::{Crash, Oracle};
 
 /// What one input showed of the error sites.
 #[derive(Default)]
@@ -40,11 +40,14 @@ pub struct Seen {
     pub wrong: Vec<String>,
     /// Messages that differ from PostgreSQL's, which `check` fails on.
     pub differs: Vec<String>,
+    /// How the oracle's process died, if it did on the input: nothing is
+    /// compared, and `coverage` fails (TODO.md item 28).
+    pub crash: Option<Crash>,
 }
 
 /// Compare our error and notices for `input` with the oracle's. Asks the
 /// oracle only when the parse raised something; an input the oracle
-/// cannot answer for (it crashed) shows nothing.
+/// cannot answer for (it crashed) shows nothing but the crash.
 pub fn compare(
     oracle: &mut Oracle,
     input: &Input,
@@ -57,8 +60,12 @@ pub fn compare(
     }
     // Like the oracle, the parser stops at the first NUL (decision D6).
     let source = input.sql.split('\0').next().unwrap_or("");
-    let Ok(verdict) = oracle.parse(&input.sql, input.mode.oracle(), input.gucs) else {
-        return seen;
+    let verdict = match oracle.parse(&input.sql, input.mode.oracle(), input.gucs) {
+        Ok(verdict) => verdict,
+        Err(crash) => {
+            seen.crash = Some(crash);
+            return seen;
+        }
     };
     let (their_error, their_notices) = match &verdict {
         ParseVerdict::Accept { notices, .. } => (None, notices),
