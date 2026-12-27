@@ -1,7 +1,11 @@
 //! The `diff` fuzz target's comparison (`pg_difftest::fuzz`), with the
 //! oracle in a worker process of this crate's binary, as
 //! `fuzz/fuzz_targets/diff.rs` runs it; the `deparse` target's round trip;
-//! and the `cost` target's timing.
+//! the `cost` target's timing; and the guards of the `diff`, `walk` and
+//! `cost` targets, which stop each before its first input when a fixed
+//! statement does not go through it (TODO.md item 28): on a worker that
+//! dies on every input, and on a statement that PostgreSQL rejects. The
+//! `lex` and `parse` targets' guards are tested in `src/fuzz.rs`.
 //!
 //! `cargo test -p pg-difftest --features oracle --test fuzz`
 
@@ -10,7 +14,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use pg_difftest::fuzz::{Comparison, Cost, Diff, Judgement, time};
+use pg_difftest::fuzz::{Comparison, Cost, Diff, GUARD, Judgement, WALK_GUARD, time};
+use pg_difftest::walk::Walker;
 use pg_parser::{BackslashQuote, LexConfig, ParseOptions, Parser, RawParseMode};
 
 fn diff() -> Diff {
@@ -215,4 +220,94 @@ fn cost_times_in_a_release_worker_and_refuses_a_debug_one() {
     let error = Cost::new(Path::new("/nonexistent/pg-difftest")).err();
     let error = error.expect("no worker");
     assert!(error.contains("oracle-worker gave no answer"), "{error}");
+}
+
+/// A worker that dies on every input: this crate's binary, run with
+/// `PG_DIFFTEST_WORKER_ABORT_ALL` (a test hook of `src/pool.rs`) by a
+/// script that the targets' `PG_DIFFTEST_WORKER` could name. It still
+/// answers the pin, so the targets start it.
+fn dead_worker() -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fuzz");
+    std::fs::create_dir_all(&dir).expect("a folder for the script");
+    let script = dir.join("dead-worker.sh");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\nPG_DIFFTEST_WORKER_ABORT_ALL=1 exec '{}' \"$@\"\n",
+            env!("CARGO_BIN_EXE_pg-difftest")
+        ),
+    )
+    .expect("write the script");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+        .expect("make the script executable");
+    script
+}
+
+/// What the guards say of a worker that died on their statement.
+const KILLED: &str = "the oracle process was killed by signal 6 (SIGABRT)";
+
+#[test]
+fn the_diff_guard_stops_on_a_dead_worker_and_a_rejected_statement() {
+    assert_eq!(diff().guard(GUARD), Ok(()));
+    let error = diff().guard(b"\0SELECT 1 +").unwrap_err();
+    assert!(
+        error.starts_with(
+            "PostgreSQL rejects the guard's statement \"SELECT 1 +\" in mode Default (42601 \
+             syntax error at end of input), so no tree of it is compared"
+        ),
+        "{error}"
+    );
+    let mut dead = Diff::new(&dead_worker()).expect("the pin, which a dead worker answers");
+    let error = dead.guard(GUARD).unwrap_err();
+    assert_eq!(
+        error,
+        format!(
+            "the worker has no answer for the guard's statement \"SELECT 1\": {KILLED} \
+             (oracle-worker: aborting on every input, as PG_DIFFTEST_WORKER_ABORT_ALL asks)"
+        )
+    );
+}
+
+#[test]
+fn the_walk_guard_stops_on_a_dead_worker() {
+    let walker = Walker::new().expect("gram.y's tables");
+    let sql = diff()
+        .guard_walk(&walker, WALK_GUARD)
+        .expect("the guard's walk goes through");
+    assert_eq!(sql, "abort and chain ; abort and chain ; abort");
+    let mut dead = Diff::new(&dead_worker()).expect("the pin, which a dead worker answers");
+    let error = dead.guard_walk(&walker, WALK_GUARD).unwrap_err();
+    assert!(
+        error.starts_with(&format!(
+            "the worker has no answer for the guard's statement {sql:?}: {KILLED}"
+        )),
+        "{error}"
+    );
+}
+
+#[test]
+fn the_cost_guard_stops_on_a_dead_worker_and_a_rejected_statement() {
+    let error = Cost::new(&dead_worker())
+        .err()
+        .expect("a dead worker is refused");
+    assert!(
+        error.contains(&format!(
+            "oracle-worker cannot time a parse of the guard's statement \"SELECT 1\" ({KILLED}"
+        )),
+        "{error}"
+    );
+    // The verdicts are compared before the build is: a debug worker is
+    // refused for them first.
+    let worker = Path::new(env!("CARGO_BIN_EXE_pg-difftest"));
+    let error = Cost::guarded(worker, b"\0SELECT 1 +")
+        .err()
+        .expect("refused");
+    assert!(
+        error.starts_with(
+            "on the guard's statement \"SELECT 1 +\" in mode Default, our parser rejects it and \
+             raw_parser rejects it"
+        ),
+        "{error}"
+    );
 }
