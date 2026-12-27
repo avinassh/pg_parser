@@ -2464,7 +2464,9 @@ fn refused_for_id(printed: Result<String, pg_deparse::DeparseError>, what: &str)
     match printed {
         Ok(text) => panic!("{what} printed as {text:?}"),
         Err(e) => assert_eq!(
-            e.detail, "an id that names nothing in the tree, or a node of another type",
+            e.detail,
+            "an id that names nothing in the tree, a node of another type, \
+             or a string that is not UTF-8",
             "{what}"
         ),
     }
@@ -2618,6 +2620,12 @@ fn a_clause_of_another_tree_is_not_left_out() {
         c.val = Some(Value::String(PgString { sval }));
     });
     refused_for_id(printed(&text), "a constant");
+    // A string of the tree whose bytes are not UTF-8: half of the `é`.
+    let mut out = parsed("SELECT 'é'");
+    let half = out.ast.strs_mut().span(8, 1);
+    let c = out.ast.cast::<AConst>(a_const(&out)).expect("an A_Const");
+    out.ast.get_mut(c).val = Some(Value::String(PgString { sval: half }));
+    refused_for_id(printed(&out), "a constant that is half a character");
     // An id that both trees have, but this one as another type of node.
     let with = Ast::new("").alloc(pg_ast::WithClause::default());
     let select = with_nth::<SelectStmt>("SELECT 1", 0, |s| s.with_clause = Some(with));
