@@ -617,7 +617,7 @@ fn var_value<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>) -> R {
 /// signed number, or an interval: `INTERVAL 'text'` with `HOUR`,
 /// `MINUTE` or `HOUR TO MINUTE`, the only `opt_interval`s that the rule
 /// keeps, or `INTERVAL(p) 'text'`, whose typmods are the full range
-/// (`INTERVAL_FULL_RANGE`, timestamp.h L76) and `p`.
+/// (`INTERVAL_FULL_RANGE`, utils/timestamp.h L76) and `p`.
 fn zone_value<'a>(p: &mut Printer<'a>, node: Option<NodeRef<'a>>) -> R {
     let tag = NodeTag::TypeCast;
     let bad = || invalid(Some(tag), "a time zone that zone_value does not give");
