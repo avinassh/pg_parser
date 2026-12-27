@@ -6,8 +6,8 @@
 //!
 //! | Target | Its inputs | Replayed through |
 //! |---|---|---|
-//! | `lex` | `seeds/lex/`, `findings/lex/` | `pg_difftest::fuzz::lex`, the target's checks |
-//! | `parse` | `seeds/parse/`, `findings/parse/` | `pg_difftest::fuzz::parse`, the target's checks |
+//! | `lex` | `seeds/lex/`, `findings/lex/` | `pg_difftest::fuzz::lex`, the target's checks, and `LEX_ALLOCATIONS`, its limit on allocations |
+//! | `parse` | `seeds/parse/`, `findings/parse/` | `pg_difftest::fuzz::parse`, the target's checks, and `PARSE_ALLOCATIONS` |
 //! | `walk` | `seeds/walk/` | `Walker::walk` and `Walker::check`, then, with the `oracle` feature, `Diff::compare` on the walk |
 //! | `diff` | `seeds/diff/`, `findings/diff/` | with the `oracle` feature only, `Diff::compare`, its worker this crate's binary |
 //!
@@ -15,7 +15,10 @@
 //! are kept as the `diff` target's. The `cost` target has no inputs of its
 //! own: it starts from the `diff` target's seeds, and a slow input that it
 //! finds becomes a shape of `pg-difftest bench` or a test of its own
-//! (decision D97). Nothing here is timed.
+//! (decision D97). Nothing here is timed. The allocations of the `lex`
+//! and `parse` targets' inputs are counted, with alloc-count as this
+//! binary's global allocator, as the targets count them (TODO.md item 24,
+//! decision D114).
 //!
 //! `cargo test -p pg-difftest --test fuzz_inputs`, with `--features
 //! oracle` for the `diff` target's inputs; for PostgreSQL 19,
@@ -24,12 +27,19 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
+use pg_difftest::fuzz::{LEX_ALLOCATIONS, PARSE_ALLOCATIONS};
 use pg_difftest::walk::Walker;
 
 #[cfg(feature = "oracle")]
 use pg_difftest::fuzz::{Comparison, Diff, settings};
 #[cfg(feature = "oracle")]
 use pg_parser::{LexConfig, RawParseMode};
+
+// The `lex` and `parse` targets' global allocator, so that each input's
+// allocations are counted as the targets count them. Counts are per
+// thread, so the tests that run beside each other do not mix theirs.
+#[global_allocator]
+static ALLOC: alloc_count::Counting = alloc_count::Counting;
 
 /// The files of `fuzz/<kind>/<target>/`, in the order of their names,
 /// with their bytes; none if the folder does not exist.
@@ -89,14 +99,20 @@ fn replay(inputs: &[(PathBuf, Vec<u8>)], mut check: impl FnMut(&[u8])) {
 #[test]
 fn the_lex_targets_inputs_pass_its_checks() {
     replay(&inputs("lex"), |data| {
-        pg_difftest::fuzz::lex(data);
+        let (_, counts) = alloc_count::counting(|| pg_difftest::fuzz::lex(data));
+        if let Err(e) = LEX_ALLOCATIONS.check(data.len(), counts.bytes) {
+            panic!("lex: {e}");
+        }
     });
 }
 
 #[test]
 fn the_parse_targets_inputs_pass_its_checks() {
     replay(&inputs("parse"), |data| {
-        pg_difftest::fuzz::parse(data);
+        let (_, counts) = alloc_count::counting(|| pg_difftest::fuzz::parse(data));
+        if let Err(e) = PARSE_ALLOCATIONS.check(data.len(), counts.bytes) {
+            panic!("parse: {e}");
+        }
     });
 }
 
