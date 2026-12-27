@@ -6383,8 +6383,11 @@ faults and 226 MB with copies.
   for PostgreSQL 18, and 572,786 for 19, and about two thirds of the time
   that `check`'s sets take. The counts above, and D102's, are of
   `check`'s sets alone. PostgreSQL accepts every chain, but cannot print
-  the trees of six (54001), those of `IS NOT JSON` and its like, so no
-  step compares these trees with its own.
+  the trees of six (54001), those of `IS NOT JSON` and its like, so
+  neither `check` nor step 6 compares these trees with its own at L2:
+  both count the six as not comparable, and `deparse` passes them. With
+  the chain of `+` above, its report counts seven not comparable, for
+  either major.
 
 ## D102. Every node type of a raw parse tree prints: the deparser refuses only trees that no parse builds, and the round trip fails on any refusal
 
