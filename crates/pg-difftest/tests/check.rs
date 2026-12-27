@@ -121,16 +121,20 @@ fn the_corpus_agrees_and_is_the_baselines() {
 /// The statements and accepted of each corpus of `--corpus-set`, as its
 /// baseline counts them (TODO.md item 1).
 #[cfg(feature = "pg18")]
-const CORPUS_SETS: [(&str, [&str; 2]); 3] = [
+const CORPUS_SETS: [(&str, [&str; 2]); 5] = [
     ("contrib", ["10497", "10431"]),
     ("pl", ["2476", "2476"]),
     ("modules", ["2579", "2531"]),
+    ("isolation", ["2522", "2522"]),
+    ("docs", ["5526", "2300"]),
 ];
 #[cfg(all(feature = "pg19", not(feature = "pg18")))]
-const CORPUS_SETS: [(&str, [&str; 2]); 3] = [
+const CORPUS_SETS: [(&str, [&str; 2]); 5] = [
     ("contrib", ["11756", "11679"]),
     ("pl", ["2503", "2503"]),
     ("modules", ["2938", "2881"]),
+    ("isolation", ["2695", "2695"]),
+    ("docs", ["5653", "2359"]),
 ];
 
 #[test]
