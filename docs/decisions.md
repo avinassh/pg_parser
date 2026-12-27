@@ -6219,16 +6219,17 @@ faults and 226 MB with copies.
 
   Variants of these forms, such as `bit varying(x) '1'`, `a JOIN x
   USING (b)` and `a NOT ILIKE NOT x ESCAPE b`, take more than they must
-  too. The typed literal with type modifiers takes the most, 2.5 times
-  its source, and no two of the forms nested in each other in turn take
-  more. What does not nest adds a few entries, once: `TABLE t` needs 3,
-  and its text, `SELECT * FROM t`, 10. Only the `depth` set nests typed
+  too. Of these forms, the typed literal with type modifiers takes the
+  most, 2.5 times its source, and no two of them nested in each other
+  in turn take more. What nests in neither the statement nor its text
+  adds a few entries, once: `TABLE t` needs 3, and its text, `SELECT *
+  FROM t`, 10. Only the `depth` set nests typed
   literals and joins so deep that the text does not parse:
   printing every such cast as a typed literal, and joins without the
   parentheses that show their nesting, would buy those few statements
   at the cost of every other. A statement that needs a third of
   the stack or more may print as a text past the limit. One that needs
-  less should not, since no spelling measured takes more than 2.5 times
+  less should not, since no form of the table takes more than 2.5 times
   its source's stack, so a text that fails below a third is a failure
   to look at. The exception is a long chain of operators written as
   `OPERATOR(op)`, such as `a OPERATOR(=) b OPERATOR(=) c ...`: it needs
