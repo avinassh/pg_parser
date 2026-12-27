@@ -175,12 +175,12 @@ cargo xtask check-fresh
 
 CI also scans the compiled parser and deparser for calls that can panic
 (the `panics` job, decision D88): it builds pg-parser's `panic_probe`
-example, a program that calls the public functions of both, in
-release with line tables, in `target/panics/`, finds each call that can
-reach a panic of the standard library, an allocation failure or
-formatting, and places it in our source. It fails on a place that
-`xtask/panics.tsv` does not explain, and on a line of that file that
-explains nothing. It needs x86-64 Linux, binutils' `objdump` and
+example, a program that calls what turso calls and pg-deparse's public
+functions, in release with line tables, in `target/panics/`, finds each
+call that can reach a panic of the standard library, an allocation
+failure or formatting, and places it in our source. It fails on a place
+that `xtask/panics.tsv` does not explain, and on a line of that file
+that explains nothing. It needs x86-64 Linux, binutils' `objdump` and
 `readelf`, and `llvm-addr2line` ([Environment](#environment)); `--list`
 prints every place, with its lines and calls:
 
