@@ -1219,10 +1219,11 @@ item 24 (the `cost` target), the third bullet of item 28 (the `walk`
 target's guards), item 12's coverage of PostgreSQL's C (`cargo xtask
 c-coverage`, decision D99), item 4's queries of ORMs, collected
 from the test suites of client drivers and ORMs (`clients-pg.sh`,
-decision D100), and item 1's first part, the corpora of contrib, the
+decision D100), item 1's first part, the corpora of contrib, the
 procedural languages and `src/test/modules` (`corpus --set`, decision
-D104). Item 33's reducer is built
-(`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
+D104), and item 13's measurements, the numbers to plan a run of
+cargo-mutants (`docs/research/mutation_testing.md`). Item 33's reducer
+is built (`pg-difftest reduce`) and waits for a finding to reduce. Item 6's
 target is built (`walk`, decision D93) and waits to join item 5's
 nightly workflow. Item 22 waits for a deparser; the others need nothing
 that is unbuilt.
