@@ -1000,6 +1000,7 @@ pub(crate) mod inputs;
 pub(crate) mod known;
 pub(crate) mod ours;
 pub(crate) mod report;
+pub(crate) mod trees;
 
 /// `check`: our full parse against the oracle's, at levels L0-L3 and in
 /// the notices (module docs, "check").
