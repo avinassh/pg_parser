@@ -66,6 +66,15 @@
 //! PostgreSQL would, before it runs any call whose SQL is exactly that
 //! value (`tests/lexcheck.rs`). The test of `deparse`'s crash path does the
 //! same with a printed text (`tests/deparse.rs`).
+//!
+//! A worker whose environment sets [`ABORT_ALL`] (to anything) aborts
+//! before every call that takes an input: a worker that has stopped
+//! working. It still answers the pin, which takes none, so a command
+//! gets as far as its inputs. Every command that runs on the pool then
+//! fails, since none passes with more inputs not comparable than its
+//! input sets allow ([`Unanswered`]; TODO.md item 28), and every fuzz
+//! target that runs a worker stops before its first input
+//! (`tests/dead_oracle.rs`). Both variables are test hooks.
 
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
@@ -87,6 +96,10 @@ pub const WORKER_COMMAND: &str = "oracle-worker";
 /// The environment variable that makes a worker abort on one input (module
 /// docs, "A crash on demand"). For tests only.
 pub const ABORT_ON: &str = "PG_DIFFTEST_WORKER_ABORT_ON";
+
+/// The environment variable that makes a worker abort on every input
+/// (module docs, "A crash on demand"). For tests only.
+pub const ABORT_ALL: &str = "PG_DIFFTEST_WORKER_ABORT_ALL";
 
 const MAGIC: [u8; 4] = *b"PGO1";
 const OP_PARSE: u8 = 1;
@@ -117,6 +130,82 @@ impl std::fmt::Display for Crash {
             write!(f, "the oracle process {}", self.reason)
         } else {
             write!(f, "the oracle process {} ({})", self.reason, self.stderr)
+        }
+    }
+}
+
+/// The inputs of a run that the oracle had no answer for, by why: what a
+/// command's report says of them, and its verdict (TODO.md item 28).
+///
+/// An input whose oracle process died is not comparable (decision D22):
+/// nothing is compared on it. A worker that died on every input would
+/// let a command pass having compared nothing, so a command fails when
+/// more of its inputs are not comparable than its input sets allow:
+/// `check` and `server-check` allow the crashes that a `crash` entry of
+/// `known-differences/<major>.tsv` explains, and `check` the trees too
+/// deep for the oracle to print as well; every other command allows
+/// none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Unanswered {
+    /// How many inputs, by why, in the order first seen.
+    reasons: Vec<(String, usize)>,
+}
+
+impl Unanswered {
+    /// Count one input, not comparable because of `why`: how the oracle's
+    /// process died, without its stderr, so that crashes alike count
+    /// together (`format!("the oracle process {}", crash.reason)`).
+    pub fn add(&mut self, why: &str) {
+        match self.reasons.iter_mut().find(|(r, _)| r == why) {
+            Some((_, n)) => *n += 1,
+            None => self.reasons.push((why.to_owned(), 1)),
+        }
+    }
+
+    /// Count one input whose oracle process died.
+    pub fn crash(&mut self, crash: &Crash) {
+        self.add(&format!("the oracle process {}", crash.reason));
+    }
+
+    /// Count the inputs that `other` counts.
+    pub fn merge(&mut self, other: Unanswered) {
+        for (why, n) in other.reasons {
+            match self.reasons.iter_mut().find(|(r, _)| *r == why) {
+                Some((_, m)) => *m += n,
+                None => self.reasons.push((why, n)),
+            }
+        }
+    }
+
+    /// How many inputs.
+    pub fn count(&self) -> usize {
+        self.reasons.iter().map(|(_, n)| n).sum()
+    }
+
+    /// A report's line: `not comparable: 0`, or the count and each
+    /// reason with its count.
+    pub fn line(&self) -> String {
+        let mut line = format!("not comparable: {}", self.count());
+        for (i, (why, n)) in self.reasons.iter().enumerate() {
+            line.push_str(if i == 0 { " (" } else { "; " });
+            line.push_str(&format!("{n} because {why}"));
+        }
+        if !self.reasons.is_empty() {
+            line.push(')');
+        }
+        line
+    }
+
+    /// `Err` when any input was not comparable, for a command whose input
+    /// sets allow none.
+    pub fn verdict(&self, what: &str) -> Result<(), String> {
+        match self.count() {
+            0 => Ok(()),
+            n => Err(format!(
+                "the oracle had no answer for {n} {what}, and none may go uncompared \
+                 ({})",
+                self.line()
+            )),
         }
     }
 }
@@ -484,6 +573,7 @@ pub fn worker(args: &[String]) -> super::CmdResult {
         return Err(format!("{WORKER_COMMAND} takes no arguments"));
     }
     let abort_on = std::env::var(ABORT_ON).ok();
+    let abort_all = std::env::var_os(ABORT_ALL).is_some();
     let mut input = BufReader::new(io::stdin().lock());
     let mut output = BufWriter::new(io::stdout().lock());
     let mut request = Vec::new();
@@ -498,8 +588,8 @@ pub fn worker(args: &[String]) -> super::CmdResult {
         input
             .read_exact(&mut request)
             .map_err(|e| format!("{WORKER_COMMAND}: {e}"))?;
-        let reply =
-            serve(&request, abort_on.as_deref()).map_err(|e| format!("{WORKER_COMMAND}: {e}"))?;
+        let reply = serve(&request, abort_on.as_deref(), abort_all)
+            .map_err(|e| format!("{WORKER_COMMAND}: {e}"))?;
         let len = u32::try_from(reply.len()).map_err(|_| "reply too long")?;
         output
             .write_all(&MAGIC)
@@ -510,11 +600,16 @@ pub fn worker(args: &[String]) -> super::CmdResult {
     }
 }
 
-/// Answers one request. `abort_on` is the value of [`ABORT_ON`], if set.
-fn serve(request: &[u8], abort_on: Option<&str>) -> Result<Vec<u8>, String> {
+/// Answers one request. `abort_on` is the value of [`ABORT_ON`], if set,
+/// and `abort_all` whether [`ABORT_ALL`] is.
+fn serve(request: &[u8], abort_on: Option<&str>, abort_all: bool) -> Result<Vec<u8>, String> {
     let check = |sql: &str| {
         if abort_on == Some(sql) {
             eprintln!("{WORKER_COMMAND}: aborting on this input, as {ABORT_ON} asks");
+            std::process::abort();
+        }
+        if abort_all {
+            eprintln!("{WORKER_COMMAND}: aborting on every input, as {ABORT_ALL} asks");
             std::process::abort();
         }
     };
@@ -1003,6 +1098,42 @@ impl<'a> Decoder<'a> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn unanswered_inputs_are_counted_by_why_and_fail() {
+        let mut none = Unanswered::default();
+        assert_eq!(none.line(), "not comparable: 0");
+        assert_eq!(none.verdict("statements"), Ok(()));
+        let killed = Crash {
+            reason: "was killed by signal 6 (SIGABRT)".into(),
+            stderr: "oracle-worker: aborting".into(),
+        };
+        none.crash(&killed);
+        none.add("the server did not answer in 10 s");
+        none.crash(&killed);
+        assert_eq!(none.count(), 3);
+        let mut merged = Unanswered::default();
+        merged.add("the server did not answer in 10 s");
+        merged.merge(none.clone());
+        assert_eq!(merged.count(), 4);
+        assert!(
+            merged
+                .line()
+                .starts_with("not comparable: 4 (2 because the server did not answer in 10 s; 2 "),
+            "{}",
+            merged.line()
+        );
+        assert_eq!(
+            none.line(),
+            "not comparable: 3 (2 because the oracle process was killed by signal 6 \
+             (SIGABRT); 1 because the server did not answer in 10 s)"
+        );
+        let verdict = none.verdict("statements").unwrap_err();
+        assert!(
+            verdict.starts_with("the oracle had no answer for 3 statements"),
+            "{verdict}"
+        );
+    }
+
     fn message(severity: &'static str, cursor: i32) -> Message {
         Message {
             severity,
@@ -1173,7 +1304,7 @@ mod tests {
             request.gucs(Gucs::default());
             request.u8(3);
             request.raw(b"int[]");
-            let reply = serve(&request.0, None).expect("a reply");
+            let reply = serve(&request.0, None, false).expect("a reply");
             let timing = Decoder::new(&reply).timing().expect("a timing");
             assert_eq!(timing.ours_accepted, accepted, "{mode:?}");
             assert_eq!(timing.theirs_accepted, accepted, "{mode:?}");
@@ -1183,7 +1314,7 @@ mod tests {
         let mut odd = Encoder::default();
         odd.u8(OP_TIME);
         odd.u8(6);
-        assert!(serve(&odd.0, None).is_err());
+        assert!(serve(&odd.0, None, false).is_err());
     }
 
     /// The worker answers op 5 as it answers op 2, call by call.
@@ -1197,7 +1328,7 @@ mod tests {
         ];
         let mut request = Encoder::default();
         request.lex_each(&calls);
-        let reply = serve(&request.0, None).expect("a reply");
+        let reply = serve(&request.0, None, false).expect("a reply");
         let runs = Decoder::new(&reply).lex_runs(calls.len());
         let expected: Vec<LexRun> = calls
             .iter()
