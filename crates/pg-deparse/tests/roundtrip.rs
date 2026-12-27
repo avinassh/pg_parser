@@ -275,6 +275,12 @@ fn expressions_print_in_one_spelling() {
             "select substring(a from 1 for b::int8), substring(a from 1 for b::int4), substring(a from 1 for b::int[]), substring(a from 1 for b::setof int), substring(a from 1 for b::pg_catalog.int4(3))",
             "SELECT SUBSTRING(a FROM 1 FOR b::int8), SUBSTRING(a FROM 1 FOR b::int4), SUBSTRING(a FROM 1 FOR b::pg_catalog.int4[]), SUBSTRING(a FROM 1 FOR b::SETOF pg_catalog.int4), SUBSTRING(a FROM 1 FOR b::pg_catalog.int4(3))",
         ),
+        // FOR right after a first argument of a low precedence, and such a
+        // length after it, both without parentheses.
+        (
+            "select substring(b is distinct from c for d), substring(a for b and c), substring(a for b is distinct from c)",
+            "SELECT SUBSTRING(b IS DISTINCT FROM c FOR d), SUBSTRING(a FOR b AND c), SUBSTRING(a FOR b IS DISTINCT FROM c)",
+        ),
         (
             "select trim(a), trim(leading from a), trim(trailing 'x' from a, b)",
             "SELECT TRIM(a), TRIM(LEADING a), TRIM(TRAILING 'x' FROM a, b)",
