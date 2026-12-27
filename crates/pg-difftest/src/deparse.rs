@@ -1165,6 +1165,13 @@ mod tests {
             let sql = format!("{head}{}x{}", open.repeat(levels), close.repeat(levels));
             let out = pg_parser::parse(&sql, &opts).expect("parses");
             let printed = pg_deparse::deparse(&out.ast, out.stmts, opts.mode).expect("prints");
+            // `stack_need` stops where a parse fails, so a text that does
+            // not parse would need little and meet any bound.
+            assert!(
+                pg_parser::parse(&printed, &opts).is_ok(),
+                "{}",
+                cut(&printed)
+            );
             (stack_need(&sql, &opts), stack_need(&printed, &opts))
         };
         for (head, form, source, text) in forms {
