@@ -6,12 +6,13 @@
 #   scripts/upstream-check.sh            opens and updates issues
 #   DRY_RUN=1 scripts/upstream-check.sh  prints the issues instead
 #
-# The cases:
-#   1. A REL_18_* or REL_19_* tag past the pin in pins.tsv.
+# The cases, for each major that pins.tsv pins (today 18 and 19):
+#   1. A REL_N_* tag past the major's pin.
 #   2. A file the port parses (section 6's list, and vendor/postgres/FILES)
 #      changed on a branch since the base the port is pinned to:
-#      REL_18_STABLE since 18's pin, REL_19_STABLE since 19's pin, and master
-#      since its merge base with REL_19_STABLE.
+#      REL_N_STABLE since N's pin, and master since its merge base with the
+#      newest major's REL_N_STABLE (or since the newest major's pin, while it
+#      has no stable branch yet).
 #
 # Issues are matched by title, so each case and branch has one open issue,
 # which is updated rather than duplicated. When a case no longer holds, its
@@ -27,14 +28,18 @@ DRY_RUN=${DRY_RUN:-0}
 # The most bytes of commit lines in one issue's body (case 2), well under
 # GitHub's limit of 65,536 characters for the whole body.
 BODY_BUDGET=${BODY_BUDGET:-60000}
-TAG_PREFIX_RE='^REL_1[89]_[0-9]+$'
 
 cd "$(dirname "$0")/.."
 
-# The pins: feature, tag and commit, one per major (pins.tsv).
-pin_of() {
-  awk -F'\t' -v f="$1" '$1 == f { print $2 "\t" $3 }' pins.tsv
-}
+# The pins, oldest major first: major, tag and commit, one line per major of
+# pins.tsv, so that adding a major (add-major) or dropping the oldest needs no
+# change here.
+pins=$(awk -F'\t' '$1 ~ /^pg[0-9]+$/ { print substr($1, 3) "\t" $2 "\t" $3 }' pins.tsv | sort -n)
+if [ -z "$pins" ]; then
+  echo "upstream-check: pins.tsv pins no major" >&2
+  exit 1
+fi
+mapfile -t pin_lines <<<"$pins"
 
 # The files the port parses, sorted and without duplicates: section 6's list
 # and vendor/postgres/FILES, read from this checkout at run time.
@@ -56,12 +61,14 @@ EOF
   } | sort -u
 }
 
-report=$(mktemp)
-trap 'rm -f "$report"' EXIT
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+report=$work/report
+: > "$report"
 
 # An issue is a title and a body file. The cases append to `issues`.
-issues=$(mktemp)
-trap 'rm -f "$report" "$issues"' EXIT
+issues=$work/issues
+: > "$issues"
 
 add_issue() {
   # add_issue TITLE BODYFILE: a case that holds.
@@ -71,14 +78,14 @@ add_issue() {
 }
 
 # Case 1: release tags past the pin.
-for feature in pg18 pg19; do
-  read -r tag commit < <(pin_of "$feature")
-  major=${feature#pg}
+# gh's own failure must fail the run: an empty list here would read as "no
+# tag past the pin" and close the open issue. grep's no-match is not a failure
+# below, so it is allowed to empty a major's list.
+all_tags=$(gh api --paginate "repos/$UPSTREAM_REPO/tags" --jq '.[].name')
+for pin in "${pin_lines[@]}"; do
+  IFS=$'\t' read -r major tag commit <<<"$pin"
+  feature=pg$major
   title="upstream: PostgreSQL $major has a release tag past its pin ($tag)"
-  # gh's own failure must fail the run: an empty list here would read as "no
-  # tag past the pin" and close the open issue. grep's no-match is not a failure
-  # here, so it is allowed to empty the list.
-  all_tags=$(gh api --paginate "repos/$UPSTREAM_REPO/tags" --jq '.[].name')
   # A major's tags come in the order REL_N_BETAk, REL_N_RCk, then REL_N_0,
   # REL_N_1 and on, and a pin can be any of them: a new major starts from a
   # beta (AGENT.md, "A new major"). A pin of another shape stops the run.
@@ -96,7 +103,7 @@ for feature in pg18 pg19; do
         }
         rank($3) > rank(p) { print }' || true)
   if [ -n "$tags" ]; then
-    body=$(mktemp)
+    body=$(mktemp "$work/body.XXXXXX")
     {
       echo "The pin in \`pins.tsv\` is \`$tag\` (\`$commit\`). These tags of"
       echo "PostgreSQL $major are past it:"
@@ -117,57 +124,79 @@ branch_case() {
   # branch_case BRANCH BASE_SHA TITLE_BASE: lists the commits on BRANCH since BASE
   # that touch a parsed file. Titles name the base, so a new pin is a new issue.
   local branch=$1 base=$2 base_name=$3
-  local since
+  local since body found commits hits
   since=$(gh api "repos/$UPSTREAM_REPO/commits/$base" --jq '.commit.committer.date')
-  local body=$(mktemp) found hits=0
-  found=$(mktemp)
+  body=$(mktemp "$work/body.XXXXXX")
+  found=$(mktemp "$work/found.XXXXXX")
+  commits=$(mktemp "$work/commits.XXXXXX")
   {
     echo "Commits on \`$branch\` since \`$base_name\` (\`${base:0:12}\`, $since) that touch"
     echo "a file the port parses, from section 6 of the research note and"
-    echo "\`vendor/postgres/FILES\`, newest first:"
+    echo "\`vendor/postgres/FILES\`, newest first, each with the files it touches:"
     echo
   } > "$body"
   while read -r file; do
     [ -n "$file" ] || continue
-    # A failed call fails the run: a missing answer must not read as "no commits".
-    listing=$(gh api --method GET "repos/$UPSTREAM_REPO/commits" \
-      -f sha="$branch" -f path="$file" -f since="$since" -f per_page=100)
-    line=$(jq -r ".[] | select(.sha != \"$base\") | \"\(.sha[0:12]) \(.commit.committer.date[0:10]) \(.commit.message | split(\"\n\")[0]) (\`$file\`)\"" <<<"$listing")
-    if [ -n "$line" ]; then
-      hits=$((hits + $(wc -l <<<"$line")))
-      sed 's/^/- /' <<<"$line" >> "$found"
-    fi
+    # A failed call fails the run: a missing answer must not read as "no
+    # commits". --paginate, since a file can have more than a page of commits
+    # on master; gh prints one array per page, which jq reads one by one.
+    gh api --paginate --method GET "repos/$UPSTREAM_REPO/commits" \
+      -f sha="$branch" -f path="$file" -f since="$since" -f per_page=100 \
+      | jq -r --arg base "$base" --arg file "$file" '.[] | select(.sha != $base)
+          | "\(.commit.committer.date)\t\(.sha)\t\(.commit.message | split("\n")[0] | gsub("\t"; " "))\t\($file)"' \
+      >> "$found"
   done <<<"$parsed"
+  # One line per commit, newest first, with every parsed file it touches: a
+  # commit that touches gram.y and kwlist.h is one commit, not two.
+  LC_ALL=C sort -t$'\t' -k1,1r -k2,2 -k4,4 "$found" | LC_ALL=C awk -F'\t' '
+      $2 != last { if (n++) print line ")"; last = $2
+                   line = "- " substr($2, 1, 12) " " substr($1, 1, 10) " " $3 " (`" $4 "`"; next }
+      { line = line ", `" $4 "`" }
+      END { if (n) print line ")" }' > "$commits"
+  hits=$(wc -l < "$commits")
   # GitHub refuses an issue body of more than 65,536 characters, and
   # master's list can pass that within one release cycle, which would fail
   # every run from then on. The lines go newest first, up to a budget in
   # bytes, which bounds the characters too; the issue says how many older
-  # lines it leaves out, and where all of them are.
-  LC_ALL=C sort -s -t' ' -k3,3r "$found" | LC_ALL=C awk \
+  # commits it leaves out, and where all of them are.
+  LC_ALL=C awk \
     -v budget="$BODY_BUDGET" \
     -v url="https://github.com/$UPSTREAM_REPO/compare/$base...$branch" '
       full || used + length($0) + 1 > budget { full = 1; left++; next }
       { print; used += length($0) + 1 }
       END {
         if (left) {
-          printf "\n%d older line(s) are not shown: GitHub limits an issue to\n", left
+          printf "\n%d older commit(s) are not shown: GitHub limits an issue to\n", left
           printf "65,536 characters. All of the commits: %s\n", url
         }
-      }' >> "$body"
-  rm -f "$found"
+      }' "$commits" >> "$body"
   printf 'case 2 %s since %s: %s commit(s)\n' "$branch" "$base_name" "$hits" >> "$report"
   if [ "$hits" -gt 0 ]; then
     add_issue "upstream: $branch changed the port's files since $base_name" "$body"
   fi
 }
 
-read -r tag18 commit18 < <(pin_of pg18)
-read -r tag19 commit19 < <(pin_of pg19)
-branch_case REL_18_STABLE "$commit18" "$tag18"
-branch_case REL_19_STABLE "$commit19" "$tag19"
-merge_base=$(gh api "repos/$UPSTREAM_REPO/compare/REL_19_STABLE...master" \
-  --jq '.merge_base_commit.sha')
-branch_case master "$merge_base" "REL_19_STABLE (merge base $merge_base)"
+# Each major's stable branch since its pin, then master since it branched
+# from the newest major's. A new major can be pinned to a beta from before
+# its REL_N_STABLE branches off master (AGENT.md, "A new major"); until then
+# the major is master, which is watched since that pin instead.
+branches=$(gh api --paginate "repos/$UPSTREAM_REPO/branches" --jq '.[].name')
+stable="" master_done=0
+for pin in "${pin_lines[@]}"; do
+  IFS=$'\t' read -r major tag commit <<<"$pin"
+  if grep -qxF "REL_${major}_STABLE" <<<"$branches"; then
+    branch_case "REL_${major}_STABLE" "$commit" "$tag"
+    stable=REL_${major}_STABLE
+  else
+    branch_case master "$commit" "$tag"
+    master_done=1
+  fi
+done
+if [ "$master_done" = 0 ]; then
+  merge_base=$(gh api "repos/$UPSTREAM_REPO/compare/$stable...master" \
+    --jq '.merge_base_commit.sha')
+  branch_case master "$merge_base" "$stable (merge base ${merge_base:0:12})"
+fi
 
 cat "$report"
 
@@ -212,7 +241,9 @@ is_ours() {
 while IFS=$'\t' read -r number title; do
   [ -n "$number" ] || continue
   is_ours "$title" || continue
-  if ! cut -f1 "$issues" | grep -qxF "$title"; then
+  # Not `cut | grep -q`: under pipefail, grep's early exit can fail cut with
+  # SIGPIPE, which would read as "no longer holds" and close a live issue.
+  if ! grep -qxF "$title" < <(cut -f1 "$issues"); then
     if [ "$DRY_RUN" = 1 ]; then
       echo "--- DRY RUN: would close #$number: $title"
     else
