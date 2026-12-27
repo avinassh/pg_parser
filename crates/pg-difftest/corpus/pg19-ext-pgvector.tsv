@@ -1,0 +1,30 @@
+# The pg19-ext-pgvector corpus: the statements that PostgreSQL's psql at the pin
+# sends for each script of test/sql/*.sql in
+# https://github.com/pgvector/pgvector, at the commit that
+# crates/pg-difftest/corpus/external.tsv pins, as
+# crates/pg-difftest/src/corpus.rs builds them. Written by
+# `cargo run -p pg-difftest --no-default-features --features pg19 -- corpus --set ext-pgvector --write`; do not edit.
+# The statements are in target/pg-difftest/corpus/pg19-ext-pgvector.jsonl,
+# whose SHA-256 is `jsonl_sha256`. Columns: the script, its git blob id,
+# its statements, those with notes, and what the splitter did not model;
+# then each file that the list leaves out, its git blob id and why.
+pin	REL_19_0	5c839a2a08b9b87a349be97371fac6c5a2873b10
+source	pgvector	https://github.com/pgvector/pgvector	v1.0.0	5ffa949c3f286ec8fe3b37ec4c17dd24d2522afc
+scripts	14
+left_out	0
+statements	983
+jsonl_sha256	0a2dd124b97f00a738bd6189244b592ca0d7beea5c1fff1e5738a68fbda99676
+test/sql/bit.sql	7cc7267dcfc42c2b06e102ea0e5a623ae6d58bd8	28	0	-
+test/sql/btree.sql	de583c33c913366536dba181d916aebfef10c11c	19	0	-
+test/sql/cast.sql	9b3d81c4d342cffd373ee423c81b401c14752956	90	0	-
+test/sql/copy.sql	2dff3ffb7fb76b52c7f2a46ceb4e6d656043beb6	24	0	-
+test/sql/halfvec.sql	d39814d2f1f39a98194b8bc780acd21c1386c4f7	148	0	-
+test/sql/hnsw_bit.sql	eaa171a1cfdf923c40a0d066e690e003df6212b1	26	0	-
+test/sql/hnsw_halfvec.sql	e4818a6963a11cca1698cd4bb20038d228d0962a	39	0	-
+test/sql/hnsw_sparsevec.sql	f083d3724c2096854216a72d93c5db08b1a53666	45	0	-
+test/sql/hnsw_vector.sql	d5ce40423c1d7082872615d0d229b3dc5cbda302	88	0	-
+test/sql/ivfflat_bit.sql	192779d5c8b51c844d6390461b2a638b494a2d2f	31	0	-
+test/sql/ivfflat_halfvec.sql	392481a9e3bf48550050eb837016875ea84ab787	43	0	-
+test/sql/ivfflat_vector.sql	6080387f06b6b634f1d2c0d2f98b6053128a5149	105	0	-
+test/sql/sparsevec.sql	80ec6a997886b584bbb52dd1e0c45a176f9bb326	132	0	-
+test/sql/vector_type.sql	29c9a2b5a43d10b222b2fdf3de99f1ade5abfe64	165	0	-
