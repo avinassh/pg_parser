@@ -947,8 +947,10 @@ network and Bison 3.8.2.
    --set actions --states`). The oracle is rebuilt for the new pin on
    first use. A golden difference is a
    change in PostgreSQL: understand it, then `golden --write` and review
-   the diff. Where `deparse` fails, a printer of `pg-deparse` lacks what
-   the release added: step 4 of "A new major" below.
+   the diff. Where `deparse` fails with `invalid`, `text-rejected`,
+   `other-tree` or `unstable`, a printer of `pg-deparse` does not know
+   what the release changed: step 4 of "A new major" below.
+   `ours-rejects` and `oracle` are the parser's failures, as in `check`.
    If the regression scripts changed, run `corpus --write` and
    `baseline --write` (a corpus bump); if rules or sites changed,
    `coverage --write`. Then `cargo xtask c-coverage --write`: it keeps
