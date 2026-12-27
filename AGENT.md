@@ -353,7 +353,7 @@ back with `Parser::recycle` and parses the second, which must give what
 `pg_parser::parse` gives: the verdict, the node text, the statement
 spans, the error and the notices. On each tree that it accepts, every
 accessor of the view runs (TODO.md item 8, decision D111):
-`NodeRef::descendants` walks each statement and `NodeRef::read_fields`,
+`NodeRef::descendants` walks each tree and `NodeRef::read_fields`,
 which `cargo xtask gen-ast` writes, calls every accessor of each node
 it visits, and the nodes that a node's accessors return must be the
 ones the walk visits next.

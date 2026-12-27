@@ -43,8 +43,8 @@ pub(crate) mod seeds;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use pg_ast::FieldsRead;
 use pg_ast::view::NodeRef;
+use pg_ast::{FieldsRead, ListRef};
 use pg_lexer::dump::write_input;
 use pg_lexer::{BackslashQuote, Filter, LexConfig, Lexer, Sink, StrSpan, TokenSource, TokenValue};
 use pg_oracle::{Gucs, ParseVerdict};
@@ -946,13 +946,18 @@ enum Parsed {
 
 /// Read every node of `out`'s trees through the view, and give each with
 /// what it read to `each` (TODO.md item 8, decision D111): a walk of each
-/// statement with [`NodeRef::descendants`] calls
-/// [`NodeRef::read_fields`], which calls every accessor of one node, on
-/// every node it visits. Returns how many it visited.
+/// tree of [`pg_parser::ParseOutput::stmts`] with
+/// [`NodeRef::descendants`] calls [`NodeRef::read_fields`], which calls
+/// every accessor of one node, on every node it visits. Returns how many
+/// it visited.
+///
+/// Each element of `stmts` is a tree, not only each `RawStmt`:
+/// [`RawParseMode::TypeName`] gives a `TypeName`, which
+/// [`pg_parser::ParseOutput::statements`] leaves out.
 ///
 /// The nodes that a node's accessors return are the ones that the walk
 /// goes to next, through `pg_ast::walk`'s list of each type's children.
-/// So over each statement, the nodes that the accessors returned are one
+/// So over each tree, the nodes that the accessors returned are one
 /// fewer than the nodes visited: else the view and the walk disagree
 /// about a field, or an id names a node of another type than its field's,
 /// which the walk follows and the field's accessor does not. That panics,
@@ -962,19 +967,23 @@ pub fn read_view(
     mut each: impl FnMut(NodeRef<'_>, FieldsRead),
 ) -> usize {
     let mut visited = 0;
-    for statement in out.statements() {
+    for tree in ListRef::new(&out.ast, out.stmts).iter().flatten() {
         let (mut nodes, mut returned) = (0usize, 0usize);
-        for node in NodeRef::from(statement).descendants() {
+        for node in tree.descendants() {
             let read = node.read_fields();
             nodes += 1;
             returned += read.nodes;
             each(node, read);
         }
+        let text = match tree {
+            NodeRef::RawStmt(statement) => statement.text(),
+            _ => None,
+        };
         assert_eq!(
             returned + 1,
             nodes,
-            "the accessors of the {nodes} nodes of statement {:?} return {returned} nodes",
-            statement.text()
+            "the accessors of the {nodes} nodes of the {:?} {text:?} return {returned} nodes",
+            tree.tag()
         );
         visited += nodes;
     }
@@ -1189,7 +1198,9 @@ mod tests {
     /// golden inputs and `inputs/recognizer.txt` give, with
     /// `inputs/modes.txt`'s statements in the other parse modes, through
     /// [`read_view`]. A generated type's `read_fields` reads each field
-    /// that `NODES` lists, and a `RawStmt`'s its text as well.
+    /// that `NODES` lists, and a `RawStmt`'s its text as well. Every tree
+    /// of `stmts` is read, the `TypeName` that `type_name`'s inputs give
+    /// included.
     #[test]
     fn every_field_of_the_golden_and_chosen_trees_reads() {
         use crate::check::inputs::{self, Selection};
@@ -1202,14 +1213,15 @@ mod tests {
             ..Selection::default()
         };
         let inputs = inputs::read(&selection, None).expect("the golden and chosen inputs");
-        let (mut accepted, mut nodes, mut fields) = (0, 0, 0);
+        let (mut accepted, mut nodes, mut fields, mut type_names) = (0, 0, 0, 0);
         let mut types = BTreeSet::new();
         for input in &inputs.list {
             let Ok(out) = pg_parser::parse(&input.sql, &input.parse_options()) else {
                 continue;
             };
             accepted += 1;
-            nodes += read_view(&out, |node, read| {
+            let trees = pg_ast::ListRef::new(&out.ast, out.stmts).len();
+            let visited = read_view(&out, |node, read| {
                 let tag = node.tag();
                 let listed = tag.meta().fields.len();
                 if listed > 0 {
@@ -1219,13 +1231,23 @@ mod tests {
                 fields += read.fields;
                 types.insert(tag as usize);
             });
+            assert!(
+                visited >= trees,
+                "{visited} nodes of {trees} trees in {}",
+                input.label
+            );
+            if input.parse_options().mode == RawParseMode::TypeName {
+                type_names += 1;
+            }
+            nodes += visited;
         }
         eprintln!(
-            "{} inputs, {accepted} accepted: {nodes} nodes of {} types, {fields} fields read",
+            "{} inputs, {accepted} accepted ({type_names} type names): {nodes} nodes of {} types, \
+             {fields} fields read",
             inputs.list.len(),
             types.len()
         );
-        assert!(accepted > 0 && types.contains(&(NodeTag::AConst as usize)));
+        assert!(accepted > 0 && type_names > 0 && types.contains(&(NodeTag::AConst as usize)));
     }
 
     /// The `parse` target's input: one text, read twice, or two texts
