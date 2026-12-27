@@ -785,8 +785,9 @@ also fails unless the fields and enum values that no tree sets are
 exactly the gaps of `baselines/<major>-field-coverage.txt`, which gives
 each a reason: a gap that the list does not have fails, and so does a
 listed one that an input fills. `--write` rewrites both lists, and keeps
-the reasons of the gaps that stay. It needs the `coverage` feature, which links the oracle too: the oracle
-parses every input whose parse raises an error or a notice:
+the reasons of the gaps that stay. It needs the `coverage` feature,
+which links the oracle too: the oracle parses every input whose parse
+raises an error or a notice:
 
 ```bash
 cargo run --release -p pg-difftest --features coverage -- coverage
@@ -1533,11 +1534,11 @@ crates/
                             corpus/ and baselines/ hold
                             each major's checked-in summaries and coverage records
                             (pg18-regress.tsv, pg18-coverage.txt, pg18-field-coverage.txt,
-                            pg18-c-coverage.tsv, ...; baselines/README.md describes each), known-differences/ each
-                            major's known differences (pg18.tsv, pg19.tsv), and inputs/ the
-                            statements every major shares: the chosen ones (recognizer.txt) and
-                            those in the other parse modes (modes.txt); paths.rs names each
-                            major's files (D69)
+                            pg18-c-coverage.tsv, ...; baselines/README.md describes each),
+                            known-differences/ each major's known differences (pg18.tsv,
+                            pg19.tsv), and inputs/ the statements every major shares: the
+                            chosen ones (recognizer.txt) and those in the other parse modes
+                            (modes.txt); paths.rs names each major's files (D69)
   alloc-count/              counting global allocator: allocation tests, and pg-difftest's
                             `count-allocations` build of `bench` (D83)
 xtask/                      generators (gen_*.rs, all done; gen_actions/ holds the action
