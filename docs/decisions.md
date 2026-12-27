@@ -5995,7 +5995,14 @@ faults and 226 MB with copies.
 - `deparse_stmt(ast, node)` and `deparse_type(ast, node)` came later,
   after D102: with `deparse_expr`, they print one statement, one
   expression or one type of a tree that the caller only borrows, and
-  refuse a node of another kind.
+  refuse a node of another kind. pg-deparse's `tests/alone.rs` reads
+  their texts back with `Parser::parse`, where each node stood or in a
+  WHERE, and pg-difftest's `tests/deparse_alone.rs` reads the text of
+  each node of about fifty inputs with the oracle too, in a place that
+  the function's docs name. `pg-difftest deparse` does not run them on
+  the input sets: to print each node of a tree alone costs the sum of
+  the sizes of their subtrees, which grows with the square of a chain's
+  length, as in the `depth` set.
 - What a round trip must give back. The text, parsed again in the same
   mode, gives a tree equal to the printed one under a new comparison,
   `pg_ast::walk::equal_except_locations`: every field but the locations
