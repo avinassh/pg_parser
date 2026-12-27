@@ -1,7 +1,8 @@
-//! `corpus`: a frozen corpus, from psql scripts.
+//! `corpus`: a frozen corpus, from psql scripts or blocks of SQL.
 //!
 //! ```text
-//! cargo run -p pg-difftest -- corpus [--set regress|contrib|pl|modules]
+//! cargo run -p pg-difftest -- corpus
+//!     [--set regress|contrib|pl|modules|isolation|docs]
 //!     [--write] [--out FILE] [--tree DIR]
 //! ```
 //!
@@ -13,8 +14,10 @@
 //! code change, or a deliberate corpus bump (docs/design.md, "Corpora,
 //! generators and coverage counters").
 //!
-//! The sets ([`Source`]; TODO.md item 1, decision D104), each run by
-//! pg_regress in PostgreSQL's own tests:
+//! The sets ([`Source`]; TODO.md item 1, decisions D104 and D115). The
+//! first four are psql scripts, which pg_regress runs in PostgreSQL's own
+//! tests; the last two are SQL cut out of other files, a block at a time,
+//! and each block is split as a script of its own:
 //!
 //! | Set | Scripts |
 //! |---|---|
@@ -22,6 +25,14 @@
 //! | `contrib` | every `*.sql` in a directory named `sql` under `contrib` |
 //! | `pl` | the same under `src/pl`: PL/pgSQL, PL/Perl, PL/Python and PL/Tcl |
 //! | `modules` | the same under `src/test/modules` |
+//! | `isolation` | the `setup`, `teardown` and `step` blocks of `src/test/isolation/specs/*.spec`, cut out as the isolation tester's scanner cuts them ([`isolation`]) |
+//! | `docs` | the `<programlisting>` blocks of `doc/src/sgml/**/*.sgml`, the documentation's examples ([`docs`]) |
+//!
+//! A block's statements are the file's, numbered on from the block
+//! before, and each statement's line is the file's line. No guess is
+//! made about which of the documentation's blocks are SQL: a block of C,
+//! shell or a psql session's output fails on both sides, and the errors
+//! are compared too.
 //!
 //! The scripts come from the source tree the oracle's build left in the
 //! cache ([`paths::pg_tree`]), or from `--tree DIR`, the root of any
@@ -36,6 +47,9 @@
 //! `pg18-regress.jsonl` (or `--out`), and
 //! `crates/pg-difftest/corpus/<major>-<set>.tsv` is checked in instead:
 //! each script's blob id and counts, and the SHA-256 of the JSON lines.
+//! For `isolation` and `docs`, each file's line also counts its blocks,
+//! and for `docs` the blocks left out, by reason ([`docs::LeftOut`]); a
+//! file of the documentation without a block is not listed.
 //! Without `--write` the command fails if a fresh build differs from it;
 //! with `--write` it replaces it. A change to it is a corpus bump, which
 //! the commit has to explain.
@@ -50,8 +64,10 @@
 //! corpus uses fixed ones ([`pg_regress_options_in`]) so that it is the
 //! same everywhere: the script's test directory under `/postgres`, such as
 //! `/postgres/src/test/regress` or `/postgres/contrib/dblink`, for all
-//! four. Only file names inside string literals change, which the parser
-//! does not look into. The variables psql sets on connecting (`DBNAME`,
+//! four. The blocks get `/postgres/src/test/isolation` and
+//! `/postgres/doc/src/sgml`, although neither the isolation tester nor a
+//! reader of the documentation sets these variables. Only file names
+//! inside string literals change, which the parser does not look into. The variables psql sets on connecting (`DBNAME`,
 //! `PORT`, ...) are fixed too, the same for every set: no regression
 //! script reads them, and of the other sets' scripts only
 //! test_decoding's `messages.sql` (in a `\c`) and dblink's (in a string
@@ -92,6 +108,9 @@ use crate::hash;
 use crate::json::{self, Value};
 use crate::paths;
 
+pub mod docs;
+pub mod isolation;
+
 /// The scripts of the regression corpus, relative to the tree's root.
 pub const REGRESS_SQL: &str = "src/test/regress/sql";
 
@@ -102,14 +121,29 @@ pub enum Source {
     Contrib,
     Pl,
     Modules,
+    Isolation,
+    Docs,
+}
+
+/// Which directories below a set's root it reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Below {
+    /// None: only the root.
+    Nothing,
+    /// Every directory named `sql`.
+    SqlDirectories,
+    /// Every directory.
+    Everything,
 }
 
 impl Source {
-    pub const ALL: [Source; 4] = [
+    pub const ALL: [Source; 6] = [
         Source::Regress,
         Source::Contrib,
         Source::Pl,
         Source::Modules,
+        Source::Isolation,
+        Source::Docs,
     ];
 
     /// The set's name, as `--set` takes it and the corpus's files end.
@@ -119,6 +153,8 @@ impl Source {
             Source::Contrib => "contrib",
             Source::Pl => "pl",
             Source::Modules => "modules",
+            Source::Isolation => "isolation",
+            Source::Docs => "docs",
         }
     }
 
@@ -141,27 +177,57 @@ impl Source {
         names.join(", ")
     }
 
-    /// The directory under which its scripts are, relative to the tree's
-    /// root, and whether they are in every directory named `sql` below it
-    /// rather than in that directory itself.
-    fn root(self) -> (&'static str, bool) {
+    /// The directory under which its files are, relative to the tree's
+    /// root, which directories below it hold them too, and the ending of
+    /// their names.
+    fn files(self) -> (&'static str, Below, &'static str) {
         match self {
-            Source::Regress => (REGRESS_SQL, false),
-            Source::Contrib => ("contrib", true),
-            Source::Pl => ("src/pl", true),
-            Source::Modules => ("src/test/modules", true),
+            Source::Regress => (REGRESS_SQL, Below::Nothing, ".sql"),
+            Source::Contrib => ("contrib", Below::SqlDirectories, ".sql"),
+            Source::Pl => ("src/pl", Below::SqlDirectories, ".sql"),
+            Source::Modules => ("src/test/modules", Below::SqlDirectories, ".sql"),
+            Source::Isolation => ("src/test/isolation/specs", Below::Nothing, ".spec"),
+            Source::Docs => ("doc/src/sgml", Below::Everything, ".sgml"),
         }
     }
 
-    /// Where the scripts are, as the manifest says it.
+    /// Where the files are, as the manifest says it.
     fn scripts(self) -> &'static str {
         match self {
             Source::Regress => REGRESS_SQL,
             Source::Contrib => "contrib/**/sql",
             Source::Pl => "src/pl/**/sql",
             Source::Modules => "src/test/modules/**/sql",
+            Source::Isolation => "src/test/isolation/specs/*.spec",
+            Source::Docs => "doc/src/sgml/**/*.sgml",
         }
     }
+
+    /// Whether its files hold blocks of SQL, each split on its own, rather
+    /// than being psql scripts.
+    fn has_blocks(self) -> bool {
+        matches!(self, Source::Isolation | Source::Docs)
+    }
+
+    /// The directory whose path the fixed paths of psql's environment
+    /// name, relative to the tree's root ([`pg_regress_options_in`]): the
+    /// test's, for a script or a spec.
+    fn directory(self, file: &str) -> &str {
+        match self {
+            Source::Docs => "doc/src/sgml",
+            _ => test_dir(file),
+        }
+    }
+}
+
+/// Text cut out of a file, which the splitter reads as a script of its
+/// own.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Block {
+    pub text: Vec<u8>,
+    /// The file's line on which each of the text's lines starts: the first
+    /// is the line of its first byte.
+    pub lines: Vec<u32>,
 }
 
 /// One statement of a corpus: a [`Submission::Sql`] and where it came
@@ -187,11 +253,15 @@ pub struct Statement {
 pub struct FileSummary {
     pub file: String,
     pub blob: String,
+    /// For a file of blocks, the blocks split; none for a script.
+    pub blocks: Option<usize>,
     pub statements: usize,
     /// Statements with at least one [`Note`].
     pub noted: usize,
     /// What the splitter reported as [`Submission::Unmodeled`], by kind.
     pub unmodeled: Vec<(&'static str, usize)>,
+    /// The blocks left out, by reason ([`docs::LeftOut`]).
+    pub left_out: Vec<(&'static str, usize)>,
 }
 
 /// A corpus built from a tree.
@@ -236,10 +306,25 @@ pub fn run(args: &[String]) -> super::CmdResult {
     };
     paths::write_file(&out, jsonl.as_bytes())?;
     let noted: usize = corpus.files.iter().map(|f| f.noted).sum();
+    let files = if corpus.source.has_blocks() {
+        let blocks: usize = corpus.files.iter().filter_map(|f| f.blocks).sum();
+        let left_out: usize = corpus
+            .files
+            .iter()
+            .flat_map(|f| &f.left_out)
+            .map(|(_, n)| n)
+            .sum();
+        let left_out = match left_out {
+            0 => String::new(),
+            n => format!(" ({n} left out)"),
+        };
+        format!("{} files, {blocks} blocks{left_out}", corpus.files.len())
+    } else {
+        format!("{} scripts", corpus.files.len())
+    };
     println!(
-        "corpus {}: {} scripts, {} statements ({noted} with notes), in {}",
+        "corpus {}: {files}, {} statements ({noted} with notes), in {}",
         corpus.name,
-        corpus.files.len(),
         corpus.statements.len(),
         out.display()
     );
@@ -314,24 +399,48 @@ pub fn build(source: Source, tree: &Path) -> Result<Corpus, String> {
     for file in script_paths(tree, source)? {
         let path = tree.join(&file);
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let opts = pg_regress_options_in(&corpus.tag, test_dir(&file))?;
-        let (summary, statements) = split_file(&file, &bytes, &opts);
+        let opts = pg_regress_options_in(&corpus.tag, source.directory(&file))?;
+        let (summary, statements) = match source {
+            Source::Isolation => {
+                let blocks = isolation::blocks(&bytes).map_err(|e| format!("{file}: {e}"))?;
+                split_blocks(&file, &bytes, &blocks, Vec::new(), &opts)
+            }
+            Source::Docs => {
+                let examples = docs::examples(&bytes);
+                if examples.blocks.is_empty() && examples.left_out.is_empty() {
+                    continue;
+                }
+                let left_out = docs::LeftOut::ALL
+                    .into_iter()
+                    .map(|reason| {
+                        let n = examples.left_out.iter().filter(|&&r| r == reason).count();
+                        (reason.name(), n)
+                    })
+                    .filter(|&(_, n)| n > 0)
+                    .collect();
+                split_blocks(&file, &bytes, &examples.blocks, left_out, &opts)
+            }
+            Source::Regress | Source::Contrib | Source::Pl | Source::Modules => {
+                split_file(&file, &bytes, &opts)
+            }
+        };
         corpus.files.push(summary);
         corpus.statements.extend(statements);
     }
     Ok(corpus)
 }
 
-/// The scripts of `source` in `tree`, relative to its root and sorted:
-/// every `*.sql` file in the source's directory, or in every directory
-/// named `sql` below it ([`Source::root`]). Links are not followed.
+/// The files of `source` in `tree`, relative to its root and sorted: every
+/// file whose name has the source's ending in its directory, and in the
+/// directories below it that it reads ([`Source::files`]). Links are not
+/// followed.
 fn script_paths(tree: &Path, source: Source) -> Result<Vec<String>, String> {
-    let (root, nested) = source.root();
+    let (root, below, ending) = source.files();
     let mut scripts = Vec::new();
     let mut dirs = vec![root.to_owned()];
     while let Some(dir) = dirs.pop() {
         let path = tree.join(&dir);
-        let takes = !nested || dir.rsplit('/').next() == Some("sql");
+        let takes = below != Below::SqlDirectories || dir.rsplit('/').next() == Some("sql");
         for entry in std::fs::read_dir(&path).map_err(|e| format!("{}: {e}", path.display()))? {
             let entry = entry.map_err(|e| format!("{}: {e}", path.display()))?;
             let kind = entry
@@ -339,9 +448,9 @@ fn script_paths(tree: &Path, source: Source) -> Result<Vec<String>, String> {
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             let name = entry.file_name().to_string_lossy().into_owned();
             let file = format!("{dir}/{name}");
-            if kind.is_dir() && nested {
+            if kind.is_dir() && below != Below::Nothing {
                 dirs.push(file);
-            } else if kind.is_file() && takes && name.ends_with(".sql") {
+            } else if kind.is_file() && takes && name.ends_with(ending) {
                 scripts.push(file);
             }
         }
@@ -421,23 +530,76 @@ pub fn pg_regress_options_in(tag: &str, dir: &str) -> Result<SplitOptions, Strin
 
 /// Splits one script into its statements and its manifest line.
 pub fn split_file(file: &str, bytes: &[u8], opts: &SplitOptions) -> (FileSummary, Vec<Statement>) {
-    let blob = hash::git_blob_id(bytes);
-    let mut statements = Vec::new();
-    let mut unmodeled: Vec<(&'static str, usize)> = Vec::new();
+    let mut split = Split::new(file, bytes);
     for submission in split_bytes(bytes, opts) {
+        split.add(submission, |line| line);
+    }
+    split.finish(None, Vec::new())
+}
+
+/// Splits each block of a file as a script of its own, into the file's
+/// statements and its manifest line, with the blocks left out by reason.
+/// Each block starts from `opts`: a setting that one block's `SET` changes
+/// is not carried into the next.
+pub fn split_blocks(
+    file: &str,
+    bytes: &[u8],
+    blocks: &[Block],
+    left_out: Vec<(&'static str, usize)>,
+    opts: &SplitOptions,
+) -> (FileSummary, Vec<Statement>) {
+    let mut split = Split::new(file, bytes);
+    for block in blocks {
+        let first = block.lines.first().copied().unwrap_or(1);
+        for submission in split_bytes(&block.text, opts) {
+            split.add(submission, |line| {
+                let k = usize::try_from(line).unwrap_or(0).saturating_sub(1);
+                block
+                    .lines
+                    .get(k)
+                    .or(block.lines.last())
+                    .copied()
+                    .unwrap_or(first)
+            });
+        }
+    }
+    split.finish(Some(blocks.len()), left_out)
+}
+
+/// A file's statements and counts, as its submissions come.
+struct Split {
+    file: String,
+    blob: String,
+    statements: Vec<Statement>,
+    unmodeled: Vec<(&'static str, usize)>,
+}
+
+impl Split {
+    fn new(file: &str, bytes: &[u8]) -> Split {
+        Split {
+            file: file.to_owned(),
+            blob: hash::git_blob_id(bytes),
+            statements: Vec::new(),
+            unmodeled: Vec::new(),
+        }
+    }
+
+    /// Takes one submission; `line` gives the file's line for the line the
+    /// splitter reports.
+    fn add(&mut self, submission: Submission, line: impl Fn(u32) -> u32) {
         match submission {
             Submission::Sql {
                 text,
-                line,
+                line: at,
                 protocol,
                 sent_by,
                 settings,
                 notes,
-            } => statements.push(Statement {
-                file: file.to_owned(),
-                blob: blob.clone(),
-                n: u32::try_from(statements.len()).unwrap_or(u32::MAX),
-                line,
+            } => self.statements.push(Statement {
+                file: self.file.clone(),
+                blob: self.blob.clone(),
+                n: u32::try_from(self.statements.len()).unwrap_or(u32::MAX),
+                line: line(at),
                 protocol,
                 sent_by,
                 settings,
@@ -446,23 +608,36 @@ pub fn split_file(file: &str, bytes: &[u8], opts: &SplitOptions) -> (FileSummary
             }),
             Submission::Unmodeled { what, .. } => {
                 let kind = unmodeled_name(what);
-                match unmodeled.iter_mut().find(|(k, _)| *k == kind) {
+                match self.unmodeled.iter_mut().find(|(k, _)| *k == kind) {
                     Some((_, count)) => *count += 1,
-                    None => unmodeled.push((kind, 1)),
+                    None => self.unmodeled.push((kind, 1)),
                 }
             }
             Submission::Meta { .. } | Submission::CopyData { .. } | Submission::Skipped { .. } => {}
         }
     }
-    unmodeled.sort();
-    let summary = FileSummary {
-        file: file.to_owned(),
-        blob,
-        statements: statements.len(),
-        noted: statements.iter().filter(|s| !s.notes.is_empty()).count(),
-        unmodeled,
-    };
-    (summary, statements)
+
+    fn finish(
+        mut self,
+        blocks: Option<usize>,
+        left_out: Vec<(&'static str, usize)>,
+    ) -> (FileSummary, Vec<Statement>) {
+        self.unmodeled.sort();
+        let summary = FileSummary {
+            file: self.file,
+            blob: self.blob,
+            blocks,
+            statements: self.statements.len(),
+            noted: self
+                .statements
+                .iter()
+                .filter(|s| !s.notes.is_empty())
+                .count(),
+            unmodeled: self.unmodeled,
+            left_out,
+        };
+        (summary, self.statements)
+    }
 }
 
 impl Corpus {
@@ -484,39 +659,100 @@ impl Corpus {
             f => format!(" {f}"),
         };
         let set = self.source.flag();
-        let _ = write!(
-            out,
-            "# The {name} corpus: the statements psql sends for each script of\n\
-             # {scripts} at the pin, as crates/pg-difftest/src/corpus.rs builds\n\
-             # them. Written by `cargo run -p pg-difftest{flags} -- corpus{set} --write`; do not\n\
-             # edit. The statements are in target/pg-difftest/corpus/{name}.jsonl,\n\
-             # whose SHA-256 is `jsonl_sha256`. Columns: the script, its git blob id,\n\
-             # its statements, those with notes, and what the splitter did not model.\n",
-            name = self.name,
-            scripts = self.source.scripts(),
-        );
+        let name = &self.name;
+        let scripts = self.source.scripts();
+        let written = format!("`cargo run -p pg-difftest{flags} -- corpus{set} --write`");
+        let _ = match self.source {
+            Source::Isolation => write!(
+                out,
+                "# The {name} corpus: the statements of the SQL blocks of\n\
+                 # {scripts} at the pin, cut out as the isolation tester's\n\
+                 # specscanner.l cuts them and split by pg-psql-split, as\n\
+                 # crates/pg-difftest/src/corpus.rs builds them. Written by\n\
+                 # {written}; do not edit.\n\
+                 # The statements are in target/pg-difftest/corpus/{name}.jsonl,\n\
+                 # whose SHA-256 is `jsonl_sha256`. Columns: the spec, its git blob id,\n\
+                 # its blocks, their statements, those with notes, and what the splitter\n\
+                 # did not model.\n",
+            ),
+            Source::Docs => write!(
+                out,
+                "# The {name} corpus: the statements of the <programlisting> blocks of\n\
+                 # {scripts} at the pin, split by pg-psql-split, as\n\
+                 # crates/pg-difftest/src/corpus.rs builds them; a file without a block\n\
+                 # is not listed. Written by\n\
+                 # {written}; do not edit.\n\
+                 # The statements are in target/pg-difftest/corpus/{name}.jsonl,\n\
+                 # whose SHA-256 is `jsonl_sha256`. Columns: the file, its git blob id,\n\
+                 # the blocks taken, their statements, those with notes, what the\n\
+                 # splitter did not model, and the blocks left out, by reason: one\n\
+                 # with an entity that is not XML's or a number (entity), or with a\n\
+                 # <replaceable> tag (replaceable).\n",
+            ),
+            Source::Regress | Source::Contrib | Source::Pl | Source::Modules => write!(
+                out,
+                "# The {name} corpus: the statements psql sends for each script of\n\
+                 # {scripts} at the pin, as crates/pg-difftest/src/corpus.rs builds\n\
+                 # them. Written by {written}; do not\n\
+                 # edit. The statements are in target/pg-difftest/corpus/{name}.jsonl,\n\
+                 # whose SHA-256 is `jsonl_sha256`. Columns: the script, its git blob id,\n\
+                 # its statements, those with notes, and what the splitter did not model.\n",
+            ),
+        };
         let _ = writeln!(out, "pin\t{}\t{}", self.tag, self.commit);
-        let _ = writeln!(out, "scripts\t{}", self.files.len());
+        let blocks = self.source.has_blocks();
+        let files = if blocks { "files" } else { "scripts" };
+        let _ = writeln!(out, "{files}\t{}", self.files.len());
+        if blocks {
+            let taken: usize = self.files.iter().filter_map(|f| f.blocks).sum();
+            let _ = writeln!(out, "blocks\t{taken}");
+        }
         let _ = writeln!(out, "statements\t{}", self.statements.len());
+        if self.source == Source::Docs {
+            for reason in docs::LeftOut::ALL {
+                let name = reason.name();
+                let n: usize = self
+                    .files
+                    .iter()
+                    .flat_map(|f| &f.left_out)
+                    .filter(|(r, _)| *r == name)
+                    .map(|(_, n)| n)
+                    .sum();
+                let _ = writeln!(out, "left_out\t{name}\t{n}");
+            }
+        }
         let _ = writeln!(out, "jsonl_sha256\t{jsonl_sha256}");
         for f in &self.files {
-            let unmodeled = if f.unmodeled.is_empty() {
-                "-".to_owned()
-            } else {
-                f.unmodeled
-                    .iter()
-                    .map(|(kind, count)| format!("{kind}:{count}"))
-                    .collect::<Vec<_>>()
-                    .join(",")
-            };
-            let _ = writeln!(
+            let _ = write!(out, "{}\t{}\t", f.file, f.blob);
+            if let Some(n) = f.blocks {
+                let _ = write!(out, "{n}\t");
+            }
+            let _ = write!(
                 out,
-                "{}\t{}\t{}\t{}\t{unmodeled}",
-                f.file, f.blob, f.statements, f.noted
+                "{}\t{}\t{}",
+                f.statements,
+                f.noted,
+                counts(&f.unmodeled)
             );
+            if self.source == Source::Docs {
+                let _ = write!(out, "\t{}", counts(&f.left_out));
+            }
+            out.push('\n');
         }
         out
     }
+}
+
+/// `kind:count,...`, or `-` for none.
+fn counts(counts: &[(&str, usize)]) -> String {
+    if counts.is_empty() {
+        return "-".to_owned();
+    }
+    counts
+        .iter()
+        .map(|(kind, count)| format!("{kind}:{count}"))
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 impl Statement {
@@ -867,25 +1103,33 @@ mod tests {
         for source in Source::ALL {
             assert_eq!(Source::from_name(source.name()), Some(source));
         }
-        assert_eq!(Source::from_name("isolation"), None);
-        assert_eq!(Source::names(), "regress, contrib, pl, modules");
+        assert_eq!(Source::from_name("tap"), None);
+        let names = "regress, contrib, pl, modules, isolation, docs";
+        assert_eq!(Source::names(), names);
         let arg = |name: &str| source_arg(Some(&name.to_owned()));
         assert_eq!(arg("pl"), Ok(Source::Pl));
-        assert!(arg("all").is_err_and(|e| e.contains("regress, contrib, pl, modules")));
+        assert_eq!(arg("docs"), Ok(Source::Docs));
+        assert!(arg("all").is_err_and(|e| e.contains(names)));
         assert!(source_arg(None).is_err());
     }
 
     /// A tree of files written under `target/` for a test, removed first.
     fn tree(name: &str, files: &[&str]) -> std::path::PathBuf {
+        let files: Vec<(&str, &str)> = files.iter().map(|&f| (f, "SELECT 1;\n")).collect();
+        tree_of(name, &files)
+    }
+
+    /// The same, with each file's text.
+    fn tree_of(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
         let root = paths::output_dir()
             .expect("target")
             .join("test-trees")
             .join(name);
         let _ = std::fs::remove_dir_all(&root);
-        for file in files {
+        for (file, text) in files {
             let path = root.join(file);
             std::fs::create_dir_all(path.parent().expect("a directory")).expect("mkdir");
-            std::fs::write(&path, "SELECT 1;\n").expect("write");
+            std::fs::write(&path, text).expect("write");
         }
         root
     }
@@ -936,6 +1180,142 @@ mod tests {
         assert_eq!(
             script_paths(&root, Source::Regress).expect("scripts"),
             ["src/test/regress/sql/a.sql", "src/test/regress/sql/b.sql"]
+        );
+    }
+
+    #[test]
+    fn specs_and_the_documentation_s_files_are_found_by_their_ending() {
+        let root = tree(
+            "blocks",
+            &[
+                "src/test/isolation/specs/b.spec",
+                "src/test/isolation/specs/a.spec",
+                "src/test/isolation/specs/README",
+                "src/test/isolation/specs/sub/c.spec",
+                "src/test/isolation/expected/a.out",
+                "doc/src/sgml/select.sgml",
+                "doc/src/sgml/ref/abort.sgml",
+                "doc/src/sgml/ref/sql/x.sgml",
+                "doc/src/sgml/images/a.svg",
+                "doc/src/sgml/Makefile",
+            ],
+        );
+        assert_eq!(
+            script_paths(&root, Source::Isolation).expect("specs"),
+            [
+                "src/test/isolation/specs/a.spec",
+                "src/test/isolation/specs/b.spec"
+            ]
+        );
+        assert_eq!(
+            script_paths(&root, Source::Docs).expect("files"),
+            [
+                "doc/src/sgml/ref/abort.sgml",
+                "doc/src/sgml/ref/sql/x.sgml",
+                "doc/src/sgml/select.sgml",
+            ]
+        );
+    }
+
+    #[test]
+    fn each_block_is_split_as_a_script_of_its_own() {
+        let opts = pg_regress_options("REL_18_7").expect("tag");
+        let block = |text: &str, first: u32| Block {
+            text: text.as_bytes().to_vec(),
+            lines: (first..).take(text.split('\n').count()).collect(),
+        };
+        // The statements are numbered through the file, each line is the
+        // file's, a block's last statement needs no semicolon, and a SET in
+        // one block does not reach the next.
+        let blocks = [
+            block(
+                "\n  SET standard_conforming_strings = off;\n  SELECT 'a\\'b';\n",
+                3,
+            ),
+            block("SELECT 1; SELECT\n 2", 9),
+            block("SELECT 'a\\'b'", 12),
+            block("", 13),
+        ];
+        let (summary, statements) =
+            split_blocks("s.spec", b"spec", &blocks, vec![("entity", 2)], &opts);
+        let got: Vec<(u32, u32, &str, bool)> = statements
+            .iter()
+            .map(|s| {
+                let sql = s.text.as_str();
+                (s.n, s.line, sql, s.settings.standard_conforming_strings)
+            })
+            .collect();
+        assert_eq!(
+            got,
+            [
+                (0, 4, "SET standard_conforming_strings = off;", true),
+                (1, 5, "SELECT 'a\\'b';", false),
+                (2, 9, "SELECT 1;", true),
+                (3, 9, "SELECT\n 2", true),
+                (4, 12, "SELECT 'a\\'b'", true),
+            ]
+        );
+        assert_eq!(summary.blocks, Some(4));
+        assert_eq!(summary.statements, 5);
+        assert_eq!(summary.left_out, [("entity", 2)]);
+        assert_eq!(summary.blob, hash::git_blob_id(b"spec"));
+    }
+
+    #[test]
+    fn a_documentation_corpus_lists_its_files_with_blocks() {
+        let root = tree_of(
+            "docs",
+            &[
+                ("doc/src/sgml/none.sgml", "<para>No example.</para>\n"),
+                (
+                    "doc/src/sgml/ref/one.sgml",
+                    "<para>\n<programlisting>\nSELECT 1;\nSELECT &lt;2;\n</programlisting>\n\
+                     <programlisting>DROP <replaceable>t</replaceable>;</programlisting>\n\
+                     <programlisting>\\i x.sql\nSELECT 3</programlisting>\n",
+                ),
+                (
+                    "doc/src/sgml/two.sgml",
+                    "<programlisting>SELECT &version;</programlisting>\n",
+                ),
+            ],
+        );
+        let corpus = build(Source::Docs, &root).expect("a corpus");
+        let texts: Vec<(&str, u32, &str)> = corpus
+            .statements
+            .iter()
+            .map(|s| (s.file.as_str(), s.line, s.text.as_str()))
+            .collect();
+        let one = "doc/src/sgml/ref/one.sgml";
+        assert_eq!(
+            texts,
+            [
+                (one, 3, "SELECT 1;"),
+                (one, 4, "SELECT <2;"),
+                (one, 8, "SELECT 3")
+            ]
+        );
+        let manifest = corpus.manifest("sha");
+        let lines: Vec<&str> = manifest
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .skip(1)
+            .collect();
+        let blob = |file: &str| hash::git_blob_id(&std::fs::read(root.join(file)).expect("read"));
+        assert_eq!(
+            lines,
+            [
+                "files\t2".to_owned(),
+                "blocks\t2".to_owned(),
+                "statements\t3".to_owned(),
+                "left_out\tentity\t1".to_owned(),
+                "left_out\treplaceable\t1".to_owned(),
+                "jsonl_sha256\tsha".to_owned(),
+                format!("{one}\t{}\t2\t3\t0\tinclude:1\treplaceable:1", blob(one)),
+                format!(
+                    "doc/src/sgml/two.sgml\t{}\t0\t0\t0\t-\tentity:1",
+                    blob("doc/src/sgml/two.sgml")
+                ),
+            ]
         );
     }
 }
