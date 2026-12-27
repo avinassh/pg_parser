@@ -77,7 +77,7 @@ merge conflicts there: keep both sides.
 | [12a](#prompt-12a-code-coverage-of-our-crates) | 5 | 12, our crates | `todo-12a-rust-coverage` | | open |
 | [13a](#prompt-13a-what-a-mutation-testing-run-would-cost) | 5 | 13, measurements | `todo-13a-mutants` | | merged |
 | [15](#prompt-15-scaling) | 5 | 15 | `todo-15-scaling` | | open |
-| [26a](#prompt-26a-which-fields-and-enum-values-the-inputs-set) | 5 | 26, the recorder and its list | `todo-26a-field-coverage` | | open |
+| [26a](#prompt-26a-which-fields-and-enum-values-the-inputs-set) | 5 | 26, the recorder and its list | `todo-26a-field-coverage` | | merged |
 | [20](#prompt-20-the-port-on-this-repositorys-current-main) | 6 | 20 | fork: `pg-parser-on-main` | | open |
 | [17](#prompt-17-tursos-own-lints-on-the-port) | 6 | 17 | fork: `pg-parser-lints` | 20 | open |
 | [19](#prompt-19-tursos-suites-that-need-a-postgresql-server) | 6 | 19 | fork: `pg-parser-server-suites`; here: `todo-19-server-suites` | 17 | open |
