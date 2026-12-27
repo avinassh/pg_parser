@@ -344,6 +344,49 @@ fn an_expression_can_need_parentheses_before_a_word() {
     }
 }
 
+/// The function of a FROM or a CALL and the value of a SET take no
+/// parentheses, and less than an expression (gram.y L14032, L1150 and
+/// L1816): a call's text fits there, and a constant's, but not a cast's.
+#[test]
+fn a_function_of_from_or_call_and_a_value_of_set_take_no_cast() {
+    let cases = [
+        ("SELECT FROM {}", "f(1)", "f(1)"),
+        (
+            "SELECT FROM {}",
+            "extract(year from a)",
+            "EXTRACT('year' FROM a)",
+        ),
+        ("SELECT FROM ROWS FROM ({})", "g()", "g()"),
+        ("CALL {}", "f(1::int)", "f(1::pg_catalog.int4)"),
+        ("SET a TO {}", "-1.5", "-1.5"),
+        ("SET TIME ZONE {}", "'UTC'", "'UTC'"),
+    ];
+    read_back_in_place(deparse_expr, &cases);
+    for (place, sql, text) in [
+        ("SELECT FROM {}", "cast(1 as int)", "1::pg_catalog.int4"),
+        (
+            "SET TIME ZONE {}",
+            "interval '1' hour",
+            "'1'::pg_catalog.interval(1024)",
+        ),
+        ("SET XML OPTION {}", "document", "'DOCUMENT'"),
+    ] {
+        let out = parsed(&place.replace("{}", sql));
+        let below = nodes(&out).skip(2);
+        let printed = below
+            .map(|n| deparse_expr(&out.ast, n.id()))
+            .find_map(Result::ok);
+        assert_eq!(printed.as_deref(), Some(text), "{sql:?} in {place:?}");
+        for text in [text.to_owned(), format!("({text})")] {
+            let back = parse(&place.replace("{}", &text), &ParseOptions::default());
+            assert!(back.is_err(), "{text:?} in {place:?}");
+        }
+    }
+    for sql in ["SELECT FROM (f(1))", "CALL (f(1))", "SET a TO (1)"] {
+        assert!(parse(sql, &ParseOptions::default()).is_err(), "{sql:?}");
+    }
+}
+
 /// Every expression of the statements, however deep in one, prints alone.
 #[test]
 fn every_expression_in_a_statement_prints_alone() {

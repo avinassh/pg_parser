@@ -60,8 +60,8 @@
 //! | [`deparse_type`] | a type: a column's, a cast's |
 //!
 //! Each refuses a node of another kind. The text is the node's alone, so
-//! it can need parentheses where a caller puts it: each function's doc
-//! says where.
+//! it can need parentheses where a caller puts it, or not fit there at
+//! all: each function's doc says where.
 //!
 //! ## Status
 //!
@@ -291,8 +291,18 @@ pub fn deparse_stmt(ast: &Ast, node: NodeId) -> Result<String, DeparseError> {
 /// (a AND b)`. Write them too where gram.y would read the next word
 /// together with the text, as in `JSON((a IS JSON) WITH UNIQUE KEYS)` and
 /// `OVER (ROWS (unbounded) PRECEDING)`: without them, both parse as
-/// another tree. A function in FROM or CALL and a value of SET take no
-/// parentheses, and need none.
+/// another tree.
+///
+/// The function of a FROM or a CALL and the value of a SET take no
+/// parentheses, and less than an expression: a function's call
+/// (`func_table`, gram.y L14032, and `CallStmt`, L1150) and a constant
+/// (`var_value`, L1816). The text of a call fits in a FROM and a CALL as
+/// it is, and a constant's after `SET a TO`. A cast's does not: it prints
+/// as `x::t`, which none of them takes, where a FROM writes `CAST(1 AS
+/// int)` (L15887) and a SET `INTERVAL '1' HOUR` (`zone_value`, L1848), as
+/// in `SET TIME ZONE INTERVAL '1' HOUR`. And a word that SET keeps as a
+/// constant prints as the constant: the `DOCUMENT` of `SET XML OPTION
+/// DOCUMENT` (L1783) prints as `'DOCUMENT'`.
 ///
 /// A target that is a lone `*` prints as `*`, though a WHERE clause does
 /// not take it, so that a caller can print a target list one value at a
