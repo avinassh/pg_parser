@@ -362,6 +362,9 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         field_report.gaps.len()
     );
     let mut problems = Vec::new();
+    if let Err(problem) = crate::pool::any_input(read.list.len(), "inputs") {
+        problems.push(problem);
+    }
     if !panics.is_empty() {
         problems.push(format!("our parser panicked on {}", panics.len()));
     }

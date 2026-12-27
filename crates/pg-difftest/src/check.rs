@@ -310,6 +310,7 @@ pub fn baseline(args: &[String]) -> super::CmdResult {
     }
     println!("{}", unanswered.line());
     unanswered.verdict("statements")?;
+    crate::pool::any_input(statements.len(), "statements")?;
     let Some(summary) = summary else {
         return Ok(());
     };
@@ -684,7 +685,8 @@ pub fn recognizer(args: &[String]) -> super::CmdResult {
     }
     // No input of its sets crashes the oracle's recognizer, which runs no
     // actions (TODO.md item 28).
-    unanswered.verdict("inputs")
+    unanswered.verdict("inputs")?;
+    crate::pool::any_input(items.len(), "inputs")
 }
 
 fn check_one(oracle: &mut Oracle, item: &Item) -> Verdict {
