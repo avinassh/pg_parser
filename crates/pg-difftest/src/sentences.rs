@@ -149,15 +149,15 @@
 //!   the rules whose sentence in `rules` an action rejects, 58 for PG 18
 //!   and 59 for PG 19, and for names and operands that the other sets
 //!   may lack (`inputs/accepted.txt`, which also names the rules that no
-//!   accepted statement reduces; the `source` module). 62 statements, one
+//!   accepted statement reduces; the `source` module). 64 statements, one
 //!   of which PG 18 rejects.
 //! * `spellings`: the sentences of `rules` and `accepted`, and some of
 //!   `contexts` and `actions`, again, with every keyword, in quotes, in
 //!   each place that takes any name, as a name and as a function's, and
 //!   with operators of every shape (`spellings` module docs, which also say
-//!   what it leaves out). For PG 18: 474,875 statements, which write 12,410
+//!   what it leaves out). For PG 18: 474,888 statements, which write 12,409
 //!   others again, with 1,487 places of a name and 21 of an operator.
-//!   PG 19: 484,683 from 12,458.
+//!   PG 19: 484,695 from 12,457.
 //! * `operands`: each form of an expression, in parentheses, in each place
 //!   that takes any expression, and at an end of a form that is an operand
 //!   itself (`operands` module docs, which also say what it leaves out).

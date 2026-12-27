@@ -137,6 +137,11 @@ INPUT "SELECT * FROM JSON_TABLE(x, '$' COLUMNS (\"nested\" path))"
 # array in an ARRAY[...] that also has an element that is none:
 INPUT "CREATE TABLE t AS SELECT (x IS JSON) WITH NO DATA"
 INPUT "SELECT (t.*)[1], ARRAY[ARRAY[1], x]"
+# SKIP LOCKED after the parentheses of a query that has WITH TIES, which
+# refuses it inside them, and a call of `like_escape` that ESCAPE cannot
+# spell, since it names an argument:
+INPUT "(SELECT id FROM item ORDER BY id FETCH FIRST ROW WITH TIES) FOR UPDATE SKIP LOCKED"
+INPUT "SELECT a LIKE pg_catalog.like_escape(b, c => d)"
 
 # No statement that PostgreSQL accepts reduces one of these rules. The
 # action of each of the first nine raises an error whatever the statement:
