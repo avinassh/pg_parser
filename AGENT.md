@@ -1026,9 +1026,13 @@ network and Bison 3.8.2.
    bare name, the column names that a window frame would read as its
    own syntax (gram.y's `frame_extent` and BETWEEN's precedence), and
    what scan.l reads as one operator or as one number, all in `out.rs`;
-   gram.y's precedence declarations in `prec.rs`; and constants of the
-   headers: the frame options (parsenodes.h) in `expr.rs` and the masks
-   of an interval's fields (datetime.h, timestamp.h) in `parts.rs`.
+   and gram.y's precedence declarations in `prec.rs`. A test in `out.rs`
+   compares the filter's pairs with pg-lexer's port of the filter (step
+   3), so once that port has a pair that the new major adds, the test
+   fails until `out.rs` has it too. The constants of the headers that it
+   needs, such as a frame's options and the masks of an interval's
+   fields, come from pg-ast, which generates them from the headers, and
+   from pg-parser, whose actions use them too.
 
    pg-difftest's list `known_too_deep` (`deparse.rs`) holds the depth
    set's statements that are too deep for their texts, the same in every
