@@ -68,7 +68,7 @@ part, to agent sessions, with a prompt for each session.
 | 11 | Citation check | S | – | done (D102) |
 | 12 | Code coverage of both parsers | M | large | open; PostgreSQL's C done (D99), our crates' report made (D108) |
 | 13 | Mutation testing | M | large | open; measurements done (docs/research/mutation_testing.md) |
-| 14 | Instruction counts on every push | S/M | small | open |
+| 14 | Instruction counts on every push | S/M | – | done (D116) |
 | 15 | Scaling | S/M | small | open |
 | 16 | Other platforms | S | small | open |
 | 17 | turso's own lints on the port | S | small | open |
