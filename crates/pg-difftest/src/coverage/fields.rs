@@ -396,6 +396,23 @@ mod tests {
     }
 
     #[test]
+    fn a_deep_tree_is_recorded_on_a_small_stack() {
+        // A tree is as deep as its input is long (AGENT.md rule 5): the
+        // recorder walks it with walk::preorder's stack, as spec_depth.rs's
+        // 256 KiB thread checks for the other passes.
+        let handle = std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(|| {
+                let sql = format!("SELECT {}1", "1 + ".repeat(100_000));
+                let report = after(&sql);
+                assert!(!has(&report, "A_Expr.lexpr"));
+                assert!(!has(&report, "A_Expr.kind = A_Expr_Kind::AEXPR_OP"));
+            })
+            .expect("spawn");
+        handle.join().expect("a deep tree overflowed the stack");
+    }
+
+    #[test]
     fn a_default_node_sets_nothing() {
         // A node type's Default holds every field's default, so its only
         // value held is the enumerator 0 of each enum field.
