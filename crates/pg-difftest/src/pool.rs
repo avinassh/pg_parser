@@ -74,7 +74,8 @@
 //! fails, since none passes with more inputs not comparable than its
 //! input sets allow ([`Unanswered`]; TODO.md item 28), and every fuzz
 //! target that runs a worker stops before its first input
-//! (`tests/dead_oracle.rs`). Both variables are test hooks.
+//! (`tests/dead_oracle.rs` and `tests/fuzz.rs`). Both variables are test
+//! hooks.
 
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
