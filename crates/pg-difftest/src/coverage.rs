@@ -98,7 +98,7 @@ use pg_parser::Parser;
 use crate::check::inputs::{self, Input, Selection};
 use crate::check::ours::catching;
 use crate::paths;
-use crate::pool::{Oracle, Pool};
+use crate::pool::{Oracle, Pool, Unanswered};
 use crate::sentences::{KINDS, Set};
 
 mod contexts;
@@ -180,6 +180,9 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     let mut hit = BTreeSet::new();
     let mut wrong = Vec::new();
     let mut differs = Vec::new();
+    // The inputs that the oracle had no answer for, and the first few.
+    let mut unanswered = Unanswered::default();
+    let mut not_comparable = Vec::new();
     let mut before = counts();
     for run in read.list.chunk_by(|a, b| a.set == b.set) {
         let set = run[0].set;
@@ -193,6 +196,15 @@ pub fn run(args: &[String]) -> crate::CmdResult {
                     hit.extend(seen.hit);
                     wrong.extend(seen.wrong);
                     differs.extend(seen.differs);
+                    if let Some(crash) = seen.crash {
+                        unanswered.crash(&crash);
+                        if not_comparable.len() < SHOWN {
+                            not_comparable.push(format!(
+                                "NOT COMPARABLE {} {}: {crash}",
+                                input.set, input.label
+                            ));
+                        }
+                    }
                 }
                 Err(message) => {
                     panics.push(format!("PANIC {} {}: {message}", input.set, input.label));
@@ -220,6 +232,16 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     let mut out = String::new();
     for panic in panics.iter().take(SHOWN) {
         let _ = writeln!(out, "{panic}");
+    }
+    for line in &not_comparable {
+        let _ = writeln!(out, "{line}");
+    }
+    if unanswered.count() > SHOWN {
+        let _ = writeln!(
+            out,
+            "... and {} more not comparable",
+            unanswered.count() - SHOWN
+        );
     }
     table(&mut out, &sets, &reduced);
     let not_reduced: Vec<usize> = (0..reduced.len()).filter(|&i| !reduced[i]).collect();
@@ -310,6 +332,12 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         differs.len(),
         panics.len()
     );
+    // The oracle parses each input whose parse raised an error or a
+    // notice, to compare the site; no input of the sets crashes it.
+    println!(
+        "coverage: of the inputs whose parse raised something, {}",
+        unanswered.line()
+    );
     let [items, gotos, triples] = contexts.counts;
     println!(
         "coverage: of the contexts Parser::parse can reach, {} of {} items, {} of {} gotos and \
@@ -336,6 +364,12 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     let mut problems = Vec::new();
     if !panics.is_empty() {
         problems.push(format!("our parser panicked on {}", panics.len()));
+    }
+    if unanswered.count() > 0 {
+        problems.push(format!(
+            "the oracle had no answer for {} input(s), whose sites went uncompared",
+            unanswered.count()
+        ));
     }
     if !wrong.is_empty() {
         problems.push(format!(
