@@ -7,7 +7,8 @@
 //! `setup`, `teardown` or `step` (specparse.y L97-L153): the tester sends
 //! each block as one string, with `PQexec` or `PQsendQuery`
 //! (isolationtester.c L537-L731). The scanner has three states, which
-//! [`blocks`] follows rule for rule:
+//! [`blocks`] follows rule for rule (specscanner.l L49-L131; PostgreSQL
+//! 19's differs only in its copyright line):
 //!
 //! ```text
 //! INITIAL  "{" {space}*   -> sql     a block starts; the spaces after "{" are dropped
