@@ -142,7 +142,7 @@ pub struct Outcome {
     /// `known-differences/<major>.tsv` explains.
     pub trees: Vec<Problem>,
     /// Why the oracle has no answer: its process died.
-    pub crash: Option<Box<str>>,
+    pub crash: Option<Crash>,
     /// With `check --reuse`, when our parser panicked or a level differs
     /// ([`Outcome::differs`]): the input that the same reused `Parser`
     /// parsed just before this one (`ours::Reused`). A difference that
@@ -194,7 +194,7 @@ pub fn outcome(
         levels: std::array::from_fn(|_| Status::Skipped),
         panic: None,
         trees: Vec::new(),
-        crash: oracle.as_ref().err().map(|c| c.to_string().into()),
+        crash: oracle.as_ref().err().cloned(),
         before: None,
     };
     let mut ours = match ours {
@@ -299,7 +299,7 @@ pub fn panicked(input: &Input, oracle: &Result<ParseVerdict, Crash>, message: St
             },
         })),
         trees: Vec::new(),
-        crash: oracle.as_ref().err().map(|c| c.to_string().into()),
+        crash: oracle.as_ref().err().cloned(),
         before: None,
     }
 }
@@ -663,7 +663,7 @@ mod tests {
         );
         assert_eq!(statuses(&o), ["n/c"; 5]);
         assert_eq!(
-            o.crash.as_deref(),
+            o.crash.as_ref().map(Crash::to_string).as_deref(),
             Some("the oracle process was killed by signal 6 (SIGABRT)")
         );
         assert_eq!((o.class, o.class_from), (Class::Select, Source::Keywords));
