@@ -1,11 +1,21 @@
 //! What `check` prints and writes, and whether it fails.
 //!
 //! A statement *fails* when our parser panicked, when our tree code got
-//! its trees wrong ([`super::trees`], TODO.md item 27), or when it differs
-//! from the oracle at a failing level (`--level`) and no entry of
-//! `known-differences/<major>.tsv` explains that difference. It is *known* when an
-//! entry explains one of its differences, at any level, or the crash of
-//! the oracle's process on it. A statement can count in several columns.
+//! its trees wrong ([`super::trees`], TODO.md item 27), when the oracle's
+//! process died on it and no `crash` entry explains that (TODO.md item
+//! 28), or when it differs from the oracle at a failing level (`--level`)
+//! and no entry of `known-differences/<major>.tsv` explains that
+//! difference. It is *known* when an entry explains one of its
+//! differences, at any level, or the crash of the oracle's process on it.
+//! A statement can count in several columns.
+//!
+//! A statement is *not comparable* when the oracle has no answer for it
+//! at some level. Two kinds are allowed, and a line after the tables
+//! counts each: a crash that an entry explains, and a tree that the
+//! oracle accepts and cannot print (54001, L2 only). Any other crash
+//! fails the statement, so that a worker that died on every input cannot
+//! let a run pass having compared nothing; the first `--limit` are listed
+//! as `NOT COMPARABLE`.
 //! The report looks like this (the difference is made up):
 //!
 //! ```text
@@ -64,6 +74,7 @@ use super::inputs::{Input, SETS};
 use super::known::{self, Entry, Explained};
 use super::lex_config;
 use crate::json::{self, Value, object};
+use crate::pool::Unanswered;
 
 /// How much of a long `INPUT` line the report shows, in characters.
 const SHOWN: usize = 2_000;
@@ -106,6 +117,17 @@ pub struct Summary {
     pub panicked: usize,
     /// Statements whose trees our tree code got wrong.
     pub trees: usize,
+    /// Statements whose oracle process died, as a `crash` entry of
+    /// `known-differences/<major>.tsv` explains: not comparable, and
+    /// allowed.
+    pub crashes_known: usize,
+    /// Statements whose tree the oracle accepted and could not print,
+    /// 54001 from `outNode` (decision D35): not comparable at L2, and
+    /// allowed.
+    pub too_deep: usize,
+    /// Statements whose oracle process died with no entry to explain it,
+    /// by how: not comparable, and failing (TODO.md item 28).
+    pub unanswered: Unanswered,
     /// Entries that explain nothing, by index, in a full run.
     pub stale: Vec<usize>,
 }
@@ -133,6 +155,13 @@ impl Summary {
             problems.push(format!(
                 "our tree code got the trees of {} wrong",
                 self.trees
+            ));
+        }
+        if self.unanswered.count() > 0 {
+            problems.push(format!(
+                "the oracle had no answer for {} statement(s) that no crash entry of {} explains",
+                self.unanswered.count(),
+                known::PATH
             ));
         }
         if !self.stale.is_empty() {
@@ -284,12 +313,27 @@ pub fn report(
                 difference(&mut differences, level, input, outcome, d);
             }
         }
-        if let (Some(crash), None) = (&outcome.crash, explained.crash) {
-            let _ = writeln!(
-                not_comparable,
-                "NOT COMPARABLE {} {}: {crash}",
-                input.set, input.label
-            );
+        // An input that the oracle could not answer has been compared at
+        // no level, or none but L2: allowed only where the input sets say
+        // (TODO.md item 28).
+        match (&outcome.crash, explained.crash) {
+            (Some(_), Some(_)) => summary.crashes_known += 1,
+            (Some(crash), None) => {
+                fails = true;
+                summary.unanswered.crash(crash);
+                if summary.unanswered.count() <= options.limit {
+                    let _ = writeln!(
+                        not_comparable,
+                        "NOT COMPARABLE {} {}: {crash}",
+                        input.set, input.label
+                    );
+                }
+            }
+            (None, _) => {
+                if *outcome.level(Level::L2) == Status::NotComparable {
+                    summary.too_deep += 1;
+                }
+            }
         }
         if fails {
             summary.failing += 1;
@@ -314,6 +358,13 @@ pub fn report(
         );
     }
     text.push_str(&not_comparable);
+    if summary.unanswered.count() > options.limit {
+        let _ = writeln!(
+            text,
+            "... and {} more not comparable (--limit N)",
+            summary.unanswered.count() - options.limit
+        );
+    }
     let classes: Vec<(&str, Row, Option<SetTime>)> = Class::ALL
         .into_iter()
         .filter(|c| options.class.is_none_or(|only| only == *c))
@@ -353,9 +404,29 @@ pub fn report(
          reject, L2 and L3 when both accept, the notices when the verdicts agree.\n\
          not comparable: the oracle's process died, or it could not print the tree (L2).\n\
          trees: our tree code got our trees wrong (copy, equal, walks; check::trees).\n\
-         failing: a panic, trees, or a difference at {} that {} does not explain.",
+         failing: a panic, trees, a crash of the oracle, or a difference at {} that {} does not \
+         explain.",
         failing.join(", "),
         known::PATH
+    );
+    let _ = writeln!(
+        text,
+        "not comparable: {} statement(s): {} whose oracle process died, as a crash entry of {} \
+         explains; {} whose tree the oracle could not print (54001); {}",
+        summary.crashes_known + summary.too_deep + summary.unanswered.count(),
+        summary.crashes_known,
+        known::PATH,
+        summary.too_deep,
+        match summary.unanswered.count() {
+            0 => "none else".to_owned(),
+            _ => format!(
+                "and, failing, {}",
+                summary
+                    .unanswered
+                    .line()
+                    .replacen("not comparable: ", "", 1)
+            ),
+        }
     );
 
     for (i, entry) in entries.iter().enumerate() {
@@ -620,6 +691,7 @@ mod tests {
     use crate::check::classes::Source;
     use crate::check::compare::Panic;
     use crate::check::trees::Problem;
+    use crate::pool::Crash;
     use crate::sentences::Mode;
     use pg_oracle::Gucs;
 
@@ -722,7 +794,10 @@ mod tests {
             Class::Select,
             std::array::from_fn(|_| Status::NotComparable),
         );
-        crashed.crash = Some("the oracle process was killed by signal 6 (SIGABRT)".into());
+        crashed.crash = Some(Crash {
+            reason: "was killed by signal 6 (SIGABRT)".into(),
+            stderr: String::new(),
+        });
         let outcomes = vec![
             outcome(Class::Select, ACCEPTED),
             outcome(Class::Utility, l1),
@@ -845,6 +920,79 @@ INPUT \"SELECT 'a' 'b'\"
             s.text.contains(
                 "  oracle: ERROR 42601 \"x\" cursor=1\n  ours:   ERROR 42601 \"x\" cursor=2\n          HINT \"y\"\n"
             ),
+            "{}",
+            s.text
+        );
+    }
+
+    #[test]
+    fn a_crash_that_no_entry_explains_fails_and_is_counted() {
+        let (inputs, mut outcomes, _) = run();
+        // A second crash, and an L2 that the oracle could not print.
+        let mut crashed = outcomes[4].clone();
+        crashed.crash = Some(Crash {
+            reason: "was killed by signal 6 (SIGABRT)".into(),
+            stderr: "aborting".into(),
+        });
+        outcomes[0] = crashed;
+        outcomes[1].levels[Level::L2.index()] = Status::NotComparable;
+        let entries = known::parse("statement_or_pattern\tlevel\treason\towner\n").expect("none");
+        let (explained, uses) = known::explain(&entries, &inputs, &outcomes);
+        let report = |limit| {
+            let options = Options { limit, ..options() };
+            let s = report(
+                &inputs, &outcomes, &entries, &explained, &uses, &TIMES, &options,
+            );
+            (s.verdict(&options), s)
+        };
+        let (verdict, s) = report(10);
+        assert_eq!(
+            (s.crashes_known, s.too_deep, s.unanswered.count()),
+            (0, 1, 2)
+        );
+        assert_eq!(s.failing, 5, "{}", s.text);
+        let verdict = verdict.unwrap_err();
+        assert!(
+            verdict.contains(&format!(
+                "the oracle had no answer for 2 statement(s) that no crash entry of {} explains",
+                known::PATH
+            )),
+            "{verdict}"
+        );
+        assert_eq!(s.text.matches("NOT COMPARABLE").count(), 2, "{}", s.text);
+        assert!(
+            s.text.contains(&format!(
+                "not comparable: 3 statement(s): 0 whose oracle process died, as a crash entry of \
+                 {} explains; 1 whose tree the oracle could not print (54001); and, failing, 2 \
+                 (2 because the oracle process was killed by signal 6 (SIGABRT))",
+                known::PATH
+            )),
+            "{}",
+            s.text
+        );
+        // Not listed past the limit, but counted.
+        let (_, s) = report(1);
+        assert_eq!(s.text.matches("NOT COMPARABLE").count(), 1, "{}", s.text);
+        assert!(
+            s.text.contains("... and 1 more not comparable (--limit N)"),
+            "{}",
+            s.text
+        );
+    }
+
+    #[test]
+    fn the_allowed_kinds_of_not_comparable_are_counted() {
+        let s = summary(&options());
+        assert_eq!(
+            (s.crashes_known, s.too_deep, s.unanswered.count()),
+            (1, 0, 0)
+        );
+        assert!(
+            s.text.contains(&format!(
+                "not comparable: 1 statement(s): 1 whose oracle process died, as a crash entry of \
+                 {} explains; 0 whose tree the oracle could not print (54001); none else",
+                known::PATH
+            )),
             "{}",
             s.text
         );
