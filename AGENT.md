@@ -743,9 +743,9 @@ statements, the list `known_too_deep`, and any other one fails, in a
 script, `--corpus-file` or `--collected` too. The `deparse` fuzz target
 runs the same round trip on fuzzed text, without the list (decision
 D103), and `cargo test` runs the steps that need no oracle on the
-statements of `rules`. In about 30 s for `check`'s sets, and about 20 s
-for the other four: 1,132,450 statements in all, 1,155,079 for
-PostgreSQL 19 (release build, 4 CPUs):
+statements of `rules`. In CI it takes 21 to 42 s on `check`'s sets, and
+35 to 69 s with the other four: 1,132,450 statements in all, 1,155,079
+for PostgreSQL 19 (release build, 4 CPUs):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse

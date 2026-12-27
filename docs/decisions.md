@@ -6382,14 +6382,14 @@ faults and 226 MB with copies.
   are refused today, in stmt.rs and json.rs.
 - `equal_except_locations` is part of pg-ast's API.
 - The four sets made for the printer add 562,518 statements to `check`'s
-  for PostgreSQL 18, and 572,786 for 19, and about two thirds of the time
-  that `check`'s sets take. The counts above, and D102's, are of
-  `check`'s sets alone. PostgreSQL accepts every chain, but cannot print
-  the trees of six (54001), those of `IS NOT JSON` and its like, so
-  neither `check` nor step 6 compares these trees with its own at L2:
-  both count the six as not comparable, and `deparse` passes them. With
-  the chain of `+` above, its report counts seven not comparable, for
-  either major.
+  for PostgreSQL 18, and 572,786 for 19. In CI, `deparse` took 21 to
+  42 s on `check`'s sets, and 35 to 69 s with the four. The counts
+  above, and D102's, are of `check`'s sets alone. PostgreSQL accepts
+  every chain, but cannot print the trees of six (54001), those of
+  `IS NOT JSON` and its like, so neither `check` nor step 6 compares
+  these trees with its own at L2: both count the six as not comparable,
+  and `deparse` passes them. With the chain of `+` above, its report
+  counts seven not comparable, for either major.
 
 ## D102. Every node type of a raw parse tree prints: the deparser refuses only trees that no parse builds, and the round trip fails on any refusal
 
