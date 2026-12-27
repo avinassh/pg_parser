@@ -441,7 +441,12 @@ their checks run, to `a·len + b` for an input of `len` bytes, its first
 byte included: 51·len + 2,580 for `lex` and 2,337·len + 107,916 for
 `parse` (`pg_difftest::fuzz::LEX_ALLOCATIONS` and `PARSE_ALLOCATIONS`).
 alloc-count, each target's global allocator, counts them, and an input
-over its limit panics with both numbers. `pg-difftest fuzz-allocations`,
+over its limit panics with both numbers. The first ten minutes of each
+target found inputs over both limits, each costing a linear amount but
+more per byte than any measured input, and a timeout of the `cost`
+target on a long run of `+` signs, which PostgreSQL's lexer, and ours,
+take time in the square of its length to read; D114 lists them, still
+to settle. `pg-difftest fuzz-allocations`,
 built with `count-allocations`, runs each statement of the golden files,
 the regression corpus and the `rules` sentences through the two targets'
 checks, and prints the limit that twice their largest values give, `b`
