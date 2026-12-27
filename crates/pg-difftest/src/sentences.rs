@@ -282,10 +282,12 @@
 //! intended, if the oracle and our driver (on either token stream)
 //! disagree on a verdict, or if, where both reject, their errors differ
 //! (SQLSTATE, message, detail, hint or cursor); errors that actions raise
-//! for accepted sentences are counted and listed, not failures. For
-//! `mutations`, a table then shows how many mutants the oracle's automaton
-//! accepts for each pair of categories, and for `splices`, a line how
-//! many splices of each kind it accepts.
+//! for accepted sentences are counted and listed, not failures, but in the
+//! four sets made for the deparser an action may raise only the errors of
+//! `DEPARSER_ACTION_ERRORS`, since `deparse` leaves such a sentence out.
+//! For `mutations`, a table then shows how many mutants the oracle's
+//! automaton accepts for each pair of categories, and for `splices`, a line
+//! how many splices of each kind it accepts.
 
 pub(crate) mod automaton;
 mod chains;
@@ -323,6 +325,33 @@ use generate::Miss;
 
 /// How many entries of a list the summary shows.
 const LIST: usize = 40;
+
+/// The errors that an action may raise for a statement of a set made for
+/// the deparser, which `deparse` leaves out: `spellings` writes the role
+/// `"none"`, which `RoleSpec` refuses (gram.y L17515-L17522). Another one
+/// fails `--check`, so that a change after which `deparse` tries fewer of
+/// their statements is seen (decision D101).
+const DEPARSER_ACTION_ERRORS: [&str; 1] = ["42939 role name \"none\" is reserved"];
+
+/// The errors that actions raised for statements of `set`, by message, that
+/// it may not have, with how many statements each.
+fn unexpected_action_errors(
+    set: Set,
+    errors: &std::collections::BTreeMap<String, Vec<usize>>,
+) -> Vec<(&str, usize)> {
+    if !matches!(
+        set,
+        Set::Accepted | Set::Spellings | Set::Operands | Set::Chains
+    ) {
+        return Vec::new();
+    }
+    let unexpected = |message: &&String| !DEPARSER_ACTION_ERRORS.contains(&message.as_str());
+    errors
+        .iter()
+        .filter(|(message, _)| unexpected(message))
+        .map(|(message, which)| (message.as_str(), which.len()))
+        .collect()
+}
 
 /// One statement of the generated corpus.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -870,7 +899,14 @@ fn describe(
             let _ = writeln!(out, "    not reduced: rule {rule} {signature}");
         }
     }
-    let mut failed = false;
+    let unexpected = unexpected_action_errors(set, &report.action_errors);
+    for (message, count) in &unexpected {
+        let _ = writeln!(
+            out,
+            "  an action rejects what a set made for the deparser may not have: {count} x {message}"
+        );
+    }
+    let mut failed = !unexpected.is_empty();
     // A sentence whose oracle process died is listed, but is not a
     // failure (decision D22).
     let lists = [
@@ -1048,5 +1084,26 @@ pub(crate) mod fixture {
                 .expect("a generator for gram.y")
                 .generate(Set::Rules)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    #[test]
+    fn a_set_made_for_the_deparser_fails_on_another_action_error() {
+        let none = DEPARSER_ACTION_ERRORS[0].to_string();
+        let other = "42601 unrecognized role option \"x\"".to_string();
+        let errors = BTreeMap::from([(none, vec![1, 2]), (other.clone(), vec![3])]);
+        let expected = vec![(other.as_str(), 1)];
+        for set in [Set::Accepted, Set::Spellings, Set::Operands, Set::Chains] {
+            assert_eq!(unexpected_action_errors(set, &errors), expected);
+        }
+        // The other sets count and list them, and do not fail.
+        assert!(unexpected_action_errors(Set::Rules, &errors).is_empty());
+        assert!(unexpected_action_errors(Set::Contexts, &errors).is_empty());
     }
 }

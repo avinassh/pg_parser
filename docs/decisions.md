@@ -6202,6 +6202,10 @@ faults and 226 MB with copies.
   expression. Each names its rule by the whole signature, so that a new
   alternative of the rule is not an exception with it, and one that
   explains nothing fails too, as a known difference does (D49).
+  `sentences --check` fails if an action rejects a statement of the four
+  sets with another error than the one for the role `"none"`, which
+  `spellings` writes (gram.y L17515-L17522): `deparse` leaves out such a
+  statement, so that another error means that it tries fewer.
 
   `check` and the other commands that test the parser read them only
   when a flag names them, since they would double the time of each.

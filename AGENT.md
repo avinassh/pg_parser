@@ -664,7 +664,10 @@ The oracle lexes each
 statement (it must give exactly the intended tokens), its recognizer and
 `raw_parser` judge it, and `pg_parser::driver` runs on the oracle's tokens
 and on `pg_lexer`'s: verdicts, errors and reductions must agree. Errors that
-actions raise for valid input are counted by message, not failures. `--out
+actions raise for valid input are counted by message, not failures, but in
+the four sets made for the deparser an action may raise only the error for
+the role `"none"`, which `spellings` writes: `deparse` leaves out such a
+statement, and another error would mean that it tries fewer. `--out
 FILE` (or `-`) writes the statements, one per line with its parse mode:
 
 ```bash
