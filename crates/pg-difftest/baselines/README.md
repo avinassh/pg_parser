@@ -121,11 +121,12 @@ kinds of reason.
 baselines either: each records, for its major, the instructions per
 statement of the reused `Parser` and of a fresh `parse()` over the
 regression corpus, as valgrind's callgrind counts them in the release
-`pg-difftest bench` binary (decision D84). After a header of comments,
-it holds the Rust that built the binary, the Valgrind that counted, the
-statements and the two counts. CI's `instructions` job pins that Rust
-and that Valgrind, and fails when a count is more than 1% above its
-baseline, or when the statements, the Rust or the Valgrind differ:
+`pg-difftest bench` binary (decisions D84 and D116). After a header of
+comments, it holds the Rust that built the binary, the Valgrind that
+counted, the statements and the two counts. CI's `instructions` job
+pins that Rust and that Valgrind, and fails when a count is more than
+1% above its baseline, or when the statements, the Rust or the Valgrind
+differ:
 
 ```bash
 scripts/instructions.sh --baseline crates/pg-difftest/baselines/pg18-instructions.tsv
