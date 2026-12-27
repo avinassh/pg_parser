@@ -6,11 +6,16 @@
 #   scripts/instructions.sh [--binary PATH] [--baseline FILE] [--threshold PCT]
 #
 # Prints a TSV of the Rust and Valgrind versions, the statement count and
-# the two counts per statement. With --baseline, it also compares each
-# count with the one in FILE and fails when it is more than PCT percent
-# above it (the default is 2), or when the statement count differs (the
-# baseline is then stale). The counts are not the time gate (decision D84):
-# they show what a change does to one engine, with no load noise.
+# the two counts per statement. The Rust version is the one that built
+# the binary, from its .comment section, not the rustc on the PATH. With
+# --baseline, it also compares each count with the one in FILE and fails
+# when it is more than PCT percent above it (the default is 1, as in CI's
+# job), when the statement count differs (the baseline is then stale), or
+# when the Rust or Valgrind version differs from the baseline's, since
+# either moves the counts (the baseline is then measured again in the
+# commit that changes the version). The counts are not the time gate
+# (decision D84): they show what a change does to one engine, with no
+# load noise.
 #
 # Pass k of callgrind is the k-th run of an engine in `bench`: the ten
 # engines in the report's order, so the reused Parser is pass 3 and the
@@ -19,7 +24,7 @@ set -euo pipefail
 
 binary=target/release/pg-difftest
 baseline=""
-threshold=2
+threshold=1
 
 while [ $# -gt 0 ]; do
   case $1 in
@@ -76,7 +81,16 @@ reused_total=$(pass_total 3)
 fresh_total=$(pass_total 4)
 reused=$(awk -v t="$reused_total" -v n="$statements" 'BEGIN { printf "%.1f", t / n }')
 fresh=$(awk -v t="$fresh_total" -v n="$statements" 'BEGIN { printf "%.1f", t / n }')
-rust=$(rustc --version | awk '{ print $2 }')
+# The compiler that built the binary, which rustc writes into every
+# object's .comment section ("rustc version 1.97.0 (2d8144b78 2026-07-07)").
+# The rustc on the PATH need not be it: a build with `cargo +1.97.0` under
+# another default toolchain is measured as 1.97.0's.
+rust=$(readelf -p .comment "$binary" 2> /dev/null \
+  | awk '{ for (i = 1; i < NF; i++) if ($i == "rustc" && $(i + 1) == "version") { print $(i + 2); exit } }') || true
+if [ -z "$rust" ]; then
+  echo "instructions: $binary names no rustc version in its .comment section (readelf -p .comment)" >&2
+  exit 1
+fi
 valgrind_version=$(valgrind --version | sed 's/^valgrind-//')
 
 printf 'rust\t%s\n' "$rust"
@@ -91,10 +105,19 @@ if [ -n "$baseline" ]; then
   base_fresh=$(awk -F'\t' '$1 == "fresh" { print $2 }' "$baseline")
   base_rust=$(awk -F'\t' '$1 == "rust" { print $2 }' "$baseline")
   base_valgrind=$(awk -F'\t' '$1 == "valgrind" { print $2 }' "$baseline")
-  if [ "$rust" != "$base_rust" ] || [ "$valgrind_version" != "$base_valgrind" ]; then
-    echo "note: $baseline was measured with rust $base_rust and valgrind $base_valgrind" >&2
-  fi
   failed=0
+  # A count from another compiler or another Valgrind is not comparable
+  # with the baseline's: the counts are still compared below, for the
+  # reader, but the run fails until the baseline is measured again with
+  # the new version, in the commit that changes it.
+  if [ "$rust" != "$base_rust" ]; then
+    echo "FAIL rust: $rust built the binary, the baseline was measured with $base_rust (build with it, or measure the baseline again)" >&2
+    failed=1
+  fi
+  if [ "$valgrind_version" != "$base_valgrind" ]; then
+    echo "FAIL valgrind: $valgrind_version, the baseline was measured with $base_valgrind (use it, or measure the baseline again)" >&2
+    failed=1
+  fi
   if [ "$statements" != "$base_statements" ]; then
     echo "FAIL statements: $statements, the baseline has $base_statements (update the baseline)" >&2
     failed=1
