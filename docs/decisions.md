@@ -6057,15 +6057,15 @@ faults and 226 MB with copies.
   under a third it is a failure. Every other way a step can go wrong
   is a failure, and the run fails on one.
 
-  Each operator that the statement writes as `OPERATOR(op)` adds an
-  entry of the stack to what it needs, on the path down its tree that
-  has the most of them; "Bison's stack has a limit", below, says why
-  and which operators count. The statements too deep in the default
-  sets are a list, `known_too_deep` in `deparse.rs`: another one fails,
-  and so does one of the list that is not too deep. In step 6, a text
-  on which the oracle's process dies fails. One that the oracle
-  accepts, and whose tree it cannot print (54001), passes, and the
-  report counts it as not comparable, as `check`'s does.
+  Each operator that the statement writes as `OPERATOR(op)` adds a
+  third of an entry of the stack to what it needs, on the path down its
+  tree that has the most of them; "Bison's stack has a limit", below,
+  says why and which operators count. The statements too deep in the
+  default sets are a list, `known_too_deep` in `deparse.rs`: another
+  one fails, and so does one of the list that is not too deep. In step
+  6, a text on which the oracle's process dies fails. One that the
+  oracle accepts, and whose tree it cannot print (54001), passes, and
+  the report counts it as not comparable, as `check`'s does.
 
   `--class NAME` counts one class, and fails on an unsupported
   statement of it too: `deparse --class NAME` passing is what "the
@@ -6128,10 +6128,14 @@ faults and 226 MB with copies.
   for the parentheses, so that `SELECT a` with 9,995 `OPERATOR(=) a`
   after it prints as a text past the limit. The tree does not say how
   an operator was written, and the printer writes it bare, as people
-  do. So `pg-difftest deparse` adds an entry to what the statement
-  needs for each such operator on the path down its tree that has the
-  most of them, since the parentheses of operators on one path nest,
-  and those of operators side by side, as in `a OPERATOR(=) b,
+  do. So `pg-difftest deparse` adds a third of an entry to what the
+  statement needs for each such operator on the path down its tree that
+  has the most of them. A third, because an operator costs its text an
+  entry, and a third of the stack in the statement is what allows all
+  of it in the text: 9,969 operators and ten entries are a third, and
+  3,323 operators, which cost the text a third of the stack, are not.
+  The path, because the parentheses of operators on one path nest, and
+  those of operators side by side, as in `a OPERATOR(=) b,
   c OPERATOR(=) d`, do not. Only an infix operator of gram.y's
   `MathOp`, without a schema, counts: one of the `Op` token, such as
   `||`, has the level of `OPERATOR(...)` when it is bare too; a prefix
@@ -6143,7 +6147,7 @@ faults and 226 MB with copies.
   chains too. What another form of a chain costs its text does not
   count. An operator on the path that needs no parentheses when it is
   bare, as in a chain of `OPERATOR(+)`, counts all the same, so that
-  3,323 of them on one path in a script can hide a failure, which the
+  9,969 of them on one path in a script can hide a failure, which the
   list rules out for the default sets.
 - No printer with every parenthesis, because each pair takes an entry
   of Bison's stack: the statements of the `depth` set, which sit next
