@@ -7306,13 +7306,15 @@ is D109.
   nodes', `A_Const`'s, `List`'s and `RawStmt::text`) are read by
   `read_hand_written`, beside them. A value that nothing counts goes
   through `std::hint::black_box`.
-- `pg_difftest::fuzz::read_view` walks each statement of a parse with
-  `NodeRef::descendants` and calls `read_fields` on every node it
-  visits. The `parse` target's checks call it on each accepted parse,
+- `pg_difftest::fuzz::read_view` walks each tree of a parse's `stmts`
+  with `NodeRef::descendants` and calls `read_fields` on every node it
+  visits: each `RawStmt`, and the `TypeName` that
+  `RawParseMode::TypeName` gives, which `ParseOutput::statements`
+  leaves out. The `parse` target's checks call it on each accepted parse,
   the reused `Parser`'s included (D110), and a test calls it on the
   trees of the golden inputs, `inputs/recognizer.txt` and
   `inputs/modes.txt`.
-- It checks one thing besides not panicking: over each statement, the
+- It checks one thing besides not panicking: over each tree, the
   nodes that the accessors return number one fewer than the nodes that
   the walk visits.
 
@@ -7338,16 +7340,17 @@ is D109.
   the copy, `equal` and the walkers' visits against the node text are
   TODO.md item 27's.
 - The test checks, for each generated type it meets, that `read_fields`
-  reads as many fields as `NODES` lists (and a `RawStmt`'s text): 287
-  accepted inputs of 635 give 3,122 nodes of 156 types and 15,278
-  fields for PostgreSQL 18, and 305 of 661 give 3,260 nodes of 160
-  types for 19. The target's seeds reach more: 4,242 of the 6,876
-  parse, 90,667 nodes of 216 of the 221 types, every type that gram.y
-  builds as a node of its own. The other five are the four that a
+  reads as many fields as `NODES` lists (and a `RawStmt`'s text), and
+  that a type name's tree is read: 287 accepted inputs of 635, 5 of
+  them type names, give 3,143 nodes of 156 types and 15,342 fields for
+  PostgreSQL 18, and 305 of 661 give 3,281 nodes of 160 types and
+  16,052 fields for 19. The target's seeds reach more: 4,242 of the
+  6,876 parse, 91,041 nodes of 216 of the 221 types, every type that
+  gram.y builds as a node of its own. The other five are the four that a
   field alone keeps (`FuncExpr`, `FromExpr`, `OnConflictExpr`, `Query`)
   and `BitString`, which gram.y only stores inside an `A_Const`
   (`makeBitStringConst`, gram.y L18831-L18840). For PostgreSQL 19, 4,300
-  parse, with 92,914 nodes of 217 of its 223 types. The sixth is
+  parse, with 93,288 nodes of 217 of its 223 types. The sixth is
   `PublicationAllObjSpec`, new in 19, which gram.y builds and then
   reads into the statement's `for_all_tables`, `for_all_sequences` and
   `pubobjects`, so that no tree keeps one
