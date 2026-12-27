@@ -6310,11 +6310,16 @@ D101 to D104 belong to other branches, so this decision is D105.
     `pg_ast::ENUMS`. The `Undefined` that gen-ast adds to an enum without
     a zero enumerator is not one. The enumerator 0 is held as soon as
     one node of the type has the field at its default;
-  - each tree is walked from the parse's result list with
-    `walk::preorder`, whose stack is explicit (AGENT.md rule 5). A parse
-    that fails builds no tree and sets nothing. The pool's threads share
-    one recorder of atomic flags, one per field and one per pair of an
-    enum field and its enumerator.
+  - each tree is walked from the parse's result list with an explicit
+    stack (AGENT.md rule 5), each node once, by a flag for each node of
+    the arena. gram.y gives each column of `SET (a, b) = (…)` the same
+    source node (`set_clause`, L12520-L12547), and nested, that makes
+    exponentially many paths to a node, which `walk::preorder` would
+    follow: `coverage` ran for more than two minutes on an UPDATE of
+    1.6 KB nested 28 deep, and takes 1.2 s on it now, most of that the
+    analysis of the tables. A parse that fails builds no tree and sets
+    nothing. The pool's threads share one recorder of atomic flags, one
+    per field and one per pair of an enum field and its enumerator.
 - The list is `crates/pg-difftest/baselines/<major>-field-coverage.txt`.
   After a header of comments, with the pin and the counts, it has one
   gap per line, in `NODES`' order and then the field's, a tab, and a
