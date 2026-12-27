@@ -13,8 +13,12 @@
 //! with the oracle, over the oracle pool's protocol (decisions D22, D38).
 //! If that process dies, the input is not comparable: it is printed (the
 //! first 20 times), kept out of the corpus, and the next input starts a
-//! new worker. `PG_DIFFTEST_WORKER` names the binary, so it is built
-//! first:
+//! new worker. Before its first input, the target compares
+//! `pg_difftest::fuzz::GUARD`, `SELECT 1`, and exits with a message unless
+//! the worker answers, PostgreSQL accepts it and both sides agree
+//! (`Diff::guard`, TODO.md item 28): a worker that dies on every input
+//! would make every input not comparable, and the run pass.
+//! `PG_DIFFTEST_WORKER` names the binary, so it is built first:
 //!
 //! ```text
 //! cargo build --release -p pg-difftest --features oracle
@@ -130,7 +134,7 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use libfuzzer_sys::{Corpus, fuzz_mutator, fuzz_target, fuzzer_mutate};
-use pg_difftest::fuzz::{Comparison, Diff, settings};
+use pg_difftest::fuzz::{Comparison, Diff, GUARD, decode, settings};
 use pg_difftest::splice::Fragments;
 
 /// The environment variable that names the worker binary.
@@ -146,11 +150,9 @@ static DIFF: Mutex<Option<Diff>> = Mutex::new(None);
 static FRAGMENTS: OnceLock<Fragments> = OnceLock::new();
 
 fuzz_target!(init: init(), |data: &[u8]| -> Corpus {
-    let Some((&flags, sql)) = data.split_first() else {
+    let Some((lex, mode, text)) = decode(data) else {
         return Corpus::Reject;
     };
-    let (lex, mode) = settings(flags);
-    let text = String::from_utf8_lossy(sql);
     let mut diff = DIFF.lock().unwrap_or_else(PoisonError::into_inner);
     let diff = diff.as_mut().expect("init starts the worker or exits");
     match diff.compare(&text, mode, lex) {
@@ -217,7 +219,13 @@ fn init() {
     // die while the fuzzer writes to it.
     eprintln!("diff: starting {} oracle-worker", worker.display());
     match Diff::new(worker) {
-        Ok(diff) => {
+        Ok(mut diff) => {
+            // The guard: a fixed statement goes all the way through the
+            // comparison, or the target stops before its first input.
+            if let Err(e) = diff.guard(GUARD) {
+                eprintln!("diff: {e}");
+                std::process::exit(2);
+            }
             eprintln!("diff: comparing with PostgreSQL {}", diff.pin());
             *DIFF.lock().unwrap_or_else(PoisonError::into_inner) = Some(diff);
         }
