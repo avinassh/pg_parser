@@ -264,7 +264,9 @@ jobs:
       # 19; decision D93); then the four sets made for the deparser
       # (decision D101), whose `deparse` step below leaves out each
       # statement that PostgreSQL rejects, and so does not show one that is
-      # written wrong. 40 to 90 s in all. The `cargo test` step above has
+      # written wrong; their steps here fail if an action rejects one of
+      # their statements with another error than the one for the role
+      # "none". 40 to 90 s in all. The `cargo test` step above has
       # already checked the rules, mutations, splices and errors sets and
       # 256 walks in a debug build (tests/sentences.rs); these steps print
       # their tables.
