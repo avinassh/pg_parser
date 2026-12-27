@@ -6183,9 +6183,13 @@ would change every key of a pg19 record at each bump of 19's pin, and
   `--inputdir`, which the make rules set to the test's own directory
   (`pg_regress_check` and `pg_regress_installcheck` in
   src/Makefile.global.in at the pin), and its output directory, by
-  default the one it runs in. `PG_LIBDIR` takes the same path, as in
-  D36. Only file names inside string literals change, which the parser
-  does not look into, as D36 says of the fixed paths.
+  default the one it runs in. `PG_LIBDIR` takes the same path, as the
+  regression corpus's does, though pg_regress gives it `--dlpath`
+  (pg_regress.c L118, L736): `src/test/regress` for dblink and
+  injection_points, whose Makefiles' `REGRESS_OPTS` set it, and the
+  installation's library directory for the other tests, which set none.
+  Only file names inside string literals change, which the parser does
+  not look into, as D36 says of the fixed paths.
 - No script is left out. Every script of the three sets at both pins
   is UTF-8, and one that is not would still be split as the regression
   corpus's `collate.windows.win1252.sql` is, under the encoding that
