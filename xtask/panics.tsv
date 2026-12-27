@@ -14,7 +14,7 @@
 # pg-ast: preconditions of the API, documented under `# Panics`.
 crates/pg-ast/src/ast.rs	get	panic	documented: an id from another arena is the caller's bug, as an index past a slice is; the parser passes only ids its own arena made
 crates/pg-ast/src/ast.rs	get_mut	panic	documented: an id from another arena is the caller's bug, as an index past a slice is; the parser passes only ids its own arena made
-crates/pg-ast/src/ast.rs	node	panic	documented: an id from another arena is the caller's bug, as an index past a slice is; the parser passes only ids its own arena made, and pg-deparse those that its caller's tree holds, where it compares two nodes of it (walk::equal_except_locations), which its functions document under `# Panics`
+crates/pg-ast/src/ast.rs	node	panic	documented: an id from another arena is the caller's bug, as an index past a slice is; the parser passes only ids its own arena made
 
 # pg-ast: capacity, as a Vec's.
 crates/pg-ast/src/ids.rs	from_index	panic	capacity: an arena holds 2^32 - 1 nodes, and pg-parser keeps 2^29 node ids free after every action and checks a copy before it makes it; the string heap's bound keeps its strings below 2^32 - 1 (decisions D33, D88)

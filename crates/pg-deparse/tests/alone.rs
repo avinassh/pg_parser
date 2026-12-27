@@ -536,14 +536,13 @@ fn a_node_that_is_no_type_is_refused() {
     refused(deparse_type, sql, &[NodeTag::TypeName]);
 }
 
-/// A tree that holds the id of a node that its arena does not have, in
-/// one of two parts that the printer compares, makes each function panic,
-/// as `deparse`'s docs say. Here it is the copy of a group of SET's
-/// columns' value, as a tree read back from node text has: the printer
-/// compares it with the first column's with `equal_except_locations`,
-/// which reads nodes with `Ast::node`.
+/// Each function refuses a tree that holds the id of a node that its
+/// arena does not have, also in one of two parts that the printer
+/// compares. Here it is the copy of a group of SET's columns' value, as a
+/// tree read back from node text has: the printer compares it with the
+/// first column's with `equal_except_locations`.
 #[test]
-fn an_id_of_another_arena_where_the_printer_compares_panics() {
+fn an_id_of_another_arena_where_the_printer_compares_is_refused() {
     let sql = "select cast(null as t((with w as (update v set (a, b) = (1, 2) returning a) \
                select a from w)))";
     let mut out = parsed(sql);
@@ -572,19 +571,15 @@ fn an_id_of_another_arena_where_the_printer_compares_panics() {
         (deparse_expr, node(NodeTag::SubLink)),
         (deparse_type, node(NodeTag::TypeName)),
     ];
-    // `Ast::node`'s index past the arena's last node, and no other panic.
-    let index_panics = |r: std::thread::Result<Result<String, DeparseError>>| match r {
-        Err(payload) => payload
-            .downcast_ref::<String>()
-            .is_some_and(|m| m.starts_with("index out of bounds")),
-        Ok(_) => false,
-    };
-    let ast = &out.ast;
-    let all = std::panic::catch_unwind(|| deparse(ast, out.stmts, RawParseMode::Default));
-    assert!(index_panics(all), "deparse");
+    let refused = (
+        Some(NodeTag::MultiAssignRef),
+        "a group of SET's columns out of order, or with two values",
+    );
+    let all = deparse(&out.ast, out.stmts, RawParseMode::Default);
+    assert_eq!(all.map_err(|e| (e.tag, e.detail)), Err(refused));
     for (print, node) in calls {
-        let one = std::panic::catch_unwind(|| print(ast, node));
-        assert!(index_panics(one), "{node:?}");
+        let one = print(&out.ast, node);
+        assert_eq!(one.map_err(|e| (e.tag, e.detail)), Err(refused), "{node:?}");
     }
 }
 
