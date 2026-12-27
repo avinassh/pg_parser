@@ -414,7 +414,9 @@ fn round_trip_with(
         mode: input.mode,
     };
     let verdict = ask(&printed.sql);
-    let ours = ours::parse(&printed, compare::wants_text(&verdict));
+    // `check` runs our tree code (TODO.md item 27) on the statement's own
+    // trees; step 4 has compared this tree with that one.
+    let ours = ours::parse(&printed, compare::wants_text(&verdict), false);
     let outcome = match ours::catching(|| compare::outcome(&printed, &verdict, ours)) {
         Ok(outcome) => outcome,
         Err(message) => return failed(class, Kind::Panic, Some(&printed.sql), message),
@@ -1103,7 +1105,7 @@ mod tests {
     /// the answer `oracle`.
     fn judged(oracle: Result<ParseVerdict, Crash>) -> Verdict {
         let printed = input("scripts", "SELECT 1");
-        let ours = ours::parse(&printed, compare::wants_text(&oracle));
+        let ours = ours::parse(&printed, compare::wants_text(&oracle), false);
         let outcome = compare::outcome(&printed, &oracle, ours);
         judge(Class::Select, &printed.sql, &outcome)
     }

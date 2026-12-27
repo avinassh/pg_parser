@@ -4,6 +4,7 @@
 //! | Difference | Its mark |
 //! |---|---|
 //! | our parser panicked | where: the file, line and column of the panic (its message names values of the input) |
+//! | our tree code got the trees wrong (`check::trees`) | what failed, without this input's numbers: `count ColumnRef`, `equal`, `panic at <place>` |
 //! | L0 | which side accepts |
 //! | L1 | which parts of the error differ: SQLSTATE, message, cursor, detail, hint |
 //! | L2 | the node and field where the trees first differ, as `first_difference` names them, without list indices: `{A_CONST :location` |
@@ -36,15 +37,18 @@ use crate::sentences::Mode;
 pub enum Mark {
     /// Our parser panicked, at this place in our code.
     Panic(String),
+    /// Our tree code got the trees wrong: a problem's `what`.
+    Trees(String),
     /// A level differs, with what differs there.
     Level(Level, String),
 }
 
 impl Mark {
-    /// `panic`, or the level's name, as `--level` names them.
+    /// `panic`, `trees`, or the level's name, as `--level` names them.
     pub fn name(&self) -> &str {
         match self {
             Mark::Panic(_) => "panic",
+            Mark::Trees(_) => "trees",
             Mark::Level(level, _) => level.name(),
         }
     }
@@ -54,6 +58,7 @@ impl fmt::Display for Mark {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Mark::Panic(at) => write!(f, "panic at {at}"),
+            Mark::Trees(what) => write!(f, "trees ({what})"),
             Mark::Level(level, what) if what.is_empty() => write!(f, "{}", level.name()),
             Mark::Level(Level::L2, what) => write!(f, "L2 at {what}"),
             Mark::Level(level, what) => write!(f, "{} ({what})", level.name()),
@@ -102,7 +107,7 @@ where
             mode: self.mode,
         };
         let verdict = Ok((self.parse)(&input.sql, self.mode.oracle(), input.gucs)?);
-        let ours = ours::parse(&input, compare::wants_text(&verdict));
+        let ours = ours::parse(&input, compare::wants_text(&verdict), true);
         let outcome = compare::outcome(&input, &verdict, ours);
         let inputs = std::slice::from_ref(&input);
         let (explained, _) = known::explain(&self.entries, inputs, std::slice::from_ref(&outcome));
@@ -140,7 +145,13 @@ where
 pub fn marks(outcome: &Outcome, explained: &Explained) -> Vec<Mark> {
     let mut marks = Vec::new();
     if let Some(panic) = &outcome.panic {
-        marks.push(Mark::Panic(place(&panic.message).to_owned()));
+        marks.push(Mark::Panic(ours::panic_place(&panic.message).to_owned()));
+    }
+    for problem in &outcome.trees {
+        let mark = Mark::Trees(problem.what.clone());
+        if !marks.contains(&mark) {
+            marks.push(mark);
+        }
     }
     for level in Level::ALL {
         if let Status::Differs(d) = outcome.level(level) {
@@ -150,12 +161,6 @@ pub fn marks(outcome: &Outcome, explained: &Explained) -> Vec<Mark> {
         }
     }
     marks
-}
-
-/// Where a panic was raised: what follows the last ` at ` of the message
-/// that `ours::catching` builds, `<message> at <file>:<line>:<column>`.
-fn place(message: &str) -> &str {
-    message.rsplit_once(" at ").map_or(message, |(_, at)| at)
 }
 
 /// What differs at `level` (module docs).
@@ -253,10 +258,12 @@ mod tests {
     #[test]
     fn a_panic_is_marked_by_its_place() {
         assert_eq!(
-            place("index out of bounds: the len is 3 at crates/pg-parser/src/x.rs:10:5"),
+            ours::panic_place(
+                "index out of bounds: the len is 3 at crates/pg-parser/src/x.rs:10:5"
+            ),
             "crates/pg-parser/src/x.rs:10:5"
         );
-        assert_eq!(place("no place"), "no place");
+        assert_eq!(ours::panic_place("no place"), "no place");
     }
 
     #[test]
@@ -310,6 +317,44 @@ mod tests {
         assert_eq!(
             Mark::Panic("a.rs:1:2".into()).to_string(),
             "panic at a.rs:1:2"
+        );
+        let trees = Mark::Trees("count String".into());
+        assert_eq!(trees.to_string(), "trees (count String)");
+        assert_eq!(trees.name(), "trees");
+    }
+
+    /// Each problem of the trees is a mark, by what failed: two counts
+    /// of one input are two marks, and the numbers are not part of them.
+    #[test]
+    fn problems_of_the_trees_are_marked_by_what_failed() {
+        let input = Input {
+            set: "reduce",
+            label: "input".into(),
+            sql: "SELECT a".into(),
+            gucs: Gucs::default(),
+            mode: Mode::Default,
+        };
+        let problem = |what: &str, detail: &str| crate::check::trees::Problem {
+            what: what.into(),
+            detail: detail.into(),
+        };
+        let died = Err(Crash {
+            reason: "died".into(),
+            stderr: String::new(),
+        });
+        let mut outcome = compare::panicked(&input, &died, "x".into());
+        outcome.panic = None;
+        outcome.trees = vec![
+            problem("count String", "1, 1, 2"),
+            problem("count ColumnRef", "1, 1, 2"),
+            problem("count String", "again"),
+        ];
+        assert_eq!(
+            marks(&outcome, &Explained::default()),
+            [
+                Mark::Trees("count String".into()),
+                Mark::Trees("count ColumnRef".into())
+            ]
         );
     }
 }

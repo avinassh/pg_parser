@@ -1,7 +1,8 @@
 //! What `check` prints and writes, and whether it fails.
 //!
-//! A statement *fails* when our parser panicked, or when it differs from
-//! the oracle at a failing level (`--level`) and no entry of
+//! A statement *fails* when our parser panicked, when our tree code got
+//! its trees wrong ([`super::trees`], TODO.md item 27), or when it differs
+//! from the oracle at a failing level (`--level`) and no entry of
 //! `known-differences/<major>.tsv` explains that difference. It is *known* when an
 //! entry explains one of its differences, at any level, or the crash of
 //! the oracle's process on it. A statement can count in several columns.
@@ -12,19 +13,32 @@
 //! INPUT "SELECT '{}'::json IS JSON"
 //!   at [0] {RAWSTMT :stmt {SELECTSTMT :targetList[0] {RESTARGET :val {JSONISPREDICATE :location: 7 != 8
 //!
-//! by class            statements accepted rejected     L0     L1     L2     L3 notices not comparable panicked known failing
-//! select                  120930   112159     8770      0      0      0      0       0              2        0     1       0
+//! by class            statements accepted rejected     L0     L1     L2     L3 notices not comparable panicked trees known failing
+//! select                  120930   112159     8770      0      0      0      0       0              2        0     0     1       0
 //! ...
 //! ```
 //!
 //! `accepted` and `rejected` count the statements both sides accept or
 //! reject; the level columns count differences, and `not comparable` the
-//! statements the oracle has no answer for at some level. The table by
+//! statements the oracle has no answer for at some level; `trees` counts
+//! the statements whose trees our tree code got wrong. The table by
 //! input set also says how long each set took to read (the sentences are
 //! generated, the depth inputs found with the oracle) and to check.
 //!
+//! A statement whose trees our tree code got wrong is listed as a panic
+//! is, under `TREES`, with its `INPUT` line and a line for each problem
+//! (the difference is made up):
+//!
+//! ```text
+//! TREES corpus src/test/regress/sql/json.sql:12 (#3): class json_xml (our tree)
+//! INPUT "SELECT '{}'::json IS JSON"
+//!   ours:   count JsonIsPredicate: walk::preorder visits 1, NodeRef::descendants 1, and the node text holds 2
+//! ```
+//!
 //! The `--failures` file has one JSON line per failing level of a
-//! statement, and one per panic, with the whole statement and both sides:
+//! statement, one per panic and one for the problems of its trees
+//! (`"level":"trees"`, with an empty `"oracle"` and a problem per line in
+//! `"ours"`), with the whole statement and both sides:
 //!
 //! ```text
 //! {"set":"corpus","label":"…","class":"json_xml","class_from":"oracle","level":"L2","mode":"default",
@@ -85,9 +99,13 @@ pub struct Summary {
     pub text: String,
     /// The lines of the `--failures` file.
     pub failures: Vec<String>,
-    /// Statements that fail, panics included.
+    /// Statements that fail, panics and our tree code's problems included.
     pub failing: usize,
+    /// Statements that differ at a failing level, unexplained.
+    pub differing: usize,
     pub panicked: usize,
+    /// Statements whose trees our tree code got wrong.
+    pub trees: usize,
     /// Entries that explain nothing, by index, in a full run.
     pub stale: Vec<usize>,
 }
@@ -96,7 +114,7 @@ impl Summary {
     /// `Err` with what failed, if anything did.
     pub fn verdict(&self, options: &Options) -> Result<(), String> {
         let mut problems = Vec::new();
-        if self.failing > self.panicked {
+        if self.differing > 0 {
             let levels: Vec<&str> = Level::ALL
                 .into_iter()
                 .filter(|l| options.failing[l.index()])
@@ -104,12 +122,18 @@ impl Summary {
                 .collect();
             problems.push(format!(
                 "{} statement(s) differ at {}",
-                self.failing - self.panicked,
+                self.differing,
                 levels.join(", ")
             ));
         }
         if self.panicked > 0 {
             problems.push(format!("our parser panicked on {}", self.panicked));
+        }
+        if self.trees > 0 {
+            problems.push(format!(
+                "our tree code got the trees of {} wrong",
+                self.trees
+            ));
         }
         if !self.stale.is_empty() {
             problems.push(format!(
@@ -139,6 +163,7 @@ struct Row {
     differences: [usize; 5],
     not_comparable: usize,
     panicked: usize,
+    trees: usize,
     known: usize,
     failing: usize,
 }
@@ -158,6 +183,9 @@ impl Row {
         }
         if outcome.panic.is_some() {
             self.panicked += 1;
+        }
+        if !outcome.trees.is_empty() {
+            self.trees += 1;
         }
         if explained.any() {
             self.known += 1;
@@ -207,7 +235,7 @@ pub fn report(
         if options.class.is_some_and(|c| c != outcome.class) {
             continue;
         }
-        let mut fails = outcome.panic.is_some();
+        let mut fails = outcome.panic.is_some() || !outcome.trees.is_empty();
         if let Some(panic) = &outcome.panic {
             summary.panicked += 1;
             let ours = format!("panicked: {}", panic.message);
@@ -226,8 +254,22 @@ pub fn report(
                 side(&mut differences, "ours", &ours);
             }
         }
+        if !outcome.trees.is_empty() {
+            summary.trees += 1;
+            let ours = trees_text(outcome);
+            summary
+                .failures
+                .push(failure_line(input, outcome, "trees", "", &ours, None));
+            if shown < options.limit {
+                shown += 1;
+                block(&mut differences, "TREES", input, outcome);
+                side(&mut differences, "ours", &ours);
+            }
+        }
+        let mut differs = false;
         for (level, d) in failing_levels(outcome, explained, options) {
             fails = true;
+            differs = true;
             let at = d.first_difference.as_deref();
             summary.failures.push(failure_line(
                 input,
@@ -251,6 +293,9 @@ pub fn report(
         }
         if fails {
             summary.failing += 1;
+        }
+        if differs {
+            summary.differing += 1;
         }
         by_class[outcome.class as usize].add(outcome, explained, fails);
         if let Some(set) = SETS.iter().position(|&s| s == input.set) {
@@ -307,7 +352,8 @@ pub fn report(
         "accepted, rejected: by both sides. L0-L3, notices: differences; L1 is compared when both \
          reject, L2 and L3 when both accept, the notices when the verdicts agree.\n\
          not comparable: the oracle's process died, or it could not print the tree (L2).\n\
-         failing: a panic, or a difference at {} that {} does not explain.",
+         trees: our tree code got our trees wrong (copy, equal, walks; check::trees).\n\
+         failing: a panic, trees, or a difference at {} that {} does not explain.",
         failing.join(", "),
         known::PATH
     );
@@ -335,9 +381,10 @@ pub fn report(
     summary
 }
 
-/// What fails in one statement, as [`report`] prints it: the panic, and
-/// every difference at a failing level that no entry explains; empty when
-/// nothing fails. The `diff` fuzz target reports its findings with it.
+/// What fails in one statement, as [`report`] prints it: the panic, the
+/// problems of its trees, and every difference at a failing level that no
+/// entry explains; empty when nothing fails. The `diff` fuzz target
+/// reports its findings with it.
 pub fn failing_text(
     input: &Input,
     outcome: &Outcome,
@@ -350,10 +397,20 @@ pub fn failing_text(
         side(&mut out, "oracle", &panic.oracle);
         side(&mut out, "ours", &format!("panicked: {}", panic.message));
     }
+    if !outcome.trees.is_empty() {
+        block(&mut out, "TREES", input, outcome);
+        side(&mut out, "ours", &trees_text(outcome));
+    }
     for (level, d) in failing_levels(outcome, explained, options) {
         difference(&mut out, level, input, outcome, d);
     }
     out
+}
+
+/// The problems of a statement's trees, one per line.
+fn trees_text(outcome: &Outcome) -> String {
+    let lines: Vec<String> = outcome.trees.iter().map(ToString::to_string).collect();
+    lines.join("\n")
 }
 
 /// A difference: its heading and `INPUT` line, then where the node texts
@@ -439,7 +496,7 @@ fn table(out: &mut String, title: &str, rows: &[(&str, Row, Option<SetTime>)]) {
     let timed = rows.iter().any(|(_, _, time)| time.is_some());
     let _ = write!(
         out,
-        "{title:<19} {:>10} {:>8} {:>8} {:>6} {:>6} {:>6} {:>6} {:>7} {:>14} {:>8} {:>5} {:>7}",
+        "{title:<19} {:>10} {:>8} {:>8} {:>6} {:>6} {:>6} {:>6} {:>7} {:>14} {:>8} {:>5} {:>5} {:>7}",
         "statements",
         "accepted",
         "rejected",
@@ -450,6 +507,7 @@ fn table(out: &mut String, title: &str, rows: &[(&str, Row, Option<SetTime>)]) {
         "notices",
         "not comparable",
         "panicked",
+        "trees",
         "known",
         "failing"
     );
@@ -458,7 +516,7 @@ fn table(out: &mut String, title: &str, rows: &[(&str, Row, Option<SetTime>)]) {
         let d = row.differences;
         let _ = write!(
             out,
-            "{name:<19} {:>10} {:>8} {:>8} {:>6} {:>6} {:>6} {:>6} {:>7} {:>14} {:>8} {:>5} {:>7}",
+            "{name:<19} {:>10} {:>8} {:>8} {:>6} {:>6} {:>6} {:>6} {:>7} {:>14} {:>8} {:>5} {:>5} {:>7}",
             row.statements,
             row.accepted,
             row.rejected,
@@ -469,6 +527,7 @@ fn table(out: &mut String, title: &str, rows: &[(&str, Row, Option<SetTime>)]) {
             d[4],
             row.not_comparable,
             row.panicked,
+            row.trees,
             row.known,
             row.failing
         );
@@ -560,6 +619,7 @@ mod tests {
     use super::*;
     use crate::check::classes::Source;
     use crate::check::compare::Panic;
+    use crate::check::trees::Problem;
     use crate::sentences::Mode;
     use pg_oracle::Gucs;
 
@@ -587,6 +647,7 @@ mod tests {
             class_from: Source::Oracle,
             levels,
             panic: None,
+            trees: Vec::new(),
             crash: None,
             before: None,
         }
@@ -829,28 +890,36 @@ INPUT \"SELECT 'a' 'b'\"
             line.split_whitespace().skip(1).map(str::to_owned).collect()
         };
         // statements, accepted, rejected, differences at L0-L3 and in the
-        // notices, not comparable, panicked, known, failing
+        // notices, not comparable, panicked, trees, known, failing
         assert_eq!(
             row("select"),
-            ["3", "2", "0", "0", "0", "0", "0", "1", "1", "0", "1", "1"]
+            [
+                "3", "2", "0", "0", "0", "0", "0", "1", "1", "0", "0", "1", "1"
+            ]
         );
         assert_eq!(
             row("dml"),
-            ["1", "1", "0", "0", "0", "1", "0", "0", "0", "0", "0", "1"]
+            [
+                "1", "1", "0", "0", "0", "1", "0", "0", "0", "0", "0", "0", "1"
+            ]
         );
         assert_eq!(
             row("utility"),
-            ["2", "0", "1", "0", "1", "0", "0", "0", "0", "1", "0", "1"]
+            [
+                "2", "0", "1", "0", "1", "0", "0", "0", "0", "1", "0", "0", "1"
+            ]
         );
         assert_eq!(
             row("json_xml"),
-            ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
+            [
+                "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"
+            ]
         );
         // The table by set says how long each set took, in seconds.
         assert_eq!(
             row("depth"),
             [
-                "1", "0", "0", "0", "0", "0", "0", "0", "1", "0", "1", "0", "1.25", "2.00"
+                "1", "0", "0", "0", "0", "0", "0", "0", "1", "0", "0", "1", "0", "1.25", "2.00"
             ]
         );
         assert_eq!(
@@ -872,6 +941,77 @@ INPUT \"SELECT 'a' 'b'\"
         assert!(!s.text.contains("\nselect "));
         assert!(!s.text.contains("\ngolden "));
         assert_eq!((s.failing, s.panicked), (1, 0));
+    }
+
+    /// A statement whose trees our tree code got wrong fails as a panic
+    /// does, in the listing, the `--failures` file, the tables and the
+    /// verdict; one that also differs at a level counts there too.
+    #[test]
+    fn problems_of_the_trees_fail_the_statement() {
+        let inputs = vec![input("corpus", "SELECT a"), input("corpus", "SELECT b")];
+        let problem = |what: &str| Problem {
+            what: what.into(),
+            detail: "d".into(),
+        };
+        let mut trees = outcome(Class::Select, ACCEPTED);
+        trees.trees = vec![problem("count String"), problem("copy text")];
+        let mut both = outcome(
+            Class::Select,
+            [
+                Status::Equal,
+                Status::Skipped,
+                differs("({RAWSTMT", "({RAWSTMT", Some("[0] {RAWSTMT")),
+                Status::Equal,
+                Status::Equal,
+            ],
+        );
+        both.trees = vec![problem("equal")];
+        let outcomes = vec![trees, both];
+        let (explained, uses) = known::explain(&[], &inputs, &outcomes);
+        let s = report(&inputs, &outcomes, &[], &explained, &uses, &[], &options());
+        assert_eq!((s.failing, s.differing, s.trees, s.panicked), (2, 1, 2, 0));
+        assert_eq!(
+            s.verdict(&options()),
+            Err("1 statement(s) differ at L0, L2, L3, notices; \
+                 our tree code got the trees of 2 wrong"
+                .into())
+        );
+        assert!(
+            s.text.starts_with(
+                "TREES corpus SELECT a label: class select (oracle's tree)\n\
+                 INPUT \"SELECT a\"\n\
+                 \x20 ours:   count String: d\n\
+                 \x20         copy text: d\n\
+                 TREES corpus SELECT b label"
+            ),
+            "{}",
+            s.text
+        );
+        let line = json::parse(&s.failures[0]).expect("JSON");
+        assert_eq!(line.get("level").and_then(Value::as_str), Some("trees"));
+        assert_eq!(line.get("oracle").and_then(Value::as_str), Some(""));
+        assert_eq!(
+            line.get("ours").and_then(Value::as_str),
+            Some("count String: d\ncopy text: d")
+        );
+        assert_eq!(s.failures.len(), 3, "trees, then trees and L2");
+        let select = s
+            .text
+            .lines()
+            .find(|l| l.starts_with("select "))
+            .expect("a row");
+        // ... not comparable, panicked, trees, known, failing
+        assert!(
+            select.ends_with(" 0        0     2     0       2"),
+            "{select}"
+        );
+        assert_eq!(
+            failing_text(&inputs[0], &outcomes[0], &explained[0], &options()),
+            "TREES corpus SELECT a label: class select (oracle's tree)\n\
+             INPUT \"SELECT a\"\n\
+             \x20 ours:   count String: d\n\
+             \x20         copy text: d\n"
+        );
     }
 
     #[test]

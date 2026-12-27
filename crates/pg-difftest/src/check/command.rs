@@ -119,7 +119,8 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         );
     }
     println!(
-        "check: {} statements in {:.1?}{}; {} failing, {} panicked{}",
+        "check: {} statements in {:.1?}{}; {} failing, {} panicked, {} with trees our tree \
+         code got wrong{}",
         inputs.len(),
         started.elapsed(),
         if reuse {
@@ -129,6 +130,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         },
         summary.failing,
         summary.panicked,
+        summary.trees,
         if full {
             ""
         } else {
@@ -196,8 +198,9 @@ fn check_sets(
 }
 
 /// One statement: the oracle in its worker process, then our parser here,
-/// a new one or `reused`. For a statement of a corpus, also the oracle's
-/// outcome as a line of `baseline`'s JSON lines.
+/// a new one or `reused`, and our tree code on our trees
+/// ([`super::trees`], TODO.md item 27). For a statement of a corpus, also
+/// the oracle's outcome as a line of `baseline`'s JSON lines.
 fn check_one<'a>(
     oracle: &mut Oracle,
     reused: Option<&mut ours::Reused<'a>>,
@@ -212,8 +215,8 @@ fn check_one<'a>(
     });
     let want_text = compare::wants_text(&verdict);
     let (ours, before) = match reused {
-        Some(reused) => reused.parse(input, want_text),
-        None => (ours::parse(input, want_text), None),
+        Some(reused) => reused.parse(input, want_text, true),
+        None => (ours::parse(input, want_text, true), None),
     };
     // The comparison runs our code too (the node-text reader, for the
     // class): a panic there is ours as well.
