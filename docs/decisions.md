@@ -3514,6 +3514,9 @@ What it shows for PostgreSQL 18, at `e4d575d`:
 
 ## D84. Instruction counts: callgrind on the bench binary, by hand; no iai-callgrind
 
+**Partly superseded by D116**: CI's `instructions` job runs this
+command on every push.
+
 **Decision.** iai-callgrind is not used. `bench`'s module docs give a
 callgrind command for the release bench binary (the timing build):
 
@@ -6490,3 +6493,89 @@ D101 to D104 belong to other branches, so this decision is D105.
   D99 does for the C. A record of those reasons, checked in CI as
   `c-coverage` checks the C's, would rest on these counts, so it would
   name the nightly and cargo-llvm-cov versions.
+
+## D116. Instruction counts in CI: callgrind on every push, with Rust and Valgrind pinned, against a baseline per major
+
+**Decision.**
+
+- CI's `instructions` job (`.github/workflows/ci.yml`), one row per
+  major, runs on every push. It builds the release `pg-difftest` with
+  the oracle and runs `scripts/instructions.sh`. The script runs D84's
+  callgrind command (one round, no warm-up, collecting only inside
+  `Engine::run`, a dump after each pass). It divides pass 3, the reused
+  `Parser`, and pass 4, the fresh `parse()`, by the statements of the
+  set.
+- It compares the two counts with
+  `crates/pg-difftest/baselines/<major>-instructions.tsv`. That file
+  names the Rust that built the binary, read from the binary's
+  `.comment` section, the Valgrind, the statements and the two counts.
+  The job fails in any of these cases:
+  - either count is more than 1% above its baseline;
+  - the statements differ;
+  - the Rust or the Valgrind differs from the baseline's;
+  - a pass has no count, which would otherwise read as zero.
+- The job pins Rust 1.97.0 (`dtolnay/rust-toolchain@1.97.0`) and
+  Valgrind 3.22.0, Ubuntu 24.04's package (`1:3.22.0-0ubuntu3`).
+- Only a run replaces a baseline, never a hand edit. Build with the
+  pinned Rust, run the script and copy what it prints. Do this in the
+  commit that changes Rust, Valgrind or the parser, and say in that
+  commit's message why the counts moved (AGENT.md). A count that moved
+  when nobody meant it to is a finding, not a baseline to update, and
+  the threshold is not raised to let it pass.
+- Before it builds, the job runs `scripts/test-instructions.sh`. With
+  stand-ins for valgrind and readelf on the `PATH`, it shows in under a
+  second that each of those failures fails (20 cases).
+- This partly supersedes D84, which said that nothing runs its command
+  in CI. The rest of D84 stands: there is no iai-callgrind, and
+  instruction counts are not the gate's measure. Time is the gate (M5,
+  `bench.yml`), and the two measures can move in opposite directions.
+
+**Why.**
+
+- TODO.md item 14 asks for this check. `bench.yml` runs only on
+  request, timings on shared runners are noisy, and the load does not
+  change instruction counts.
+- D84 objected to the minutes, since callgrind runs the code tens of
+  times slower. On CI's runner a row takes 2 to 3.5 minutes: about 45 s
+  to build and about a minute under callgrind. The oracle's build comes
+  from the oracle job's cache, and the rows run beside the other jobs.
+- Pins. A new Rust's code generation and Valgrind's instrumentation
+  move the counts with no change of ours. turso's
+  `codspeed-drift.yml` notes that a change of tools "changed every
+  benchmark's value once".
+- The script reads the Rust from the binary, not from the `rustc` on
+  the `PATH`. A build with `cargo +1.97.0` under another default
+  toolchain is 1.97.0's. When the script asked the `PATH`, it printed
+  1.100.1 for such a binary, so a baseline copied from that run would
+  have named the wrong compiler. A version that differs fails rather
+  than warns. Otherwise a pin moved in `ci.yml` alone would pass
+  whenever the counts moved by less than the threshold, and the
+  baseline would still name the old version.
+- The threshold. The prompt started at 2%. Three pushes measured both
+  majors on the runner. Their counts agreed with each other, and with a
+  local run's, to a tenth of an instruction per statement (under
+  0.001%), so there is no run-to-run noise to allow for. The 1% is for
+  drift in the runner's image, which the pins do not cover.
+- The baselines when the job was added, after D96's speed changes, with
+  local runs and CI's giving the same counts:
+
+  | Major | Statements | Reused | Fresh |
+  |---|---|---|---|
+  | PostgreSQL 18 | 51,595 | 13,456.7 | 14,740.0 |
+  | PostgreSQL 19 | 54,775 | 13,688.9 | 15,016.0 |
+
+**Consequences.**
+
+- The gate fails only on a rise. A change that lowers a count passes
+  with the old baseline, and leaves that much room for a later rise
+  unless it brings a new baseline.
+- A new Rust for this job means measuring both baselines again in the
+  same commit. The `stack` job pins its own Rust (1.100.1, D89), and
+  moving one pin does not move the other.
+- The script finds the passes by position, because round 0 runs the
+  engines in `Engine`'s order. A change to that order, or a warm-up
+  round before the counted one, changes which engine is pass 3 or 4,
+  and the script's header has to follow. A corpus bump changes the
+  statements and fails the job until both baselines are measured again.
+- Only the two Rust parse passes are gated. The C engines' passes, the
+  lexer's and the groups' are written but not compared.

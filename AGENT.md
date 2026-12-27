@@ -965,13 +965,14 @@ for k in $(seq 10); do grep '^summary:' target/bench.cg.$k; done
 ```
 
 CI's `instructions` job counts the same two passes on every push, one row
-per major (`scripts/instructions.sh`, decision D84, prompt 14 of
-TODO-PROMPTS.md). The script runs the callgrind command above, and prints
-the Rust and Valgrind versions, the statement count and the reused
-parser's and the fresh `parse()`'s instructions per statement. The job
-compares them with `crates/pg-difftest/baselines/<major>-instructions.tsv`
-and fails when either is more than 1% above it, or when the statement count
-differs. Rust is pinned to 1.97.0 and Valgrind to 3.22.0 (Ubuntu 24.04's
+per major (`scripts/instructions.sh`, decisions D84 and D116, prompt 14
+of TODO-PROMPTS.md). The script runs the callgrind command above, and
+prints the Rust and Valgrind versions, the statement count and the
+reused parser's and the fresh `parse()`'s instructions per statement.
+The job compares them with
+`crates/pg-difftest/baselines/<major>-instructions.tsv` and fails when
+either is more than 1% above it, or when the statement count differs.
+Rust is pinned to 1.97.0 and Valgrind to 3.22.0 (Ubuntu 24.04's
 package), the versions the baselines name, and the script fails when
 either differs from its baseline's. The Rust it prints is the one that
 built the binary, which it reads from the binary's `.comment` section
@@ -1269,8 +1270,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   corpus's 51,595 statements, and PostgreSQL's parser 26.6 pallocs, from
   0.009 new blocks. valgrind's callgrind counts instructions by hand
   (D84), and CI's `instructions` job counts them on every push, against
-  a baseline for each major. The bench runs in CI on demand, for either
-  major (`.github/workflows/bench.yml`), and
+  a baseline for each major (D116). The bench runs in CI on demand,
+  for either major (`.github/workflows/bench.yml`), and
   `docs/research/speed_and_allocations.md` has the numbers. The `cost`
   fuzz target searches for inputs on which the parser is slow against
   PostgreSQL's, timing both in a worker (D97). What it found is fixed:
@@ -1749,7 +1750,7 @@ sources were copied to `spike/bisonrust2/`.
   [Commands](#commands)) need valgrind (`sudo apt-get install -y
   valgrind` on Ubuntu). Nothing else does. The script also needs
   binutils' `readelf`, and its baselines' counts come from Rust 1.97.0
-  and Valgrind 3.22.0, as CI's `instructions` job pins them.
+  and Valgrind 3.22.0, as CI's `instructions` job pins them (D116).
 - **The C's coverage** (`cargo xtask c-coverage`, decision D99) needs
   what the oracle needs, with gcc as its C compiler, and lcov 2.0 or
   later, with its genhtml (`sudo apt-get install -y lcov` on Ubuntu

@@ -156,8 +156,9 @@ jobs:
   instructions:
     # Instructions per statement of the reused Parser and of the fresh
     # parse(), counted by callgrind on the release `pg-difftest bench` binary
-    # (decision D84; scripts/instructions.sh), against the baseline checked in
-    # for the row's major, crates/pg-difftest/baselines/<major>-instructions.tsv.
+    # (decisions D84 and D116; scripts/instructions.sh), against the baseline
+    # checked in for the row's major,
+    # crates/pg-difftest/baselines/<major>-instructions.tsv.
     # The job fails when either count is more than THRESHOLD percent above its
     # baseline, or when the statement count differs (the baseline is stale),
     # or when the Rust that built the binary or the Valgrind differs from the
