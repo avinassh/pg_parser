@@ -8,6 +8,7 @@
 //! | `depth` | `--depth` | `recognizer-check`'s depth inputs (the stack limit of eleven kinds of nesting, found with the oracle, and a 1,000,000-term `+` chain), then the statement on which the oracle crashes in `exprLocation` (`known-differences/<major>.tsv`) |
 //! | `corpus` | `--corpus`, `--corpus-file FILE` | the regression corpus, each statement under the settings psql sent it with |
 //! | `multi` | `--multi` | 2 to 5 statements of the regression corpus in one string, joined by `;`, white space, comments and empty statements, in about one input in four a token deleted so that it fails, and in one in eight a statement that raises a notice (TODO.md item 3, decision D103), under the default settings ([`multi`]) |
+//! | `comments` | `--comments` | statements of the regression corpus with comments and newlines between the tokens that parser.c's filter reads together: `FORMAT`, `NOT`, `NULLS`, `WITH` and `WITHOUT` and the token after each, and a Unicode identifier or string and its `UESCAPE` (TODO.md item 30, decision D120), each under the settings psql sent it with ([`comments`]) |
 //! | `corpus-contrib`, `corpus-pl`, `corpus-modules` | `--corpus-set contrib\|pl\|modules` | the corpus of contrib's, the procedural languages' or `src/test/modules`' scripts ([`corpus::Source`]; TODO.md item 1, decision D104), as the regression corpus, each held to its baseline as that one is; not in the default run |
 //! | `corpus-isolation`, `corpus-docs` | `--corpus-set isolation\|docs` | the corpus of the isolation tests' SQL blocks or of the documentation's `<programlisting>` blocks (decision D115), in the same way |
 //! | `corpus-ext-NAME` | `--corpus-set ext-NAME` | the corpus of a source of SQL from outside PostgreSQL that `corpus/external.tsv` lists, such as pgvector's tests ([`corpus::external`]; TODO.md item 4, decision D119), in the same way |
@@ -34,7 +35,8 @@
 //! (decision D101). Every statement but the sentences, `inputs/modes.txt`'s
 //! and the collected inputs is parsed in the default mode. `server-check`
 //! takes every set but `multi`, whose inputs are several statements each,
-//! where a Parse message may hold one.
+//! where a Parse message may hold one: each input of `comments` is one
+//! statement of the corpus.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -49,19 +51,21 @@ use crate::paths;
 use crate::pool::Oracle;
 use crate::sentences::{self, Mode, Set};
 
+mod comments;
 mod keywords;
 mod multi;
 
 /// The sets, in the order they are read and reported. The corpora of
 /// external sources, `corpus-ext-NAME` ([`corpus_set`]), come after
 /// `corpus-docs`, in the order of `external.tsv`.
-pub const SETS: [&str; 25] = [
+pub const SETS: [&str; 26] = [
     "golden",
     "inputs",
     "keywords",
     "depth",
     "corpus",
     "multi",
+    "comments",
     "corpus-contrib",
     "corpus-pl",
     "corpus-modules",
@@ -150,8 +154,10 @@ pub struct Inputs {
     /// The collection that `--collected` read, without its inputs, which
     /// are set `collected`.
     pub collection: Option<Collection>,
-    /// What set `multi` was made of, when it was read.
-    pub multi: Option<String>,
+    /// What each of the sets that a generator makes from the corpus,
+    /// `multi` and `comments`, was made of: a line for each that was
+    /// read.
+    pub made: Vec<String>,
 }
 
 /// Which sets to read.
@@ -164,6 +170,7 @@ pub struct Selection {
     pub corpus: bool,
     pub corpus_file: Option<PathBuf>,
     pub multi: bool,
+    pub comments: bool,
     /// `--corpus-set`: the corpora besides the regression corpus.
     pub corpus_sets: Vec<Source>,
     pub collected: Option<PathBuf>,
@@ -187,6 +194,7 @@ impl Selection {
             "--corpus" => self.corpus = true,
             "--corpus-file" => self.corpus_file = Some(path_arg(args, arg)?),
             "--multi" => self.multi = true,
+            "--comments" => self.comments = true,
             "--corpus-set" => {
                 let others: Vec<&str> = Source::all()?
                     .into_iter()
@@ -267,7 +275,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
     let mut items: Vec<Item> = Vec::new();
     let mut times = Vec::new();
     let mut corpora = Vec::new();
-    let mut multi_summary = None;
+    let mut made = Vec::new();
     let mut started = Instant::now();
     let mut lap = |set: &'static str, times: &mut Vec<(&'static str, Duration)>| {
         times.push((set, started.elapsed()));
@@ -313,7 +321,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
         }
         lap("corpus", &mut times);
     }
-    if selection.multi {
+    if selection.multi || selection.comments {
         let read;
         let statements = match corpora.iter().find(|c| c.source == Source::Regress) {
             Some(corpus) => &corpus.statements,
@@ -322,8 +330,14 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
                 &read.statements
             }
         };
-        multi_summary = Some(multi::items(statements, &mut items)?);
-        lap("multi", &mut times);
+        if selection.multi {
+            made.push(multi::items(statements, &mut items)?);
+            lap("multi", &mut times);
+        }
+        if selection.comments {
+            made.push(comments::items(statements, &mut items)?);
+            lap("comments", &mut times);
+        }
     }
     for source in Source::all()? {
         if !selection.corpus_sets.contains(&source) {
@@ -411,7 +425,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
         read: times,
         corpora,
         collection,
-        multi: multi_summary,
+        made,
     })
 }
 
@@ -519,6 +533,8 @@ mod tests {
         assert!(s.keywords && !s.inputs);
         let s = take(&["--multi"]).expect("a set");
         assert!(s.multi && !s.corpus && !s.is_empty());
+        let s = take(&["--comments"]).expect("a set");
+        assert!(s.comments && !s.multi && !s.corpus);
         let s = take(&[
             "--corpus-set",
             "pl",
