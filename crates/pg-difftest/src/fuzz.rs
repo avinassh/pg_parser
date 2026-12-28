@@ -915,8 +915,9 @@ pub fn flags(config: LexConfig, mode: RawParseMode) -> u8 {
 /// global allocator, and aborts with both numbers on an input over its
 /// limit: a parse whose memory grows faster than its input.
 /// `pg-difftest fuzz-allocations` measures what the inputs of the golden
-/// files, the corpus and the rules sentences allocate, and checks them
-/// against the limits.
+/// files, the corpus and the rules sentences allocate, and the targets'
+/// findings and shapes ([`lex_shapes`], [`parse_shapes`]), and checks
+/// them against the limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AllocationLimit {
     /// `a`: bytes for each byte of input.
@@ -965,26 +966,55 @@ impl AllocationLimit {
 }
 
 /// The `lex` target's [`AllocationLimit`] (decision D114): twice what
-/// the golden files, the corpus and the rules sentences ask for, the
-/// larger of each value over PostgreSQL 18 and 19. `b`: 1,290 bytes in
+/// `pg-difftest fuzz-allocations` measures, the larger of each value over
+/// PostgreSQL 18 and 19, on the golden files, the corpus, the rules
+/// sentences, the target's findings and its shapes. `b`: 1,290 bytes in
 /// 18, from a golden input of 11 bytes with `standard_conforming_strings
-/// = off`, which 19 does not have; 512 in 19. `a`: 20.11 in 18, 25.10 in
-/// 19, from a golden input of 70 bytes with an unterminated literal.
+/// = off`, which 19 does not have; 512 in 19. `a`: 68.09 in 18 and 76.36
+/// in 19, from a finding of 94 bytes, mostly bytes that are not UTF-8,
+/// which the target decodes as U+FFFD, three bytes each, and the lexer
+/// reads as identifiers too long, each truncated with a NOTICE
+/// (`fuzz/findings/lex/allocations-not-utf8-identifiers`).
 pub const LEX_ALLOCATIONS: AllocationLimit = AllocationLimit {
-    per_byte: 51,
+    per_byte: 153,
     base: 2_580,
 };
 
 /// The `parse` target's [`AllocationLimit`] (decision D114), found as the
 /// `lex` target's is. `b`: 53,814 bytes in 18 and 53,958 in 19, from a
-/// rules sentence of 16 bytes. `a`: 1,168.47 in both, from the 55 bytes of
-/// `(SELECT 1,2,3 UNION SELECT 4,5,6) EXCEPT SELECT 4,5,6;` (union.sql),
-/// of which our parse, a reused parse, our tree code's copy and node
-/// text, and the reader's tree take 118,080 bytes.
+/// rules sentence of 16 bytes. `a`: 5,818.50 in both, from a shape of
+/// 4,096 bytes, `a`, a run of `+` and `b` in PL/pgSQL's expression mode,
+/// a chain of unary `+` with a node for each byte, which our parse, a
+/// reused parse, our tree code's copy and node text and the reader's tree
+/// take 23,886,408 bytes for in 18.
 pub const PARSE_ALLOCATIONS: AllocationLimit = AllocationLimit {
-    per_byte: 2_337,
+    per_byte: 11_638,
     base: 107_916,
 };
+
+/// The shapes of the `lex` target's inputs that `pg-difftest
+/// fuzz-allocations` measures, each with its label: what the target's
+/// runs found over an earlier limit, and long tokens, each of
+/// `-max_len`'s 4,096 bytes (decision D114). `tests/fuzz_inputs.rs`
+/// replays them under [`LEX_ALLOCATIONS`].
+pub fn lex_shapes() -> Vec<(&'static str, Vec<u8>)> {
+    allocations::LEX_SHAPES
+        .iter()
+        .map(|shape| (shape.label, shape.input()))
+        .collect()
+}
+
+/// The `parse` target's shapes, as [`lex_shapes`] gives the `lex`
+/// target's: chains of unary `+` that its runs found over an earlier
+/// limit, and long lists, chains and nests, on which a cost that grows
+/// faster than the input shows. `tests/fuzz_inputs.rs` replays them under
+/// [`PARSE_ALLOCATIONS`].
+pub fn parse_shapes() -> Vec<(&'static str, Vec<u8>)> {
+    allocations::PARSE_SHAPES
+        .iter()
+        .map(|shape| (shape.label, shape.input()))
+        .collect()
+}
 
 /// The `lex` fuzz target's checks (`fuzz/fuzz_targets/lex.rs`) on one of
 /// its inputs; a check that fails panics. The first byte picks the
