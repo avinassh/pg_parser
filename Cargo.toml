@@ -21,7 +21,6 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.85"
 publish = false
-repository = "https://github.com/tursodatabase/turso"
 # MIT (LICENSE). What comes from PostgreSQL keeps PostgreSQL's notice, under
 # the PostgreSQL License: NOTICE.md says which parts, and vendor/postgres holds
 # PostgreSQL's own files (decision D86).
