@@ -65,7 +65,7 @@ merge conflicts there: keep both sides.
 | [5](#prompt-5-nightly-fuzzing-in-ci) | 3 | 5 | `todo-5-nightly-fuzz` | | merged |
 | [25](#prompt-25-fuzzing-from-a-kept-corpus) | 3 | 25 | `todo-25-kept-corpus` | 5 | merged |
 | [7](#prompt-7-a-reused-parser-after-a-different-statement) | 3 | 7 | `todo-7-reused-parser` | 25 | merged |
-| [8](#prompt-8-every-tree-read-through-the-view) | 3 | 8 | `todo-8-view-accessors` | 7 | open |
+| [8](#prompt-8-every-tree-read-through-the-view) | 3 | 8 | `todo-8-view-accessors` | 7 | merged |
 | [27](#prompt-27-our-tree-code-on-every-tree) | 3 | 27 | `todo-27-tree-code` | 8 | open |
 | [28](#prompt-28-guards-against-a-run-that-checks-nothing) | 3 | 28, first two bullets | `todo-28-guards` | 27 | open |
 | [24a](#prompt-24a-limits-on-the-fuzz-targets) | 3 | 24, second and third bullets | `todo-24a-fuzz-limits` | 28 | open |
