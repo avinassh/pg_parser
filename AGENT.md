@@ -413,7 +413,7 @@ inputs and starts from its seeds, as `cost` does.
 `fuzz/fuzz_targets/deparse.rs` says what to do with a finding:
 
 ```bash
-PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run deparse fuzz/corpus/deparse fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run deparse fuzz/corpus/deparse fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=3 -max_total_time=60
 ```
 
 The `cost` target searches for inputs on which our parser is slow
