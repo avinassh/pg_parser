@@ -99,6 +99,32 @@ fn check_fails() {
 }
 
 #[test]
+fn deparse_fails() {
+    // Step 1 asks the oracle for each statement; a dead one answers none,
+    // and no crash entry explains any of the three.
+    let script = file("deparse.sql", SCRIPT);
+    let path = if cfg!(feature = "pg18") {
+        "crates/pg-difftest/known-differences/pg18.tsv"
+    } else {
+        "crates/pg-difftest/known-differences/pg19.tsv"
+    };
+    fails_with(
+        dead(&["deparse", "--jobs", "1", &script]),
+        &[
+            "NOT COMPARABLE scripts ",
+            &format!(
+                "deparse: not comparable in step 1: 0 whose oracle process died, as a crash \
+                 entry of {path} explains; and, failing, 3 (3 {SIGABRT})"
+            ),
+            &format!(
+                "pg-difftest: the oracle had no answer for 3 statement(s) that no crash entry of \
+                 {path} explains"
+            ),
+        ],
+    );
+}
+
+#[test]
 fn check_fails_on_the_depth_set_before_it_compares() {
     fails_with(
         dead(&["check", "--depth"]),
@@ -264,6 +290,23 @@ fn check_fails_on_an_empty_file_and_a_class_no_statement_has() {
     );
     // A small class passes.
     let (ok, stdout, stderr) = live(&["check", "--jobs", "1", "--class", "select", &script]);
+    assert!(ok, "{stdout}{stderr}");
+}
+
+#[test]
+fn deparse_fails_on_an_empty_file_and_a_class_no_statement_has() {
+    let empty = file("deparse-empty.sql", "");
+    fails_with(
+        live(&["deparse", "--jobs", "1", &empty]),
+        &["deparse: 0 statements in ", &nothing("statements")],
+    );
+    let script = file("deparse-select.sql", "SELECT 1;\n");
+    fails_with(
+        live(&["deparse", "--jobs", "1", "--class", "json_xml", &script]),
+        &[&nothing("statements of class json_xml")],
+    );
+    // A small class passes.
+    let (ok, stdout, stderr) = live(&["deparse", "--jobs", "1", "--class", "select", &script]);
     assert!(ok, "{stdout}{stderr}");
 }
 
