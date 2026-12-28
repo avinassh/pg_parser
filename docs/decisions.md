@@ -7509,21 +7509,25 @@ is D109.
   |---|---|---|
   | `check` | an oracle crash that a `crash` entry of the known differences explains; a tree that the oracle accepts and cannot print (54001, L2 not comparable, D48) | any other crash: the statement fails, printed as `NOT COMPARABLE <set> <label>: <crash>` up to `--limit` and counted in the failing column, and is not written to `--failures`, which holds differences |
   | `server-check` | an oracle crash on the input that a `crash` entry explains, matched as `check` matches it | every other input not comparable, the server's timeouts included; the first 20 are printed |
+  | `deparse` | in step 1, the oracle's parse of the statement, a crash that a `crash` entry explains, matched as `check` matches it: the statement is left out, as one that the oracle rejects | every other crash in step 1, printed as `NOT COMPARABLE <set> <label>: <crash>` with its `INPUT` line up to `--limit`; a crash on the printed text (step 6) is a `crash` failure, as it was (D101) |
   | `baseline`, `recognizer-check`, `lexcheck`, `sentences --check`, `coverage`, `reduce` | none | any input, sentence or candidate text the oracle has no answer for; `baseline` fails before it writes or compares the summary, `reduce` after it prints its result |
 
   `check`'s line names each kind: `not comparable: 2 statement(s): 1
   whose oracle process died, as a crash entry of
   known-differences/pg18.tsv explains; 1 whose tree the oracle could
-  not print (54001); none else`. Where `check`, `recognizer-check` and
-  `stack` find the stack limits for `--depth`, the oracle must answer
-  every probe, or the command stops with the crash.
+  not print (54001); none else`, and `deparse`'s `deparse: not
+  comparable in step 1: 1 whose oracle process died, as a crash entry
+  of known-differences/pg18.tsv explains; none else`. Where `check`,
+  `deparse`, `recognizer-check` and `stack` find the stack limits for
+  `--depth`, the oracle must answer every probe, or the command stops
+  with the crash.
 - A run with no input fails too (`pool::any_input`): an empty script,
   corpus or collection, a set that came out empty or a `--class` that
   no statement of the sets has would otherwise pass having compared
-  nothing, as a dead worker's run did. `check` (of its `--class`, if
-  given), `baseline`, `recognizer-check`, `lexcheck`, `sentences
-  --check`, `coverage` and `server-check` then fail with `no <inputs>
-  to compare in the input sets`. Before, `check --collected DIR` on a
+  nothing, as a dead worker's run did. `check` and `deparse` (of their
+  `--class`, if given), `baseline`, `recognizer-check`, `lexcheck`,
+  `sentences --check`, `coverage` and `server-check` then fail with `no
+  <inputs> to compare in the input sets`. Before, `check --collected DIR` on a
   collection whose `raw/` held no file, as a `collect.patch` that
   stopped writing would leave it, passed on 0 statements, and so did
   `check`, `baseline` and `recognizer-check` on an empty file and
@@ -7540,6 +7544,7 @@ is D109.
   | `diff` | `Diff::guard` | the worker answers, PostgreSQL accepts, and the two sides agree at every level |
   | `walk` | `Diff::guard_walk` on `fuzz::WALK_GUARD` | sixteen zero bytes walk to `abort and chain ; abort and chain ; abort`, in 18 and 19; the walk passes `Walker::check`, and then as `diff` |
   | `cost` | `Cost::new` | the worker times the guard's statement, both parsers accept it, and the worker is a release build |
+  | `deparse` | `Diff::guard`, then `Diff::guard_round_trip` | as `diff`; then our parser accepts the guard's statement, its tree prints and comes back (`fuzz::reprint`), and PostgreSQL accepts the printed text, on which the two sides agree |
 
   `Cost::new` already timed `SELECT 1` and refused a debug build; it
   now compares the two verdicts first. The `walk` target's checks of
@@ -7570,6 +7575,14 @@ is D109.
   ("every existing check still passes"). It allows that one crash
   through the same entries, read the same way; it does not fail on an
   entry that explains nothing, which stays `check`'s to say.
+- `deparse` (D101) and its fuzz target (D118) came to main after the
+  rest of this decision was written. Its step 1 left out a statement
+  that the oracle could not answer as it left out one that the oracle
+  rejects, so with every oracle call killed it left out every statement
+  and passed, and the target passed every input; they get what the
+  other commands and targets got. `deparse` takes `check`'s sets, the
+  `--depth` set's crash included, so it allows that crash through the
+  same entries.
 - A statement whose oracle crashed has no oracle outcome to compare, so
   `--failures`, whose lines `reduce` reads as differences, leaves it
   out; the report prints it.
@@ -7584,25 +7597,28 @@ is D109.
 
 - `tests/dead_oracle.rs` runs each command with `ABORT_ALL`: `check`,
   `baseline`, `recognizer-check`, `lexcheck`, `sentences --check`,
-  `reduce`, `coverage` (with the `coverage` feature), and the `--depth`
-  sets of `check`, `recognizer-check` and `stack`; each fails, with
-  its count. `tests/server_check.rs` does the same for `server-check`,
+  `reduce`, `deparse`, `coverage` (with the `coverage` feature), and
+  the `--depth` sets of `check`, `recognizer-check` and `stack`; each
+  fails, with its count. `tests/server_check.rs` does the same for `server-check`,
   and `tests/pool.rs` and `tests/lexcheck.rs` now expect their one
   crash to fail the run. Unit tests count by why (`pool`), fail a crash
   that no entry explains and count the allowed kinds (`check::report`),
   and count a candidate without an answer (`reduce::marks`). With a
-  live oracle, `tests/dead_oracle.rs` fails `check` on an empty file
-  and on a `--class` that its one statement is not of, and passes it on
-  the class that it is of; it fails `baseline` on an empty corpus,
+  live oracle, `tests/dead_oracle.rs` fails `check` and `deparse` on an
+  empty file and on a `--class` that its one statement is not of, and
+  passes each on the class that it is of; it fails `baseline` on an empty corpus,
   `recognizer-check` on an empty file, `sentences --set walks --count 0
   --check`, and `coverage` on an empty file; `tests/server_check.rs`
   fails `server-check` on an empty file.
 - `fuzz.rs`'s tests stop the `lex` guard on an unterminated literal and
   on an input with nothing to lex, and the `parse` guard on `SELECT 1`
   in the `type_name` parse mode and on an input it rejects.
-  `tests/fuzz.rs` stops the `diff`, `walk` and `cost` guards on a
-  worker that dies on every input, and the `diff` and `cost` guards on a
-  statement that PostgreSQL rejects.
+  `tests/fuzz.rs` stops the `diff`, `walk`, `cost` and `deparse`
+  guards on a worker that dies on every input, the `diff` and `cost`
+  guards on a statement that PostgreSQL rejects, and the `deparse`
+  guard on one that our parser rejects. `deparse`'s unit tests count
+  an oracle that dies in step 1 as unanswered, leave out the crash that
+  an entry explains and fail the others.
 
 **Results.**
 
@@ -7616,6 +7632,7 @@ is D109.
   | `server-check` | 565,351 inputs in 55.8 s; 1, the explained crash | 577,662 in 59.2 s; the same 1 |
   | `lexcheck` | 4,099,420 inputs in 63.9 s; 0 | 4,107,846 in 21.8 s; 0 |
   | `baseline`, `recognizer-check`, the eight `sentences --check` sets, `coverage` | 0 each, in 0.2 to 11.2 s | 0 each, in 0.2 to 9.3 s |
+  | `deparse`, on main's sets after the rebase | 1,144,738 statements in 45.2 s; 1 not comparable in step 1, the explained crash | 1,167,367 in 45.1 s; the same 1 |
 
 - With `ABORT_ALL`, each command fails: `tests/dead_oracle.rs`'s nine
   tests take 4.7 s in a debug build, and 9.4 s with the tenth, for
@@ -7626,7 +7643,10 @@ is D109.
   19, in 15 s each, 251,643 to `lex`, 7,186 to `parse`, 17,613 to
   `diff`, 6,277 to `walk` and 26,538 to `cost`. With `ABORT_ALL` in
   the worker, `diff`, `walk` and `cost` stop before their first input,
-  with the crash, for both majors. With the lexer given an empty text, the `lex` target
+  with the crash, for both majors, and so does `deparse` after the
+  rebase; with a live worker it passes its guard and runs, 9,020
+  inputs in 20 s for PostgreSQL 18. `deparse --golden` with
+  `ABORT_ALL` fails on its 237 statements, none explained. With the lexer given an empty text, the `lex` target
   stops (`the lexer gives 0 token(s), then the end of input`); with the
   input cut to its first byte, the `parse` target stops (`0
   statement(s) accepted, 0 node(s) read`); and with its guard ignored
@@ -7644,9 +7664,9 @@ is D109.
   leaves the input out.
 - The guards run once. A worker that starts, answers the guard and then
   dies on every input still makes each later input not comparable, and
-  the target rejects it and goes on: the `diff`, `walk` and `cost`
-  targets do not count those. A target that failed past a number or a
-  share of such inputs would close that.
+  the target rejects it and goes on: the `diff`, `walk`, `cost` and
+  `deparse` targets do not count those. A target that failed past a
+  number or a share of such inputs would close that.
 
 ## D115. The isolation tests' and the documentation's SQL blocks as corpus sets, each block cut out as its tool reads it and split as a script
 
