@@ -7684,62 +7684,90 @@ is D109.
 
   | Target | Limit | Constant |
   |---|---|---|
-  | `lex` | 51·len + 2,580 | `LEX_ALLOCATIONS` |
-  | `parse` | 2,337·len + 107,916 | `PARSE_ALLOCATIONS` |
+  | `lex` | 153·len + 2,580 | `LEX_ALLOCATIONS` |
+  | `parse` | 11,638·len + 107,916 | `PARSE_ALLOCATIONS` |
 
 - The limits come from a measurement, `pg-difftest fuzz-allocations`
-  (built with `count-allocations`): each statement of the golden files,
-  the regression corpus and the `rules` sentences, as each target reads
-  an input (`fuzz::flags`, as `fuzz-seeds` writes them, but none left
-  out for its length), through the target's checks. For each target, `b`
-  is the most bytes that an input of 16 bytes or fewer asks for, and `a`
-  the largest `(bytes - b) / len` over all the inputs; each is doubled,
-  `a` rounded up to whole bytes. One limit serves both majors: the larger
-  of each doubled value.
+  (built with `count-allocations`). Its inputs are, first, each
+  statement of the golden files, the regression corpus and the `rules`
+  sentences, as each target reads an input (`fuzz::flags`, as
+  `fuzz-seeds` writes them, but none left out for its length), through
+  both targets' checks; then, for each target, its committed findings,
+  `fuzz/findings/lex/` and `fuzz/findings/parse/`, and its shapes,
+  through its own checks. A shape is an input of 4,096 bytes, the
+  targets' `-max_len`: a head, a unit repeated, a tail and, for a nest,
+  its closing unit repeated (`fuzz::lex_shapes`, `fuzz::parse_shapes`).
+  Some are the shapes of what the fuzzers found over the first limits,
+  which the statements alone gave (Results, below); the others are long
+  lists, chains and nests, on which a cost that grows faster than the
+  input shows at that length:
 
-  | | inputs | `lex` b | `lex` a | `parse` b | `parse` a |
-  |---|---|---|---|---|---|
-  | PostgreSQL 18 | 54,817 | 1,290 | 20.11 | 53,814 | 1,168.47 |
-  | PostgreSQL 19 | 58,076 | 512 | 25.10 | 53,958 | 1,168.47 |
+  | Target | Shapes of what the fuzzers found | Long lists, chains and nests |
+  |---|---|---|
+  | `lex` | a run of 0xFF; runs of 70 0xFF with a space between; an unterminated literal of 0xFF, with `standard_conforming_strings` on and off; a quoted identifier of 0xFF | a run of `+`; a literal, a dollar-quoted literal and a comment of `a`s; nested comments; identifiers, numbers with commas, parameters |
+  | `parse` | `SELECT a`, a run of `+`, `b`; `a`, a run of `+`, `b` in PL/pgSQL's expression mode; `values((`, a run of `+`, `n))`; `SELECT`, a run of `+`, `EXISTS (SELECT 1)` | chains of binary `+`, `NOT`, `AND` and `OR`; a target list, rows of `VALUES` and an `IN` list; a dotted name; a `CASE` of many `WHEN`s; joins; nested parentheses and subqueries; a literal |
+
+  For each target, `b` is the most bytes that an input of 16 bytes or
+  fewer asks for, and `a` the largest `(bytes - b) / len` over all the
+  inputs; each is doubled, `a` rounded up to whole bytes. One limit
+  serves both majors: the larger of each doubled value.
+
+  | | statements | findings and shapes | `lex` b | `lex` a | `parse` b | `parse` a |
+  |---|---|---|---|---|---|---|
+  | PostgreSQL 18 | 54,817 | 3 and 30 | 1,290 | 68.09 | 53,814 | 5,818.50 |
+  | PostgreSQL 19 | 58,076 | 3 and 30 | 512 | 76.36 | 53,958 | 5,818.50 |
 
   `lex`'s `b` in 18 comes from a golden input of 11 bytes under
   `standard_conforming_strings = off`, which 19 does not have, and its
-  `a` from a golden input of 70 bytes with an unterminated literal.
-  `parse`'s `b` comes from a rules sentence of 16 bytes, and its `a` from
-  the 55 bytes of `(SELECT 1,2,3 UNION SELECT 4,5,6) EXCEPT SELECT
-  4,5,6;` (union.sql), which take 118,080 bytes through the checks. The
-  command then checks every input against the targets' limits, and fails
-  on one over: the inputs that take most of their limit take 36.9%
-  (`lex`) and 50.0% (`parse`).
+  `a` from a finding of 94 bytes, mostly bytes that are not UTF-8,
+  which allocates 7,690 bytes (`allocations-not-utf8-identifiers`).
+  `parse`'s `b` comes from a rules sentence of 16 bytes, and its `a`
+  from the shape `a`, 4,093 `+` and `b` in PL/pgSQL's expression mode,
+  which takes 23,886,408 bytes through the checks in 18. The command
+  then checks every input against the targets' limits, and fails on one
+  over: the inputs that take most of their limit take 45.3% (`lex`) and
+  50.0% (`parse`). Without the findings and shapes, the statements give
+  `lex` 20.11 and 25.10 for `a`, from a corpus statement of 111 bytes
+  (18) and a golden input of 70 bytes with an unterminated literal (19),
+  and `parse` 1,168.47, from the 55 bytes of `(SELECT 1,2,3 UNION SELECT
+  4,5,6) EXCEPT SELECT 4,5,6;` (union.sql): the first limits, 51·len +
+  2,580 and 2,337·len + 107,916.
 - Each target's guard (D113) counts what `SELECT 1` allocates too, and
   stops the target before its first input if the count is zero, which
   means alloc-count is not the global allocator, or over the limit
   (`AllocationLimit::guard`).
 - `tests/fuzz_inputs.rs` takes alloc-count as its global allocator, a
   dev-dependency of pg-difftest, and replays each seed and finding of the
-  two targets under its limit, so `cargo test` fails on a committed input
-  over it.
+  two targets, and each of their shapes, under its limit, so `cargo test`
+  fails on a committed input, or a shape, over it.
 - Every fuzz run in ci.yml and fuzz.yml passes `-max_len` and
   `-timeout`:
 
-  | Target | `-max_len` | Slowest seed | `-timeout` |
-  |---|---|---|---|
-  | `lex` | 4096 | 1 ms | 1 s |
-  | `parse` | 4096 | 23 ms | 3 s |
-  | `diff` | 4096 | 10 ms | 1 s |
-  | `walk` | 4096 | 27 ms | 3 s |
-  | `cost` | 65536 | 8 ms | 1 s |
+  | Target | `-max_len` | Slowest seed | A run of `+` of `-max_len` | `-timeout` |
+  |---|---|---|---|---|
+  | `lex` | 4096 | 1 ms | 1,164 ms | 4 s |
+  | `parse` | 4096 | 23 ms | 1,770 ms | 6 s |
+  | `diff` | 4096 | 10 ms | 600 ms | 2 s |
+  | `walk` | 4096 | 27 ms | none | 3 s |
+  | `cost` | 65536 | 8 ms | 49,806 ms | 150 s |
 
-  `-timeout` is what the slowest committed seed takes in the target's
-  fuzz build, times 100, rounded up to whole seconds. The times are what
-  libFuzzer prints when it runs the target on a list of files
-  (`Executed <file> in <N> ms`), in whole milliseconds: the target built
-  on the pinned nightly (D109) with AddressSanitizer, as CI builds it,
-  on every seed of its folder (`cost` on `diff`'s), with the release
-  worker for `diff`, `walk` and `cost`; the most over two runs each for
-  PostgreSQL 18 and for 19, on 4 CPUs. `-max_len=4096` fits every
-  committed seed: the longest are 3,446 bytes (`lex`, `parse`), 2,825
-  (`diff`) and 43 (`walk`). `cost` keeps its 65,536 (D97).
+  `-timeout` is the larger of what the slowest committed seed takes in
+  the target's fuzz build, times 100, and what a run of `+` signs as long
+  as `-max_len` takes there, times 3, rounded up to whole seconds. The
+  times are what libFuzzer prints when it runs the target on a list of
+  files (`Executed <file> in <N> ms`), in whole milliseconds: the target
+  built on the pinned nightly (D109) with AddressSanitizer, as CI builds
+  it, with the release worker for `diff`, `walk` and `cost`, on 4 CPUs.
+  The seeds' times are the most over two runs each for PostgreSQL 18 and
+  for 19, on every seed of the target's folder (`cost` on `diff`'s). The
+  runs of `+` are the most of `a`, the run and `b` in PL/pgSQL's
+  expression mode, `SELECT a`, the run and `b`, and the run alone, for
+  18, on a machine that other builds shared (load 1 to 6); `lex` and
+  `parse` took the same within 3% for 19. The `walk` target spells its
+  tokens with a space between them, so its walks hold no run of `+`.
+  `-max_len=4096` fits every committed seed: the longest are 3,446 bytes
+  (`lex`, `parse`), 2,825 (`diff`) and 43 (`walk`). `cost` keeps its
+  65,536 (D97).
 
 **Why.**
 
@@ -7758,12 +7786,26 @@ is D109.
   limit is theirs (our tree code's copy and node text, and the reader's
   tree), so the limit on the parse alone is looser than it could be; a
   quadratic path in the parser still shows on top of them.
+- The findings and their shapes among the measured inputs, because the
+  first limits, from the statements alone, failed within a minute of
+  fuzzing on inputs whose cost is linear in their length but more for
+  each byte than any statement's (Results): a limit that legitimate
+  inputs go over fails CI's minute of fuzzing often and fuzz.yml's hour
+  every night, and teaches nothing. Shapes at `-max_len`, because on a
+  short input `b` hides what each byte costs: the finding of 40 bytes
+  gives `parse` 3,742 bytes a byte, its shape at 4,096 bytes 4,610.
+- The long lists, chains and nests among the shapes, because the
+  findings' shapes make `parse`'s `a` five times the statements' value,
+  and a looser line lets a quadratic path pass on short inputs. At 4,096
+  bytes it no longer can: with a quadratic cost planted in the list
+  pool (Tests), seven of those shapes go 1.8 to 22.6 times over the
+  limit, in `fuzz-allocations` and in `cargo test`, while every input of
+  the measurement that is not a shape stays under it.
 - A limit per target, because `lex` allocates a fortieth of what `parse`
   does on the same input. One limit for both majors, the larger of each
   doubled value, so that the targets, the replay test and the
   measurement share two constants; the line is looser for the major
-  that needs less (`lex`'s `a` is 2.5 times 18's measured value, its `b`
-  five times 19's).
+  that needs less.
 - `-max_len=4096` is libFuzzer's own value when the corpus holds
   nothing longer, and `fuzz-seeds`' cut (D109), so runs keep the lengths
   they had. The `walk` target's seeds are short, and the limit leaves its
@@ -7776,26 +7818,44 @@ is D109.
   input that the targets handle in linear time: inputs of 4 KB built to
   be deep or long (4,000 parentheses, a 2,000-term `+` chain or list, a
   2,000-part dotted name) took at most 147 ms in `parse`, 45 ms in
-  `diff` and 28 ms in `cost`.
+  `diff` and 28 ms in `cost`. A run of `+` signs is not linear: scan.l's
+  `{operator}` rule (L886-L951) matches the whole run, keeps its first
+  character, since the run holds only `+` and `-`, and gives back the
+  rest, which the next token matches again, and our port
+  (`lex_operator`, pg-lexer's operators.rs) does the same, so the run
+  takes time in the square of its length, until the parser's stack
+  limit ends a chain of unary `+` at about 10,000 signs (D97). It is
+  PostgreSQL's cost and no finding, and in the targets' fuzz builds,
+  whose code carries AddressSanitizer and libFuzzer's counters, a run of
+  4,096 signs took 1.2 s in `lex`, past the 1 s that a hundred times
+  its slowest seed gives.
+  Three times the run's time leaves room for a slower machine; the
+  times were measured on one that others shared.
 
 **Tests.**
 
 - `fuzz.rs`'s tests check `AllocationLimit::check` and `guard` at the
   edge of the line, and `fuzz::allocations`' tests check how `a` and `b`
-  are taken.
+  are taken and how a shape is made.
 - With a quadratic cost planted in `ListPool::lappend` (a buffer of 64
   bytes for each list cell in the pool, at each append),
-  `fuzz-allocations` fails 41 corpus statements, the replay of the seeds
-  fails 36 of the `parse` target's 6,876, and the target stops on a seed
-  of 122 bytes that allocates 458,793 bytes against its 393,030. With
-  the `lex` target's `#[global_allocator]` taken out, its guard stops
-  it: the guard's input allocated 0 bytes as counted.
+  `fuzz-allocations` fails on seven shapes, the target list, the rows of
+  `VALUES`, the `IN` list, the `AND` and `OR` chains, the dotted name and
+  the `CASE`, at 1.8 to 22.6 times the limit (the target list of 4,095
+  bytes allocates 1,077,718,500 bytes against 47,765,526), and
+  `tests/fuzz_inputs.rs` fails on the same seven; no statement, seed or
+  finding goes over the limit. Under the first limits the same plant
+  failed 41 corpus statements, 36 of the `parse` target's 6,876 seeds,
+  and the target on a seed of 122 bytes. With the `lex` target's
+  `#[global_allocator]` taken out, its guard stops it: the guard's input
+  allocated 0 bytes as counted.
 
 **Results.**
 
-Ten minutes of each target with the limits, from the committed seeds,
-on 4 CPUs (`lex`, `parse` and `walk` side by side, then `diff` and
-`cost`), stopped at the first finding:
+Ten minutes of each target with the first limits and `-timeout`s (51·len
++ 2,580, 2,337·len + 107,916, and a hundred times the slowest seed), from
+the committed seeds, on 4 CPUs (`lex`, `parse` and `walk` side by side,
+then `diff` and `cost`), stopped at the first finding:
 
 | Target | PostgreSQL 18 | PostgreSQL 19 |
 |---|---|---|
@@ -7805,73 +7865,69 @@ on 4 CPUs (`lex`, `parse` and `walk` side by side, then `diff` and
 | `diff` | nothing in 976,405 inputs | nothing in 858,865 |
 | `cost` | a timeout, after 381,476 inputs | nothing in 654,582 |
 
-Three findings, written down here and not fixed (TODO-PROMPTS.md's
-rules):
+CI's minute of `lex` found an input over the first limit too, after
+241,950 inputs: 1,886 bytes, mostly 0xFF, that allocated 100,992 bytes
+against 98,766. Two more minutes of `lex` and `parse` found one each in
+under a minute. None of them is a cost in our parser that grows faster
+than PostgreSQL's:
 
-1. `lex`: inputs of bytes that are not UTF-8. 288 bytes allocated
-   17,559 bytes against a limit of 17,268 (18), and 375 bytes 22,281
-   against 21,705 (19), most of each bytes such as 0xFF. The target
-   decodes its input with `String::from_utf8_lossy`, which makes each
-   such byte U+FFFD, three bytes of text, and the lexer reads a run of
-   them as an identifier, truncated with a NOTICE past 63 bytes. No
-   golden, corpus or rules input has such a byte. The cost is linear:
-   the 18 input repeated to 4 KB takes 35 bytes for each added byte, a
-   run of 0xFF 34, and runs of 70 0xFF with a space between 43, under
-   the limit's 51; the first few hundred bytes cost more, while the
-   vectors that grow by doubling, the notices', reach their size.
-2. `parse`: chains of unary operators. 87 bytes allocated 337,976
-   bytes against 311,235 (18): `disti`, a run of `+` and `nt`, in the
-   PL/pgSQL expression mode, which parses as `disti + (+ (+ (... nt)))`,
-   a node for each byte of the run. 195 bytes allocated 623,139 against
-   563,631 (19): an `EXISTS` subquery after a run of `+`. The cost is
-   linear and steep: `a`, k `+` and `b` take 6,350 bytes per byte at
-   every length from 35 bytes to 4 KB, 2.7 times the limit's 2,337;
-   `1+1+...` takes 3,468, and `NOT NOT ...` 1,196. `pg_parser::parse`
-   alone takes 290 and 182 of those; the rest is the checks' second
-   parse, node texts, copy and reader's tree. The measurement's inputs
-   have no long chain, and on its short ones `b` hides the slope.
-3. `cost`: a timeout. 13,041 bytes, a run of `+` in the PL/pgSQL
-   expression mode, took 3.2 s in the target, over its 1 s. A run of
-   `n` `+` signs costs time in `n²`: scan.l's `{operator}` rule
-   (L886-L940) matches the whole run, cuts it to its first character,
-   since it holds only `+` and `-`, and the next token matches the
-   rest again, and our port (`lex_operator`, pg-lexer's operators.rs)
-   does the same. `SELECT a`, `n` `+` and `b` take our parse 1.8, 6.8,
-   24.1 and 92.7 ms for `n` = 1,000, 2,000, 4,000 and 8,000, and
-   `raw_parser` 2.4, 9.4, 35.2 and 135.6 ms, so the `cost` target's
-   ratio, 0.68 to 0.75, finds nothing; but its inputs grow to 65,536
-   bytes, sixteen times the seeds whose times set its `-timeout`.
+1. `lex`: inputs of bytes that are not UTF-8. The target decodes its
+   input with `String::from_utf8_lossy`, which makes each such byte
+   U+FFFD, three bytes of text, and the lexer reads a run of them as an
+   identifier, truncated with a NOTICE past 63 bytes, whose message
+   holds the whole identifier. No golden, corpus or rules input has such
+   a byte. The cost is linear: a run of 0xFF to 4 KB takes 34 bytes for
+   each added byte, and runs of 70 0xFF with a space between 43; the
+   first few hundred bytes cost more, while the vectors that grow by
+   doubling, the notices', reach their size, so short inputs set `a`.
+   `cargo fuzz tmin` made two of the findings 94 bytes each, which are
+   `fuzz/findings/lex/allocations-not-utf8-identifiers` and `-2`.
+2. `parse`: chains of unary operators, a node for each byte of the run:
+   `disti`, a run of `+` and `nt` in PL/pgSQL's expression mode, which
+   parses as `disti + (+ (+ (... nt)))`, an `EXISTS` subquery after a run
+   of `+`, and `values((`, 28 `+` and `n))`, 40 bytes that allocated
+   203,510 bytes against 201,396
+   (`fuzz/findings/parse/allocations-unary-plus-chain`). The cost is
+   linear and steep: `pg_parser::parse` alone takes 290 bytes per byte of
+   the run; the rest is the checks' second parse, node texts, copy and
+   reader's tree. The measurement's statements have no long chain, and
+   on their short ones `b` hides the slope.
+3. `cost`: a timeout. 13,041 bytes, a run of `+` in PL/pgSQL's
+   expression mode, took 3.2 s in the target, over its 1 s: the run of
+   `+` that the `-timeout`s now allow for. `SELECT a`, `n` `+` and `b`
+   take our parse 1.8, 6.8, 24.1 and 92.7 ms for `n` = 1,000, 2,000,
+   4,000 and 8,000, and `raw_parser` 2.4, 9.4, 35.2 and 135.6 ms, so the
+   `cost` target's ratio, 0.68 to 0.75, finds nothing.
 
-None of them is a cost in our parser that grows faster than
-PostgreSQL's: each allocation shape is linear, and the one cost in
-`n²` is PostgreSQL's own. With limits that the measurement gives once
-the findings, and their shapes repeated to 4 KB, are among its inputs
-(`lex` 113·len + 2,580, `parse` 12,680·len + 107,916, built in a
-scratch copy and not committed), ten minutes of `lex` and `parse` for
-each major, the four side by side, found nothing: 5,199,354 and
-5,057,483 inputs to `lex`, and 770,956 and 743,320 to `parse`, for 18
-and 19.
+With the limits and `-timeout`s above, the findings and shapes among the
+measured inputs, two and a half minutes of `lex` and of `parse` for each
+major, side by side, found nothing: 1,284,287 and 1,592,048 inputs to
+`lex`, and 119,205 and 160,515 to `parse`, for 18 and 19. Before the
+shapes of long lists, chains and nests were added, with limits that the
+first findings gave in the same way (113·len + 2,580 and 12,680·len +
+107,916), ten minutes of each found nothing: 5,199,354 and 5,057,483
+inputs to `lex`, and 770,956 and 743,320 to `parse`.
 
 **Consequences.**
 
-- Until the findings are settled, the fuzzers find them: inputs over
-  the `lex` and `parse` limits came after three to five minutes here,
-  so CI's minute of each will seldom see one and fuzz.yml's hour will
-  see them most nights, and the `cost` target's timeout came after
-  seven minutes. fuzz.yml's issue job files each artifact under its own
-  name, a new issue for each such input. Settling them is a choice of
-  what the limits are for, which this decision does not make: a limit
-  measured with operator chains and bytes that are not UTF-8 among its
-  inputs (as above), or one on the parse alone and not on the checks;
-  and for `cost`, a `-timeout` from what its longest inputs take, or a
-  `-max_len` that keeps runs of `+` short.
+- An input over a limit that is no bug, one whose cost is linear in its
+  length but more for each byte than the measured inputs', is settled as
+  these were: kept in `fuzz/findings/<target>/`, made small with `cargo
+  fuzz tmin`, its shape added at 4,096 bytes, and the limit measured
+  again with `fuzz-allocations` and raised, with the reason here. An
+  input whose cost grows faster than its length is a bug in the parser
+  or in the checks, to fix.
 - A change that makes an input allocate more fails `fuzz-allocations`
-  and the replay of the seeds, or the fuzzer finds it. Raise a limit
-  only after `fuzz-allocations` measures it again, with the reason in a
-  decision.
+  and the replay of the seeds, findings and shapes, or the fuzzer finds
+  it. Raise a limit only after `fuzz-allocations` measures it again,
+  with the reason in a decision.
 - New seeds (`scripts/fuzz-seeds.sh`) can be longer or slower: time
   them again, as above, before they go in, and raise `-timeout` or
-  `-max_len` where they need it.
+  `-max_len` where they need it. So can a change that makes a run of `+`
+  slower, or a faster lexer (TODO-TASKS.md item 12) let the `-timeout`s
+  come down to the seeds' hundredfold.
+- A new fuzz target gets `-max_len` and `-timeout` by the same rule, in
+  ci.yml and in fuzz.yml's `case`, whose unknown target fails the job.
 - A `timeout-*` artifact is a finding like a crash, and fuzz.yml's
   issue job files it the same way.
 
