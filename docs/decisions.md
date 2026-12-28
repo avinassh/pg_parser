@@ -7915,6 +7915,15 @@ first findings gave in the same way (113·len + 2,580 and 12,680·len +
 107,916), ten minutes of each found nothing: 5,199,354 and 5,057,483
 inputs to `lex`, and 770,956 and 743,320 to `parse`.
 
+These limits were measured before the tree checks of the `parse` target
+gained `walk::depth` against the node text's (D112). On main with them,
+`fuzz-allocations` gives `parse` a `b` of 54,294 (18) and 54,438 (19),
+from the same rules sentences, and an `a` of 6,010.32 in both, from the
+same shape, and `lex` the values above: doubled, `parse`'s would be
+12,021·len + 108,876, past its constants. No input goes over them: the
+most that one takes is 51.6% of `parse`'s limit and 45.3% of `lex`'s,
+and the command passes, so the limits stay as measured (Consequences).
+
 **Consequences.**
 
 - An input over a limit that is no bug, one whose cost is linear in its
