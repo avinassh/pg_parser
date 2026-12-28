@@ -60,7 +60,13 @@
 //! as the `INPUT` line, then the input's. libFuzzer saves the input in
 //! `fuzz/artifacts/deparse/`. A text on which the oracle's process dies is
 //! not comparable: the input that printed it is shown, the first 20
-//! times, and kept out of the corpus.
+//! times, and kept out of the corpus. Before its first input, the target
+//! runs `pg_difftest::fuzz::GUARD`, `SELECT 1`, through the `diff`
+//! target's comparison (`Diff::guard`) and then through the round trip
+//! (`Diff::guard_round_trip`), and exits with a message unless the worker
+//! answers, PostgreSQL accepts both texts and both sides agree (TODO.md
+//! item 28, decision D113): a worker that dies on every text would make
+//! every input not comparable, and the run pass.
 //!
 //! `pg-difftest reduce` does not see the round trip (decision D118);
 //! `cargo fuzz tmin` minimises a finding by bytes and keeps its panic:
@@ -81,7 +87,7 @@ use std::path::Path;
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 use libfuzzer_sys::{Corpus, fuzz_mutator, fuzz_target, fuzzer_mutate};
-use pg_difftest::fuzz::{Comparison, Diff, settings};
+use pg_difftest::fuzz::{Comparison, Diff, GUARD, settings};
 use pg_difftest::splice::Fragments;
 use pg_parser::{ParseOptions, Parser};
 
@@ -175,7 +181,14 @@ fn init() {
     // be the first thing to go wrong.
     eprintln!("deparse: starting {} oracle-worker", worker.display());
     match Diff::new(worker) {
-        Ok(diff) => {
+        Ok(mut diff) => {
+            // The guard: a fixed statement goes all the way through the
+            // comparison, then through the round trip, or the target stops
+            // before its first input (TODO.md item 28).
+            if let Err(e) = diff.guard(GUARD).and_then(|()| diff.guard_round_trip(GUARD)) {
+                eprintln!("deparse: {e}");
+                std::process::exit(2);
+            }
             eprintln!("deparse: comparing with PostgreSQL {}", diff.pin());
             *DIFF.lock().unwrap_or_else(PoisonError::into_inner) = Some(diff);
         }
