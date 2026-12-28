@@ -8429,3 +8429,123 @@ as the `walk` target does.
   `--write` for its manifests and baselines.
 - pg-difftest's oracle tests, and a check of an `ext-NAME` set, need
   the network the first time on a machine, to fetch the source.
+
+## D120. Comments between the filter's pairs, and multibyte text: two sets of `check` made from the corpus, which `server-check` sends too
+
+**Decision.**
+
+- `check` has two more input sets, made from the regression corpus by a
+  seeded generator (TODO.md item 30): `comments`
+  (`crates/pg-difftest/src/check/inputs/comments.rs`) and
+  `multibyte-text` (`check/inputs/multibyte.rs`), behind `--comments`
+  and `--multibyte-text`. They are in the default runs of `check`,
+  `server-check`, `deparse` and `stack`; `coverage` takes the flags but
+  leaves them out of the default inputs that its record counts, as it
+  does `multi` (D103). The second set is not called `multibyte`, since
+  `server-check` already has a set of that name, its 15 multibyte
+  inputs behind `--multibyte`.
+- Each input is one statement of the corpus, under the settings that
+  psql sent it with, so `server-check` sends both sets, unlike `multi`.
+  The rng module's SplitMix64, with seed 0, makes 16,384 inputs of each
+  set. The inputs are a function of the corpus (pinned by its manifest),
+  the seed and the count.
+- `comments`: a *joint* is the place just after a token that parser.c's
+  filter reads with the token after it, found in `pg_lexer::scan`'s
+  tokens and spans: after `FORMAT`, `NOT`, `NULLS`, `WITH` and
+  `WITHOUT`, whatever follows, and after a `U&"..."` or `U&'...'`
+  token, and, when `UESCAPE` follows, also after `UESCAPE`, before the
+  string that the filter reads as a third token. A joint's kind is the
+  pair that the filter rewrites (`NOT IN`), or the first token alone
+  when it rewrites nothing (`NOT`): 20 kinds. A source is a statement
+  that lexes, has no NUL and has a joint: 3,009 of PostgreSQL 18's
+  51,936 statements and 3,337 of 19's 55,130. Each input puts a filler
+  at every joint of its source, 1 or 2 comments (`-- a comment` and its
+  newline, `--` and its newline, `/* a comment */`, `/**/`, a nested
+  one and one over lines), each after 0 to 2 newlines, then 0 to 2
+  newlines. Half the inputs take a random source; the others take a
+  random kind among those that some source has, then a random source
+  with a joint of that kind, so that `U&'...' UESCAPE` (4 sources) is
+  in about 430 inputs rather than about 20. The set has 21,840 joints
+  for 18 and 21,949 for 19. No corpus statement of either major has
+  `NOT SIMILAR`, so that kind is in none.
+- `multibyte-text`: a source is a statement that lexes and has no NUL,
+  51,894 of 18's and 55,094 of 19's. Its text is rewritten from the
+  scan's spans, token by token, and white space and every other token
+  keep their text:
+  - an identifier that is not a keyword (`IDENT`, quoted or not) and a
+    `U&"..."` identifier become 1 to 4 characters of 2, 3 and 4 bytes
+    in UTF-8 (`é ß ñ É Ж Ω`, `名 字 あ ア 한 €`, `😀 🐘 𝔸 𠀀 𓂀 🀄`), in the same
+    quotes, the same name for every occurrence of one identifier;
+  - one name in 8 is longer than 63 bytes, and its 64th byte is inside a
+    character, so that `truncate_identifier` cuts it short of 63 bytes,
+    with its NOTICE;
+  - a string's contents (`'...'`, `E'...'`, `$tag$...$tag$`, `U&'...'`)
+    and a comment's text become 1 to 6 such characters, but for the
+    string after `UESCAPE`, which must be one byte;
+  - one more comment of such characters goes between two tokens, or
+    before the first or after the last, with a space before it: a `--`
+    comment never after a string, and none between `N` and the string
+    of `N'...'`.
+
+  The set has 52,693 names for 18, 6,605 of them longer than 63 bytes,
+  10,341 strings and 16,581 comments; 4,105 of its inputs raise the
+  NOTICE (53,274, 6,421, 10,496, 16,497 and 4,063 for 19).
+- Nothing is expected of an input: the oracle judges it. A filler can
+  change what a statement means, as when a `--` comment and its newline
+  after a string continue the string with the next one (scan.l's
+  `{quotecontinue}`), and so can a name, as when an action compares a
+  name with a word. 383 of `comments`' inputs and 253 of
+  `multibyte-text`'s are rejected for 18 (396 and 216 for 19).
+- The counts make each set take about as long in `check`'s default run
+  as `sentences-mutations`, reading and checking included, in three
+  runs for each major on 4 CPUs: for 18, `comments` 0.41-0.76 s and
+  `multibyte-text` 0.78-0.84 s, against 0.75-0.77 s; for 19, 0.77-0.81
+  s and 0.48-0.88 s, against 0.76-0.79 s.
+
+**Why.**
+
+- libpg_query once failed to parse `NOT /* comment */ IN` (its #378):
+  its scanner gives the filter comment tokens. Ours gives it none, so
+  that bug cannot happen here, but nothing showed it: a planted copy of
+  it, a filter that rewrites no pair with a comment between its tokens,
+  failed 5,531 of `comments`' inputs and 10 of `multibyte-text`'s,
+  whose added comment fell in a pair, and none of the corpus's
+  statements or of `multi`'s inputs.
+- Positions, cursors and spans count bytes, and a cursor counts
+  characters, and pglast once got the length of statements with Unicode
+  text wrong (its #194), but only 75 of 18's corpus statements and
+  `server-check`'s 15 multibyte inputs had a character of more than one
+  byte. A planted bug that cut a long name at 63 bytes, inside a
+  character, failed the 4,105 inputs of `multibyte-text` that have a
+  long name, and nothing in the other sets: the corpus's one long name
+  is ASCII.
+- Kinds drawn first make the rare pairs common enough to matter: a
+  random source has a `UESCAPE` in about one input in 400.
+- Keywords keep their spelling, since the filter and the grammar read
+  it; only names, the contents of strings and comments are free text.
+  The same name for every occurrence keeps a statement's references to
+  one object together, as in `t.a` and `FROM t`.
+- Two sets rather than one say which change an input's failure came
+  from, and `server-check` compares each with a server, which `multi`'s
+  inputs cannot have.
+
+**Alternatives.**
+
+- Every source once, rather than a count drawn at random: 51,894
+  inputs for `multibyte-text`, three times as long as
+  `sentences-mutations`, and 3,009 for `comments`, with each rare pair
+  once.
+- Comments between every two tokens: most pairs are not read together,
+  and `multibyte-text` already adds a comment between two random
+  tokens of each input.
+
+**Consequences.**
+
+- `check` runs 614,988 statements for 18, 31,073 of them rejected by
+  both sides, and 627,349 for 19 (31,319), in 29-34 s, with no
+  difference. `server-check` sends 598,119 inputs for 18 and 610,430
+  for 19, in about a minute, with no difference; `deparse` passes on
+  1,177,506 and 1,200,135 statements; and `stack` finds no input of the
+  two sets that needs more stack than the corpus's do, in any engine.
+  CI's steps that run these commands without flags run both sets.
+- TODO.md item 30 is done.

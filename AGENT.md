@@ -974,9 +974,16 @@ oracle must be the baseline's, D37), 12,288 strings of 2 to 5 corpus
 statements each, joined by `;`, white space, comments and empty
 statements, a quarter of them with a token deleted so that they fail
 and an eighth with a statement that raises a notice (`multi`, decision
-D103), and the eight sets of sentences (D41, D46,
-D87, D90, D92, D93), 582,220 statements (594,581 for PostgreSQL 19) in
-about 30 s (release build, 4 CPUs). It fails on a difference at
+D103), 16,384 corpus statements with comments and newlines between the
+tokens that parser.c's filter reads together (`FORMAT`, `NOT`, `NULLS`,
+`WITH` and `WITHOUT` and the token after each, and a Unicode identifier
+or string and its `UESCAPE`; `comments`), and 16,384 with their
+identifiers, the contents of their strings and their comments in
+characters of 2, 3 and 4 bytes, some names longer than 63 bytes and cut
+inside a character (`multibyte-text`; TODO.md item 30, decision D120),
+and the eight sets of sentences (D41, D46, D87, D90, D92, D93), 614,988
+statements (627,349 for PostgreSQL 19) in about 30 s (release build, 4
+CPUs). It fails on a difference at
 any level, L1 included (decision D62), or in the notices, that the major's
 `crates/pg-difftest/known-differences/<major>.tsv` does not explain, on
 a panic in our parser, and on an entry of that file that explains
@@ -999,7 +1006,8 @@ one of each in a full run; a crash that no entry explains fails the
 run, and the first `--limit` are printed (TODO.md item 28, decision
 D113).
 `--golden`, `--inputs`, `--keywords`, `--depth`, `--corpus`,
-`--corpus-file FILE`, `--multi` (in under a second) and
+`--corpus-file FILE`, `--multi`, `--comments` and `--multibyte-text`
+(each in under a second) and
 `--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|accepted|spellings|operands|chains|all`
 pick sets, psql scripts given as arguments are split and checked,
 `--class NAME` checks one class (`check --class X` passing is what
@@ -1084,8 +1092,9 @@ statement (TODO.md item 28, decision D113). The
 `deparse` fuzz target runs the same round trip on fuzzed text, without
 the list (decision D118), and `cargo test` runs the steps that need no
 oracle on the statements of `rules`. In CI it takes 21 to 42 s on
-`check`'s sets, and 35 to 69 s with the other four: 1,144,738
-statements in all, 1,167,367 for PostgreSQL 19, `multi` included
+`check`'s sets, and 35 to 69 s with the other four: 1,177,506
+statements in all, 1,200,135 for PostgreSQL 19, `multi`, `comments`
+and `multibyte-text` included
 (release build, 4 CPUs):
 
 ```bash
@@ -1144,8 +1153,9 @@ message, detail, hint, cursor) and so must its notices, in order; where
 the oracle accepts, the server's raw parser must accept with the same
 notices. Without flags it sends `check`'s sets in the default parse mode
 but `multi`, whose inputs are several statements each where a Parse
-message may hold one, and 15 multibyte inputs, 565,351 (577,662 for
-PostgreSQL 19) in about a minute (release build, 4 CPUs);
+message may hold one, and 15 multibyte inputs, 598,119 (610,430 for
+PostgreSQL 19) in about a minute (release build, 4 CPUs). `comments` and
+`multibyte-text` go too, each input one statement of the corpus;
 it takes `check`'s set flags (not `--multi`) and scripts, `--multibyte`, `--count N` and
 `--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
 `--corpus-set NAME` sends one of the other corpora whole, whatever
@@ -1719,7 +1729,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   rules sentences, the regression corpus and the `parse` run's corpus.
 - **M4 is done** (decisions D62-D67, D79-D81). `pg-difftest check` fails
   on a difference at L1 as at every other level, and finds none: of its
-  582,220 statements, both sides reject 30,437, and every error is
+  614,988 statements, both sides reject 31,073, and every error is
   equal, SQLSTATE, message, cursor, detail and hint. The SQLSTATEs are
   generated from errcodes.txt (`cargo xtask gen-errors`), and the one
   error text that is not UTF-8 at the pin is compared decoded, with
@@ -1734,7 +1744,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   tables says `Parser::parse` can reach (decision D90). A server built
   from the oracle's own tree (`pg-difftest server-check`, decisions D22
   and D56) gives the oracle's error, cursor, detail, hint and notices
-  for each of 565,351 inputs (`check`'s sets in the default parse mode
+  for each of 598,119 inputs (`check`'s sets in the default parse mode
   and 15 multibyte inputs), and its settings are the ones the oracle
   assumes. The one input it
   cannot compare is the 2,500,000-term `exprLocation` statement, on
@@ -1818,7 +1828,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   whose actions changed. PostgreSQL 19
   (`REL_19_0`) builds behind `--no-default-features --features pg19`,
   and every check passes against its oracle with no difference: `check`
-  on 594,581 statements, `server-check` on 577,662, `lexcheck` on
+  on 627,349 statements, `server-check` on 610,430, `lexcheck` on
   4,107,846 inputs, the sentences of every rule and action, and
   `coverage` (3,475 of 3,476 rules, 131 of 146 sites, every keyword
   pair, and every context of a rule that `Parser::parse` can reach).

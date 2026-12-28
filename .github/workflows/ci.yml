@@ -430,9 +430,11 @@ jobs:
       # inputs/recognizer.txt and inputs/modes.txt, every keyword in every
       # position of its category, the stack limits, the regression corpus
       # (held to its baseline, decision D37), strings of several corpus
-      # statements (decision D103) and the eight sets of sentences: 582,220
-      # statements for PostgreSQL 18 and 594,581 for 19, in about 30 s
-      # (decisions D47-D49). A difference at any level
+      # statements (decision D103), corpus statements with comments between
+      # the tokens that parser.c's filter reads together and with text in
+      # characters of 2 to 4 bytes (decision D120), and the eight sets of
+      # sentences: 614,988 statements for PostgreSQL 18 and 627,349 for 19,
+      # in about 30 s (decisions D47-D49). A difference at any level
       # fails, L1 included (decision D62); the major's
       # known-differences/<major>.tsv explains what it lists (decision
       # D69), and an entry that explains nothing fails.
@@ -518,7 +520,7 @@ jobs:
       # and every input of `check`'s sets in the default parse mode, and 15
       # multibyte ones, goes to it as a Parse message, which never
       # executes. The oracle's errors, cursors, details, hints and notices
-      # must be the server's. 565,351 inputs for PostgreSQL 18 and 577,662
+      # must be the server's. 598,119 inputs for PostgreSQL 18 and 610,430
       # for 19, in about a minute on 4 CPUs. The
       # `cargo test` step above has already run it on the golden, depth and
       # multibyte inputs (tests/server_check.rs).
