@@ -4021,9 +4021,9 @@ parser's remaining allocations come from, per text:
   overflow), the driver's stacks and the
   three table lookups of `wrapper.rs`, and the two capacities,
   `ids.rs`'s `from_index` and `list.rs`'s `to_u32`.
-- With pg-deparse, which came later (D101), the scan finds 6,521 calls
-  in 204 places in PostgreSQL 18 and 6,666 in 203 in 19, with Rust
-  1.100.1: the same 11 of class `panic`, 168 `alloc` (167 in 19) and 25
+- With pg-deparse, which came later (D101), the scan finds 6,530 calls
+  in 209 places in PostgreSQL 18 and 6,675 in 208 in 19, with Rust
+  1.100.1: the same 12 of class `panic`, 172 `alloc` (171 in 19) and 25
   `fmt`. pg-deparse has 35 of the places, all `alloc` or `fmt`. The
   first scan found three more, of class `panic`, in calls of
   `str::contains`, `str::rsplit` and `String::insert`, which the lints

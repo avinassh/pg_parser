@@ -599,6 +599,8 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   parse with "out of memory" while 2^29 of each are still free.
   pg-deparse, which came later, denies the lints too, and the probe
   calls its functions: only allocation and formatting can fail in it.
+  With it, the scan finds 6,530 calls in 209 places for 18, and 6,675
+  in 208 for 19.
 
 ### 11. Citation check (S)
 
