@@ -22,10 +22,11 @@ that it builds.
 
 Items 1-10 are ranked by value for cost, highest first. Items 1-3 cost
 little and help turso directly; items 4 and 5 come next. Items 8 and 9
-wait until turso needs them. Item 10 waits too: on 2026-12-21 we
-decided to write a deparser later. Item 11 was the one task of
-AGENT.md's task table, which this file replaces. Item 12 comes from the
-`cost` fuzz target (decision D97).
+wait until turso needs them. On 2026-12-21 we decided to write item 10's
+deparser later; it was started on 2026-12-23 and done on 2026-12-24.
+Item 11 was the one task
+of AGENT.md's task table, which this file replaces. Item 12 comes from
+the `cost` fuzz target (decision D97).
 
 | # | Item | Size | Status |
 |---|---|---|---|
@@ -38,7 +39,7 @@ AGENT.md's task table, which this file replaces. Item 12 comes from the
 | 7 | An optional limit on a parse's memory | S/M | open |
 | 8 | A PL/pgSQL parser | L | open |
 | 9 | A jsonpath parser | M | open |
-| 10 | A deparser | L | open |
+| 10 | A deparser | L | done (D101, D117) |
 | 11 | A warmed-up parser that allocates nothing | S | open |
 | 12 | Runs of operator characters in linear time | S/M | open |
 
@@ -337,8 +338,10 @@ vendored; they are in the oracle's source tree in the cache.
 - **What:** print a raw parse tree as SQL text that parses back to the
   same tree.
 - **Why:** on 2026-12-21 we decided to write one, later. turso's three
-  current uses need none: each one takes its text from the source
-  (decision D54). PostgreSQL has no deparser for raw parse trees:
+  uses at that time needed none: each one takes its text from the source
+  (decision D54). Of the five that turso added from the next day on, two
+  print a tree that they changed, which is no slice (AGENT.md, open
+  question 12). PostgreSQL has no deparser for raw parse trees:
   `ruleutils.c` prints analyzed trees. libpg_query's deparser is
   libpg_query's own code, so it can be a model but never the reference
   (rule 3).
@@ -346,6 +349,13 @@ vendored; they are in the oracle's source tree in the cache.
   recurse (rule 5), and it needs a printed form for every node type
   that a raw parse tree of either major can hold.
 - **Done when:** TODO.md item 22's round trip passes on every input set.
+- **Done:** decisions D101 and D117. The crate `pg-deparse` prints
+  every node type of a raw parse tree: every statement type,
+  expressions, PL/pgSQL's expressions and assignments, type names,
+  XML's expressions and XMLTABLE, SQL/JSON's predicate, constructors,
+  functions and aggregates, and JSON_TABLE. `pg-difftest deparse`
+  finds no failure on any set for either major, and CI runs it on
+  every class.
 
 ## Recorded elsewhere
 

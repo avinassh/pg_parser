@@ -157,6 +157,14 @@ pub enum Target {
     /// Walk `index` of seed `seed`: a statement that the walk's bytes chose
     /// in gram.y's tables (`super::walks`, [`crate::walk`]).
     Walk { seed: u64, index: u32 },
+    /// The statement on this line of `inputs/accepted.txt`.
+    Accepted(u32),
+    /// Put a text of the first rule, in parentheses, in the place of an
+    /// operand of the second (`super::operands`).
+    Operand(RuleId, RuleId),
+    /// Repeat what this left-recursive rule has after its first symbol
+    /// (`super::chains`).
+    Chain(RuleId),
 }
 
 /// One generated statement.
@@ -213,6 +221,19 @@ pub enum Set {
     /// time among those the tables shift next. `super::walks` makes them;
     /// the [`Generator`] has none.
     Walks,
+    /// Statements written by hand that PostgreSQL accepts, for the rules
+    /// whose sentence in [`Set::Rules`] an action rejects. `super::source`
+    /// reads them; the [`Generator`] has none.
+    Accepted,
+    /// The sentences of other sets again, with names that need quotes and
+    /// operators of every shape. `super::spellings` makes them.
+    Spellings,
+    /// Each form of an expression, in parentheses, in place of `$1` in
+    /// other sentences. `super::operands` makes them.
+    Operands,
+    /// A long chain of each left-recursive rule. `super::chains` makes
+    /// them.
+    Chains,
 }
 
 impl Set {
@@ -227,6 +248,10 @@ impl Set {
             Set::Errors => "errors",
             Set::Contexts => "contexts",
             Set::Walks => "walks",
+            Set::Accepted => "accepted",
+            Set::Spellings => "spellings",
+            Set::Operands => "operands",
+            Set::Chains => "chains",
         }
     }
 }
@@ -331,18 +356,56 @@ const REPAIR_STALLS: u8 = 2;
 
 /// One nonterminal of a written-out plan: the rule that wrote it, and the
 /// tokens it wrote (`tokens[start..end]`).
-struct Node {
+pub(super) struct Node {
     symbol: SymbolKind,
-    rule: RuleId,
-    start: usize,
-    end: usize,
+    pub(super) rule: RuleId,
+    pub(super) start: usize,
+    pub(super) end: usize,
     depth: u32,
 }
 
 /// A plan written out, with its derivation.
-struct Expansion {
+pub(super) struct Expansion {
     tokens: Vec<SymbolKind>,
-    nodes: Vec<Node>,
+    pub(super) nodes: Vec<Node>,
+}
+
+impl Expansion {
+    /// Where token `at` stands: the nearest node that has more than that
+    /// token, by its index, and which symbol of its rule holds the token.
+    /// For the first name of `drop table x . x`, that is the node of
+    /// `any_name: ColId attrs`, and 0.
+    pub(super) fn place(&self, a: &Automaton, at: usize) -> Option<(usize, u16)> {
+        let holds = |n: &Node| n.start <= at && at < n.end && n.end - n.start > 1;
+        let n = self.nodes.iter().rposition(holds)?;
+        let mut children = self.children(n);
+        let mut end = self.nodes[n].start;
+        let symbol = a.rhs(self.nodes[n].rule).iter().position(|&x| {
+            end = match a.is_terminal(x) {
+                true => end + 1,
+                false => children.next().map_or(end, |c| c.end),
+            };
+            at < end
+        })?;
+        Some((n, u16::try_from(symbol).ok()?))
+    }
+
+    /// Which symbols of node `n`'s rule have a token.
+    pub(super) fn filled(&self, a: &Automaton, n: usize) -> Vec<bool> {
+        let mut children = self.children(n);
+        a.rhs(self.nodes[n].rule)
+            .iter()
+            .map(|&x| a.is_terminal(x) || children.next().is_some_and(|c| c.start < c.end))
+            .collect()
+    }
+
+    /// The nodes of the nonterminals of node `n`'s rule, in its order.
+    fn children(&self, n: usize) -> impl Iterator<Item = &Node> {
+        let depth = self.nodes[n].depth;
+        let below = self.nodes[n + 1..].iter();
+        let below = below.take_while(move |c| c.depth > depth);
+        below.filter(move |c| c.depth == depth + 1)
+    }
 }
 
 /// One way to write a node of an expansion otherwise.
@@ -495,13 +558,25 @@ impl<'a> Generator<'a> {
         self.a
     }
 
+    pub(super) fn renderer(&self) -> &Renderer {
+        &self.r
+    }
+
+    pub(super) fn yields(&self) -> &Yields {
+        &self.y
+    }
+
     /// Generates the set, deterministically, in target order. Nothing for
     /// [`Set::Mutations`] and [`Set::Splices`], which `super::mutate` and
     /// `super::splices` make from the corpus, nor for [`Set::Walks`],
-    /// which `super::walks` makes.
+    /// which `super::walks` makes, nor for the sets that start from the
+    /// sentences of these ([`Set::Accepted`] and those after it).
     pub fn generate(&self, set: Set) -> Generated {
         let mut out = Generated::default();
-        if matches!(set, Set::Mutations | Set::Splices | Set::Walks) {
+        if !matches!(
+            set,
+            Set::Rules | Set::Actions | Set::Depth | Set::Errors | Set::Contexts
+        ) {
             return out;
         }
         if set == Set::Depth {
@@ -1697,7 +1772,7 @@ impl<'a> Generator<'a> {
 
     /// How the tables parse `tokens`, as a derivation, its nodes in
     /// preorder; `None` if they reject them.
-    fn derivation(&self, tokens: &[SymbolKind]) -> Option<Expansion> {
+    pub(super) fn derivation(&self, tokens: &[SymbolKind]) -> Option<Expansion> {
         /// An entry of the replay's stack: a token, by its index, or a
         /// node built so far.
         enum Entry {
@@ -2243,7 +2318,7 @@ fn push_ending(r: &Renderer, tokens: &mut Vec<SymbolKind>, t: SymbolKind) {
 }
 
 /// Keeps the first of sentences with the same text and mode.
-fn dedup(sentences: &mut Vec<Sentence>) {
+pub(super) fn dedup(sentences: &mut Vec<Sentence>) {
     let mut seen = BTreeSet::new();
     sentences.retain(|s| seen.insert((s.mode, s.sql.clone())));
 }

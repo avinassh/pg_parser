@@ -6,7 +6,8 @@
 //!     [--user NAME] [--golden] [--inputs] [--keywords] [--depth] [--multibyte]
 //!     [--corpus] [--corpus-file FILE]
 //!     [--corpus-set contrib|pl|modules|isolation|docs] [--collected DIR]
-//!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all]
+//!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
+//!                  accepted|spellings|operands|chains|all]
 //!     [--count N] [--seed N] [--timeout SECONDS] [--jobs N] [SCRIPT...]
 //! ```
 //!
@@ -120,9 +121,11 @@
 //! * `--collected DIR`: the inputs that PostgreSQL's own tests gave
 //!   `raw_parser`, which `crates/pg-oracle/scripts/collect-pg.sh` wrote
 //!   down (TODO.md item 2, decision D95);
-//! * `--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all`:
+//! * `--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
+//!   accepted|spellings|operands|chains|all`:
 //!   the automaton-derived statements, the corpus mutations and splices,
-//!   and the walks (decisions D41, D46, D87, D90, D92 and D93);
+//!   and the walks (decisions D41, D46, D87, D90, D92 and D93); not the
+//!   four sets for the deparser, unless a flag names them;
 //! * psql scripts given as arguments, split as the corpus is.
 //!
 //! Of every set, only the inputs in the default parse mode go: it is the

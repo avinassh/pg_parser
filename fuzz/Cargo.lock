@@ -74,10 +74,20 @@ name = "pg-ast"
 version = "0.0.0"
 
 [[package]]
+name = "pg-deparse"
+version = "0.0.0"
+dependencies = [
+ "pg-ast",
+ "pg-lexer",
+ "pg-parser",
+]
+
+[[package]]
 name = "pg-difftest"
 version = "0.0.0"
 dependencies = [
  "pg-ast",
+ "pg-deparse",
  "pg-grammar-tables",
  "pg-lexer",
  "pg-node-text",

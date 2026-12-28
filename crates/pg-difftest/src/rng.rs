@@ -3,7 +3,7 @@
 //! repeat: `sentences --set mutations`, `--set splices` and `--set walks`,
 //! `check`'s `multi` set, the tokens that a walk's swarm leaves out
 //! ([`crate::walk`]), the sample of `server-check --count`, and the
-//! splices of the `diff` fuzz target.
+//! splices of the `diff`, `cost` and `deparse` fuzz targets.
 //! It is small, and gives the same numbers on every platform and build.
 
 /// SplitMix64.

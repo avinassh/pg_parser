@@ -195,8 +195,8 @@ impl Ast {
     }
 
     /// The stored entry behind `id`, or `None` if this arena has no node
-    /// `id`. The view reads through this, so that an id from another tree
-    /// gives `None` instead of a panic.
+    /// `id`. The view and [`crate::walk::equal`] read through this, so that
+    /// an id from another tree gives `None` instead of a panic.
     pub(crate) fn try_node(&self, id: NodeId) -> Option<&Node> {
         self.nodes.get(id.index())
     }

@@ -18,12 +18,22 @@
 //! | `sentences-errors` | `--sentences errors` | statements that gram.y's automaton rejects: a path to each state, then a token it rejects after the reductions it causes (`sentences --set errors`, decision D87), each in its parse mode |
 //! | `sentences-contexts` | `--sentences contexts` | statements that reach each context of a rule that `Parser::parse` can reach: each item of a state's kernel, goto edge, and rule with the rule that built a nonterminal of it (`sentences --set contexts`, decision D90), each in its parse mode |
 //! | `sentences-walks` | `--sentences walks` | statements that seeded walks of gram.y's tables write, a token at a time among those the tables shift next (`sentences --set walks`, with its default seed and count; TODO.md item 6), under the default settings |
+//! | `sentences-accepted` | `--sentences accepted` | `crates/pg-difftest/inputs/accepted.txt`, written by hand: statements that PostgreSQL accepts, for the rules whose sentence in `sentences-rules` it rejects, for names and operands that the other sets may lack, and for mistakes of a printer that no other statement shows (`sentences --set accepted`), each under the default settings |
+//! | `sentences-spellings` | `--sentences spellings` | the sentences of `rules` and `accepted`, and some of `contexts` and `actions`, again, with every keyword in quotes in place of the names, as a name and as a function's, and with operators of every shape (`sentences --set spellings`), each in its parse mode |
+//! | `sentences-operands` | `--sentences operands` | each form of an expression, in parentheses, in place of `$1` in other sentences (`sentences --set operands`), each in its parse mode |
+//! | `sentences-chains` | `--sentences chains` | a chain of 10,000 links of each left-recursive rule that makes one (`sentences --set chains`), each in its parse mode |
 //!
-//! `--sentences all` names the eight sets of sentences. Every statement but
-//! the sentences, `inputs/modes.txt`'s and the collected inputs is parsed
-//! in the default mode. `server-check` takes every set but `multi`, whose
-//! inputs are several statements each, where a Parse message may hold
-//! one.
+//! `--sentences all` names the twelve sets of sentences. Without flags,
+//! `pg-difftest deparse` reads all twelve, and the commands that test the
+//! parser the first eight ([`SENTENCES`]): the last four vary what a
+//! printer can get wrong, and would double the time of a run that tests
+//! the parser. CI's oracle job runs `check` on them in a step of its own,
+//! with a flag for each, since `deparse` takes `check`'s word that our tree
+//! of each statement is PostgreSQL's, and a few actions read a name's text
+//! (decision D101). Every statement but the sentences, `inputs/modes.txt`'s
+//! and the collected inputs is parsed in the default mode. `server-check`
+//! takes every set but `multi`, whose inputs are several statements each,
+//! where a Parse message may hold one.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -42,7 +52,7 @@ mod keywords;
 mod multi;
 
 /// The sets, in the order they are read and reported.
-pub const SETS: [&str; 21] = [
+pub const SETS: [&str; 25] = [
     "golden",
     "inputs",
     "keywords",
@@ -64,9 +74,14 @@ pub const SETS: [&str; 21] = [
     "sentences-errors",
     "sentences-contexts",
     "sentences-walks",
+    "sentences-accepted",
+    "sentences-spellings",
+    "sentences-operands",
+    "sentences-chains",
 ];
 
-/// The sets of sentences, in [`SETS`] order: `--sentences all`.
+/// The sets of sentences that `check`, `stack` and `server-check` read
+/// without flags.
 pub const SENTENCES: [Set; 8] = [
     Set::Rules,
     Set::Actions,
@@ -76,6 +91,23 @@ pub const SENTENCES: [Set; 8] = [
     Set::Errors,
     Set::Contexts,
     Set::Walks,
+];
+
+/// Every set of sentences, in [`SETS`] order: `--sentences all`, and what
+/// `deparse` reads without flags.
+pub const ALL_SENTENCES: [Set; 12] = [
+    Set::Rules,
+    Set::Actions,
+    Set::Depth,
+    Set::Mutations,
+    Set::Splices,
+    Set::Errors,
+    Set::Contexts,
+    Set::Walks,
+    Set::Accepted,
+    Set::Spellings,
+    Set::Operands,
+    Set::Chains,
 ];
 
 /// One statement to parse.
@@ -175,10 +207,15 @@ impl Selection {
                     Some("errors") => &[Set::Errors],
                     Some("contexts") => &[Set::Contexts],
                     Some("walks") => &[Set::Walks],
-                    Some("all") => &SENTENCES,
+                    Some("accepted") => &[Set::Accepted],
+                    Some("spellings") => &[Set::Spellings],
+                    Some("operands") => &[Set::Operands],
+                    Some("chains") => &[Set::Chains],
+                    Some("all") => &ALL_SENTENCES,
                     _ => {
                         return Err("--sentences needs rules, actions, depth, mutations, \
-                                    splices, errors, contexts, walks or all"
+                                    splices, errors, contexts, walks, accepted, spellings, \
+                                    operands, chains or all"
                             .into());
                     }
                 };
@@ -327,7 +364,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
         collection = Some(read);
         lap("collected", &mut times);
     }
-    for set in SENTENCES {
+    for set in ALL_SENTENCES {
         if !selection.sentences.contains(&set) {
             continue;
         }
@@ -340,6 +377,10 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
             Set::Errors => "sentences-errors",
             Set::Contexts => "sentences-contexts",
             Set::Walks => "sentences-walks",
+            Set::Accepted => "sentences-accepted",
+            Set::Spellings => "sentences-spellings",
+            Set::Operands => "sentences-operands",
+            Set::Chains => "sentences-chains",
         };
         for (i, record) in sentences::corpus(set)?.into_iter().enumerate() {
             list.push(Input {
@@ -459,7 +500,8 @@ mod tests {
         assert!(Selection::default().is_empty());
         let s = take(&["--golden", "--sentences", "rules", "--sentences", "all"]).expect("sets");
         assert!(s.golden && !s.corpus && !s.is_empty());
-        assert_eq!(s.sentences, SENTENCES);
+        assert_eq!(s.sentences, ALL_SENTENCES);
+        assert_eq!(ALL_SENTENCES[..SENTENCES.len()], SENTENCES);
         let s = take(&["--keywords"]).expect("a set");
         assert!(s.keywords && !s.inputs);
         let s = take(&["--multi"]).expect("a set");

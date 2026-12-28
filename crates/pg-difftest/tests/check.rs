@@ -1,10 +1,11 @@
 //! Milestone M3's gate: `Parser::parse` against the oracle's `raw_parser`
 //! at L0-L3 and in the notices (`pg-difftest check`), class by class, on
 //! a psql script, on the golden inputs, `inputs/recognizer.txt` and the
-//! sentences for every rule, and on the regression corpus, which must
+//! sentences for every rule, on `inputs/accepted.txt`, and on the
+//! regression corpus, which must
 //! also be the one its baseline was recorded on.
 //!
-//! The full run, every input set with the depth inputs and the sentences
+//! The full run, `check`'s sets with the depth inputs and the sentences
 //! for every action, takes about 18 s in a release build:
 //! `cargo run --release -p pg-difftest --features oracle -- check`.
 //!
@@ -94,6 +95,19 @@ fn the_golden_inputs_and_a_sentence_per_rule_agree() {
     let (ok, out) = check(&["--golden", "--inputs", "--sentences", "rules"]);
     assert!(ok, "{out}");
     assert!(out.contains("; 0 failing, 0 panicked"), "{out}");
+}
+
+/// `inputs/accepted.txt` is there for statements that PostgreSQL accepts:
+/// all of them in 19, and all but one in 18, as the file says.
+#[test]
+fn postgresql_accepts_the_statements_written_by_hand() {
+    let (ok, out) = check(&["--sentences", "accepted"]);
+    assert!(ok, "{out}");
+    let file = include_str!("../inputs/accepted.txt");
+    let statements = file.lines().filter(|l| l.starts_with("INPUT ")).count();
+    let rejected = usize::from(cfg!(feature = "pg18"));
+    let counts = [statements, statements - rejected, rejected].map(|n| n.to_string());
+    assert_eq!(row(&out, "sentences-accepted")[..3], counts, "{out}");
 }
 
 /// The regression corpus's statements, and how many the oracle accepts

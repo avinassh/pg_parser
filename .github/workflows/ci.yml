@@ -1,8 +1,8 @@
 # The four checks every change must pass (AGENT.md, "Definition of done"),
 # plus a build with the oldest supported Rust, the generated files'
-# freshness, a scan of the compiled parser for calls that can panic, the
+# freshness, a scan of the compiled crates for calls that can panic, the
 # comparisons with the oracle, the lines and branches of PostgreSQL's
-# parser C that they run, the most native stack the parser uses, the
+# parser C that they run, the most native stack the crates use, the
 # instructions per statement that callgrind counts, and a minute of
 # fuzzing per target. The timing bench runs on demand instead
 # (bench.yml), and the long fuzzing runs once a day (fuzz.yml).
@@ -137,11 +137,12 @@ jobs:
       - run: cargo test -p xtask automaton
 
   panics:
-    # Every call in the four parser crates' compiled code that can panic must
-    # match a reason in xtask/panics.tsv, and every entry a call (TODO.md item
-    # 10, decision D88). The scan reads a release build of pg-parser's
-    # panic_probe example with binutils' objdump and readelf, and with
-    # llvm-addr2line, from Ubuntu's llvm package.
+    # Every call in the compiled code of the four parser crates and of
+    # pg-deparse (decision D101) that can panic must match a reason in
+    # xtask/panics.tsv, and every entry a call (TODO.md item 10, decision
+    # D88). The scan reads a release build of pg-parser's panic_probe
+    # example with binutils' objdump and readelf, and with llvm-addr2line,
+    # from Ubuntu's llvm package.
     name: panics (${{ matrix.major }})
     runs-on: ubuntu-24.04
     strategy:
@@ -392,7 +393,12 @@ jobs:
       # no statement before it did, 27,691 (27,783 in 19; decision D90);
       # then the statements that 2,048 seeded walks of the tables write, a
       # token at a time among those the tables shift next, 2,047 (2,045 in
-      # 19; decision D93). About 37 s in all. The `cargo test` step above has
+      # 19; decision D93); then the four sets made for the deparser
+      # (decision D101), whose `deparse` step below leaves out each
+      # statement that PostgreSQL rejects, and so does not show one that is
+      # written wrong; their steps here fail if an action rejects one of
+      # their statements with another error than the one for the role
+      # "none". 40 to 90 s in all. The `cargo test` step above has
       # already checked the rules, mutations, splices and errors sets and
       # 256 walks in a debug build (tests/sentences.rs); these steps print
       # their tables.
@@ -404,6 +410,10 @@ jobs:
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set errors --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set contexts --check
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set walks --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set accepted --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set spellings --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set operands --check
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- sentences --set chains --check
       # Milestones M3's and M4's gate: Parser::parse against raw_parser at
       # L0-L3 and in the notices, class by class, on the golden inputs,
       # inputs/recognizer.txt and inputs/modes.txt, every keyword in every
@@ -416,6 +426,24 @@ jobs:
       # known-differences/<major>.tsv explains what it lists (decision
       # D69), and an entry that explains nothing fails.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
+      # The same comparison on the four sets of sentences made for the
+      # deparser (decision D101), which `check` reads only when a flag
+      # names them: 562,518 statements for PostgreSQL 18 and 572,786 for
+      # 19, in about 30 s. `deparse` below takes this step's word that
+      # Parser::parse gives PostgreSQL's tree of each statement that it
+      # prints, as it takes the step above's for the other sets.
+      - run: >-
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} --
+          check --sentences accepted --sentences spellings
+          --sentences operands --sentences chains
+      # The deparser's round trip (TODO.md item 22, decisions D101 and
+      # D117): each statement of the sets of the two steps above that the
+      # oracle accepts is printed by pg_deparse and parsed again, by
+      # Parser::parse and by the oracle, and must give back its tree
+      # without the locations, and the same text when printed again. A
+      # failure fails the run, a tree that the printer refuses included.
+      # 35 to 70 s.
+      - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
       # The corpora of contrib's, the procedural languages' and
       # src/test/modules' scripts, and of the SQL blocks of the isolation
       # tests' specs and of the documentation's examples, which `check`
@@ -424,6 +452,14 @@ jobs:
       # statements for PostgreSQL 18 and 25,545 for 19, in about a second.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
+          --corpus-set contrib --corpus-set pl --corpus-set modules
+          --corpus-set isolation --corpus-set docs
+      # The deparser's round trip on the same five corpora, which its run
+      # without flags leaves out as `check`'s does: 20,260 of the 23,600
+      # statements pass for PostgreSQL 18 and 22,117 of 25,545 for 19, and
+      # the others are left out, in about a second.
+      - run: >-
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
           --corpus-set contrib --corpus-set pl --corpus-set modules
           --corpus-set isolation --corpus-set docs
       # The rules of gram.y that Parser::parse reduces, the error sites of
@@ -466,11 +502,12 @@ jobs:
     # src/test/modules, ecpg and TAP suites), then the regression tests, a
     # pg_dump and its restore on a server of it. `check` then compares
     # Parser::parse with the vanilla oracle on each distinct input, about
-    # 103,000 for PostgreSQL 18, and `server-check` the oracle with a
-    # vanilla server on those in the default parse mode. The collection is
-    # cached per major, pin, scripts and patch; a cold one takes about six
-    # minutes. The oracle's build comes from the oracle job's cache, which
-    # this job only reads.
+    # 103,000 for PostgreSQL 18, `deparse` runs the deparser's round trip
+    # on those that the oracle accepts, and `server-check` compares the
+    # oracle with a vanilla server on those in the default parse mode. The
+    # collection is cached per major, pin, scripts and patch; a cold one
+    # takes about six minutes. The oracle's build comes from the oracle
+    # job's cache, which this job only reads.
     name: collected (${{ matrix.major }})
     runs-on: ubuntu-24.04
     strategy:
@@ -507,6 +544,12 @@ jobs:
           cat "$collected/info"
           echo "COLLECTED=$collected" >> "$GITHUB_ENV"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED"
+      # The deparser's round trip (decisions D101 and D117), which the oracle
+      # job runs on the default sets of `check`: here on each statement of the
+      # collection that the oracle accepts. A failure fails the run. A few
+      # seconds, for either major.
+      - name: deparse --collected
+        run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse --collected "$COLLECTED"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check --collected "$COLLECTED"
 
   clients:
@@ -517,11 +560,13 @@ jobs:
     # the suites use, and runs each suite that clients.tsv pins against a
     # new server of it: psycopg, SQLAlchemy, Django, pgx, GORM,
     # node-postgres and Sequel. `check` then compares Parser::parse with
-    # the vanilla oracle on each distinct input, and `server-check` the
-    # oracle with a vanilla server. The collection is cached per major,
-    # pin, scripts, list and recipes, and the suites' languages are set up
-    # only to make one, which takes about 25 minutes. The oracle's build
-    # comes from the oracle job's cache, which this job only reads.
+    # the vanilla oracle on each distinct input, `deparse` runs the
+    # deparser's round trip on those that the oracle accepts, and
+    # `server-check` compares the oracle with a vanilla server. The
+    # collection is cached per major, pin, scripts, list and recipes, and
+    # the suites' languages are set up only to make one, which takes about
+    # 25 minutes. The oracle's build comes from the oracle job's cache,
+    # which this job only reads.
     name: clients (${{ matrix.major }})
     runs-on: ubuntu-24.04
     strategy:
@@ -572,6 +617,9 @@ jobs:
           cat "$collected/info"
           echo "COLLECTED=$collected" >> "$GITHUB_ENV"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check --collected "$COLLECTED"
+      # The deparser's round trip, as in the collected job.
+      - name: deparse --collected
+        run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse --collected "$COLLECTED"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check --collected "$COLLECTED"
 
   c-coverage:
@@ -611,7 +659,8 @@ jobs:
 
   stack:
     # The most native stack that pg_parser::parse, a reused Parser and
-    # pg_lexer::scan, with the reads of their output, use below their
+    # pg_lexer::scan, with the reads of their output, and pg-deparse's
+    # functions, on the trees that the parser builds, use below their
     # caller's frame, on every input set of `check`: the smallest thread
     # stack on which each input still runs, found by bisection in worker
     # processes (TODO.md item 9, decision D89). It fails above the build's
@@ -656,15 +705,16 @@ jobs:
       # starts a service for each: the job took half an hour. Written as a
       # file instead, a core dump is skipped under `ulimit -c 0`.
       - run: cat /proc/sys/kernel/core_pattern && sudo sysctl -w kernel.core_pattern=core
-      # About 30 s, then about five minutes in the debug build, which
-      # parses the deep inputs again and again, ten times slower.
+      # About 40 s, then four to nine minutes in the debug build, which
+      # parses and prints the deep inputs again and again, ten times slower.
       - run: |
           ulimit -c 0
           cargo +1.100.1 run --release -p pg-difftest ${{ matrix.oracle }} -- stack
       - run: |
           ulimit -c 0
           cargo +1.100.1 run -p pg-difftest ${{ matrix.oracle }} -- stack
-      # The largest frames of the four parser crates, in a release build.
+      # The largest frames of the four parser crates and pg-deparse, in a
+      # release build.
       - run: cargo +1.100.1 xtask stack-sizes --pg ${{ matrix.pg }}
 
   fuzz:
@@ -676,9 +726,11 @@ jobs:
     # (fuzz/fuzz_targets/lex.rs, parse.rs); and the parser agrees with
     # PostgreSQL at L0-L3 and in the notices, on fuzzed text (diff.rs,
     # decision D60) and on statements that walks of gram.y's tables write
-    # (walk.rs, decisions D93 and D98); and, once our parse takes 1 ms, it
-    # takes less than four times as long as raw_parser's on the same input
-    # (cost.rs, decision D97).
+    # (walk.rs, decisions D93 and D98); each tree that it gives prints as a
+    # text that both parsers read back to the same tree (deparse.rs,
+    # decision D118); and, once our parse takes 1 ms, it takes less than
+    # four times as long as raw_parser's on the same input (cost.rs,
+    # decision D97).
     # That finds regressions, not deep bugs; fuzz.yml runs each target for
     # an hour a day, for both majors, from corpora it keeps (decision
     # D105). This job fuzzes PostgreSQL 18, the default major, only
@@ -692,7 +744,7 @@ jobs:
       - run: cargo install cargo-fuzz --locked
       # Each run writes what it finds to its corpus directory, the first
       # it names, which must exist, and reads the seeds after it.
-      - run: mkdir -p fuzz/corpus/lex fuzz/corpus/parse fuzz/corpus/diff fuzz/corpus/walk fuzz/corpus/cost
+      - run: mkdir -p fuzz/corpus/lex fuzz/corpus/parse fuzz/corpus/diff fuzz/corpus/walk fuzz/corpus/deparse fuzz/corpus/cost
       - run: cargo +nightly-2026-12-20 fuzz run lex fuzz/corpus/lex fuzz/seeds/lex -- -dict=fuzz/dict/sql.dict -max_total_time=60
       # The same for the parser: any input parses or fails with one error,
       # with spans, positions and the node text in order, and a second
@@ -724,6 +776,16 @@ jobs:
       # one walk in eight, as it would if the walks reached it in another
       # parse mode (decision D98).
       - run: cargo +nightly-2026-12-20 fuzz run walk fuzz/corpus/walk fuzz/seeds/walk -- -max_total_time=60
+        env:
+          PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
+      # The deparser's round trip on fuzzed text: each tree that the parser
+      # gives prints, parses back to the same tree under every setting of
+      # the scanner, and prints again as the same text, and the worker's
+      # raw_parser reads the text as ours does. Its input and its mutations
+      # are diff's, it starts from diff's seeds as cost does (decision
+      # D118), and what the parser rejects stays out of its corpus
+      # (fuzz/fuzz_targets/deparse.rs).
+      - run: cargo +nightly-2026-12-20 fuzz run deparse fuzz/corpus/deparse fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
       # Our parse's time against raw_parser's on the same input, both
