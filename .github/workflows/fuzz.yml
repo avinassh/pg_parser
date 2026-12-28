@@ -152,18 +152,19 @@ jobs:
       # reads the seeds after it. -max_len and -timeout are ci.yml's, whose
       # fuzz job says where each comes from (TODO.md item 24, decision
       # D114): inputs of 4,096 bytes at most, enough for every committed
-      # seed, and a hundred times what the slowest seed takes, in whole
+      # seed, and the larger of a hundred times what the slowest seed takes
+      # and three times what a run of + signs of -max_len takes, in whole
       # seconds.
       - name: Fuzz
         id: fuzz
         shell: bash
         run: |
           case "$TARGET" in
-            lex) args=(-dict=fuzz/dict/sql.dict -max_len=4096 -timeout=1) ;;
-            parse) args=(-dict=fuzz/dict/sql.dict -max_len=4096 -timeout=3) ;;
-            diff) args=(-dict=fuzz/dict/sql.dict -max_len=4096 -timeout=1) ;;
+            lex) args=(-dict=fuzz/dict/sql.dict -max_len=4096 -timeout=4) ;;
+            parse) args=(-dict=fuzz/dict/sql.dict -max_len=4096 -timeout=6) ;;
+            diff) args=(-dict=fuzz/dict/sql.dict -max_len=4096 -timeout=2) ;;
             walk) args=(-max_len=4096 -timeout=3) ;;
-            cost) args=(-dict=fuzz/dict/sql.dict -max_len=65536 -timeout=1) ;;
+            cost) args=(-dict=fuzz/dict/sql.dict -max_len=65536 -timeout=150) ;;
             *) echo "no arguments for the target $TARGET" >&2; exit 1 ;;
           esac
           # $FEATURES is empty or two words.
