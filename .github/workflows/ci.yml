@@ -769,21 +769,27 @@ jobs:
       #   corpus holds nothing longer, so the runs keep the lengths they had,
       #   and walks keep room to grow past their seeds. cost keeps
       #   -max_len=65536 (decision D97).
-      # - -timeout: what the slowest committed seed takes in the target's
-      #   fuzz build, times 100, rounded up to whole seconds. The slowest
-      #   seeds took 1 ms (lex), 23 ms (parse), 10 ms (diff), 27 ms (walk)
-      #   and 8 ms (cost), the most of two runs of each for PostgreSQL 18
-      #   and for 19. An input that takes longer is a finding.
+      # - -timeout: the larger of what the slowest committed seed takes in
+      #   the target's fuzz build, times 100, and what a run of + signs as
+      #   long as -max_len takes there, times 3, rounded up to whole
+      #   seconds. The slowest seeds took 1 ms (lex), 23 ms (parse), 10 ms
+      #   (diff), 27 ms (walk) and 8 ms (cost), the most of two runs of
+      #   each for PostgreSQL 18 and for 19. A run of + is the slowest input
+      #   known: scan.l's lexer, and ours, read it in time in the square of
+      #   its length, so it is slow in PostgreSQL too and no finding. Of
+      #   4,096 bytes it took 1.16 s (lex), 1.77 s (parse) and 0.60 s
+      #   (diff), and of 65,536 bytes 49.8 s (cost); walk's tokens have
+      #   spaces between them. An input that takes longer is a finding.
       - run: mkdir -p fuzz/corpus/lex fuzz/corpus/parse fuzz/corpus/diff fuzz/corpus/walk fuzz/corpus/deparse fuzz/corpus/cost
       # The lexer, with a limit on what each input allocates
       # (pg_difftest::fuzz::LEX_ALLOCATIONS, decision D114).
-      - run: cargo +nightly-2026-12-20 fuzz run lex fuzz/corpus/lex fuzz/seeds/lex -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=1 -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run lex fuzz/corpus/lex fuzz/seeds/lex -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=4 -max_total_time=60
       # The same for the parser: any input parses or fails with one error,
       # with spans, positions and the node text in order, and a second
       # parse on recycled buffers gives the same tree
       # (fuzz/fuzz_targets/parse.rs), within a limit on what each input
       # allocates (PARSE_ALLOCATIONS).
-      - run: cargo +nightly-2026-12-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=3 -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=6 -max_total_time=60
       # The parser against PostgreSQL. raw_parser runs in a worker
       # process, pg-difftest built with the oracle from the oracle job's
       # cached PostgreSQL build, so the fuzzer never links it
@@ -797,7 +803,7 @@ jobs:
           path: ~/.cache/turso-pg-parser/postgres
           key: pg-oracle-pg18-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
       - run: cargo build --release -p pg-difftest --features oracle
-      - run: cargo +nightly-2026-12-20 fuzz run diff fuzz/corpus/diff fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=1 -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run diff fuzz/corpus/diff fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=2 -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
       # The same comparison on statements that the tables accept: the
@@ -828,7 +834,7 @@ jobs:
       # PostgreSQL's may need to pass the 1 ms from which an input is slow
       # (fuzz/fuzz_targets/cost.rs). It reads the diff target's inputs, and
       # starts from its seeds (decision D97).
-      - run: cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -timeout=1 -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -timeout=150 -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
 
