@@ -773,13 +773,14 @@ jobs:
       #   the target's fuzz build, times 100, and what a run of + signs as
       #   long as -max_len takes there, times 3, rounded up to whole
       #   seconds. The slowest seeds took 1 ms (lex), 23 ms (parse), 10 ms
-      #   (diff), 27 ms (walk) and 8 ms (cost), the most of two runs of
-      #   each for PostgreSQL 18 and for 19. A run of + is the slowest input
-      #   known: scan.l's lexer, and ours, read it in time in the square of
-      #   its length, so it is slow in PostgreSQL too and no finding. Of
-      #   4,096 bytes it took 1.16 s (lex), 1.77 s (parse) and 0.60 s
-      #   (diff), and of 65,536 bytes 49.8 s (cost); walk's tokens have
-      #   spaces between them. An input that takes longer is a finding.
+      #   (diff), 27 ms (walk), 26 ms (deparse, on diff's seeds) and 8 ms
+      #   (cost), the most of two runs of each for PostgreSQL 18 and for
+      #   19. A run of + is the slowest input known: scan.l's lexer, and
+      #   ours, read it in time in the square of its length, so it is slow
+      #   in PostgreSQL too and no finding. Of 4,096 bytes it took 1.16 s
+      #   (lex), 1.77 s (parse), 0.60 s (diff) and 0.59 s (deparse), and of
+      #   65,536 bytes 49.8 s (cost); walk's tokens have spaces between
+      #   them. An input that takes longer is a finding.
       - run: mkdir -p fuzz/corpus/lex fuzz/corpus/parse fuzz/corpus/diff fuzz/corpus/walk fuzz/corpus/deparse fuzz/corpus/cost
       # The lexer, with a limit on what each input allocates
       # (pg_difftest::fuzz::LEX_ALLOCATIONS, decision D114).
@@ -824,7 +825,7 @@ jobs:
       # are diff's, it starts from diff's seeds as cost does (decision
       # D118), and what the parser rejects stays out of its corpus
       # (fuzz/fuzz_targets/deparse.rs).
-      - run: cargo +nightly-2026-12-20 fuzz run deparse fuzz/corpus/deparse fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_total_time=60
+      - run: cargo +nightly-2026-12-20 fuzz run deparse fuzz/corpus/deparse fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=3 -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
       # Our parse's time against raw_parser's on the same input, both

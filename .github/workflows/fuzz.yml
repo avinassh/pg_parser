@@ -164,6 +164,7 @@ jobs:
             parse) args=(-dict=fuzz/dict/sql.dict -max_len=4096 -timeout=6) ;;
             diff) args=(-dict=fuzz/dict/sql.dict -max_len=4096 -timeout=2) ;;
             walk) args=(-max_len=4096 -timeout=3) ;;
+            deparse) args=(-dict=fuzz/dict/sql.dict -max_len=4096 -timeout=3) ;;
             cost) args=(-dict=fuzz/dict/sql.dict -max_len=65536 -timeout=150) ;;
             *) echo "no arguments for the target $TARGET" >&2; exit 1 ;;
           esac
