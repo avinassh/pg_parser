@@ -324,6 +324,16 @@ jobs:
         with:
           path: ~/.cache/turso-pg-parser/postgres
           key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      # The sources of SQL from outside PostgreSQL, each at the commit that
+      # crates/pg-difftest/corpus/external.tsv pins (TODO.md item 4,
+      # decision D119), cached by the list and the script that fetches
+      # them. The `cargo test` step below checks each one's corpus and
+      # baseline against their summaries.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/turso-pg-parser/external
+          key: external-${{ runner.os }}-${{ hashFiles('crates/pg-difftest/corpus/external.tsv', 'crates/pg-difftest/scripts/fetch-external.sh') }}
+      - run: bash crates/pg-difftest/scripts/fetch-external.sh
       - run: cargo test -p pg-oracle ${{ matrix.oracle }}
       - run: cargo test -p pg-difftest ${{ matrix.oracle }}
       # The runtime helpers' errors against PostgreSQL's, at every gram.y
@@ -372,8 +382,9 @@ jobs:
       # about two seconds (decision D39). The `cargo test` step above has already run it
       # (tests/recognizer.rs), along with `corpus --set` and `baseline --set`
       # for each corpus against its checked-in summaries (the regression
-      # corpus, contrib, pl, modules, isolation and docs) and the pool's
-      # crash test; this step prints the table for each set.
+      # corpus, contrib, pl, modules, isolation, docs and the external
+      # sources) and the pool's crash test; this step prints the table for
+      # each set.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} --
           recognizer-check
@@ -474,6 +485,20 @@ jobs:
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
           --corpus-set contrib --corpus-set pl --corpus-set modules
           --corpus-set isolation --corpus-set docs
+      # The corpora of the sources of SQL from outside PostgreSQL that
+      # crates/pg-difftest/corpus/external.tsv lists, each held to its
+      # baseline in the same way (TODO.md item 4, decision D119): pgvector's
+      # tests, 983 statements, in under a second; then with a reused
+      # Parser, and the deparser's round trip on them.
+      - run: >-
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
+          --corpus-set ext-pgvector
+      - run: >-
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
+          --corpus-set ext-pgvector --reuse
+      - run: >-
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
+          --corpus-set ext-pgvector
       # The rules of gram.y that Parser::parse reduces, the error sites of
       # the parser's C that it hits with PostgreSQL's message and site, the
       # keywords it sees in each position of their category, and the
@@ -504,6 +529,11 @@ jobs:
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
           --corpus-set contrib --corpus-set pl --corpus-set modules
           --corpus-set isolation --corpus-set docs
+      # The external sources' corpora against the server: pgvector's 983
+      # inputs, in about a second.
+      - run: >-
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
+          --corpus-set ext-pgvector
 
   collected:
     # Every input that PostgreSQL's own tests give raw_parser, in each
