@@ -82,7 +82,7 @@ part, to agent sessions, with a prompt for each session.
 | 25 | Fuzzing from a kept corpus | S | – | done (D109) |
 | 26 | Coverage of fields and enum values | S/M | large | open; first part done (D106) |
 | 27 | Our tree code on every tree | S | – | done (D112) |
-| 28 | Guards against a run that checks nothing | S | small | open; third bullet done (D98) |
+| 28 | Guards against a run that checks nothing | S | – | done (D98, D113) |
 | 29 | Coverage of rules in context | M | – | done |
 | 30 | Comments and multibyte text | S | small | open |
 | 31 | Fragments of statements spliced together | M | – | done |
