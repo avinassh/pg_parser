@@ -9,6 +9,7 @@
 //! | `corpus` | `--corpus`, `--corpus-file FILE` | the regression corpus, each statement under the settings psql sent it with |
 //! | `multi` | `--multi` | 2 to 5 statements of the regression corpus in one string, joined by `;`, white space, comments and empty statements, in about one input in four a token deleted so that it fails, and in one in eight a statement that raises a notice (TODO.md item 3, decision D103), under the default settings ([`multi`]) |
 //! | `comments` | `--comments` | statements of the regression corpus with comments and newlines between the tokens that parser.c's filter reads together: `FORMAT`, `NOT`, `NULLS`, `WITH` and `WITHOUT` and the token after each, and a Unicode identifier or string and its `UESCAPE` (TODO.md item 30, decision D120), each under the settings psql sent it with ([`comments`]) |
+//! | `multibyte-text` | `--multibyte-text` | statements of the regression corpus with their identifiers, the contents of their strings and their comments in characters of 2, 3 and 4 bytes, some names longer than 63 bytes and cut inside a character, and one more comment (TODO.md item 30, decision D120), each under the settings psql sent it with ([`multibyte`]) |
 //! | `corpus-contrib`, `corpus-pl`, `corpus-modules` | `--corpus-set contrib\|pl\|modules` | the corpus of contrib's, the procedural languages' or `src/test/modules`' scripts ([`corpus::Source`]; TODO.md item 1, decision D104), as the regression corpus, each held to its baseline as that one is; not in the default run |
 //! | `corpus-isolation`, `corpus-docs` | `--corpus-set isolation\|docs` | the corpus of the isolation tests' SQL blocks or of the documentation's `<programlisting>` blocks (decision D115), in the same way |
 //! | `corpus-ext-NAME` | `--corpus-set ext-NAME` | the corpus of a source of SQL from outside PostgreSQL that `corpus/external.tsv` lists, such as pgvector's tests ([`corpus::external`]; TODO.md item 4, decision D119), in the same way |
@@ -35,8 +36,8 @@
 //! (decision D101). Every statement but the sentences, `inputs/modes.txt`'s
 //! and the collected inputs is parsed in the default mode. `server-check`
 //! takes every set but `multi`, whose inputs are several statements each,
-//! where a Parse message may hold one: each input of `comments` is one
-//! statement of the corpus.
+//! where a Parse message may hold one: each input of `comments` and
+//! `multibyte-text` is one statement of the corpus.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -54,11 +55,12 @@ use crate::sentences::{self, Mode, Set};
 mod comments;
 mod keywords;
 mod multi;
+mod multibyte;
 
 /// The sets, in the order they are read and reported. The corpora of
 /// external sources, `corpus-ext-NAME` ([`corpus_set`]), come after
 /// `corpus-docs`, in the order of `external.tsv`.
-pub const SETS: [&str; 26] = [
+pub const SETS: [&str; 27] = [
     "golden",
     "inputs",
     "keywords",
@@ -66,6 +68,7 @@ pub const SETS: [&str; 26] = [
     "corpus",
     "multi",
     "comments",
+    "multibyte-text",
     "corpus-contrib",
     "corpus-pl",
     "corpus-modules",
@@ -155,8 +158,8 @@ pub struct Inputs {
     /// are set `collected`.
     pub collection: Option<Collection>,
     /// What each of the sets that a generator makes from the corpus,
-    /// `multi` and `comments`, was made of: a line for each that was
-    /// read.
+    /// `multi`, `comments` and `multibyte-text`, was made of: a line for
+    /// each that was read.
     pub made: Vec<String>,
 }
 
@@ -171,6 +174,7 @@ pub struct Selection {
     pub corpus_file: Option<PathBuf>,
     pub multi: bool,
     pub comments: bool,
+    pub multibyte_text: bool,
     /// `--corpus-set`: the corpora besides the regression corpus.
     pub corpus_sets: Vec<Source>,
     pub collected: Option<PathBuf>,
@@ -195,6 +199,7 @@ impl Selection {
             "--corpus-file" => self.corpus_file = Some(path_arg(args, arg)?),
             "--multi" => self.multi = true,
             "--comments" => self.comments = true,
+            "--multibyte-text" => self.multibyte_text = true,
             "--corpus-set" => {
                 let others: Vec<&str> = Source::all()?
                     .into_iter()
@@ -321,7 +326,7 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
         }
         lap("corpus", &mut times);
     }
-    if selection.multi || selection.comments {
+    if selection.multi || selection.comments || selection.multibyte_text {
         let read;
         let statements = match corpora.iter().find(|c| c.source == Source::Regress) {
             Some(corpus) => &corpus.statements,
@@ -337,6 +342,10 @@ pub fn read(selection: &Selection, oracle: Option<&mut Oracle>) -> Result<Inputs
         if selection.comments {
             made.push(comments::items(statements, &mut items)?);
             lap("comments", &mut times);
+        }
+        if selection.multibyte_text {
+            made.push(multibyte::items(statements, &mut items)?);
+            lap("multibyte-text", &mut times);
         }
     }
     for source in Source::all()? {
@@ -533,8 +542,8 @@ mod tests {
         assert!(s.keywords && !s.inputs);
         let s = take(&["--multi"]).expect("a set");
         assert!(s.multi && !s.corpus && !s.is_empty());
-        let s = take(&["--comments"]).expect("a set");
-        assert!(s.comments && !s.multi && !s.corpus);
+        let s = take(&["--comments", "--multibyte-text"]).expect("sets");
+        assert!(s.comments && s.multibyte_text && !s.multi && !s.corpus);
         let s = take(&[
             "--corpus-set",
             "pl",
