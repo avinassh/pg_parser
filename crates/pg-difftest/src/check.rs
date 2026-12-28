@@ -20,7 +20,8 @@
 //!     [--level L0,L1,L2,L3,notices|all] [--class NAME] [--limit N]
 //!     [--failures FILE] [--jobs N] [--reuse] [--golden] [--inputs]
 //!     [--keywords] [--depth] [--corpus] [--corpus-file FILE] [--multi]
-//!     [--corpus-set contrib|pl|modules|isolation|docs] [--collected DIR]
+//!     [--corpus-set contrib|pl|modules|isolation|docs|ext-NAME]
+//!     [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
 //!                  accepted|spellings|operands|chains|all]
 //!     [SCRIPT...]
@@ -97,8 +98,8 @@
 //!
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- baseline \
-//!     [--set regress|contrib|pl|modules|isolation|docs] [--write] [--corpus FILE]
-//!     [--out FILE] [--summary FILE] [--jobs N]
+//!     [--set regress|contrib|pl|modules|isolation|docs|ext-NAME] [--write]
+//!     [--corpus FILE] [--out FILE] [--summary FILE] [--jobs N]
 //! ```
 //!
 //! `baseline` runs the oracle's `raw_parser` over every statement of a
