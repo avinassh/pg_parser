@@ -4,7 +4,7 @@
 //! ```text
 //! cargo run --release -p pg-difftest --features oracle -- server-check
 //!     [--user NAME] [--golden] [--inputs] [--keywords] [--depth] [--multibyte]
-//!     [--corpus] [--corpus-file FILE]
+//!     [--corpus] [--corpus-file FILE] [--comments] [--multibyte-text]
 //!     [--corpus-set contrib|pl|modules|isolation|docs|ext-NAME]
 //!     [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
@@ -114,6 +114,12 @@
 //!   `--count N` sends every statement that the oracle rejects, reports
 //!   a notice for or cannot answer, and a sample of the others, `N` in
 //!   all, drawn with `--seed` (0);
+//! * `--comments` and `--multibyte-text`: statements of the regression
+//!   corpus with comments and newlines between the tokens that parser.c's
+//!   filter reads together, and with their names, strings and comments
+//!   in characters of 2 to 4 bytes, some names cut inside a character
+//!   with a NOTICE (TODO.md item 30, decision D120); each input is one
+//!   statement of the corpus, so all of them go, whatever `--count` says;
 //! * `--corpus-set contrib|pl|modules|isolation|docs|ext-NAME`: the
 //!   corpus of contrib's, the procedural languages' or
 //!   `src/test/modules`' scripts, of the isolation tests' or the
@@ -267,6 +273,8 @@ impl Options {
                 keywords: true,
                 depth: true,
                 corpus: true,
+                comments: true,
+                multibyte_text: true,
                 sentences: inputs::SENTENCES.to_vec(),
                 ..Selection::default()
             };
@@ -1462,8 +1470,10 @@ mod tests {
         let opts = Options::parse(&[]).expect("no arguments");
         assert!(opts.multibyte && opts.selection.golden && opts.selection.corpus);
         assert_eq!(opts.selection.sentences, inputs::SENTENCES);
-        // check's set of several statements per input is not one of them.
+        // check's set of several statements per input is not one of them,
+        // and its sets of single statements made from the corpus are.
         assert!(!opts.selection.multi);
+        assert!(opts.selection.comments && opts.selection.multibyte_text);
         assert_eq!(opts.count, None);
         let opts = Options::parse(&args(&["--multibyte", "--count", "300", "--user", "u"]))
             .expect("arguments");
