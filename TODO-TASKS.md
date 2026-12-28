@@ -103,7 +103,12 @@ Paths in turso are relative to its repository's root.
   makes 6.7 allocations per statement. A reused parser takes 0.85-0.93,
   and allocates for 13 of the 51,595 statements (decisions D83 and
   D85). Decision D88's checks added about 2% and 3%. In turso's profile, a reused parser took 0.96-0.97 before D85's
-  changes, and nobody has measured it since (D59).
+  changes (D59). Measured again on 2026-12-28
+  (`docs/reviews/2026-12-28-performance-review.md`, section 6): in
+  turso's profile a reused parser takes 1.004 of `raw_parser`'s time
+  and a new one 1.128, and on short statements 1.032 and 1.219; with
+  the override, 0.990 and 1.114. The measurement that this item asks
+  for is done; turso's reused parser is not.
 - **Where:** turso's `postgres/parser/pg_parser/lib.rs`, or
   `crates/pg-parser/src/lib.rs`. The numbers go in
   `docs/research/speed_and_allocations.md`.

@@ -667,6 +667,9 @@ side there either.
     of `BigNodes`' side vectors was measured and not kept (D85).
 - **M4's cost** is layout, not work (section 5), and nothing cheap wins
   it back.
-- **turso's profile.** D59's open question for M6 stands: turso's
-  profile (thin LTO, 4 codegen units) was measured at 0.96-0.97 for a
-  reused parser before this work, and has not been measured since.
+- **turso's profile.** turso's profile (thin LTO, 4 codegen units) was
+  measured at 0.96-0.97 for a reused parser before this work. On
+  2026-12-28, at `9085590`, a reused parser took 1.004 of `raw_parser`'s
+  time in that profile and a new one 1.128, and D59's per-crate
+  `codegen-units = 1` gave 0.990 and 1.114
+  (`docs/reviews/2026-12-28-performance-review.md`, section 6).

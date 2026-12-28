@@ -12,6 +12,7 @@ act on a finding, cite the review in the decision or the change.
 |---|---|
 | `2026-12-19-architecture-review-self.md` | The skeleton's author reviewing its architecture |
 | `2026-12-19-architecture-review-independent.md` | An independent reviewer, given the goals but not the self-review |
+| `2026-12-28-performance-review.md` | The parser's speed and memory against PostgreSQL's `raw_parser`: M5's numbers re-run, turso's build profile, short statements, where each side's time goes |
 
 ## What became of the findings of 2026-12-19
 
