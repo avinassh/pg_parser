@@ -18,8 +18,13 @@
 //! and CI's oracle job runs it so, in a step of its own, so that step 2
 //! holds for them too.
 //!
-//! 1. The oracle parses it. A statement that it rejects, or cannot answer
-//!    (its process died), is left out: there is no tree to print.
+//! 1. The oracle parses it. A statement that it rejects is left out: there
+//!    is no tree to print. One that it cannot answer (its process died) is
+//!    left out too when a `crash` entry of `known-differences/<major>.tsv`
+//!    explains it, as `check` allows it; any other is not comparable and
+//!    fails the run, so that a worker that died on every statement cannot
+//!    pass one that printed nothing (TODO.md item 28, decision D113). A run
+//!    with no statement fails as well (`pool::any_input`).
 //! 2. `Parser::parse` parses it, in its parse mode and under its scanner
 //!    settings; `check` shows that this gives the oracle's tree.
 //! 3. [`pg_deparse::deparse`] prints the tree.
@@ -117,10 +122,11 @@ use pg_parser::{ParseFailure, ParseOptions, ParseOutput, Parser, RawParseMode};
 use crate::check::classes::{self, Class};
 use crate::check::compare::{self, Level, Outcome, Status};
 use crate::check::inputs::{self, Input, Selection};
+use crate::check::known::{self, Entry};
 use crate::check::{lex_config, number_arg, ours, path_arg, require_oracle};
 use crate::json::{self, object};
 use crate::paths;
-use crate::pool::{Crash, Oracle, Pool};
+use crate::pool::{self, Crash, Oracle, Pool, Unanswered};
 use crate::sentences::Mode;
 
 /// How many failures the report prints unless `--limit` says otherwise.
@@ -180,8 +186,14 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     }
     let mut results = pool.map(&read.list, round_trip);
     check_too_deep(&read.list, &mut results);
+    let crashes = known::read()?
+        .into_iter()
+        .filter(|e| e.kind == known::Kind::Crash)
+        .collect::<Vec<_>>();
+    let tally = tally_unanswered(&read.list, &mut results, &crashes, limit);
     let report = Report::new(&read.list, &results, only.as_deref(), limit);
     print!("{}", report.text);
+    print!("{}", tally.text);
     if let Some(path) = &failures {
         let mut text = report.failure_lines.join("\n");
         if !text.is_empty() {
@@ -208,10 +220,101 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         only.as_deref()
             .map_or(String::new(), |only| format!(" ({})", class_names(only))),
     );
+    println!("{}", tally.line());
     if report.total.failing > 0 {
         return Err(format!("{} statement(s) fail", report.total.failing));
     }
-    Ok(())
+    tally.unanswered.verdict(&format!(
+        "statement(s) that no crash entry of {} explains",
+        known::PATH
+    ))?;
+    let what = only.as_deref().map_or("statements".to_owned(), |only| {
+        format!("statements of {}", class_names(only))
+    });
+    pool::any_input(report.total.statements, &what)
+}
+
+/// What [`tally_unanswered`] found: the statements of step 1 that the
+/// oracle had no answer for.
+struct Tally {
+    /// Those that a `crash` entry of the known differences explains, now
+    /// left out.
+    explained: usize,
+    /// The others, which fail the run.
+    unanswered: Unanswered,
+    /// The first `--limit` of the others, each with its `INPUT` line.
+    text: String,
+}
+
+impl Tally {
+    /// The report's line on them, as `check`'s and `server-check`'s say it.
+    fn line(&self) -> String {
+        format!(
+            "deparse: not comparable in step 1: {} whose oracle process died, as a crash entry \
+             of {} explains; {}",
+            self.explained,
+            known::PATH,
+            match self.unanswered.count() {
+                0 => "none else".to_owned(),
+                _ => format!(
+                    "and, failing, {}",
+                    self.unanswered.line().replacen("not comparable: ", "", 1)
+                ),
+            }
+        )
+    }
+}
+
+/// Step 1's statements that the oracle had no answer for (TODO.md item
+/// 28, decision D113). One that a `crash` entry of `crashes` explains,
+/// matched as `check` and `server-check` match it, is left out, as
+/// before; every other one is counted, and the first `limit` are listed.
+/// A worker that dies on every statement would otherwise leave every one
+/// out, and the run would pass having printed nothing.
+fn tally_unanswered(
+    inputs: &[Input],
+    verdicts: &mut [Verdict],
+    crashes: &[Entry],
+    limit: usize,
+) -> Tally {
+    let mut tally = Tally {
+        explained: 0,
+        unanswered: Unanswered::default(),
+        text: String::new(),
+    };
+    for (input, verdict) in inputs.iter().zip(verdicts) {
+        let Verdict::Unanswered(crash) = verdict else {
+            continue;
+        };
+        if crashes
+            .iter()
+            .any(|e| e.matches(&input.sql, lex_config(input.gucs)))
+        {
+            tally.explained += 1;
+            *verdict = Verdict::LeftOut;
+            continue;
+        }
+        tally.unanswered.crash(crash);
+        if tally.unanswered.count() <= limit {
+            let mut line = String::new();
+            write_input(&mut line, &input.sql, lex_config(input.gucs));
+            let _ = writeln!(
+                tally.text,
+                "NOT COMPARABLE {} {}: {crash}\nINPUT {}",
+                input.set,
+                input.label,
+                cut(&line)
+            );
+        }
+    }
+    if tally.unanswered.count() > limit {
+        let _ = writeln!(
+            tally.text,
+            "... and {} more not comparable",
+            tally.unanswered.count() - limit
+        );
+    }
+    tally
 }
 
 /// `--class`'s classes, one name or several comma-separated, in
@@ -266,7 +369,7 @@ fn check_too_deep(inputs: &[Input], verdicts: &mut [Verdict]) {
                 *class,
                 "on the list `known_too_deep`, but not too deep: it passes".into(),
             ),
-            Verdict::LeftOut if listed => (
+            Verdict::LeftOut | Verdict::Unanswered(_) if listed => (
                 classes::of_keywords(&input.sql, lex_config(input.gucs), input.mode),
                 "on the list `known_too_deep`, but not too deep: the oracle rejects it or dies on it"
                     .into(),
@@ -302,9 +405,13 @@ fn known_too_deep() -> Vec<(Mode, String)> {
 /// What happened to one statement.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Verdict {
-    /// The oracle rejects the statement, or cannot answer: there is no
-    /// tree to print.
+    /// The oracle rejects the statement, or cannot answer and a `crash`
+    /// entry of the known differences explains it: there is no tree to
+    /// print.
     LeftOut,
+    /// The oracle cannot answer: its process died on the statement. Unless
+    /// a `crash` entry explains it ([`tally_unanswered`]), it fails the run.
+    Unanswered(Crash),
     Passed {
         class: Class,
         /// The first level at which the oracle has no answer for the
@@ -392,9 +499,10 @@ fn round_trip_with(
     input: &Input,
 ) -> Verdict {
     // Step 1.
-    let accepted = matches!(ask(&input.sql), Ok(ParseVerdict::Accept { .. }));
-    if !accepted {
-        return Verdict::LeftOut;
+    match ask(&input.sql) {
+        Ok(ParseVerdict::Accept { .. }) => {}
+        Ok(ParseVerdict::Reject { .. }) => return Verdict::LeftOut,
+        Err(crash) => return Verdict::Unanswered(crash),
     }
     // Steps 2-5 run our code alone: a panic in it is a failure.
     let (class, text) = match ours::catching(|| print_and_reparse(print, input)) {
@@ -868,7 +976,7 @@ impl Row {
     fn add(&mut self, verdict: &Verdict) {
         self.statements += 1;
         match verdict {
-            Verdict::LeftOut => self.left_out += 1,
+            Verdict::LeftOut | Verdict::Unanswered(_) => self.left_out += 1,
             Verdict::Passed { .. } => self.passed += 1,
             Verdict::TooDeep { .. } => self.too_deep += 1,
             Verdict::Failed { .. } => self.failing += 1,
@@ -878,7 +986,7 @@ impl Row {
 
 fn class_of(verdict: &Verdict) -> Option<Class> {
     match verdict {
-        Verdict::LeftOut => None,
+        Verdict::LeftOut | Verdict::Unanswered(_) => None,
         Verdict::Passed { class, .. }
         | Verdict::TooDeep { class, .. }
         | Verdict::Failed { class, .. } => Some(*class),
@@ -945,7 +1053,7 @@ impl Report {
                     class.name(),
                     level.name()
                 )),
-                Verdict::LeftOut | Verdict::Passed { .. } => {}
+                Verdict::LeftOut | Verdict::Unanswered(_) | Verdict::Passed { .. } => {}
             }
         }
         let mut text = String::new();
@@ -1202,6 +1310,14 @@ mod tests {
             })
         }
 
+        /// An oracle whose process dies on every statement.
+        fn dies(_: &str) -> Result<ParseVerdict, Crash> {
+            Err(Crash {
+                reason: "was killed by signal 6 (SIGABRT)".into(),
+                stderr: String::new(),
+            })
+        }
+
         /// An oracle that accepts a statement, but no text that the
         /// printer writes.
         fn rejects(sql: &str) -> Result<ParseVerdict, Crash> {
@@ -1229,7 +1345,7 @@ mod tests {
         // A statement that needs more than a third of Bison's stack, for
         // a printer that spells it with more than all of the stack.
         let deep = parens(3_400);
-        let cases: [(&str, Print, Ask, &str); 13] = [
+        let cases: [(&str, Print, Ask, &str); 14] = [
             ("select a + b", deparse, accepts, "passes"),
             (
                 "select a +",
@@ -1298,6 +1414,12 @@ mod tests {
             ),
             ("select a + b", deparse, rejects_everything, "LeftOut"),
             (
+                "select a + b",
+                deparse,
+                dies,
+                "Unanswered(Crash { reason: \"was killed by signal 6 (SIGABRT)\"",
+            ),
+            (
                 &deep,
                 |_, _, _| Ok(parens(10_000)),
                 accepts,
@@ -1332,13 +1454,92 @@ mod tests {
         // deep does not.
         let report = Report::new(&inputs, &verdicts, None, LIMIT);
         let total = Row {
-            statements: 13,
-            left_out: 1,
+            statements: 14,
+            left_out: 2,
             passed: 1,
             too_deep: 1,
             failing: 10,
         };
         assert_eq!(report.total, total);
+    }
+
+    /// The statements of step 1 that the oracle has no answer for: one
+    /// that a crash entry explains is left out, as before, and the others
+    /// fail the run, each listed up to the limit (TODO.md item 28,
+    /// decision D113).
+    #[test]
+    fn a_crash_in_step_1_fails_unless_an_entry_explains_it() {
+        let crash = Crash {
+            reason: "was killed by signal 6 (SIGABRT)".into(),
+            stderr: String::new(),
+        };
+        let inputs = [
+            input("scripts", "SELECT 1 ORDER BY 1"),
+            input("scripts", "SELECT 2"),
+            input("scripts", "SELECT 3"),
+            input("scripts", "SELECT 4"),
+        ];
+        let passed = Verdict::Passed {
+            class: Class::Select,
+            not_comparable: None,
+        };
+        let mut verdicts = [
+            Verdict::Unanswered(crash.clone()),
+            Verdict::Unanswered(crash.clone()),
+            Verdict::Unanswered(crash.clone()),
+            passed.clone(),
+        ];
+        let entries = known::parse(
+            "statement_or_pattern\tlevel\treason\towner\n\
+             glob \"SELECT 1 ORDER BY*\"\tcrash\tr\to\n",
+        )
+        .expect("entries");
+        let tally = tally_unanswered(&inputs, &mut verdicts, &entries, 1);
+        assert_eq!(
+            verdicts,
+            [
+                Verdict::LeftOut,
+                Verdict::Unanswered(crash.clone()),
+                Verdict::Unanswered(crash),
+                passed
+            ]
+        );
+        assert_eq!((tally.explained, tally.unanswered.count()), (1, 2));
+        assert_eq!(
+            tally.text,
+            "NOT COMPARABLE scripts SELECT 2 label: the oracle process was killed by signal 6 \
+             (SIGABRT)\nINPUT \"SELECT 2\"\n... and 1 more not comparable\n"
+        );
+        assert_eq!(
+            tally.line(),
+            format!(
+                "deparse: not comparable in step 1: 1 whose oracle process died, as a crash \
+                 entry of {} explains; and, failing, 2 (2 because the oracle process was killed \
+                 by signal 6 (SIGABRT))",
+                known::PATH
+            )
+        );
+        assert!(tally.unanswered.verdict("statement(s)").is_err());
+        // The unanswered ones are left out of the table's classes, and
+        // counted as left out.
+        let report = Report::new(&inputs, &verdicts, None, LIMIT);
+        assert_eq!((report.total.left_out, report.total.passed), (3, 1));
+        // With every entry explaining them, nothing fails.
+        let mut verdicts = [
+            Verdict::Unanswered(Crash {
+                reason: "was killed by signal 6 (SIGABRT)".into(),
+                stderr: String::new(),
+            }),
+            Verdict::LeftOut,
+        ];
+        let tally = tally_unanswered(&inputs[..2], &mut verdicts, &entries, LIMIT);
+        assert_eq!(verdicts, [Verdict::LeftOut, Verdict::LeftOut]);
+        assert_eq!(tally.unanswered.verdict("statement(s)"), Ok(()));
+        assert!(
+            tally.line().ends_with("explains; none else"),
+            "{}",
+            tally.line()
+        );
     }
 
     /// The 12 combinations of the scanner's three settings.
@@ -1647,6 +1848,13 @@ mod tests {
                 (passed.clone(), on_the_list("it passes")),
                 (
                     Verdict::LeftOut,
+                    on_the_list("the oracle rejects it or dies on it"),
+                ),
+                (
+                    Verdict::Unanswered(Crash {
+                        reason: "was killed by signal 6 (SIGABRT)".into(),
+                        stderr: String::new(),
+                    }),
                     on_the_list("the oracle rejects it or dies on it"),
                 ),
                 (other.clone(), other.clone()),
