@@ -5,7 +5,8 @@
 //! cargo run --release -p pg-difftest --features oracle -- server-check
 //!     [--user NAME] [--golden] [--inputs] [--keywords] [--depth] [--multibyte]
 //!     [--corpus] [--corpus-file FILE]
-//!     [--corpus-set contrib|pl|modules|isolation|docs] [--collected DIR]
+//!     [--corpus-set contrib|pl|modules|isolation|docs|ext-NAME]
+//!     [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
 //!                  accepted|spellings|operands|chains|all]
 //!     [--count N] [--seed N] [--timeout SECONDS] [--jobs N] [SCRIPT...]
@@ -113,11 +114,13 @@
 //!   `--count N` sends every statement that the oracle rejects, reports
 //!   a notice for or cannot answer, and a sample of the others, `N` in
 //!   all, drawn with `--seed` (0);
-//! * `--corpus-set contrib|pl|modules|isolation|docs`: the corpus of
-//!   contrib's, the procedural languages' or `src/test/modules`' scripts,
-//!   or of the isolation tests' or the documentation's SQL blocks, every
-//!   statement, whatever `--count` says (TODO.md item 1); not in the
-//!   default run;
+//! * `--corpus-set contrib|pl|modules|isolation|docs|ext-NAME`: the
+//!   corpus of contrib's, the procedural languages' or
+//!   `src/test/modules`' scripts, of the isolation tests' or the
+//!   documentation's SQL blocks (TODO.md item 1), or of a source of SQL
+//!   from outside PostgreSQL that `corpus/external.tsv` lists (TODO.md
+//!   item 4), every statement, whatever `--count` says; not in the default
+//!   run;
 //! * `--collected DIR`: the inputs that PostgreSQL's own tests gave
 //!   `raw_parser`, which `crates/pg-oracle/scripts/collect-pg.sh` wrote
 //!   down (TODO.md item 2, decision D95);

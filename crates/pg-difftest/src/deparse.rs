@@ -6,7 +6,8 @@
 //!     [--class NAME[,NAME...]] [--limit N] [--failures FILE] [--jobs N]
 //!     [--golden] [--inputs] [--keywords] [--depth] [--corpus]
 //!     [--corpus-file FILE] [--multi]
-//!     [--corpus-set contrib|pl|modules|isolation|docs] [--collected DIR]
+//!     [--corpus-set contrib|pl|modules|isolation|docs|ext-NAME]
+//!     [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
 //!                  accepted|spellings|operands|chains|all]
 //!     [SCRIPT...]
