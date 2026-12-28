@@ -1,6 +1,6 @@
 # The long fuzzing runs (TODO.md item 5, decision D105). CI's fuzz job
 # runs each target for a minute, in PostgreSQL 18 only (decision D75);
-# this workflow runs each of the five targets for an hour a day, for
+# this workflow runs each of the six targets for an hour a day, for
 # PostgreSQL 18 and 19, each from the committed seeds and the corpus its
 # last run left, and checks the walks of a new seed each day (decision
 # D93). Once a week it minimizes the corpora, and a job of its own files
@@ -13,7 +13,8 @@
 #        |   `fuzz-corpora`, which holds nothing else (made by the first
 #        |   run that finds it missing)
 #        +-- cargo fuzz run, from that corpus and fuzz/seeds/<target>
-#        |   (diff's for cost), for `minutes`, on the pinned nightly
+#        |   (diff's for deparse and cost), for `minutes`, on the pinned
+#        |   nightly
 #        +-- upload the corpus, the old inputs and the run's new ones,
 #        |   again (--clobber)
 #        +-- a finding: fuzz/artifacts/<target> becomes the workflow
@@ -78,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [lex, parse, diff, walk, cost]
+        target: [lex, parse, diff, walk, deparse, cost]
         major: [pg18, pg19]
         include:
           - major: pg18
@@ -93,12 +94,12 @@ jobs:
       ASSET: ${{ matrix.target }}-${{ matrix.major }}.tar.gz
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      # The worker of diff, walk and cost: pg-difftest with the oracle,
-      # in release, which cost needs to time (fuzz_targets/cost.rs).
+      # The worker of diff, walk, deparse and cost: pg-difftest with the
+      # oracle, in release, which cost needs to time (fuzz_targets/cost.rs).
       PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
-      # The cost target reads the diff target's inputs, and starts from
-      # its seeds (decision D97).
-      SEEDS: fuzz/seeds/${{ matrix.target == 'cost' && 'diff' || matrix.target }}
+      # The deparse and cost targets read the diff target's inputs, and
+      # start from its seeds (decisions D97 and D118).
+      SEEDS: fuzz/seeds/${{ (matrix.target == 'cost' || matrix.target == 'deparse') && 'diff' || matrix.target }}
     steps:
       - uses: actions/checkout@v7
       # The nightly of ci.yml's fuzz job, which xtask's stack-sizes pins
@@ -107,10 +108,11 @@ jobs:
         with:
           toolchain: nightly-2026-12-20
       - run: cargo install cargo-fuzz --locked
-      # diff, walk and cost talk to PostgreSQL in a worker process, built
-      # as ci.yml's fuzz job builds it, from the oracle job's cached
-      # PostgreSQL build for the major. diff's mutator also reads the
-      # regression corpus from that build's source tree (decision D92).
+      # diff, walk, deparse and cost talk to PostgreSQL in a worker
+      # process, built as ci.yml's fuzz job builds it, from the oracle
+      # job's cached PostgreSQL build for the major. The mutators of diff,
+      # deparse and cost also read the regression corpus from that build's
+      # source tree (decision D92).
       - if: matrix.target != 'lex' && matrix.target != 'parse'
         run: sudo apt-get update && sudo apt-get install -y bison flex
       - if: matrix.target != 'lex' && matrix.target != 'parse'
@@ -301,7 +303,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [lex, parse, diff, walk, cost]
+        target: [lex, parse, diff, walk, deparse, cost]
         major: [pg18, pg19]
         include:
           - major: pg18
@@ -444,7 +446,7 @@ jobs:
               pg19) features=" --no-default-features --features pg19" oracle="--no-default-features --features pg19,oracle" ;;
               *) continue ;;
             esac
-            case "$target" in lex | parse | diff | walk | cost) ;; *) continue ;; esac
+            case "$target" in lex | parse | diff | walk | deparse | cost) ;; *) continue ;; esac
             log="$dir/$target.log"
             for file in "$dir/artifacts/$target"/*; do
               name=${file##*/}

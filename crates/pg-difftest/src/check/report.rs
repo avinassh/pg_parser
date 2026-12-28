@@ -57,7 +57,7 @@ pub struct Options {
     pub class: Option<Class>,
     /// `--limit`: how many differences to print.
     pub limit: usize,
-    /// Every input set and no `--class`: stale entries fail the run.
+    /// No flag for a set and no `--class`: stale entries fail the run.
     pub full: bool,
 }
 

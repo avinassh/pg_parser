@@ -21,7 +21,8 @@
 //!     [--failures FILE] [--jobs N] [--golden] [--inputs] [--keywords]
 //!     [--depth] [--corpus] [--corpus-file FILE] [--multi]
 //!     [--corpus-set contrib|pl|modules|isolation|docs] [--collected DIR]
-//!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|all]
+//!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
+//!                  accepted|spellings|operands|chains|all]
 //!     [SCRIPT...]
 //! ```
 //!
@@ -35,7 +36,8 @@
 //! inputs, `inputs/recognizer.txt` and `inputs/modes.txt`, every keyword in
 //! every position of its category, the depth inputs, the regression corpus,
 //! several of its statements to a string (`multi`), and the eight sets of
-//! sentences. The other corpora (`--corpus-set`) and the collected inputs
+//! sentences that are not for the deparser alone ([`inputs::SENTENCES`]).
+//! The other corpora (`--corpus-set`) and the collected inputs
 //! (`--collected`) run only when named.
 //!
 //! `--level` names the levels at which a difference fails the run. The
@@ -950,7 +952,7 @@ fn statement_items(set: &'static str, statements: &[Statement], items: &mut Vec<
     }));
 }
 
-fn require_oracle(command: &str) -> Result<(), String> {
+pub(crate) fn require_oracle(command: &str) -> Result<(), String> {
     if cfg!(feature = "oracle") {
         Ok(())
     } else {

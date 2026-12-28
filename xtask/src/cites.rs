@@ -160,6 +160,24 @@ const NOT_VENDORED: &[(&str, &str)] = &[
         "isolationtester.c",
         "PostgreSQL's src/test/isolation/isolationtester.c, which FILES does not list",
     ),
+    // Code that runs a statement, which pg-deparse cites for checks that
+    // come after the raw parse (crates/pg-deparse).
+    (
+        "functioncmds.c",
+        "PostgreSQL's src/backend/commands/functioncmds.c, which FILES does not list",
+    ),
+    (
+        "aclchk.c",
+        "PostgreSQL's src/backend/catalog/aclchk.c, which FILES does not list",
+    ),
+    (
+        "user.c",
+        "PostgreSQL's src/backend/commands/user.c, which FILES does not list",
+    ),
+    (
+        "quote.c",
+        "PostgreSQL's src/backend/utils/adt/quote.c, which FILES does not list",
+    ),
     // Files of other projects, cited where this repository compares with them.
     (
         "pg_query_scan.c",

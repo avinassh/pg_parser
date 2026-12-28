@@ -1,6 +1,6 @@
 //! The inputs that PostgreSQL's own tests give `raw_parser` (TODO.md item
 //! 2, decision D95), or the test suites of its clients (decision D100):
-//! `check --collected DIR` and `server-check --collected DIR` read them.
+//! `check`, `deparse` and `server-check` read them with `--collected DIR`.
 //!
 //! `crates/pg-oracle/scripts/collect-pg.sh` builds a copy of the oracle's
 //! tree whose `raw_parser` first writes its input down
@@ -89,7 +89,7 @@ pub struct Collection {
 }
 
 impl Collection {
-    /// One line about the collection, for `check` and `server-check`.
+    /// One line about the collection, for the commands that read one.
     pub fn summary(&self) -> String {
         let mut left = Vec::new();
         for (encoding, n) in &self.other_encodings {

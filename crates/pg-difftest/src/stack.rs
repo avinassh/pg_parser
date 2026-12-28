@@ -1,7 +1,7 @@
-//! `stack`: the most native stack that the parser's entry points use, on
-//! every input set and on fuzz corpora (decision D89).
+//! `stack`: the most native stack that the parser's and the deparser's
+//! entry points use, on every input set and on fuzz corpora (decision D89).
 //!
-//! Nothing in the parser recurses over its input (rule 5, decision D21),
+//! Nothing in either recurses over its input (rule 5, decision D21),
 //! so the stack that a call uses depends on the path that its input takes
 //! through the code, not on how long or how deep the input is. The number
 //! to know is the most that any input needs, and which input that is. For
@@ -13,8 +13,8 @@
 //!    input that needs more stack than is left overflows it, and Rust
 //!    aborts the process: the batch fails at that size.
 //! 2. The engine's floor is the smallest size on which a worker runs it
-//!    with its entry point swapped for a stand-in that returns an error at
-//!    once (`--floor`): the thread, its loop, the padding and the frame of
+//!    with its entry point swapped for a stand-in that returns at once
+//!    (`--floor`): the thread, its loop, the padding and the frame of
 //!    the function that calls the entry point, which holds the result.
 //!    The padding keeps every size tried above the smallest stack that a
 //!    thread can have, which the standard library would put in its place.
@@ -63,15 +63,17 @@
 //! | `parse` | `pg_parser::parse`, then what turso reads from its output: each statement's text and a walk of its tree through the view, `max_depth` and a clone of the arena (decision D77); on an error, its text and cursor |
 //! | `reused` | the same through a `Parser` that the worker keeps from one input to the next, as a server keeps one per connection: `Parser::parse`, the same reads, then `recycle` |
 //! | `scan` | `pg_lexer::scan` (decision D61) and each token's keyword |
+//! | `deparse` | `pg_deparse::deparse` on the input's tree, then `deparse_stmt`, `deparse_expr` and `deparse_type`, each on the tree's nodes in turn until it prints one (decision D101). The worker parses its inputs before the measure starts, on another thread; one that the parser rejects has no tree |
 //!
 //! The sets are `check`'s, chosen with the same flags, and `--fuzz DIR`
 //! adds the files of a fuzz corpus, each read as the `parse` fuzz target
 //! reads its input (its first byte chooses the scanner settings and the
-//! parse mode). Without flags, every set of `check` is measured; the
-//! `depth` set needs the oracle, which finds the stack limits.
+//! parse mode). Without flags, it measures the sets that `check` reads
+//! without flags; the `depth` set needs the oracle, which finds the stack
+//! limits.
 //!
 //! Each size too small for an input aborts a worker: on `check`'s sets,
-//! about 3,900 of 13,000 workers in a release build and 13,500 of 25,000
+//! about 7,300 of 22,000 workers in a release build and 21,000 of 37,000
 //! in a debug one. Where the kernel pipes core dumps to a program
 //! (`/proc/sys/kernel/core_pattern` starts with `|`, as for
 //! systemd-coredump or apport), that program runs for each, which can make
@@ -93,6 +95,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
+use pg_ast::view::NodeRef;
+use pg_ast::{Ast, ListId, ListRef, NodeId};
+use pg_deparse::DeparseError;
 use pg_lexer::diag::errcodes::ERRCODE_INTERNAL_ERROR;
 use pg_lexer::{BackslashQuote, LexConfig, PgError, Scan, ScanFailure, Site};
 use pg_parser::{ParseFailure, ParseOptions, ParseOutput, Parser, RawParseMode};
@@ -148,17 +153,19 @@ pub enum Engine {
     Parse,
     Reused,
     Scan,
+    Deparse,
 }
 
 impl Engine {
     /// Every engine, in report order.
-    pub const ALL: [Engine; 3] = [Engine::Parse, Engine::Reused, Engine::Scan];
+    pub const ALL: [Engine; 4] = [Engine::Parse, Engine::Reused, Engine::Scan, Engine::Deparse];
 
     pub fn name(self) -> &'static str {
         match self {
             Engine::Parse => "parse",
             Engine::Reused => "reused",
             Engine::Scan => "scan",
+            Engine::Deparse => "deparse",
         }
     }
 
@@ -171,6 +178,7 @@ impl Engine {
             Engine::Parse => run_parse,
             Engine::Reused => run_reused,
             Engine::Scan => run_scan,
+            Engine::Deparse => run_deparse,
         }
     }
 }
@@ -178,6 +186,8 @@ impl Engine {
 type ParseFn = fn(&str, &ParseOptions) -> Result<ParseOutput, ParseFailure>;
 type ReusedFn = fn(&mut Parser, &str, &ParseOptions) -> Result<ParseOutput, ParseFailure>;
 type ScanFn = fn(&str, LexConfig) -> Result<Scan<'_>, ScanFailure>;
+type DeparseFn = fn(&Ast, ListId, RawParseMode) -> Result<String, DeparseError>;
+type DeparseNodeFn = fn(&Ast, NodeId) -> Result<String, DeparseError>;
 
 /// The functions that the engines call: the entry points, or their
 /// stand-ins, which find the floor.
@@ -186,6 +196,7 @@ struct Calls {
     parse: ParseFn,
     reused: ReusedFn,
     scan: ScanFn,
+    deparse: DeparseFn,
 }
 
 impl Calls {
@@ -193,23 +204,42 @@ impl Calls {
         parse: pg_parser::parse,
         reused: Parser::parse,
         scan: pg_lexer::scan,
+        deparse: pg_deparse::deparse,
     };
 
     const STAND_INS: Calls = Calls {
         parse: parse_nothing,
         reused: parse_nothing_reused,
         scan: scan_nothing,
+        deparse: deparse_nothing,
     };
 }
 
+/// The functions that print one node, which the `deparse` engine calls
+/// after `pg_deparse::deparse`.
+const DEPARSE_NODE: [DeparseNodeFn; 3] = [
+    pg_deparse::deparse_stmt,
+    pg_deparse::deparse_expr,
+    pg_deparse::deparse_type,
+];
+
 /// What a worker's engine calls, and keeps from one input to the next.
-struct Kept {
+struct Kept<'a> {
     calls: Calls,
     /// Whether `calls` are the stand-ins; the engine then reads nothing.
     floor: bool,
     /// The `reused` engine's parser, built before the measure starts, and
     /// boxed, so that it is in no engine's frame.
     parser: Option<Box<Parser>>,
+    /// What the `deparse` engine prints, one for each input in turn.
+    trees: std::slice::Iter<'a, Option<Tree>>,
+}
+
+/// What the `deparse` engine prints for one input: its parse, and the
+/// nodes of its trees, in pre-order.
+struct Tree {
+    out: ParseOutput,
+    nodes: Vec<NodeId>,
 }
 
 /// One input for a worker: the text and what to parse it with.
@@ -245,8 +275,8 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             "--fuzz" => fuzz.push(path_arg(&mut args, "--fuzz")?),
             "--engine" => {
                 let name = args.next().map(String::as_str).unwrap_or("");
-                let engine =
-                    Engine::from_name(name).ok_or("--engine needs parse, reused or scan")?;
+                let engine = Engine::from_name(name)
+                    .ok_or("--engine needs parse, reused, scan or deparse")?;
                 if !engines.contains(&engine) {
                     engines.push(engine);
                 }
@@ -865,6 +895,10 @@ pub fn worker(args: &[String]) -> crate::CmdResult {
         .read_to_end(&mut bytes)
         .map_err(|e| format!("{WORKER_COMMAND}: {e}"))?;
     let jobs = decode(&bytes)?;
+    let trees = match engine {
+        Engine::Deparse => jobs.iter().map(parse_tree).collect(),
+        _ => Vec::new(),
+    };
     let function = engine.function();
     let thread = std::thread::Builder::new()
         .name(WORKER_COMMAND.into())
@@ -880,6 +914,7 @@ pub fn worker(args: &[String]) -> crate::CmdResult {
                 },
                 floor,
                 parser: (engine == Engine::Reused).then(new_parser),
+                trees: trees.iter(),
             };
             padded(&mut || each(function, &mut kept, &jobs))
         })
@@ -915,8 +950,8 @@ fn each(engine: fn(&mut Kept, &Job) -> usize, kept: &mut Kept, jobs: &[Job]) -> 
 // Each engine calls its entry point through a pointer that the compiler
 // cannot see, so that the entry point is never inlined into the engine,
 // and its frame is the same in every binary. Under `--floor` the pointer
-// is the stand-in's, and the engine returns before it reads anything; the
-// stand-in's error owns nothing, and is forgotten so that no drop runs
+// is the stand-in's, and the engine returns before it reads anything; what
+// the stand-in returns owns nothing, and is forgotten so that no drop runs
 // below the engine's frame.
 
 /// `pg_parser::parse` and what turso reads from its output.
@@ -976,9 +1011,46 @@ fn run_scan(kept: &mut Kept, job: &Job) -> usize {
     }
 }
 
+/// `pg_deparse::deparse` on the input's tree, then each function that
+/// prints one node, on the nodes in turn until it takes one.
+#[inline(never)]
+fn run_deparse(kept: &mut Kept, job: &Job) -> usize {
+    let deparse = std::hint::black_box(kept.calls.deparse);
+    let Some(Some(tree)) = kept.trees.next() else {
+        return 0;
+    };
+    let result = deparse(&tree.out.ast, tree.out.stmts, job.opts.mode);
+    if kept.floor {
+        std::mem::forget(result);
+        return 0;
+    }
+    let mut sum = result.map_or(0, |text| text.len());
+    for deparse_node in std::hint::black_box(DEPARSE_NODE) {
+        for &node in &tree.nodes {
+            if let Ok(text) = deparse_node(&tree.out.ast, node) {
+                sum += text.len();
+                break;
+            }
+        }
+    }
+    sum
+}
+
 /// A parser for the `reused` engine, on the heap.
 fn new_parser() -> Box<Parser> {
     Box::new(Parser::new())
+}
+
+/// The `deparse` engine's tree for one input, if the parser takes it.
+fn parse_tree(job: &Job) -> Option<Tree> {
+    let out = pg_parser::parse(&job.sql, &job.opts).ok()?;
+    let nodes = ListRef::new(&out.ast, out.stmts)
+        .iter()
+        .flatten()
+        .flat_map(NodeRef::descendants)
+        .map(NodeRef::id)
+        .collect();
+    Some(Tree { out, nodes })
 }
 
 /// What turso reads from a parse: each statement's text and a walk of its
@@ -1006,8 +1078,8 @@ fn read_failure(failure: &ParseFailure, sql: &str) -> usize {
         + failure.notices.len()
 }
 
-/// The stand-ins, which find each engine's floor. Each returns a constant,
-/// an error that owns nothing, and so needs almost no stack: the measure
+/// The stand-ins, which find each engine's floor. Each returns a constant
+/// that owns nothing, and so needs almost no stack: the measure
 /// is short by what it does need, at most 24 bytes in a release build and
 /// 56 in a debug one (decision D89).
 fn parse_nothing(_: &str, _: &ParseOptions) -> Result<ParseOutput, ParseFailure> {
@@ -1026,6 +1098,10 @@ fn scan_nothing(_: &str, _: LexConfig) -> Result<Scan<'_>, ScanFailure> {
     NOTHING_SCANNED
 }
 
+fn deparse_nothing(_: &Ast, _: ListId, _: RawParseMode) -> Result<String, DeparseError> {
+    NOTHING_PRINTED
+}
+
 const NOTHING_PARSED: Result<ParseOutput, ParseFailure> = Err(ParseFailure {
     error: NO_ERROR,
     notices: Vec::new(),
@@ -1035,6 +1111,8 @@ const NOTHING_SCANNED: Result<Scan<'static>, ScanFailure> = Err(ScanFailure {
     error: NO_ERROR,
     notices: Vec::new(),
 });
+
+const NOTHING_PRINTED: Result<String, DeparseError> = Ok(String::new());
 
 const NO_ERROR: PgError = PgError {
     sqlstate: ERRCODE_INTERNAL_ERROR,

@@ -675,6 +675,7 @@ fn next_steps(pin: &Pin, cmd: &str, states: Option<&str>) -> String {
         format!("cargo run --release -p pg-difftest{oracle} -- sentences --set contexts --check"),
         format!("cargo run --release -p pg-difftest{oracle} -- sentences --set walks --check"),
         format!("cargo run --release -p pg-difftest{oracle} -- check"),
+        format!("cargo run --release -p pg-difftest{oracle} -- deparse"),
         format!("cargo run --release -p pg-difftest{oracle} -- server-check"),
     ];
     let coverage = if features.is_empty() {
@@ -695,8 +696,8 @@ fn next_steps(pin: &Pin, cmd: &str, states: Option<&str>) -> String {
         steps.insert(
             0,
             format!(
-                "the hand-written side: AGENT.md, \"Adding a PostgreSQL major\" ({} features, \
-                 pg{major}.rs wrappers, golden files, ports)",
+                "the hand-written side: AGENT.md, \"A new major\" ({} features, \
+                 pg{major}.rs wrappers, golden files, ports, printers)",
                 pin.feature
             ),
         );
@@ -742,6 +743,8 @@ mod tests {
             "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \
              check",
             "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \
+             deparse",
+            "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \
              sentences --check",
             "cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- \
              sentences --set mutations --check",
@@ -759,6 +762,15 @@ mod tests {
             steps.contains("--features pg19,coverage -- coverage"),
             "{steps}"
         );
+    }
+
+    /// `add-major` sends its reader to a section of AGENT.md by its title.
+    #[test]
+    fn a_new_major_starts_with_a_section_of_agent_md() {
+        let steps = next_steps(&pin("pg20", "REL_20_0", 'c'), "add-major", None);
+        let title = steps.split('"').nth(1).unwrap_or_default();
+        let agent = include_str!("../../AGENT.md");
+        assert!(agent.contains(&format!("\n### {title}\n")), "{steps}");
     }
 
     #[test]

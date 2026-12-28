@@ -291,15 +291,54 @@ impl Visits {
 /// compare locations (`COMPARE_LOCATION_FIELD` is a no-op), `CoercionForm`
 /// fields or fields marked `equal_ignore`, so `a+b` at offset 7 equals
 /// `a+b` at offset 0. Use [`equal_exact`] to compare those too.
+///
+/// An id that its arena does not have, of a node, a list or a string,
+/// names nothing that could be compared, so it equals only the same id in
+/// the same arena.
 pub fn equal(a: &Ast, x: NodeId, b: &Ast, y: NodeId) -> bool {
-    equal_trees(a, x, b, y, false)
+    equal_trees(a, x, b, y, EqualMode::Equal)
+}
+
+/// Like [`equal`], but every field counts but the locations (`ParseLoc`
+/// fields and `A_Const`'s): `CoercionForm` fields and those marked
+/// `equal_ignore` too. Two parses of texts that differ only in spacing,
+/// in how names are quoted or in parentheses that change nothing are
+/// equal this way, and `pg_catalog.substring(a, 1)` is not equal to
+/// `substring(a FROM 1)`, whose `FuncCall` says that it was written in
+/// SQL's syntax (`funcformat`). A deparsed text must parse back to a tree
+/// that is equal to its own this way.
+pub fn equal_except_locations(a: &Ast, x: NodeId, b: &Ast, y: NodeId) -> bool {
+    equal_trees(a, x, b, y, EqualMode::ExceptLocations)
 }
 
 /// Like [`equal`], but every field counts, locations included: the trees
 /// would print the same `nodeToStringWithLocations` text. A copy made with
 /// [`Ast::copy_subtree`] is `equal_exact` to its original.
 pub fn equal_exact(a: &Ast, x: NodeId, b: &Ast, y: NodeId) -> bool {
-    equal_trees(a, x, b, y, true)
+    equal_trees(a, x, b, y, EqualMode::Exact)
+}
+
+/// Which fields a comparison reads: [`equal`]'s, [`equal_except_locations`]'s
+/// or [`equal_exact`]'s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EqualMode {
+    Equal,
+    ExceptLocations,
+    Exact,
+}
+
+impl EqualMode {
+    /// Whether locations are compared.
+    pub(crate) fn compares_locations(self) -> bool {
+        self == EqualMode::Exact
+    }
+
+    /// Whether the fields that `equal()` leaves out besides locations are
+    /// compared: `CoercionForm` fields, `equal_ignore` fields, and
+    /// `equal_ignore_if_zero` fields when one is zero.
+    pub(crate) fn compares_ignored(self) -> bool {
+        self != EqualMode::Equal
+    }
 }
 
 /// Two children still to compare.
@@ -308,7 +347,7 @@ pub(crate) enum Pair {
     Lists(ListId, ListId),
 }
 
-fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, exact: bool) -> bool {
+fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, mode: EqualMode) -> bool {
     let same_arena = std::ptr::eq(a, b);
     let mut visits = Visits::new();
     let mut compared = Compared::default();
@@ -324,14 +363,20 @@ fn equal_trees(a: &Ast, x: NodeId, b: &Ast, y: NodeId, exact: bool) -> bool {
             Pair::Nodes(Some(x), Some(y))
                 if visits.show_sharing(x) && compared_before(&mut compared, x, y) => {}
             Pair::Nodes(Some(x), Some(y)) => {
-                let (nx, ny) = (a.node(x), b.node(y));
-                if nx.tag() != ny.tag() || !equal_node(a, nx, b, ny, exact, &mut pairs) {
+                // An id that its arena does not have equals only itself.
+                let (Some(nx), Some(ny)) = (a.try_node(x), b.try_node(y)) else {
+                    return false;
+                };
+                if nx.tag() != ny.tag() || !equal_node(a, nx, b, ny, mode, &mut pairs) {
                     return false;
                 }
             }
             Pair::Nodes(..) => return false,
+            Pair::Lists(l, m) if same_arena && l == m => {}
             Pair::Lists(l, m) => {
-                let (li, mi) = (a.lists().items(l), b.lists().items(m));
+                let (Some(li), Some(mi)) = (a.lists().try_items(l), b.lists().try_items(m)) else {
+                    return false;
+                };
                 // `_equalList`, equalfuncs.c L156-L180: NIL equals only NIL
                 // (`equal()` sees two pointers), then the lengths, then
                 // `equal()` on each pair of elements, NULLs included.
@@ -363,14 +408,18 @@ fn compared_before(compared: &mut Compared, x: NodeId, y: NodeId) -> bool {
 pub(crate) fn str_eq(a: &Ast, x: Option<StrId>, b: &Ast, y: Option<StrId>) -> bool {
     match (x, y) {
         (None, None) => true,
-        (Some(x), Some(y)) => a.strs().bytes(x) == b.strs().bytes(y),
+        (Some(x), Some(y)) if std::ptr::eq(a, b) && x == y => true,
+        (Some(x), Some(y)) => match (a.strs().try_bytes(x), b.strs().try_bytes(y)) {
+            (Some(x), Some(y)) => x == y,
+            _ => false,
+        },
         _ => false,
     }
 }
 
 /// `_equalA_Const` (equalfuncs.c): `isnull`, then the value unless null;
-/// the location only when `exact`.
-pub(crate) fn a_const_eq(a: &Ast, p: &AConst, b: &Ast, q: &AConst, exact: bool) -> bool {
+/// the location only in [`EqualMode::Exact`].
+pub(crate) fn a_const_eq(a: &Ast, p: &AConst, b: &Ast, q: &AConst, mode: EqualMode) -> bool {
     let values = match (&p.val, &q.val) {
         (None, None) => true,
         (Some(v), Some(w)) => match (v, w) {
@@ -385,7 +434,7 @@ pub(crate) fn a_const_eq(a: &Ast, p: &AConst, b: &Ast, q: &AConst, exact: bool) 
         },
         _ => false,
     };
-    values && (!exact || p.location == q.location)
+    values && (!mode.compares_locations() || p.location == q.location)
 }
 
 /// How the generated `copy_node` replaces children, called in the order of
@@ -526,7 +575,9 @@ mod tests {
     use super::*;
     use crate::ids::{Id, Loc};
     use crate::values::{Integer, List, PgString};
-    use crate::{AExpr, AExprKind, ColumnRef, NodeTag, ResTarget, SelectStmt};
+    use crate::{
+        AExpr, AExprKind, CoercionForm, ColumnRef, FuncCall, NodeTag, ResTarget, SelectStmt,
+    };
 
     /// `SELECT a, 1 + x` by hand: a big node, lists, strings, a NIL list.
     fn select(ast: &mut Ast, offset: i32) -> NodeId {
@@ -629,6 +680,108 @@ mod tests {
         assert!(!equal(&a, x, &c, w));
         // Different tags.
         assert!(!equal(&a, x, &a, first_target(&a, x)));
+    }
+
+    #[test]
+    fn equal_except_locations_compares_coercion_forms_but_not_locations() {
+        // `pg_catalog.substring(x, 1)` and `substring(x FROM 1)`: one
+        // `FuncCall`, with `COERCE_EXPLICIT_CALL` and `COERCE_SQL_SYNTAX`.
+        fn call(ast: &mut Ast, form: CoercionForm, at: i32) -> NodeId {
+            let name = ["pg_catalog", "substring"].map(|part| {
+                let sval = ast.strs_mut().push(part).unwrap();
+                Some(ast.alloc(PgString { sval }).node())
+            });
+            let funcname = ast.lists_mut().list_make(&name);
+            ast.alloc(FuncCall {
+                funcname,
+                funcformat: form,
+                location: Loc(at),
+                ..FuncCall::default()
+            })
+            .node()
+        }
+        let mut a = Ast::new("");
+        let x = call(&mut a, CoercionForm::CoerceExplicitCall, 0);
+        let mut b = Ast::new("");
+        let y = call(&mut b, CoercionForm::CoerceExplicitCall, 7);
+        let z = call(&mut b, CoercionForm::CoerceSqlSyntax, 0);
+        // Another location.
+        assert!(equal(&a, x, &b, y));
+        assert!(equal_except_locations(&a, x, &b, y));
+        assert!(!equal_exact(&a, x, &b, y));
+        // Another form.
+        assert!(equal(&a, x, &b, z));
+        assert!(!equal_except_locations(&a, x, &b, z));
+        assert!(!equal_exact(&a, x, &b, z));
+        // `A_Const`'s location is a location too, and so are those of a
+        // whole tree's nodes.
+        let one = |ast: &mut Ast, at: i32| {
+            ast.alloc(AConst {
+                val: Some(Value::Integer(Integer { ival: 1 })),
+                location: Loc(at),
+            })
+            .node()
+        };
+        let mut c = Ast::new("");
+        let (p, q) = (one(&mut c, 0), one(&mut c, 5));
+        assert!(equal_except_locations(&c, p, &c, q));
+        assert!(!equal_exact(&c, p, &c, q));
+        let (s, t) = (select(&mut c, 0), select(&mut c, 100));
+        assert!(equal_except_locations(&c, s, &c, t));
+        assert!(!equal_exact(&c, s, &c, t));
+    }
+
+    #[test]
+    fn an_id_that_the_arena_does_not_have_equals_only_itself() {
+        let target = |ast: &mut Ast, val, indirection, name| {
+            let t = ResTarget {
+                val,
+                indirection,
+                name,
+                ..ResTarget::default()
+            };
+            ast.alloc(t).node()
+        };
+        let nil = ListId::NIL;
+        let foreign = NodeId::from_index(1 << 20);
+        // A node, a list, an element of a list and a string.
+        let dangling = |ast: &mut Ast| {
+            let element = ast.lists_mut().list_make(&[Some(foreign)]);
+            [
+                target(ast, Some(foreign), nil, None),
+                target(ast, None, ListId::from_raw(1 << 20), None),
+                target(ast, None, element, None),
+                target(ast, None, nil, StrId::from_raw(1 << 20)),
+            ]
+        };
+        let (mut a, mut b) = (Ast::new(""), Ast::new(""));
+        let (x, y, z) = (dangling(&mut a), dangling(&mut a), dangling(&mut b));
+        // What the arena has in their place: also a NULL element and an
+        // empty string, as which the view reads such ids.
+        let one = a.alloc(Integer { ival: 1 }).node();
+        let null = a.lists_mut().list_make(&[None]);
+        let empty = a.strs_mut().push("").unwrap();
+        let held = [
+            target(&mut a, Some(one), nil, None),
+            target(&mut a, None, null, None),
+            target(&mut a, None, null, None),
+            target(&mut a, None, nil, Some(empty)),
+        ];
+        let unset = target(&mut a, None, nil, None);
+        for eq in [equal, equal_except_locations, equal_exact] {
+            assert!(eq(&a, foreign, &a, foreign));
+            assert!(!eq(&a, foreign, &b, foreign));
+            assert!(!eq(&a, foreign, &a, one) && !eq(&a, one, &a, foreign));
+            for i in 0..x.len() {
+                // The same id in two nodes of one arena, and in two arenas.
+                assert!(eq(&a, x[i], &a, y[i]));
+                assert!(!eq(&a, x[i], &b, z[i]) && !eq(&b, z[i], &a, x[i]));
+                for other in [held[i], unset] {
+                    assert!(!eq(&a, x[i], &a, other) && !eq(&a, other, &a, x[i]));
+                    assert!(!eq(&b, z[i], &a, other) && !eq(&a, other, &b, z[i]));
+                }
+            }
+        }
     }
 
     fn first_target(ast: &Ast, s: NodeId) -> NodeId {

@@ -1,6 +1,7 @@
 //! The program that `cargo xtask panics` builds and reads (decision D88):
-//! it calls what turso calls, so that the release build of this binary
-//! holds the code that `pg_parser::parse`, `pg_lexer::scan` and the view
+//! it calls what turso calls, and pg-deparse's public functions, so that
+//! the release build of this binary holds the code that
+//! `pg_parser::parse`, `pg_lexer::scan`, the view and the deparser
 //! run, and the scan can list every call in it that can panic.
 //! `cargo xtask stack-sizes` reads each function's frame from the same
 //! binary (decision D89).
@@ -19,13 +20,16 @@ use std::hint::black_box;
 use std::io::Read;
 
 use pg_ast::view::NodeRef;
-use pg_ast::{Ast, ListRef, Loc, NodeId};
+use pg_ast::{Ast, ListId, ListRef, Loc, NodeId};
+use pg_deparse::DeparseError;
 use pg_lexer::{LexConfig, Scan, ScanFailure};
-use pg_parser::{ParseFailure, ParseOptions, ParseOutput, Parser};
+use pg_parser::{ParseFailure, ParseOptions, ParseOutput, Parser, RawParseMode};
 
 type Parse = fn(&str, &ParseOptions) -> Result<ParseOutput, ParseFailure>;
 type ParseReused = fn(&mut Parser, &str, &ParseOptions) -> Result<ParseOutput, ParseFailure>;
 type ScanFn = fn(&str, LexConfig) -> Result<Scan<'_>, ScanFailure>;
+type Deparse = fn(&Ast, ListId, RawParseMode) -> Result<String, DeparseError>;
+type DeparseNode = fn(&Ast, NodeId) -> Result<String, DeparseError>;
 
 fn main() {
     let mut sql = String::new();
@@ -36,6 +40,12 @@ fn main() {
     let parse: Parse = black_box(pg_parser::parse);
     let parse_reused: ParseReused = black_box(Parser::parse);
     let scan: ScanFn = black_box(pg_lexer::scan);
+    let deparse: Deparse = black_box(pg_deparse::deparse);
+    let deparse_node: [DeparseNode; 3] = black_box([
+        pg_deparse::deparse_stmt,
+        pg_deparse::deparse_expr,
+        pg_deparse::deparse_type,
+    ]);
     let mut sum = 0usize;
 
     // `pg_parser::parse` and what turso reads from its output.
@@ -49,6 +59,14 @@ fn main() {
                 }
             }
             sum += out.stmt_spans().len() + out.max_depth() + out.notices.len();
+            // The tree's text (D101), and the first statement's through each
+            // function that prints one node, or its refusal.
+            sum += read_text(deparse(&out.ast, out.stmts, opts.mode));
+            if let Some(stmt) = out.statements().next() {
+                for print in deparse_node {
+                    sum += read_text(print(&out.ast, stmt.id().node()));
+                }
+            }
             // turso builds trees in a clone of the parse's arena (D77).
             let mut ast = out.ast.clone();
             sum += build(&mut ast, out.stmts);
@@ -93,6 +111,10 @@ fn main() {
         }
     }
     println!("{sum}");
+}
+
+fn read_text(text: Result<String, DeparseError>) -> usize {
+    text.unwrap_or_else(|e| e.to_string()).len()
 }
 
 /// Read `node` through the view's helpers for each kind of field: a

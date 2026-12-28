@@ -23,6 +23,7 @@ replays the same input through the target that found it.
 | `lex` or `parse`: a failed check or a panic | `cargo fuzz tmin` | the file that `tmin` writes, `fuzz/artifacts/<target>/minimized-from-...`, copied to `<target>/NAME` |
 | `diff`: a panic in the comparison, a bug of `pg-difftest` | `cargo fuzz tmin`, which keeps any panic | as for `lex` and `parse`, in `diff/` |
 | `cost`: a slow input | none | not here: it becomes a shape of `pg-difftest bench` or a test of its own, since a time is no check that a test can repeat (decision D97, `fuzz/fuzz_targets/cost.rs`) |
+| `deparse`: a failed round trip | `cargo fuzz tmin`, which keeps its panic | not here: once the printer is fixed, the statement and the text it prints as become a case of `crates/pg-deparse/tests/roundtrip.rs`, and a difference between the parsers on the printed text is reduced and kept as `diff`'s (decision D118, `fuzz/fuzz_targets/deparse.rs`) |
 
 `NAME` says what the input shows, or names its issue: fuzz.yml files an
 issue for each new finding of its nightly runs, with the command that

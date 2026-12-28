@@ -122,13 +122,21 @@
 //! native stack (decision D21); code that reads a tree through the view
 //! has to do the same.
 //!
+//! An id that reads as absent looks like a field that is not set. Code
+//! that must not take the one for the other, as a printer that would leave
+//! out a clause, learns from [`absent_reads`] that it has read such an id.
+//!
 //! ## Text instead of deparse
 //!
 //! turso turns parts of a tree back into SQL with pg_query.rs's `deparse`
-//! in three places. None of them needs a deparser: the text is in the
-//! source, found with the statement's span, pg-lexer's tokens and node
-//! locations. pg-parser's `tests/turso_slices.rs` does each one that way
-//! (decision D54).
+//! in five places (at turso `8f48234`). The three uses that decision D54
+//! counted, one in each of three places, need no deparser: their text is
+//! in the source, found with the statement's span, pg-lexer's tokens and
+//! node locations, and pg-parser's `tests/turso_slices.rs` cuts each one
+//! that way. One of those places, the function that prints a policy's
+//! condition, now also prints EXECUTE's arguments and CREATE DOMAIN's
+//! CHECK and DEFAULT, which that test does not cut. The other two places
+//! print a tree that they changed (AGENT.md, open question 12).
 //!
 //! ## Statements and tokens
 //!
@@ -141,6 +149,7 @@
 //! comment tokens. pg-parser's `tests/turso_scan.rs` ports turso's ten
 //! `scan` sites to it (decision D61).
 
+use std::cell::Cell;
 use std::fmt;
 use std::iter::FusedIterator;
 
@@ -237,7 +246,7 @@ impl<'a> ListRef<'a> {
     /// The list `id` of `ast`; empty for NIL, and for a list `ast` does not
     /// have.
     pub fn new(ast: &'a Ast, id: ListId) -> Self {
-        let items = ast.lists().try_items(id).unwrap_or(&[]);
+        let items = counted(ast.lists().try_items(id)).unwrap_or(&[]);
         ListRef { ast, id, items }
     }
 
@@ -377,17 +386,14 @@ impl<'a> Iterator for Descendants<'a> {
         let ast = self.ast;
         while let Some(id) = self.stack.pop() {
             // Only ids that name a node get their children read.
-            let Some(node) = NodeRef::new(ast, id) else {
+            let Some(node) = node_ref(ast, Some(id)) else {
                 continue;
             };
             let start = self.stack.len();
             let stack = &mut self.stack;
             for_each_child(ast, id, &mut |c| match c {
                 Child::Node(n) => stack.push(n),
-                Child::List(l) => {
-                    let items = ast.lists().try_items(l).unwrap_or(&[]);
-                    stack.extend(items.iter().flatten());
-                }
+                Child::List(l) => stack.extend(ListRef::new(ast, l).items.iter().flatten()),
             });
             if let Some(children) = self.stack.get_mut(start..) {
                 children.reverse();
@@ -400,24 +406,60 @@ impl<'a> Iterator for Descendants<'a> {
 
 impl FusedIterator for Descendants<'_> {}
 
+thread_local! {
+    // Not a field of `Ast`: threads can share a tree, so it would have to
+    // be atomic, and each thread would count what the others read.
+    static ABSENT_READS: Cell<u64> = const { Cell::new(0) };
+}
+
+/// How many ids the view has read as absent on this thread so far: ids in
+/// a field or a list that name no node, list or string of the tree, a
+/// node of another type than the field's, or a string whose bytes are not
+/// UTF-8.
+///
+/// A field that is not set, NIL and a NULL element do not count. So if the
+/// count is the same before and after some code reads a tree, every
+/// `None`, empty list and empty string that the code read is what the tree
+/// holds. An id that a caller looks up counts in [`ListRef::new`], which
+/// gives an empty list for it, but not in [`Ast::view`], [`NodeRef::new`]
+/// and [`View::new`], whose `None` tells the caller.
+pub fn absent_reads() -> u64 {
+    ABSENT_READS.get()
+}
+
+/// `found`, which is what the tree has for an id that is set.
+fn counted<T>(found: Option<T>) -> Option<T> {
+    if found.is_none() {
+        count_absent();
+    }
+    found
+}
+
+/// Cold, since no tree of a parse gets here: the compiler may inline the
+/// count, but keeps it off the path of a read that finds its id.
+#[cold]
+fn count_absent() {
+    ABSENT_READS.set(ABSENT_READS.get().wrapping_add(1));
+}
+
 /// A `Node *` field.
 pub(crate) fn node_ref(ast: &Ast, id: Option<NodeId>) -> Option<NodeRef<'_>> {
-    NodeRef::new(ast, id?)
+    counted(NodeRef::new(ast, id?))
 }
 
 /// A `T *` field.
 pub(crate) fn node_view<T: NodeKind>(ast: &Ast, id: Option<Id<T>>) -> Option<View<'_, T>> {
-    View::new(ast, id?)
+    counted(View::new(ast, id?))
 }
 
 /// A `char *` field.
 pub(crate) fn str_of(ast: &Ast, id: Option<StrId>) -> Option<&str> {
-    ast.strs().try_get(id?)
+    counted(ast.strs().try_get(id?))
 }
 
 /// A string C never leaves NULL; empty if the tree does not have it.
 fn text(ast: &Ast, id: StrId) -> &str {
-    ast.strs().try_get(id).unwrap_or_default()
+    counted(ast.strs().try_get(id)).unwrap_or_default()
 }
 
 /// `List`: a `List *` stored where C has a `Node *`.
@@ -729,6 +771,57 @@ mod tests {
         assert_eq!(c.fields().len(), 3);
         assert!(c.fields().iter().all(|f| f.is_none()));
         assert_eq!(NodeRef::from(t).descendants().count(), 2);
+    }
+
+    #[test]
+    fn a_set_id_that_reads_as_absent_counts() {
+        fn count(read: impl FnOnce()) -> u64 {
+            let before = absent_reads();
+            read();
+            absent_reads() - before
+        }
+        let mut ast = Ast::new("");
+        let made_up = NodeId::from_index(1 << 20);
+        let unset = ast.alloc(SelectStmt::default());
+        let target_list = ast.lists_mut().list_make(&[None, Some(made_up)]);
+        let bad = ast.alloc(SelectStmt {
+            where_clause: Some(made_up),
+            larg: Some(Id::new_unchecked(made_up)),
+            // A node of the tree, but no `IntoClause`.
+            into_clause: Some(Id::new_unchecked(unset.node())),
+            from_clause: ListId::from_raw(1 << 20),
+            target_list,
+            ..SelectStmt::default()
+        });
+        let (unset, bad) = (View::new(&ast, unset), View::new(&ast, bad));
+        let (unset, bad) = (unset.unwrap(), bad.unwrap());
+        let absent: [fn(View<'_, SelectStmt>) -> bool; 5] = [
+            |s| s.where_clause().is_none(),
+            |s| s.larg().is_none(),
+            |s| s.into_clause().is_none(),
+            |s| s.from_clause().is_empty(),
+            |s| s.target_list().iter().flatten().next().is_none(),
+        ];
+        for is_absent in absent {
+            assert_eq!(count(|| assert!(is_absent(unset))), 0);
+            assert_eq!(count(|| assert!(is_absent(bad))), 1);
+        }
+        let no_string = StrId::from_raw(1 << 20);
+        assert_eq!(count(|| assert_eq!(str_of(&ast, None), None)), 0);
+        assert_eq!(count(|| assert_eq!(str_of(&ast, no_string), None)), 1);
+        let no_string = no_string.unwrap();
+        assert_eq!(count(|| assert_eq!(text(&ast, no_string), "")), 1);
+        // A string of the heap whose bytes are not UTF-8: half of an `é`.
+        let mut split = Ast::new("é");
+        let half = split.strs_mut().span(0, 1);
+        assert_eq!(count(|| assert_eq!(str_of(&split, Some(half)), None)), 1);
+        assert_eq!(count(|| assert_eq!(text(&split, half), "")), 1);
+        // The walk skips the two nodes, the list and the element.
+        let walk = || assert_eq!(NodeRef::from(bad).descendants().count(), 2);
+        assert_eq!(count(walk), 4);
+        // What another thread reads counts there.
+        let elsewhere = || std::thread::scope(|s| s.spawn(walk).join().unwrap());
+        assert_eq!(count(elsewhere), 0);
     }
 
     #[test]

@@ -7,8 +7,9 @@
 //! ```
 //!
 //! It writes each input of the golden files, of the regression corpus and
-//! of the eight sets of sentences of the build's major, the sets that
-//! `check --golden --corpus --sentences all` reads, twice: as the `lex`
+//! of the eight sets of sentences of the build's major
+//! ([`inputs::SENTENCES`], those that are not for the deparser alone),
+//! twice: as the `lex`
 //! target reads an input, in `DIR/lex/`, and as the `parse` and `diff`
 //! targets read one, in `DIR/parse/`. The first byte is 0, for the
 //! default settings and parse mode, unless the input has settings or a
@@ -30,9 +31,9 @@
 //! then minimizes the inputs per target with `cargo fuzz cmin`, for
 //! PostgreSQL 18, and adds those that give 19's build more coverage. The
 //! `walk` target reads choices, not text, so its seeds are the
-//! minimized corpus of one of its own runs (decision D93); the `cost`
-//! target reads the `diff` target's inputs and starts from its seeds
-//! (decision D97).
+//! minimized corpus of one of its own runs (decision D93); the `cost` and
+//! `deparse` targets read the `diff` target's inputs and start from its
+//! seeds (decisions D97 and D118).
 
 use std::path::Path;
 use std::time::Instant;

@@ -1,9 +1,10 @@
 //! `pg-difftest stack` (decision D89): the most native stack that
 //! `pg_parser::parse`, a reused `Parser` and `pg_lexer::scan`, with the
-//! reads of their output, use below their caller, by bisection over the
-//! stack of a worker's thread, on the golden inputs.
-//! The full run, every input set of `check`, takes about 30 s in a release
-//! build and four minutes in a debug one:
+//! reads of their output, and pg-deparse's functions use below their
+//! caller, by bisection over the stack of a worker's thread, on the
+//! golden inputs.
+//! The full run, every input set of `check`, takes about 40 s in a release
+//! build and five minutes in a debug one:
 //! `cargo run --release -p pg-difftest --features oracle -- stack`.
 //!
 //! `cargo test -p pg-difftest --test stack`
@@ -46,9 +47,11 @@ fn every_engine_stays_within_the_budget_on_the_golden_inputs() {
     let parse = bytes(&out, "parse", "all");
     let reused = bytes(&out, "reused", "all");
     let scan = bytes(&out, "scan", "all");
+    let deparse = bytes(&out, "deparse", "all");
     // A parser reads the tokens that scan reads, and builds a tree from
     // them.
     assert!(0 < scan && scan < parse && scan < reused, "{out}");
+    assert!(0 < deparse, "{out}");
     assert!(out.contains("deepest input"), "{out}");
 }
 

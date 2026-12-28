@@ -36,9 +36,9 @@
 //!
 //! Two things splice: `sentences --set splices`, a seeded set of splices
 //! of the corpus that `check` and `sentences --check` read (the
-//! `sentences::splices` module), and the `diff` fuzz target's mutator,
-//! which splices fragments of the corpus into its inputs
-//! ([`Fragments::splice`]).
+//! `sentences::splices` module), and the mutators of the `diff`, `cost`
+//! and `deparse` fuzz targets, which splice fragments of the corpus into
+//! their inputs ([`Fragments::splice`]).
 
 use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};

@@ -36,7 +36,7 @@
 //! never explained (AGENT.md rule 6). When several entries match, the
 //! first in the file explains it.
 //!
-//! An entry that explains nothing in a full run (every input set, no
+//! An entry that explains nothing in a full run (no flag for a set, no
 //! `--class`) is stale, and the run fails, so the file cannot rot. Since
 //! a crash is not a failure, a `crash` entry is there to be checked: it
 //! goes stale when the oracle stops crashing (when the pin moves past the

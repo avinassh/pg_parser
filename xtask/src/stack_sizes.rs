@@ -1,11 +1,11 @@
 //! `cargo xtask stack-sizes [--pg NN] [--dev] [--top N] [--toolchain
-//! NAME]`: the frame of each function of the four parser crates, as the
-//! compiler laid it out (TODO.md item 9, decision D89).
+//! NAME]`: the frame of each function of the four parser crates and
+//! pg-deparse, as the compiler laid it out (TODO.md item 9, decision D89).
 //!
-//! `pg-difftest stack` measures the most stack that the parser's entry
+//! `pg-difftest stack` measures the most stack that their entry
 //! points use, on every input set, and fails above a budget. This says
 //! where that stack goes. It builds pg-parser's `panic_probe` example
-//! (decision D88), which calls what turso calls through pointers that the
+//! (decision D88), which calls the entry points through pointers that the
 //! compiler cannot see, with nightly's `-Z emit-stack-sizes`, in
 //! `target/stack-sizes/`: LLVM writes each function's frame into the
 //! binary's `.stack_sizes` section, and `llvm-readobj --stack-sizes`
@@ -67,7 +67,7 @@ pub fn run(root: &Path, args: &[String]) -> CmdResult {
     let large = frames.iter().filter(|(size, _)| *size >= LARGE).count();
     println!(
         "stack-sizes: {feature}, {} profile, {toolchain}: {} functions of the four parser \
-         crates, {large} with a frame of {LARGE} bytes or more; the {} largest:",
+         crates and pg-deparse, {large} with a frame of {LARGE} bytes or more; the {} largest:",
         if dev { "dev" } else { "release" },
         frames.len(),
         top.min(frames.len()),

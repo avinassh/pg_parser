@@ -335,10 +335,11 @@ parser's crates.
 | deep trees | the translator recurses with no depth guard | `ParseOutput::max_depth` (D21), checked by turso |
 
 The M6 estimate in `docs/design.md` (2 to 4 weeks) predates this inventory
-and is to be redone once the deparse question is settled. D54 settles it:
-no deparser; D51 and D53 give the view and its enums, and D55 the full
-list of what turso reads (97 node variants, not about 54). D61 gives
-the `split_with_parser` and `scan` rows their API:
+and is to be redone once the deparse question is settled. D54 settles it
+for the three uses of that time: no deparser (turso's later uses are in
+`AGENT.md`, open question 12); D51 and D53 give the view and its enums,
+and D55 the full list of what turso reads (97 node variants, not about
+54). D61 gives the `split_with_parser` and `scan` rows their API:
 `ParseOutput::statements` with `View<RawStmt>::text`, and
 `pg_lexer::scan`. D76 records the port itself, behind turso's
 `pg_parser` feature. Its translator builds its trees in a clone of the
@@ -1686,7 +1687,12 @@ of the value nodes, `A_Const` and `List` are written by hand in
   lookups (`Ast::try_node`, `StrHeap::try_get`, `ListPool::try_items`)
   that give `None` for an id the tree does not have. An id from another
   tree, a made-up id, a dangling list or string id read as absent
-  (`None`, an empty list, `""`); nothing panics.
+  (`None`, an empty list, `""`), and so do an `Id<T>` that names a node
+  of another type and the id of a string whose bytes are not UTF-8;
+  nothing panics. `view::absent_reads` counts these reads for each
+  thread, so that pg-deparse can refuse a tree with such an id instead
+  of leaving the clause out. `Ast::view`, `NodeRef::new` and
+  `View::new`, whose `None` tells their caller, do not count.
 * `NodeRef::descendants()` is a pre-order walk with an explicit stack,
   the order of `walk::preorder`, over every child. pg_query.rs's
   `nodes()` is breadth first over a hand-picked subset of fields (turso's
@@ -1772,7 +1778,8 @@ discriminants it checks are the compiled ones.
 ## D54. turso's three deparse uses take their text from the source
 
 **Decision.** This settles D20's open row and `AGENT.md`'s open
-questions 12 and 13. turso needs no deparser and no node end positions.
+questions 12 and 13. turso needs no deparser for these three uses (its
+later ones are in the last paragraph) and no node end positions.
 Each `.deparse()` becomes a slice of the source, found with the
 statement's span (`RawStmt.stmt_location`, `stmt_len`), pg-lexer's
 tokens and node locations, as `crates/pg-parser/tests/turso_slices.rs`
@@ -1808,6 +1815,13 @@ printer cannot print it as `pg_get_expr` does; for the five conditions
 (of four policies) that turso's conformance tests pin, the slices give
 the expected text byte for byte. Error positions inside a CREATE SCHEMA element point into the
 user's text.
+
+From 2026-12-22 on, turso's main branch added five more uses (turso
+`8f48234`, 2026-12-24). Two, in two new places, print a tree that they
+changed, so no slice of the source gives their text (D101). The other
+three go through the function that prints a policy's condition:
+EXECUTE's arguments and CREATE DOMAIN's CHECK and DEFAULT, expressions
+of the statement as it was parsed (AGENT.md, open question 12).
 
 ## D55. turso's use of pg_query is pinned by a test
 
@@ -3909,8 +3923,8 @@ parser's remaining allocations come from, per text:
 **Decision.**
 
 - Rule 6 holds three ways (TODO.md item 10):
-  - The four parser crates deny clippy's lints for panics outside
-    tests, in each `lib.rs`:
+  - The four parser crates, and pg-deparse (D101), deny clippy's lints
+    for panics outside tests, in each `lib.rs`:
 
     ```rust
     #![cfg_attr(not(test), deny(clippy::expect_used, clippy::indexing_slicing,
@@ -3951,11 +3965,12 @@ parser's remaining allocations come from, per text:
     line tables, in `target/panics/`. The probe calls what turso calls:
     `pg_parser::parse` and a reused `Parser`, the statements and their
     text, the view and `descendants`, `max_depth`, a clone of the arena
-    with nodes and lists added, `pg_lexer::scan` and the keyword lookups;
+    with nodes and lists added, `pg_lexer::scan` and the keyword lookups.
+    It also calls pg-deparse's four functions (D101);
   - follows the calls in `objdump -d`'s output to the standard
     library's panic entry points (class `panic`), its allocation
     failures (`alloc`) and formatting (`fmt`);
-  - places each such call by its innermost inlined frame in the four
+  - places each such call by its innermost inlined frame in the five
     crates (`llvm-addr2line -i`), or, where LLVM merged the panics of
     several inlined calls into one call at line 0, by the
     `core::panic::Location` that the call is given, or else by the one
@@ -4006,6 +4021,13 @@ parser's remaining allocations come from, per text:
   overflow), the driver's stacks and the
   three table lookups of `wrapper.rs`, and the two capacities,
   `ids.rs`'s `from_index` and `list.rs`'s `to_u32`.
+- With pg-deparse, which came later (D101), the scan finds 6,521 calls
+  in 204 places in PostgreSQL 18 and 6,666 in 203 in 19, with Rust
+  1.100.1: the same 11 of class `panic`, 168 `alloc` (167 in 19) and 25
+  `fmt`. pg-deparse has 35 of the places, all `alloc` or `fmt`. The
+  first scan found three more, of class `panic`, in calls of
+  `str::contains`, `str::rsplit` and `String::insert`, which the lints
+  do not see. They became total.
 - GNU addr2line 2.42 gives no line for some of rustc's code, so the
   scan uses LLVM's (Ubuntu's `llvm` package; `LLVM_ADDR2LINE` names
   another).
@@ -4094,8 +4116,9 @@ parser's remaining allocations come from, per text:
 **Decision.**
 
 - `pg-difftest stack` measures the most native stack that the parser's
-  entry points use, on every input set of `check` and on fuzz corpora
-  given with `--fuzz DIR` (TODO.md item 9). It measures three engines:
+  entry points and pg-deparse's use, on every input set of `check` and
+  on fuzz corpora given with `--fuzz DIR` (TODO.md item 9). It measures
+  four engines:
   - `parse`: `pg_parser::parse`, then what turso reads from the output
     (each statement's text, a walk of its tree through the view,
     `max_depth` and a clone of the arena, D77), or from the error (its
@@ -4103,7 +4126,11 @@ parser's remaining allocations come from, per text:
   - `reused`: the same through one `Parser` that the worker builds
     before the measure starts and keeps from one input to the next,
     `recycle` included;
-  - `scan`: `pg_lexer::scan` (D61) and each token's keyword.
+  - `scan`: `pg_lexer::scan` (D61) and each token's keyword;
+  - `deparse`: `pg_deparse::deparse` (D101) on the input's tree, then
+    `deparse_stmt`, `deparse_expr` and `deparse_type`, each on the
+    tree's nodes in turn until it prints one. The worker parses its
+    inputs before the measure starts, on its main thread.
 - The method (`crates/pg-difftest/src/stack.rs`):
   - A worker process, `pg-difftest stack-worker ENGINE SIZE [--floor]`,
     reads a batch of inputs on its standard input and runs the engine on
@@ -4114,7 +4141,7 @@ parser's remaining allocations come from, per text:
     page, and Rust aborts the process: the batch fails at that size.
   - The engine's floor is the smallest SIZE on which the worker runs it
     with a stand-in in place of the entry point, which returns at once a
-    constant, an error that owns nothing (`--floor`). The engine's own
+    constant that owns nothing (`--floor`). The engine's own
     frame is in both runs, so SIZE less the floor is what runs below
     that frame: the entry point, its own frame included, or the reads
     after it, whichever needs more, short only by the stand-in's own
@@ -4145,8 +4172,8 @@ parser's remaining allocations come from, per text:
   debug build on `check`'s sets, with Rust 1.100.1 on ubuntu-24.04, whose
   glibc is 2.39. Then it runs `cargo xtask stack-sizes`, which builds
   `panic_probe` with `-Zemit-stack-sizes` on `nightly-2026-12-20`, in
-  `target/stack-sizes/`, and prints the largest frames of the four parser
-  crates from `llvm-readobj --stack-sizes`, as turso's stack-sizes
+  `target/stack-sizes/`, and prints the largest frames of the crates that
+  D88 scans from `llvm-readobj --stack-sizes`, as turso's stack-sizes
   workflow does for tursodb. That report never fails; `--dev` gives the
   debug profile's frames.
 
@@ -4195,9 +4222,18 @@ parser's remaining allocations come from, per text:
   | `parse` | 4,416 (4,544) | 4,480 (4,544) | 95,936 | 97,472 |
   | `reused` | 3,136 (3,264) | 3,264 (3,328) | 93,632 | 95,168 (95,296) |
   | `scan` | 1,792 | 1,664 | 5,440 | 5,440 |
+  | `deparse` | 3,136 | 3,200 | 34,624 | 34,688 |
+
+  The `deparse` row came later than the others, without the fuzz
+  corpora, on the 569,932 and 582,293 inputs that `check` had by then.
+  When CI's `stack` job first measured `deparse`, the other engines
+  needed at most 64 bytes more than above in release and 192 more in
+  debug.
 
   A run of `check`'s sets takes 27 s in a release build and 3.8 minutes
   in a debug one (4 CPUs, 18), and the fuzz corpora add 4 to 8 seconds.
+  That was without `deparse`, which adds about half of that run's CPU
+  time in a release build and a third in a debug one.
   The debug parser is ten times slower on the deep inputs, which each
   round that cannot drop them parses again.
 - The deepest paths, from gdb on a worker given a step less:
@@ -4221,6 +4257,15 @@ parser's remaining allocations come from, per text:
     per action, and a debug build keeps separate slots for each call. A
     table of functions in its place would make one call of them all, if
     a debug build ever needs to use less.
+  - the deparser, in release: a window with a frame, such as
+    `sum(unique1) over (rows between 2 preceding and 2 following)` in
+    window.sql. Its `frame_bound` (128 bytes) and `window_spec` (224)
+    are below `expr::expr` (1,632 in 19), `Printer::finish` (192) and
+    `deparse` (528), and it needs more than the 16 items for which the
+    printer's stack of work has room at the start, so this stack grows,
+    through `realloc`, into `_int_malloc`. In debug, `select group by $1
+    at local`: most of it is three frames, `expr::expr`, `sql_syntax`
+    and, below them, `NodeRef::id`, a `match` over every node type.
 - turso's release profile (thin LTO, four codegen units, `panic =
   "abort"`) needs 4,864 bytes for `parse`, 3,520 for `reused` and 1,920
   for `scan`, in PostgreSQL 18 with the fuzz corpora, on the same
@@ -4251,10 +4296,10 @@ parser's remaining allocations come from, per text:
   other frames, and other C libraries have another `malloc`: they are
   not measured. WebAssembly, whose stack is small, waits for item 16's
   row.
-- The `stack` job takes about eight minutes, beside the oracle job, as
+- The `stack` job takes about ten minutes, beside the oracle job, as
   long as an aborted worker costs nothing. Each size too small for an
-  input aborts one: on `check`'s sets, about 3,900 of 13,000 workers in a
-  release build and 13,500 of 25,000 in a debug one. ubuntu-24.04 pipes
+  input aborts one: on `check`'s sets, about 7,300 of 22,000 workers in a
+  release build and 21,000 of 37,000 in a debug one. ubuntu-24.04 pipes
   core dumps to systemd-coredump, which starts a service for each, about
   0.1 s, and the job's first runs took 28 and 33 minutes. So the job has
   the kernel write core dumps as files (`kernel.core_pattern=core`),
@@ -5956,6 +6001,414 @@ faults and 226 MB with copies.
   `pg-difftest reduce` makes it small, and it becomes a golden case
   whose expected result comes from the oracle.
 
+## D101. A deparser: `pg-deparse` prints a raw parse tree with a stack of work, and `pg-difftest deparse` checks the round trip on every input set
+
+**Decision.**
+
+- A new crate, `crates/pg-deparse` (TODO-TASKS.md item 10), on pg-ast,
+  pg-lexer and pg-parser and nothing else. `deparse(ast, stmts, mode)`
+  prints the result list of a parse in its parse mode: the statements
+  of the default mode joined by `; `, the expression of `PlpgsqlExpr`,
+  the assignment of `PlpgsqlAssign1`-`3` or the type of `TypeName`.
+  `deparse_expr(ast, node)` prints one expression. A tree that it cannot
+  print gives a `DeparseError` with the node's tag: `Unsupported` for a
+  node type that has no printer yet, and `Invalid` for a tree that no
+  parse builds, where the printer can see that no text gives it back,
+  such as an AND whose first argument is an AND, which `makeAndExpr`
+  would have merged into one. Text that the printer writes as the tree
+  holds it must be what the scanner made, or it could read back as
+  other tokens: an operator's name must be one operator token, a
+  Float's text a number that the scanner keeps as text, and a bit
+  string free of quotes, and a name must be shorter than `NAMEDATALEN`,
+  which the scanner cuts it to, and no text may hold a NUL. A tree that
+  a program builds gets the same answers as a parsed one. The error has
+  the id of the node whose printer stopped too, so that the program can
+  find the node.
+- `deparse_stmt(ast, node)` and `deparse_type(ast, node)` came later,
+  after D117: with `deparse_expr`, they print one statement, one
+  expression or one type of a tree that the caller only borrows, and
+  refuse a node of another kind. pg-deparse's `tests/alone.rs` reads
+  their texts back with `Parser::parse`, where each node stood or in a
+  WHERE, and pg-difftest's `tests/deparse_alone.rs` reads the text of
+  each node of about fifty inputs with the oracle too, in a place that
+  the function's docs name. `pg-difftest deparse` does not run them on
+  the input sets: to print each node of a tree alone costs the sum of
+  the sizes of their subtrees, which grows with the square of a chain's
+  length, as in the `depth` set.
+- What a round trip must give back. The text, parsed again in the same
+  mode, gives a tree equal to the printed one under a new comparison,
+  `pg_ast::walk::equal_except_locations`: every field but the locations
+  (the `ParseLoc` fields and `A_Const`'s), so `CoercionForm` fields and
+  those marked `equal_ignore` count, which PostgreSQL's `equal()`
+  skips. It is a third mode of the generated `equal.rs`, beside
+  `equal` and `equal_exact`. The text gives that tree under every
+  setting of the scanner: a string with a backslash prints as
+  `E'...'` with the backslash doubled, as `quote_literal` writes it,
+  and reads the same whatever `standard_conforming_strings` says.
+  Printing is stable: the new tree prints as the same text.
+- The printer does not recurse (AGENT.md rule 5). It keeps a stack of
+  work: tokens still to write, and nodes and lists still to print, each
+  node with the role it stands in (the same `ResTarget` is `a AS b` in
+  a target list and `b = a` in UPDATE's SET). Printing a node pops it,
+  and its printer pushes what the node prints as, in reading order; the
+  machine reverses that, so the first of it is on top. A list is one
+  item however long it is. A left-deep chain such as `1 + 1 + ... + 1`
+  holds about two items per level.
+- Parentheses come from gram.y's precedence declarations (gram.y
+  L825-L903). Each node decides alone, from its parent's context: the
+  level of the rule that waits on its left, the token that follows it,
+  and the category of its position, where a function call fits in a
+  `c_expr`, a `c_expr` in a `b_expr` and a `b_expr` in an `a_expr`. A
+  form fits where Bison shifts its first operator over the waiting rule
+  and reduces its own last rule before the following token; otherwise
+  it goes in parentheses. No pass looks down a chain, so printing stays
+  linear, and a left-deep chain prints without parentheses. A chain of
+  operators written as `OPERATOR(op)` is an exception: gram.y gives
+  each of these the level of `Op`, left associative, and the printer
+  writes it bare, where `=` is not associative and `+` is below `*`. So
+  `a OPERATOR(=) b OPERATOR(=) c` prints as `(a = b) = c`.
+- One spelling for each tree, the printer's own: keywords in upper
+  case, one space between tokens where people write one (`a + b`,
+  `f(a, b)`) and wherever two would otherwise run together, each
+  expression of an index, an EXCLUDE constraint, ON CONFLICT, a
+  partition key or extended statistics in parentheses, though a
+  function's call needs none there
+  (`CREATE INDEX i ON t ((lower(a)))`), type names in the generic form
+  that `SystemTypeName` builds
+  (`int` and `integer` both print as `pg_catalog.int4`), `x::t` where a
+  `b_expr` fits and `CAST(x AS t)` where only a `c_expr` does, and the
+  functions that gram.y builds from SQL's syntax (`funcformat`
+  `COERCE_SQL_SYNTAX`) in that syntax: `EXTRACT`, `POSITION`, `TRIM`,
+  `AT TIME ZONE`, `OVERLAPS`, `COLLATION FOR` and the rest. An `IS JSON`
+  that ends a query says `WITHOUT UNIQUE KEYS` before a `WITH`, as in a
+  view's `WITH CHECK OPTION`: gram.y would take that `WITH` as the start
+  of `WITH UNIQUE KEYS`, and the tree is the same with these words and
+  without.
+- A name is bare where the grammar's nonterminal for its position takes
+  the word back as the same name, and quoted otherwise: it must be an
+  identifier that `quote_identifier` would leave bare (lower-case ASCII
+  letters, digits and `_`, not starting with a digit), and no keyword
+  that the position refuses. The positions are `ColId`,
+  `NonReservedWord`, `IDENT`, which takes no keyword,
+  `type_function_name`, `ColLabel` and `attr_name`, a function's own
+  name, which is `type_function_name` less `CUBE`, `ROLLUP` and
+  `OPERATOR` before `(`, the unqualified name of a type with modifiers,
+  which is `type_function_name` less `OPERATOR`, as a definition's value
+  can be an operator, and an existing window's name, which is `ColId`
+  less `PARTITION`, `RANGE`, `ROWS` and `GROUPS`. A name that would make
+  one of the lookahead filter's pairs with a keyword beside it is quoted
+  too, as a common table expression named `time` after `WITH`, which the
+  filter would read as `WITH TIME`. So is a name that a window frame
+  would take for its own syntax: `between` right after `ROWS`, `RANGE` or
+  `GROUPS`, and `between`, `ilike`, `is`, `isnull`, `like`, `notnull` and
+  `similar` right after the frame's `BETWEEN`.
+- Where gram.y has two spellings of one tree, and one takes less of
+  Bison's stack, the printer uses that one: the WITH clause of a query
+  with both WITH TIES and SKIP LOCKED before the parentheses that the
+  query needs, not inside them (`WITH x AS (...) (SELECT ... WITH TIES)
+  FOR UPDATE SKIP LOCKED`), an inner array as a bare `[...]`
+  (`ARRAY[[1], [2]]`), a column's or a parameter's subscripts
+  without parentheses (`a.b[1]`, `$1[1]`) and `TRIM(x FROM y)` without
+  `BOTH`, each less for each level of nesting; a NOT in the middle of
+  its predicate (`x IS NOT JSON`, `x IS NOT DOCUMENT`, `x IS NOT
+  NORMALIZED`, `x NOT IN (SELECT ...)`), which adds nothing for each
+  term of a chain, where a NOT in front adds a pair of parentheses, but
+  a NOT in front where only it needs no parentheses, as after a tighter
+  operator (`y || NOT x IN (SELECT ...)`); and `OVERLAY(...)`,
+  `SUBSTRING(...)` and `JSON_OBJECT(...)` as the keyword calls whose
+  trees they share with `"overlay"(...)` and the others, the same for
+  each level and an entry or two less in all (4,997 nested
+  `SUBSTRING(x)` parse, and as many `"substring"(x)` do not). A scalar
+  subquery before an indirection has its own parentheses and no more,
+  `(SELECT x).a`, an entry less for each level of nesting than
+  `((SELECT x)).a`. For `SUBSTRING(a FOR x)`, gram.y adds the start 1
+  and a cast of the length to `pg_catalog.int4`, and a SUBSTRING with
+  that start and that cast prints as `SUBSTRING(a FOR x)`, two entries
+  less for each level, even where the statement wrote them out:
+  `SUBSTRING(a FROM 1 FOR x::int)` is the same tree. But some of
+  the printer's spellings take more than gram.y's least, so that the
+  common case prints as people write it: a typed literal with type
+  modifiers prints as a cast, `'1'::pg_catalog.numeric(10)`, not as
+  the generic typed literal `pg_catalog.numeric(10) '1'`, and a join
+  nested on the right prints in parentheses, which gram.y does without
+  when the join around it has `ON` or `USING` (`a JOIN b JOIN c ON x
+  ON y`). These are two examples; the table under "Why" has more.
+- `pg-difftest deparse` checks the round trip on `check`'s input sets,
+  all of them without flags (TODO.md item 22). For each statement:
+  1. the oracle parses it, and a statement that it rejects, or cannot
+     answer, is left out;
+  2. `Parser::parse` parses it, in its mode and under its settings;
+  3. `pg_deparse::deparse` prints the tree;
+  4. `Parser::parse` parses the text in the same mode, under the
+     statement's settings, then under a setting of each other way that
+     the scanner can read a text, and each tree must equal the first.
+     There are 4 ways in PostgreSQL 18, `backslash_quote` off or not by
+     `standard_conforming_strings` on or off, and 2 in 19, whose
+     scanner reads `backslash_quote` alone (D70). Every other setting
+     reads a text as one of those does: `escape_string_warning` only
+     decides whether a WARNING is raised (scan.l L1428, L1438, L1453),
+     and `safe_encoding` refuses `\'` as `off` does with a client-only
+     encoding and takes it as `on` does with any other (L709-L716);
+  5. the new tree must print as the same text;
+  6. the oracle parses the text, and `check`'s comparison with
+     `Parser::parse` must find no difference at any level, so that the
+     equality of step 4 is PostgreSQL's as well as ours.
+
+  A statement whose tree holds a node with no printer yet is counted as
+  unsupported, by the node's type. A text that the limit of Bison's
+  stack stops in step 4 (`YYMAXDEPTH`, "memory exhausted") is counted
+  as too deep when the statement needs a third of that stack or more
+  itself, which `stack_need` measures as the driver counts its stack;
+  under a third it is a failure. Every other way a step can go wrong
+  is a failure, and the run fails on one.
+
+  Each operator that the statement writes as `OPERATOR(op)` adds a
+  third of an entry of the stack to what it needs, on the path down its
+  tree that has the most of them; "Bison's stack has a limit", below,
+  says why and which operators count. The statements too deep in the
+  default sets are a list, `known_too_deep` in `deparse.rs`, which
+  holds for every set, as `check`'s known differences do: another
+  statement too deep fails, in a script, `--corpus-file` or
+  `--collected` too, and so does one of the list that is not too deep.
+  In step 6, a text on which the oracle's process dies fails. One that
+  the oracle accepts, and whose tree it cannot print (54001), passes,
+  and the report counts it as not comparable, as `check`'s does.
+
+  `--class NAME` counts one class, and fails on an unsupported
+  statement of it too: `deparse --class NAME` passing is what "the
+  round trip of class NAME is at
+  100%" means. `--failures FILE` writes each failure as a JSON line.
+- For each major, CI's oracle job runs `deparse`, and the `collected`
+  and `clients` jobs run `deparse --collected` on the SQL that
+  PostgreSQL's own tests and its clients' tests send (D95, D100).
+- No printer that puts every operand in parentheses, the check of
+  precedence that TODO.md item 22 took from syn's `test_precedence`.
+- Four sets of sentences are made for the printer, and `pg-difftest
+  deparse` reads them without flags, beside `check`'s sets:
+  - `accepted`: statements written by hand, in
+    `crates/pg-difftest/inputs/accepted.txt`, for the rules whose
+    statement in `rules` an action rejects, so that there is a tree to
+    print for each rule that PostgreSQL accepts in some statement, for
+    names and operands that the other sets may lack, and for mistakes of
+    a printer that no other statement shows;
+  - `spellings`: the statements of `rules` and `accepted`, and some of
+    `contexts` and `actions`, again, with a keyword in quotes in place of
+    each name, as a name and as a function's, and an operator of another
+    shape in place of each `||`. Each position in a rule that takes any
+    name gets every keyword, and each state of the parser there gets the
+    keywords that need quotes in it though others of their category do
+    not, as `between` does after a window frame's `ROWS`. Statements that
+    share a position share its keywords: COPY's list of columns, which has
+    the rule of GRANT's, gets only some;
+  - `operands`: each form of an expression, in parentheses, in each
+    place that takes any expression, and at an end of a form that is an
+    operand itself;
+  - `chains`: a chain of 10,000 links of each left-recursive rule that
+    makes one, whose text cannot parse with a pair of parentheses, or a
+    `NOT`, for each link.
+
+  A position in a rule of gram.y that can hold a name, an operator or an
+  expression, and has none in these sets, makes the command fail, as one
+  that a new major adds may. The code lists the exceptions: rules that no
+  accepted statement has, positions where PostgreSQL takes only some
+  names or expressions, or none, and the only column of a PL/pgSQL
+  expression. Each names its rule by the whole signature, so that a new
+  alternative of the rule is not an exception with it, and one that
+  explains nothing fails too, as a known difference does (D49).
+  `sentences --check` fails if an action rejects a statement of the four
+  sets with another error than the one for the role `"none"`, which
+  `spellings` writes (gram.y L17515-L17522): `deparse` leaves out such a
+  statement, so that another error means that it tries fewer.
+
+  `check` and the other commands that test the parser read them only
+  when a flag names them, since they would double the time of each.
+  The tables read a keyword in quotes as an `IDENT`, as they read `x`,
+  but a few actions read a name's text: `RoleSpec` makes `public` a
+  role of its own and refuses `none` (gram.y L17502-L17529), and a
+  role's option must be a word that `AlterOptRoleElem` knows
+  (L1243-L1287). Step 2 takes `check`'s word that our tree of each
+  statement is PostgreSQL's, so CI's oracle job runs `check` on the
+  four sets too, in a step of its own, with a flag for each.
+
+**Why.**
+
+- turso would need a deparser to stop linking libpg_query for good
+  (D20). A slice of the source gives the text of its three uses that
+  D54 counted, but not of two of the five that its main branch added
+  from 2026-12-22 on (turso `8f48234`): `stored_table.rs` and
+  `stored_index.rs` in `postgres/parser/` parse the stored text of a
+  table or an index, change the tree and print it (AGENT.md, open
+  question 12). To print, parse again and compare is also the most
+  common check of other parsers. The printed texts are also new
+  statements for the parser's comparison with PostgreSQL: each spells
+  its tree in the printer's way, with quotes, casts and parentheses that
+  its source may not have had, and step 6 compares both parsers on it.
+- PostgreSQL has no deparser of raw trees: ruleutils.c prints analyzed
+  ones. libpg_query's deparser is its own code, so it could be a model
+  but never the reference (rule 3). The reference is the parser: the
+  oracle and `Parser::parse` must give the printed text's tree back.
+- A crate of its own: turso can leave it out, and it needs nothing that
+  the parser's crates do not already export.
+- turso's code for pg_query printed three parts of a tree: the query of
+  a PREPARE, the elements of a CREATE SCHEMA and the condition of a
+  policy. Its port takes each from the source instead (D54), which a
+  tree that a program builds or edits does not have. With `deparse`
+  alone, a caller must put a `RawStmt` and a list around the node, for
+  which it copies the arena if it only borrows it. There are three
+  functions and not one for any node, because the caller knows what it
+  wants to print, and what its place in a statement takes. A node of
+  another kind is then its mistake, and a refusal shows it.
+- Locations cannot survive a new text, and everything else must: a
+  `CoercionForm` says whether the source wrote `ROW(a, b)` or `(a, b)`,
+  and `funcformat` whether it wrote `pg_catalog.substring(a, 1)` or
+  `substring(a FROM 1)`. `equal()` skips them because analysis does not
+  care; a round trip does.
+- The oracle decides what to leave out, and step 6 makes the oracle
+  check the printed text, as TODO.md item 22's survey asked:
+  libpg_query's deparse tests and pglast skip each statement that fails
+  to parse, so a statement that drops out for a wrong reason is never
+  seen.
+- Each node decides its parentheses alone because a pass that looked at
+  a node's operands, then theirs, would be quadratic on a chain of a
+  million terms, and the stack of work keeps the native stack flat
+  however deep the tree. `tests/depth.rs` prints each of pg-parser's
+  deep trees, a 1,000,000-term chain among them, on a 256 KiB thread.
+- Bison's stack has a limit of 10,000 entries, and the sentences of the
+  `depth` set sit on each side of it for every cycle of nesting that
+  gram.y has. A spelling that takes more of the stack than the source's
+  turns a statement that parses into a text that does not. These
+  spellings take more than they must, by a factor that a unit test of
+  `deparse.rs` measures, with each form nested in itself:
+
+  | Form, with `x` as the next level | Its text | Entries for each level | In its text |
+  |---|---|---|---|
+  | `dec(x) '1'` | `'1'::pg_catalog.numeric(x)` | 2 | 5 |
+  | `s.t(x) '1'` | `'1'::s.t(x)` | 2 | 5 |
+  | `t(x) '1'` | `'1'::t(x)` | 2 | 4 |
+  | `a::dec(x)` | `a::pg_catalog.numeric(x)` | 4 | 5 |
+  | `XMLEXISTS((x::t) PASSING a)` | `XMLEXISTS(CAST(x AS t) PASSING a)` | 3 | 4 |
+  | `XMLEXISTS(dec(x) '1' PASSING a)` | `XMLEXISTS(CAST('1' AS pg_catalog.numeric(x)) PASSING a)` | 4 | 9 |
+  | `(SELECT 1 ORDER BY 1 FETCH FIRST (x::t) ROWS WITH TIES)` | `(SELECT 1 ORDER BY 1 FETCH FIRST CAST(x AS t) ROWS WITH TIES)` | 6 | 7 |
+  | `TRIM(x, a)` | `TRIM(a FROM x)` | 2 | 4 |
+  | `TRIM(LEADING x, a)` | `TRIM(LEADING a FROM x)` | 3 | 5 |
+  | `SUBSTRING(a FOR x FROM b)` | `SUBSTRING(a FROM b FOR x)` | 4 | 6 |
+  | `a LIKE NOT x ESCAPE b` | `a LIKE (NOT x) ESCAPE b` | 3 | 4 |
+  | `a JOIN x ON b` | `a JOIN (x) ON b` | 2 | 3 |
+  | `a LEFT JOIN x ON b` | `a LEFT JOIN (x) ON b` | 3 | 4 |
+
+  Variants of these forms, such as `bit varying(x) '1'`, `a JOIN x
+  USING (b)` and `a NOT ILIKE NOT x ESCAPE b`, take more than they must
+  too. Of these forms, the typed literal with type modifiers takes the
+  most, 2.5 times its source, and no two of them nested in each other
+  in turn take more. What nests in neither the statement nor its text
+  adds a few entries, once: `TABLE t` needs 3, and its text, `SELECT *
+  FROM t`, 10. Only the `depth` set nests typed
+  literals and joins so deep that the text does not parse:
+  printing every such cast as a typed literal, and joins without the
+  parentheses that show their nesting, would buy those few statements
+  at the cost of every other. A statement that needs a third of
+  the stack or more may print as a text past the limit. One that needs
+  less should not, since no form of the table takes more than 2.5 times
+  its source's stack, so a text that fails below a third is a failure
+  to look at. The exception is a long chain of operators written as
+  `OPERATOR(op)`, such as `a OPERATOR(=) b OPERATOR(=) c ...`: it needs
+  ten entries at any length, and its text one more for each operator,
+  for the parentheses, so that `SELECT a` with 9,995 `OPERATOR(=) a`
+  after it prints as a text past the limit. The tree does not say how
+  an operator was written, and the printer writes it bare, as people
+  do. So `pg-difftest deparse` adds a third of an entry to what the
+  statement needs for each such operator on the path down its tree that
+  has the most of them. A third, because an operator costs its text an
+  entry, and a third of the stack in the statement is what allows all
+  of it in the text: 9,969 operators and ten entries are a third, and
+  3,323 operators, which cost the text a third of the stack, are not.
+  The path, because the parentheses of operators on one path nest, and
+  those of operators side by side, as in `a OPERATOR(=) b,
+  c OPERATOR(=) d`, do not. Only an infix operator of gram.y's
+  `MathOp`, without a schema, counts: one of the `Op` token, such as
+  `||`, has the level of `OPERATOR(...)` when it is bare too; a prefix
+  one waits on the statement's stack, as its bare form waits on the
+  text's; and one with a schema prints as it is written. No operator
+  costs more by itself: none did in three million chains and nests of
+  them and of the other forms of an expression, which a program outside
+  the repository measured, on a printer that had fixes for other long
+  chains too. What another form of a chain costs its text does not
+  count. An operator on the path that needs no parentheses when it is
+  bare, as in a chain of `OPERATOR(+)`, counts all the same, so that
+  9,969 of them on one path can hide a failure where the list does not
+  hold: in the `deparse` fuzz target, in an input of more than 100 kB.
+- No printer with every parenthesis, because each pair takes an entry
+  of Bison's stack: the statements of the `depth` set, which sit next
+  to its limit, would no longer parse, nor would a chain of terms as
+  long as the limit. syn's test shows that syn's parser groups
+  operators as rustc's does; here `check` compares our trees with
+  PostgreSQL's, which shows the parser's grouping, and the round trip
+  shows the printer's: a parenthesis too few gives another tree, which
+  step 4 shows, and one too many gives the same tree and costs only
+  stack. The unit tests of `prec.rs` pin the decisions against what
+  Bison does. There is one printer, so TODO.md item 22's test of a
+  second, pretty one has nothing to test.
+- Sets of sentences for the printer, because the other sets show few of
+  its mistakes. The statements of `rules`, `actions` and `contexts` have
+  `x` for each `IDENT`, which needs quotes nowhere, `$1` for nearly
+  every operand, which never needs parentheses, and `||` for each `Op`,
+  while an operator of another shape can run into what stands beside it,
+  as `=@` into the colon of `a[1 : =@ b]`. When the four were made, the
+  printer had 224 places that decide whether a name needs quotes, and 48
+  reasons for a pair of parentheses (a place that prints an operand, and
+  what does not fit there: its category, its left end or its right end),
+  in PostgreSQL 18. `check`'s sets gave 10 of those places a name that
+  needs its quotes, and 21 of those reasons an operand; the four sets
+  gave 222 and 48. The other two places print `modulus` and `remainder`,
+  which need no quotes.
+
+**Consequences.**
+
+- Neither major has a failure. In release builds, on 4 CPUs:
+
+  ```text
+                               PostgreSQL 18        PostgreSQL 19
+  statements                   569,932              582,293
+  left out (the oracle
+    rejects or cannot answer)  27,359               27,643
+  passed                       144,671              146,942
+  unsupported                  397,894              407,700
+  too deep                     8                    8
+  failing                      0                    0
+  time                         27.2 s               27.0 s
+  ```
+
+  Expressions and SELECT print in full: 127,386 of that class's
+  statements pass for 18 and 129,476 for 19, and 8 are too deep. WITH
+  prints, and so do XML's expressions. The other node types are
+  unsupported for now: INSERT, UPDATE, DELETE, MERGE, every DDL and
+  utility statement, SQL/JSON, XMLTABLE and JSON_TABLE.
+- The 8 too deep are the same for both majors, all of `sentences --set
+  depth` (`sentences-depth` in the report): a typed literal of `dec`,
+  `decimal` or `numeric` nested in its type's modifiers, in the default
+  mode and in the `TypeName` mode, and joins nested on the right, which
+  the set has twice. Each needs 9,998 or 9,999 of the 10,000 entries
+  itself.
+- One statement that passes is not comparable, the same for both
+  majors: the chain of 1,000,000 `+` of `--depth`, whose tree is too
+  deep for PostgreSQL to print, so L2 has no answer.
+- TODO-TASKS.md item 10 stays open until every node type prints, and
+  TODO.md item 22 until the round trip passes for every class and runs
+  in the `parse` and `diff` fuzz targets. A printer for another class
+  goes in a module of its own, and stmt.rs sends its node types there.
+  `TODO(TODO-TASKS 10)` marks where the node types without a printer
+  are refused today, in stmt.rs and json.rs.
+- `equal_except_locations` is part of pg-ast's API.
+- The four sets made for the printer add 562,518 statements to `check`'s
+  for PostgreSQL 18, and 572,786 for 19. In CI, `deparse` took 21 to
+  42 s on `check`'s sets, and 35 to 69 s with the four. The counts
+  above, and D117's, are of `check`'s sets alone. PostgreSQL accepts
+  every chain, but cannot print the trees of six (54001), those of
+  `IS NOT JSON` and its like, so neither `check` nor step 6 compares
+  these trees with its own at L2: both count the six as not comparable,
+  and `deparse` passes them. With the chain of `+` above, its report
+  counts seven not comparable, for either major.
+
 ## D102. Citations name their major and their lines; a record names its major by its pin
 
 **Context.** Rule 9 cites PostgreSQL's source by file and line
@@ -6935,3 +7388,222 @@ is D109.
   statements and fails the job until both baselines are measured again.
 - Only the two Rust parse passes are gated. The C engines' passes, the
   lexer's and the groups' are written but not compared.
+
+## D117. Every node type of a raw parse tree prints: the deparser refuses only trees that no parse builds, and the round trip fails on any refusal
+
+**Decision.** This refines D101 now that every node type has a
+printer.
+
+- `pg_deparse::DeparseError` has no kind. D101 gave it two:
+  `Unsupported`, for a node type without a printer yet, and `Invalid`,
+  for a tree that no parse builds. JSON_QUERY, JSON_VALUE, JSON_EXISTS
+  and JSON_TABLE were the last node types without one
+  (`JsonFuncExpr`, `JsonTable` and their parts), and nothing gives the
+  first now. A node type where gram.y never puts one, such as an
+  analyzed tree's `Query` or a statement where an expression goes, is
+  refused as a tree that no parse builds, as it was. The error keeps
+  the tag of the node that the printer stopped at and the detail, and
+  prints as `invalid tree: ...`.
+- `pg-difftest deparse` counts no statements as unsupported. A
+  statement whose tree the printer refuses fails, as `invalid` in the
+  report's table of failures, wherever it is. `--class` narrows the
+  report and the run's verdict to some classes, as `check --class`
+  does, and nothing else. CI's `oracle` job runs `deparse` once, on
+  every class, where it ran it a second time with `--class` naming the
+  classes that printed in full.
+
+**Why.**
+
+- D101's count of unsupported statements let the printers land a
+  class at a time, each class checked in full once it was done
+  (`--class`), while the round trip ran on every set from the start.
+  With every node type printed, the count is always zero, and the kind
+  a promise that the API no longer makes: a caller that tells
+  `Unsupported` apart writes code that never runs.
+- A later major can add a node type. Its printer is then part of
+  adding the major, as its generated files are (AGENT.md, "A new
+  major"). The dispatches compile without an arm for it: pg-ast's
+  `NodeRef` is `#[non_exhaustive]`, so each match on one has a
+  wildcard. `place`, in stmt.rs, does not compile without it: a match
+  on `NodeTag`, with no wildcard, that says of every node type whether a
+  raw parse tree holds it as a statement, as an expression, as another
+  part of a node, or nowhere. That is written by hand, since nothing
+  generated says it. The wildcards of `stmt` and of `json::expr`,
+  which prints the expressions that `expr::expr` leaves, take their
+  error from it, so a new statement or expression that has its place
+  and no printer yet is refused as one "that has no printer", and
+  `deparse` fails on each statement that holds it. Every other
+  wildcard keeps a detail of its own, so a new item of FROM, for one,
+  is refused as "an item of FROM that gram.y does not build".
+
+**Revisit if** a new major brings more node types than can be printed
+at once; a kind for them, counted apart from failures as D101 did,
+could come back while they are written.
+
+**Consequences.**
+
+- Neither major has a failure, and no statement is too deep but D101's
+  eight. In release builds, on 4 CPUs:
+
+  ```text
+                               PostgreSQL 18        PostgreSQL 19
+  statements                   569,932              582,293
+  left out (the oracle
+    rejects or cannot answer)  27,359               27,643
+  passed                       542,565              554,642
+  too deep                     8                    8
+  failing                      0                    0
+  time                         21.9 s               26.2 s
+  ```
+
+  The JSON and XML class passes in full, 30,347 statements for 18 and
+  30,650 for 19, as every other class does.
+- TODO-TASKS.md item 10 is done. TODO.md item 22's round trip passes
+  on every set, for both majors; it still owes the round trip in the
+  `parse` and `diff` fuzz targets.
+- `ErrorKind` leaves pg-deparse's API, and `DeparseError` its `kind`
+  field.
+- `deparse` reads `check`'s `multi` set (D103) too, as it reads every
+  set of `check`'s default run: 1,144,738 statements for PostgreSQL 18
+  and 1,167,367 for 19, the four sets made for the deparser included,
+  of which 1,114,206 and 1,136,566 pass and 8 are too deep, D101's
+  eight; none fails. Of `multi`'s 12,288 strings, 9,209 pass for 18
+  and 9,223 for 19, and the others are left out. On the five corpora of
+  `check --corpus-set` (D104, D115), 20,260 of 23,600 statements pass
+  for 18 and 22,117 of 25,545 for 19, and none fails.
+
+## D118. The deparser's round trip has a fuzz target of its own, `deparse`
+
+**Decision.** This finishes TODO.md item 22, whose round trip D101
+and D117 run on every input set.
+
+- `pg_difftest::fuzz::reprint` runs steps 3-5 of `pg-difftest deparse`
+  on a tree that `Parser::parse` gave: the tree prints with
+  `pg_deparse::deparse`; the text parses, under every setting of the
+  scanner, each
+  time to a tree equal to the first but for its locations
+  (`walk::equal_except_locations`); and that tree prints as the same
+  text. `deparse` runs the same steps through the same function. It
+  gives the text, or `TooDeep` for a text that Bison's stack limit
+  stops when the input needs a third of that stack, as D101 counts, or
+  the failure as `deparse` reports one, with the input as a golden
+  `INPUT` line.
+- A fuzz target, `deparse` (`fuzz/fuzz_targets/deparse.rs`), runs the
+  round trip and nothing else. It reads its input as the `diff` target
+  does, the first byte through `pg_difftest::fuzz::settings` and then
+  the SQL, and mutates it as the `diff` target does, half of the
+  mutations splices (D92). `Parser::parse` takes step 2 of `pg-difftest
+  deparse`. A tree that it gives goes through `Diff::round_trip`, steps
+  3-6, and an input that it rejects stays out of the corpus.
+- `Diff::round_trip` takes the tree that our parser gave, with its
+  input and options. It runs `reprint`, then compares the printed text
+  with PostgreSQL as `compare` compares an input: at every level, L1
+  included, and in the notices, with the major's known differences.
+  So our parser decides what to print, not the oracle, and an input
+  costs one request to the worker, for the text. An input that one
+  parser accepts and the other rejects is the `diff` target's finding;
+  here, one that only our parser accepts still prints, its text goes
+  to the oracle, and a difference on the text is reported with the
+  input that printed it. A text on which the oracle's process dies is
+  not comparable, as an input of the `diff` target is: the input is
+  shown, and kept out of the corpus. `pg-difftest deparse` fails on
+  it instead (D101), since it prints only what the oracle parsed in
+  its step 1; the target never sends the input itself, so the crash
+  may be PostgreSQL's on what the input says (D27), which is no
+  finding about the printer.
+- A round trip that fails panics, and libFuzzer saves the input as it
+  does any finding. `pg-difftest reduce` does not see these failures;
+  `cargo fuzz tmin` minimises them by bytes, as it does the `lex` and
+  `parse` targets' findings. Once the printer is fixed, the statement
+  and the text that it then prints as become a case of
+  `crates/pg-deparse/tests/roundtrip.rs`.
+- The `parse`, `diff` and `walk` targets do not run the round trip.
+  CI's `fuzz` job runs a minute of the `deparse` target, with the SQL
+  dictionary, after the `walk` target's minute.
+
+**Why.**
+
+- Item 22 asked for the round trip on every set and in the `parse` and
+  `diff` targets. The sets are fixed. The fuzzers write statements
+  that no set holds, under every combination of the scanner settings
+  and in every parse mode, where most statements of the sets use the
+  defaults and the default mode.
+- One function for the command and the target keeps the rules of the
+  round trip in one place: every setting, and when a text counts as
+  too deep.
+- Built into the `parse`, `diff` and `walk` targets instead, with the
+  oracle deciding what to print in `diff` and `walk`, the round trip
+  added from 11% to 217% to what an input that the parsers accept
+  cost, and CI gives each target a minute:
+
+  ```text
+  target  measured on                           without   with
+  parse   release build, the 10,138 inputs       79 µs    139 µs
+          of its corpus that our parser
+          accepts
+  diff    fuzz build, the slope from 2,000 to    0.53 ms  1.68 ms
+          6,000 of the 9,426 inputs of its
+          corpus that both parsers accept
+  walk    fuzz build, 2,000 walks, less the      5.55 ms  6.18 ms
+          start-up
+  ```
+
+  In the `parse` target the round trip added 60 µs to the 79: 15 to
+  print, 15 to parse the text, 5 to compare the trees, 11 and 3 to
+  parse and compare again under the defaults, and 11 to print again.
+  Step 4 came to parse the text under a setting of each way that the
+  scanner can read it (D101), 4 in PostgreSQL 18 and 2 in 19, and each
+  but the input's own costs a parse and a comparison too.
+  In its fuzz build, under AddressSanitizer, the 883 inputs of the
+  first 3,000 of its corpus by name that our parser accepts took 4.14 s
+  against 2.25 s, 1.84 times as long; the 2,117 that it rejects, 0.59 s
+  against 0.54 s. The parser itself was no slower: in `pg-difftest
+  bench`, a reused `Parser` took 0.91 of `raw_parser`'s time.
+- A target of its own spends all of its time on the round trip, and
+  keeps in its corpus only inputs that our parser accepts, which reach
+  the printers: 24,619 of the 34,757 inputs of the `parse` target's
+  corpus are ones that it rejects.
+- With our parser deciding, an input costs the worker one request.
+  Where the oracle decided, in the `diff` and `walk` targets, an input
+  that it accepted cost two, one for itself and one for its text, and
+  the first is the target's own comparison.
+- The `walk` target's statements do not go through the round trip in a
+  fuzz run: they cost that target 11% per walk. In CI, `pg-difftest
+  deparse` still prints the statements of the `walks` set that
+  PostgreSQL accepts, with those of every other set.
+- `reduce`'s test of a candidate asks the oracle and our parser,
+  where a failing round trip is about the printer. A test of its own
+  for `reduce` would be a second reducer's worth of work, for findings
+  of which there are none so far.
+
+**Revisit if** a round trip fails on an input too large for `cargo
+fuzz tmin` to make readable, since `reduce` could then take the round
+trip as its test of a candidate; or if the printers fail on statements
+that walks write and that the `deparse` target's mutations seldom
+reach, since the `deparse` target could then take a walk as its input,
+as the `walk` target does.
+
+**Consequences.**
+
+- On nightly, under AddressSanitizer, with the SQL dictionary, the
+  `deparse` target found nothing. Every input of the `parse` and `diff`
+  targets' corpora, 60,668, went through it in 194 s, and libFuzzer
+  kept the 7,565 that added coverage. Fifteen minutes from those
+  corpora, that replay included, ran 399,458 inputs; built for 19, 14
+  minutes from the same corpora and that run's, 362,889; and a minute
+  from an empty corpus, as CI runs it, 40,272.
+- Built into the three targets, from their corpora, the round trip
+  found nothing either: ten minutes of `parse` ran 298,674 inputs,
+  fifteen of `diff` 529,126, and ten of `walk` 58,067, of whose first
+  32,768 walks PostgreSQL accepted 28,256.
+- CI's `fuzz` job fuzzes for six minutes, one more than before.
+- The target has no seeds of its own: it reads the `diff` target's
+  inputs and starts from the `diff` target's seeds, `fuzz/seeds/diff/`,
+  as the `cost` target does (D109). The seeds were minimized for the
+  `diff` target's coverage, and an input that our parser rejects among
+  them stays out of this target's corpus. `fuzz.yml` (D105) runs the
+  target for an hour a day for both majors, as it runs the others,
+  and minimizes its kept corpus once a week. A fixed finding becomes a
+  case of `crates/pg-deparse/tests/roundtrip.rs`, not a file of
+  `fuzz/findings/`.
+- TODO.md item 22 is done.
