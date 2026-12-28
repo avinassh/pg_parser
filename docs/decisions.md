@@ -8345,3 +8345,87 @@ as the `walk` target does.
   case of `crates/pg-deparse/tests/roundtrip.rs`, not a file of
   `fuzz/findings/`.
 - TODO.md item 22 is done.
+
+## D119. SQL from outside PostgreSQL: a list of sources pinned by commit, fetched into the cache, each a corpus set `ext-NAME`
+
+**Decision.**
+
+- `crates/pg-difftest/corpus/external.tsv` lists the sources of SQL
+  from outside PostgreSQL (TODO.md item 4). A `source` line gives a
+  source's name, its git repository, the tag that names the commit
+  (`-` for none), the commit, the format of its files and the paths to
+  read, as globs relative to the repository's root (`*` within a name,
+  a whole `**` for any number of directories). A `leave-out` line gives
+  a file that the paths match and the set leaves out, and the reason.
+  The list is the only thing of a source in git besides its manifest
+  and baseline; `corpus/external.rs` reads it, built into the binary.
+- `crates/pg-difftest/scripts/fetch-external.sh [NAME...]` fetches each
+  source as build-pg.sh fetches PostgreSQL: by its commit, with `git
+  fetch --depth 1` into a bare repository in the cache, git verifying
+  the id, and with the tag checked upstream whenever the tree is
+  written; then `git archive` into
+  `$TURSO_PG_PARSER_CACHE/external/<name>-<commit>`, with `.done` last.
+  `pg-difftest` runs it when the tree is missing, as `server-check` runs
+  install-pg.sh.
+- Each source is a corpus set as D104 makes them, named `ext-NAME`: its
+  corpus, manifest and baseline per major (`corpus --set ext-NAME`,
+  `baseline --set ext-NAME`), and `check --corpus-set ext-NAME` and
+  `server-check --corpus-set ext-NAME` as set `corpus-ext-NAME`,
+  outside every default run. In `corpus::Source` it is
+  `Source::External`, with a reference to its line of the list;
+  `Source::ALL` stays PostgreSQL's six sets, and `Source::all()` adds
+  the list's.
+- The one format so far, `psql`, splits each file as D104 splits a
+  script, with the source's test directory under `/<name>` as the fixed
+  path of psql's environment (`/pgvector/test`). An external manifest
+  adds a `source` line with the repository, tag and commit, and a
+  `left_out` count, and lists each file left out after the scripts,
+  with its blob id and reason.
+- The first source is pgvector's tests: `test/sql/*.sql` of
+  https://github.com/pgvector/pgvector at v1.0.0, the newest release
+  tag (`5ffa949c3f28`). 14 scripts give 983 statements, the same for
+  both majors, and the oracle accepts all of them.
+- CI's `oracle` job caches `~/.cache/turso-pg-parser/external`, keyed by
+  the list and the fetch script, fetches every source before `cargo
+  test -p pg-difftest`, whose tests check each one's corpus and
+  baseline, and runs on each source's set what it runs on the other
+  corpus sets: `check`, `check --reuse` (D110), `deparse` (D101) and
+  `server-check`.
+- `check`'s report gives a row to each set it reads: the fixed sets in
+  `check::inputs::SETS` order, and the external ones after
+  `corpus-docs`, in the list's order.
+
+**Why.**
+
+- TODO.md item 4 asks for each source at a pinned commit in the cache,
+  as for the oracle's tree, with only a manifest in git. Fetching by
+  commit makes the source's files fixed: a tag can move, so it is
+  checked against the commit, not used to fetch.
+- One list for every source, read by the script and by pg-difftest,
+  keeps the commit in one place; prompts 4b-4d each add a line, and a
+  format where theirs are not psql scripts.
+- The reasons for leaving a file out are judgements (a template that a
+  build fills in, a file of another dialect), so they are written in
+  the list, and the manifest repeats them. A leave-out line that
+  matches no file fails, so the list stays true when a source moves to
+  another commit.
+- Expected results come from the oracle, never from a source's own
+  expected files (AGENT.md rule 3); pgvector's `test/expected/*.out`
+  is not read.
+- Results, all with no difference, for both majors: `check
+  --corpus-set ext-pgvector` on 983 statements in 20-30 ms, with
+  `--reuse` in about 30 ms, `deparse` passes all 983 in 50-65 ms, and
+  `server-check` compares the same in under a second. Fetching pgvector takes about a second, and
+  its tree is 1.3 MB.
+
+**Consequences.**
+
+- A new source is a line of the list, its manifests and baselines for
+  both majors (`corpus --set ext-NAME --write`, `baseline --set
+  ext-NAME --write`), its row in `tests/check.rs` and its CI steps. A
+  new format is a variant of `corpus::external::Format` and its reader.
+- Moving a source to another commit is a corpus bump for its set, as a
+  pin bump is for PostgreSQL's: the commit and tag in the list, then
+  `--write` for its manifests and baselines.
+- pg-difftest's oracle tests, and a check of an `ext-NAME` set, need
+  the network the first time on a machine, to fetch the source.
