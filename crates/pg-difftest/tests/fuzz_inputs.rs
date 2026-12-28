@@ -18,7 +18,10 @@
 //! (decision D97). Nothing here is timed. The allocations of the `lex`
 //! and `parse` targets' inputs are counted, with alloc-count as this
 //! binary's global allocator, as the targets count them (TODO.md item 24,
-//! decision D114).
+//! decision D114), and so are those of the two targets' shapes, the
+//! inputs of 4,096 bytes that `pg-difftest fuzz-allocations` measures
+//! besides the statements (`pg_difftest::fuzz::lex_shapes` and
+//! `parse_shapes`).
 //!
 //! `cargo test -p pg-difftest --test fuzz_inputs`, with `--features
 //! oracle` for the `diff` target's inputs; for PostgreSQL 19,
@@ -96,24 +99,59 @@ fn replay(inputs: &[(PathBuf, Vec<u8>)], mut check: impl FnMut(&[u8])) {
     );
 }
 
+/// The shapes that `pg-difftest fuzz-allocations` measures, named by
+/// their labels as inputs are by their paths.
+fn shapes(shapes: Vec<(&str, Vec<u8>)>) -> Vec<(PathBuf, Vec<u8>)> {
+    shapes
+        .into_iter()
+        .map(|(label, data)| (PathBuf::from(format!("shape: {label}")), data))
+        .collect()
+}
+
+/// The `lex` target's checks on `data`, and its limit on allocations.
+fn lex_within_its_limit(data: &[u8]) {
+    let (_, counts) = alloc_count::counting(|| pg_difftest::fuzz::lex(data));
+    if let Err(e) = LEX_ALLOCATIONS.check(data.len(), counts.bytes) {
+        panic!("lex: {e}");
+    }
+}
+
+/// The `parse` target's checks on `data`, and its limit on allocations.
+fn parse_within_its_limit(data: &[u8]) {
+    let (_, counts) = alloc_count::counting(|| pg_difftest::fuzz::parse(data));
+    if let Err(e) = PARSE_ALLOCATIONS.check(data.len(), counts.bytes) {
+        panic!("parse: {e}");
+    }
+}
+
 #[test]
 fn the_lex_targets_inputs_pass_its_checks() {
-    replay(&inputs("lex"), |data| {
-        let (_, counts) = alloc_count::counting(|| pg_difftest::fuzz::lex(data));
-        if let Err(e) = LEX_ALLOCATIONS.check(data.len(), counts.bytes) {
-            panic!("lex: {e}");
-        }
-    });
+    replay(&inputs("lex"), lex_within_its_limit);
 }
 
 #[test]
 fn the_parse_targets_inputs_pass_its_checks() {
-    replay(&inputs("parse"), |data| {
-        let (_, counts) = alloc_count::counting(|| pg_difftest::fuzz::parse(data));
-        if let Err(e) = PARSE_ALLOCATIONS.check(data.len(), counts.bytes) {
-            panic!("parse: {e}");
-        }
-    });
+    replay(&inputs("parse"), parse_within_its_limit);
+}
+
+/// The shapes of 4,096 bytes that `fuzz-allocations` measures pass the
+/// checks within the limits (decision D114): on their long lists, chains
+/// and nests, a cost that grows faster than the input goes over a limit
+/// that a short input stays under.
+#[test]
+fn the_lex_targets_shapes_stay_under_its_limit() {
+    replay(
+        &shapes(pg_difftest::fuzz::lex_shapes()),
+        lex_within_its_limit,
+    );
+}
+
+#[test]
+fn the_parse_targets_shapes_stay_under_its_limit() {
+    replay(
+        &shapes(pg_difftest::fuzz::parse_shapes()),
+        parse_within_its_limit,
+    );
 }
 
 #[test]
