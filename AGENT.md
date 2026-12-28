@@ -1804,11 +1804,14 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 [TODO.md](TODO.md) lists verification work to build: 34 numbered items,
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
-ranked by value for cost, highest first. Items 1, 2, 3, 7, 8, 9, 10, 11,
-14, 15, 16, 21, 22, 24, 25, 27, 28, 29, 31, 32 and 34 are done. Among
-them, item 1's corpora are contrib's, the procedural languages' and
-`src/test/modules`' scripts, and the SQL blocks of the isolation tests
-and of the documentation (`corpus --set`, decisions D104 and D115). Item
+ranked by value for cost, highest first. Items 1, 2, 3, 5, 6, 7, 8, 9,
+10, 11, 14, 15, 16, 21, 22, 24, 25, 27, 28, 29, 31, 32 and 34 are done.
+Among them, item 1's corpora are contrib's, the procedural languages'
+and `src/test/modules`' scripts, and the SQL blocks of the isolation
+tests and of the documentation (`corpus --set`, decisions D104 and
+D115). Item 5's nightly workflow (`fuzz.yml`, decision D105) runs each
+fuzz target for an hour a day for both majors, item 6's `walk` (decision
+D93) among them, and its first scheduled run found nothing. Item
 7's reused `Parser` is compared with a new one by `check --reuse` and
 the `parse` target (decision D110). Item 8's `NodeRef::read_fields`
 calls every accessor of the view on each tree that the `parse` target
@@ -1833,10 +1836,8 @@ made (`scripts/coverage-rust.sh`, decision D108) and waits for an input
 or a reason for each branch that it lists. Item 26's list of the fields
 and enum values that no input sets is built (`coverage`, decision D106),
 and waits for an input or a reason for each gap. Item 33's reducer is
-built (`pg-difftest reduce`) and waits for a finding to reduce. Item 5's
-nightly workflow is built (`fuzz.yml`, decision D105), and item 6's
-target (`walk`, decision D93) runs in it; both wait for its first
-scheduled run. The others need nothing that is unbuilt.
+built (`pg-difftest reduce`) and waits for a finding to reduce. The
+others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own

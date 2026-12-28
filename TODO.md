@@ -59,8 +59,8 @@ part, to agent sessions, with a prompt for each session.
 | 2 | Everything PostgreSQL parses during its own tests | M | – | done |
 | 3 | Several statements in one string | S | – | done (D103) |
 | 4 | SQL from outside PostgreSQL | S/M | small | open; the queries of ORMs done (D100) |
-| 5 | Nightly fuzzing in CI | S | – | open; the workflow is built (D105) and waits for its first scheduled run |
-| 6 | A fuzz target that writes valid SQL | M | – | open; the target is in the nightly workflow (D105), waiting for its first scheduled run |
+| 5 | Nightly fuzzing in CI | S | – | done (D105) |
+| 6 | A fuzz target that writes valid SQL | M | – | done (D93, D105) |
 | 7 | A reused parser after a different statement | S | – | done (D110) |
 | 8 | Every tree read through the view | S | – | done (D111) |
 | 9 | A limit on native stack use | M | – | done |
@@ -306,6 +306,14 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Done when:** a scheduled run of all its jobs finishes, twelve that
   fuzz and two that check the walks of the day's seed, and AGENT.md says
   where the findings appear.
+- **Done:** decision D105. The first scheduled run, on 2026-12-28,
+  finished all fourteen jobs and found nothing. It ran each target for
+  an hour, for PostgreSQL 18 and 19 in turn: `lex` 73.2 and 87.5
+  million inputs, `parse` 6.95 and 6.89 million, `diff` 8.45 and 6.91
+  million, `walk` 604,214 and 673,308, `deparse` 4.25 and 5.32 million,
+  and `cost` 2.05 and 2.30 million. The walks of the day, seed
+  20261228, gave 64,645 and 64,684 statements, and the oracle and our
+  driver agreed on every one. AGENT.md says where the findings appear.
 
 ### 6. A fuzz target that writes valid SQL (M)
 
@@ -338,7 +346,7 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   target does not.
 - **Done when:** the target runs in item 5's workflow, and an hour of it
   finds no difference.
-- **Done, but for item 5's workflow:** decision D93.
+- **Done:** decisions D93 and D105.
   `pg_difftest::walk::Walker` computes, for each stack, the tokens that
   the tables shift next, all at once, so the tables never reject a walk,
   and every statement it writes is one that they accept, in its parse
@@ -352,8 +360,9 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   `check`, `server-check` and `stack` take in, and `pg-difftest reduce
   --walk` reads a finding of the target. The set finds no difference in
   either major, and neither did an hour of the target, 675,934 runs.
-  Item 5's workflow is to run the target and the set with a new seed
-  each day.
+  Item 5's workflow runs the target and the set with a new seed each
+  day, and in its first scheduled run an hour of the target found no
+  difference in either major.
 
 ### 7. A reused parser after a different statement (S)
 
