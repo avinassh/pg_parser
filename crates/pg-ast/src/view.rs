@@ -993,9 +993,13 @@ mod tests {
         // The walk skips the two nodes, the list and the element.
         let walk = || assert_eq!(NodeRef::from(bad).descendants().count(), 2);
         assert_eq!(count(walk), 4);
-        // What another thread reads counts there.
-        let elsewhere = || std::thread::scope(|s| s.spawn(walk).join().unwrap());
-        assert_eq!(count(elsewhere), 0);
+        // What another thread reads counts there. wasm32-wasip1 has no
+        // threads, so there the test stops here.
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let elsewhere = || std::thread::scope(|s| s.spawn(walk).join().unwrap());
+            assert_eq!(count(elsewhere), 0);
+        }
     }
 
     #[test]
