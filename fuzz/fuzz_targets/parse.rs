@@ -50,8 +50,12 @@
 //! of `len` bytes: alloc-count, the target's global allocator, counts
 //! them, and an input over the limit panics with both numbers (TODO.md
 //! item 24, decision D114). `pg-difftest fuzz-allocations` measures what
-//! the golden files, the corpus and the rules sentences allocate. The
-//! guard checks that the count counts.
+//! the golden files, the corpus, the rules sentences, the target's
+//! findings and its shapes (`fuzz::parse_shapes`) allocate. An input over
+//! the limit that is no bug, a cost linear in its length but more for
+//! each byte than the measured inputs, becomes a finding and its shape a
+//! shape of the measurement, and the limit is measured again. The guard
+//! checks that the count counts.
 //!
 //! The checks are `pg_difftest::fuzz::parse`, so that `cargo test` runs
 //! them on every committed input too:

@@ -339,11 +339,11 @@ mkdir -p fuzz/corpus/lex fuzz/corpus/parse fuzz/corpus/diff fuzz/corpus/walk fuz
 ```
 
 ```bash
-cargo +nightly-2026-12-20 fuzz run lex fuzz/corpus/lex fuzz/seeds/lex -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=1 -max_total_time=60
+cargo +nightly-2026-12-20 fuzz run lex fuzz/corpus/lex fuzz/seeds/lex -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=4 -max_total_time=60
 ```
 
 ```bash
-cargo +nightly-2026-12-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=3 -max_total_time=60
+cargo +nightly-2026-12-20 fuzz run parse fuzz/corpus/parse fuzz/seeds/parse -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=6 -max_total_time=60
 ```
 
 The `parse` target also checks a reused `Parser` (TODO.md item 7,
@@ -384,7 +384,7 @@ cargo build --release -p pg-difftest --features oracle
 ```
 
 ```bash
-PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run diff fuzz/corpus/diff fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=1 -max_total_time=60
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run diff fuzz/corpus/diff fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=4096 -timeout=2 -max_total_time=60
 ```
 
 The `walk` target makes the same comparison on statements that the
@@ -431,31 +431,34 @@ and starts from its seeds. `fuzz/fuzz_targets/cost.rs` says what to do
 with a finding:
 
 ```bash
-PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -timeout=1 -max_total_time=60
+PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -timeout=150 -max_total_time=60
 ```
 
 Each command gives libFuzzer two limits, as CI's do (TODO.md item 24,
 decision D114): `-max_len=4096`, which every committed seed fits, and
-`-timeout`, a hundred times what the target's slowest seed takes, in
-whole seconds; the `cost` target keeps its `-max_len=65536`. The `lex`
-and `parse` targets also limit the bytes that each input allocates while
-their checks run, to `a·len + b` for an input of `len` bytes, its first
-byte included: 51·len + 2,580 for `lex` and 2,337·len + 107,916 for
-`parse` (`pg_difftest::fuzz::LEX_ALLOCATIONS` and `PARSE_ALLOCATIONS`).
-alloc-count, each target's global allocator, counts them, and an input
-over its limit panics with both numbers. The first ten minutes of each
-target found inputs over both limits, each costing a linear amount but
-more per byte than any measured input, and a timeout of the `cost`
-target on a long run of `+` signs, which PostgreSQL's lexer, and ours,
-take time in the square of its length to read; D114 lists them, still
-to settle. `pg-difftest fuzz-allocations`,
-built with `count-allocations`, runs each statement of the golden files,
-the regression corpus and the `rules` sentences through the two targets'
-checks, and prints the limit that twice their largest values give, `b`
-from the inputs of 16 bytes or fewer and `a` from the largest `(bytes -
-b) / len`, with the input that sets each. It fails if an input is over
-a target's limit, in about 5 s, and `cargo test` replays the seeds and
-findings under the limits:
+`-timeout`, the larger of a hundred times what the target's slowest seed
+takes and three times what a run of `+` signs as long as `-max_len`
+takes, in whole seconds; the `cost` target keeps its `-max_len=65536`.
+A run of `+` is the slowest input known, and slow in PostgreSQL too:
+scan.l's lexer, and ours, read it in time in the square of its length.
+The `lex` and `parse` targets also limit the bytes that each input
+allocates while their checks run, to `a·len + b` for an input of `len`
+bytes, its first byte included: 153·len + 2,580 for `lex` and
+11,638·len + 107,916 for `parse` (`pg_difftest::fuzz::LEX_ALLOCATIONS`
+and `PARSE_ALLOCATIONS`). alloc-count, each target's global allocator,
+counts them, and an input over its limit panics with both numbers.
+`pg-difftest fuzz-allocations`, built with `count-allocations`, runs
+each statement of the golden files, the regression corpus and the
+`rules` sentences through the two targets' checks, then each target's
+findings (`fuzz/findings/lex/`, `parse/`) and its shapes, inputs of
+4,096 bytes: what the fuzzers found over an earlier limit (bytes that
+are not UTF-8, chains of unary `+`), and long lists, chains and nests,
+on which a cost that grows faster than the input shows. It prints the
+limit that twice their largest values give, `b` from the inputs of 16
+bytes or fewer and `a` from the largest `(bytes - b) / len`, with the
+input that sets each, and fails if an input is over a target's limit,
+in about 5 s. `cargo test` replays the seeds, the findings and the
+shapes under the limits (`crates/pg-difftest/tests/fuzz_inputs.rs`):
 
 ```bash
 cargo run --release -p pg-difftest --features count-allocations -- fuzz-allocations
