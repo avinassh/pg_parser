@@ -7749,6 +7749,7 @@ is D109.
   | `parse` | 4096 | 23 ms | 1,770 ms | 6 s |
   | `diff` | 4096 | 10 ms | 600 ms | 2 s |
   | `walk` | 4096 | 27 ms | none | 3 s |
+  | `deparse` | 4096 | 26 ms | 589 ms | 3 s |
   | `cost` | 65536 | 8 ms | 49,806 ms | 150 s |
 
   `-timeout` is the larger of what the slowest committed seed takes in
@@ -7757,14 +7758,20 @@ is D109.
   times are what libFuzzer prints when it runs the target on a list of
   files (`Executed <file> in <N> ms`), in whole milliseconds: the target
   built on the pinned nightly (D109) with AddressSanitizer, as CI builds
-  it, with the release worker for `diff`, `walk` and `cost`, on 4 CPUs.
-  The seeds' times are the most over two runs each for PostgreSQL 18 and
-  for 19, on every seed of the target's folder (`cost` on `diff`'s). The
+  it, with the release worker for `diff`, `walk`, `deparse` and `cost`,
+  on 4 CPUs. The seeds' times are the most over two runs each for
+  PostgreSQL 18 and for 19, on every seed of the target's folder
+  (`deparse` and `cost` on `diff`'s). The
   runs of `+` are the most of `a`, the run and `b` in PL/pgSQL's
   expression mode, `SELECT a`, the run and `b`, and the run alone, for
   18, on a machine that other builds shared (load 1 to 6); `lex` and
-  `parse` took the same within 3% for 19. The `walk` target spells its
-  tokens with a space between them, so its walks hold no run of `+`.
+  `parse` took the same within 3% for 19. The `deparse` target (D118)
+  came to main after the others were timed, and was timed in the same
+  way once this decision was rebased onto it, its runs of `+` for 18
+  and for 19 (589 and 569 ms at most; the run alone, which our parser
+  rejects at its first token, takes no time), on a machine otherwise
+  idle (load under 1). The `walk` target spells its tokens with a space
+  between them, so its walks hold no run of `+`.
   `-max_len=4096` fits every committed seed: the longest are 3,446 bytes
   (`lex`, `parse`), 2,825 (`diff`) and 43 (`walk`). `cost` keeps its
   65,536 (D97).
