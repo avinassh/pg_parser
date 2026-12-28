@@ -297,6 +297,8 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             depth: true,
             corpus: true,
             multi: true,
+            comments: true,
+            multibyte_text: true,
             sentences: inputs::SENTENCES.to_vec(),
             ..Selection::default()
         };
