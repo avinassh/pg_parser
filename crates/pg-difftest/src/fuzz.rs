@@ -68,7 +68,7 @@ use pg_ast::view::NodeRef;
 use pg_ast::{FieldsRead, ListRef};
 use pg_lexer::dump::write_input;
 use pg_lexer::{BackslashQuote, Filter, LexConfig, Lexer, Sink, StrSpan, TokenSource, TokenValue};
-use pg_oracle::{Gucs, ParseVerdict};
+use pg_oracle::ParseVerdict;
 use pg_parser::{ParseOptions, ParseOutput, Parser, RawParseMode};
 
 use crate::check::inputs::Input;
