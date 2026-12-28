@@ -1804,38 +1804,39 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 [TODO.md](TODO.md) lists verification work to build: 34 numbered items,
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
-ranked by value for cost, highest first. Items 1, 2, 3, 7, 8, 9, 10,
-11, 14, 15, 16, 21, 22, 24, 25, 27, 28, 29, 31, 32 and 34 are done: item
-1's corpora are contrib's, the procedural languages' and
+ranked by value for cost, highest first. Items 1, 2, 3, 7, 8, 9, 10, 11,
+14, 15, 16, 21, 22, 24, 25, 27, 28, 29, 31, 32 and 34 are done. Among
+them, item 1's corpora are contrib's, the procedural languages' and
 `src/test/modules`' scripts, and the SQL blocks of the isolation tests
-and of the documentation (`corpus --set`, decisions D104 and D115); item
-24 is the `cost` target (decision D97) and the limits on the fuzz
-targets: what each input of the `lex` and `parse` targets allocates,
-and libFuzzer's `-timeout` and `-max_len` in CI's commands (decision
-D114); and item 28's guards are the `walk` target's checks (decision
-D98), a fixed statement that each fuzz target runs through itself
-before its first input, and commands on the oracle pool that fail when
-more inputs go uncompared than their sets allow (decision D113). So are
-the first half of item 23, item 12's coverage of PostgreSQL's C (`cargo xtask c-coverage`, decision D99), item 4's
-queries of ORMs,
-collected from the test suites of client drivers and ORMs
-(`clients-pg.sh`, decision D100), and item 13's measurements, the
-numbers to plan a run of cargo-mutants
-(`docs/research/mutation_testing.md`). Item 12's report of our crates
-is made (`scripts/coverage-rust.sh`, decision D108) and waits for an
-input or a reason for each branch that it lists. Item 26's list of the fields and enum values that no input sets is built
-(`coverage`, decision D106), and waits for an input or a reason for
-each gap. Item 33's reducer is built (`pg-difftest reduce`) and waits
-for a finding to reduce. Item 6's target is built (`walk`, decision
-D93) and runs in item 5's nightly workflow (`fuzz.yml`, decision
-D105). Item 25's runs start from committed seeds on a pinned nightly,
-and `cargo test` replays the seeds and the findings (decision D109).
-Item 7's reused `Parser` is compared with a new one by `check --reuse`
-and the `parse` target (decision D110). Item 8's `NodeRef::read_fields`
+and of the documentation (`corpus --set`, decisions D104 and D115). Item
+7's reused `Parser` is compared with a new one by `check --reuse` and
+the `parse` target (decision D110). Item 8's `NodeRef::read_fields`
 calls every accessor of the view on each tree that the `parse` target
-builds (decision D111). Item 27's checks of our tree code, the copy,
-`equal` and the walkers, run on every tree that `check` and the `parse`
-target build (decision D112). The others need nothing that is unbuilt.
+builds (decision D111). Item 24 is the `cost` target (decision D97) and
+the limits on the fuzz targets: what each input of the `lex` and `parse`
+targets allocates, and libFuzzer's `-timeout` and `-max_len` in CI's
+commands (decision D114). Item 25's runs start from committed seeds on a
+pinned nightly, and `cargo test` replays the seeds and the findings
+(decision D109). Item 27's checks of our tree code, the copy, `equal`
+and the walkers, run on every tree that `check` and the `parse` target
+build (decision D112). Item 28's guards are the `walk` target's checks
+(decision D98), a fixed statement that each fuzz target runs through
+itself before its first input, and commands on the oracle pool that fail
+when more inputs go uncompared than their sets allow (decision D113).
+Parts of others are done: the first bullet of item 23, item 12's
+coverage of PostgreSQL's C (`cargo xtask c-coverage`, decision D99),
+item 4's queries of ORMs, collected from the test suites of client
+drivers and ORMs (`clients-pg.sh`, decision D100), and item 13's
+measurements, the numbers to plan a run of cargo-mutants
+(`docs/research/mutation_testing.md`). Item 12's report of our crates is
+made (`scripts/coverage-rust.sh`, decision D108) and waits for an input
+or a reason for each branch that it lists. Item 26's list of the fields
+and enum values that no input sets is built (`coverage`, decision D106),
+and waits for an input or a reason for each gap. Item 33's reducer is
+built (`pg-difftest reduce`) and waits for a finding to reduce. Item 5's
+nightly workflow is built (`fuzz.yml`, decision D105), and item 6's
+target (`walk`, decision D93) runs in it; both wait for its first
+scheduled run. The others need nothing that is unbuilt.
 
 [TODO-PROMPTS.md](TODO-PROMPTS.md) hands 24 of those items, whole or in
 part, to agent sessions: 28 prompts, each for one session on its own
