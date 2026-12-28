@@ -952,15 +952,23 @@ added for each infix operator written as `OPERATOR(op)`, with an `op`
 of `+ - * / % ^ < > = <= >= <>` and no schema, on the path down its
 tree that has the most of them. The default sets have eight such
 statements, the list `known_too_deep`, and any other one fails, in a
-script, `--corpus-file` or `--collected` too. The `deparse` fuzz target
-runs the same round trip on fuzzed text, without the list (decision
-D118), and `cargo test` runs the steps that need no oracle on the
-statements of `rules`. In CI it takes 21 to 42 s on `check`'s sets, and
-35 to 69 s with the other four: 1,132,450 statements in all, 1,155,079
-for PostgreSQL 19 (release build, 4 CPUs):
+script, `--corpus-file`, `--corpus-set` or `--collected` too. The
+`deparse` fuzz target runs the same round trip on fuzzed text, without
+the list (decision D118), and `cargo test` runs the steps that need no
+oracle on the statements of `rules`. In CI it takes 21 to 42 s on
+`check`'s sets, and 35 to 69 s with the other four: 1,144,738
+statements in all, 1,167,367 for PostgreSQL 19, `multi` included
+(release build, 4 CPUs):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse
+```
+
+CI runs it on the five corpora of `check --corpus-set` too, in about a
+second:
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- deparse --corpus-set contrib --corpus-set pl --corpus-set modules --corpus-set isolation --corpus-set docs
 ```
 
 Count what `Parser::parse` covers on the golden inputs,
