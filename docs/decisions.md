@@ -7463,6 +7463,14 @@ could come back while they are written.
   `parse` and `diff` fuzz targets.
 - `ErrorKind` leaves pg-deparse's API, and `DeparseError` its `kind`
   field.
+- `deparse` reads `check`'s `multi` set (D103) too, as it reads every
+  set of `check`'s default run: 1,144,738 statements for PostgreSQL 18
+  and 1,167,367 for 19, the four sets made for the deparser included,
+  of which 1,114,206 and 1,136,566 pass and 8 are too deep, D101's
+  eight; none fails. Of `multi`'s 12,288 strings, 9,209 pass for 18
+  and 9,223 for 19, and the others are left out. On the five corpora of
+  `check --corpus-set` (D104, D115), 20,260 of 23,600 statements pass
+  for 18 and 22,117 of 25,545 for 19, and none fails.
 
 ## D118. The deparser's round trip has a fuzz target of its own, `deparse`
 
