@@ -1,11 +1,12 @@
 //! The `diff` fuzz target's comparison (`pg_difftest::fuzz`), with the
 //! oracle in a worker process of this crate's binary, as
 //! `fuzz/fuzz_targets/diff.rs` runs it; the `deparse` target's round trip;
-//! the `cost` target's timing; and the guards of the `diff`, `walk` and
-//! `cost` targets, which stop each before its first input when a fixed
-//! statement does not go through it (TODO.md item 28): on a worker that
-//! dies on every input, and on a statement that PostgreSQL rejects. The
-//! `lex` and `parse` targets' guards are tested in `src/fuzz.rs`.
+//! the `cost` target's timing; and the guards of the `diff`, `walk`,
+//! `cost` and `deparse` targets, which stop each before its first input
+//! when a fixed statement does not go through it (TODO.md item 28): on a
+//! worker that dies on every input, and on a statement that PostgreSQL
+//! or our parser rejects. The `lex` and `parse` targets' guards are tested
+//! in `src/fuzz.rs`.
 //!
 //! `cargo test -p pg-difftest --features oracle --test fuzz`
 
@@ -260,6 +261,27 @@ fn the_diff_guard_stops_on_a_dead_worker_and_a_rejected_statement() {
     );
     let mut dead = Diff::new(&dead_worker()).expect("the pin, which a dead worker answers");
     let error = dead.guard(GUARD).unwrap_err();
+    assert_eq!(
+        error,
+        format!(
+            "the worker has no answer for the guard's statement \"SELECT 1\": {KILLED} \
+             (oracle-worker: aborting on every input, as PG_DIFFTEST_WORKER_ABORT_ALL asks)"
+        )
+    );
+}
+
+#[test]
+fn the_deparse_guard_stops_on_a_dead_worker_and_a_statement_that_does_not_print() {
+    assert_eq!(diff().guard_round_trip(GUARD), Ok(()));
+    let error = diff().guard_round_trip(b"\0SELECT 1 +").unwrap_err();
+    assert_eq!(
+        error,
+        "our parser rejects the guard's statement \"SELECT 1 +\" in mode Default (42601 syntax \
+         error at end of input), so no tree of it prints"
+    );
+    // The tree prints without the worker; the printed text is then sent.
+    let mut dead = Diff::new(&dead_worker()).expect("the pin, which a dead worker answers");
+    let error = dead.guard_round_trip(GUARD).unwrap_err();
     assert_eq!(
         error,
         format!(

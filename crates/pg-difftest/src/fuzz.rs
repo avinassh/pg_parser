@@ -54,6 +54,7 @@
 //! | `diff` | [`Diff::guard`] | the worker answers, PostgreSQL accepts it, and the two sides agree |
 //! | `walk` | [`Diff::guard_walk`] | the same, on the statement that [`WALK_GUARD`] walks to, which the walker's checks pass |
 //! | `cost` | [`Cost::new`] | the worker times it in a release build, and both parsers accept it |
+//! | `deparse` | [`Diff::guard`], then [`Diff::guard_round_trip`] | as for `diff`; then our parser accepts it, its tree prints and comes back ([`reprint`]), and PostgreSQL accepts the printed text, on which the two sides agree |
 //!
 //! `tests/fuzz.rs` runs each guard on a worker that dies on every input
 //! (`pool::ABORT_ALL`) and on an input that does not go through.
@@ -261,6 +262,39 @@ impl Diff {
         })?;
         self.goes_through(&walk.sql, walk.mode, LexConfig::default())?;
         Ok(walk.sql)
+    }
+
+    /// The `deparse` target's guard (module docs, "Guards"), after
+    /// [`Diff::guard`]: `data`, read as the target reads an input
+    /// ([`decode`]), parses with `Parser::parse`, its tree prints and comes
+    /// back ([`reprint`]), and the printed text is compared, PostgreSQL
+    /// accepts it, and the two sides agree: the round trip that
+    /// [`Diff::round_trip`] makes has gone all the way. The target runs it
+    /// on [`GUARD`] before its first input.
+    pub fn guard_round_trip(&mut self, data: &[u8]) -> Result<(), String> {
+        let (config, mode, text) = decode(data).ok_or("the guard's input is empty")?;
+        let opts = ParseOptions { mode, lex: config };
+        let first = Parser::new().parse(&text, &opts).map_err(|failure| {
+            format!(
+                "our parser rejects the guard's statement {text:?} in mode {mode:?} ({} {}), so \
+                 no tree of it prints",
+                failure.error.sqlstate, failure.error.message
+            )
+        })?;
+        let printed = match reprint(&first, &text, &opts) {
+            Reprint::Passed(printed) => printed,
+            Reprint::TooDeep => {
+                return Err(format!(
+                    "the guard's statement {text:?} prints as a text too deep to parse back"
+                ));
+            }
+            Reprint::Fails(report) => {
+                return Err(format!(
+                    "the guard's statement {text:?} does not come back from the deparser:\n{report}"
+                ));
+            }
+        };
+        self.goes_through(&printed, mode, config)
     }
 
     /// `Ok` when `sql` is compared, PostgreSQL accepts it, and the two
