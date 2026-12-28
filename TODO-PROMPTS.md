@@ -68,7 +68,7 @@ merge conflicts there: keep both sides.
 | [8](#prompt-8-every-tree-read-through-the-view) | 3 | 8 | `todo-8-view-accessors` | 7 | merged |
 | [27](#prompt-27-our-tree-code-on-every-tree) | 3 | 27 | `todo-27-tree-code` | 8 | merged |
 | [28](#prompt-28-guards-against-a-run-that-checks-nothing) | 3 | 28, first two bullets | `todo-28-guards` | 27 | merged |
-| [24a](#prompt-24a-limits-on-the-fuzz-targets) | 3 | 24, second and third bullets | `todo-24a-fuzz-limits` | 28 | open |
+| [24a](#prompt-24a-limits-on-the-fuzz-targets) | 3 | 24, second and third bullets | `todo-24a-fuzz-limits` | 28 | merged |
 | [11](#prompt-11-citation-check) | 4 | 11 | `todo-11-check-cites` | | merged |
 | [14](#prompt-14-instruction-counts-on-every-push) | 4 | 14 | `todo-14-instruction-counts` | | merged |
 | [16](#prompt-16-other-platforms) | 4 | 16 | `todo-16-platforms` | | merged |

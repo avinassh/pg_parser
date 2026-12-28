@@ -78,7 +78,7 @@ part, to agent sessions, with a prompt for each session.
 | 21 | Watch PostgreSQL upstream | S | – | done |
 | 22 | A round trip through the deparser | M | – | done (D101, D117, D118) |
 | 23 | Statements that must fail | S/M | small | open; first bullet done |
-| 24 | A search for slow inputs | S/M | small | open; first bullet done (D97) |
+| 24 | A search for slow inputs | S/M | – | done (D97, D114) |
 | 25 | Fuzzing from a kept corpus | S | – | done (D109) |
 | 26 | Coverage of fields and enum values | S/M | large | open; first part done (D106) |
 | 27 | Our tree code on every tree | S | – | done (D112) |
@@ -753,6 +753,10 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Done when:** tests show that each command fails when every call to
   the oracle dies, and that each fuzz target stops when its fixed
   statement does not go through.
+- **Done, first two bullets:** decision D113 (prompt 28). Each fuzz
+  target runs `SELECT 1` through itself before its first input, and
+  each command on the oracle pool fails when more of its inputs go
+  uncompared than its sets allow, or when it has none.
 - **Done, third bullet:** decision D98. The `walk` target fails once
   `raw_parser` has accepted fewer than one walk in eight, from 1,024
   walks on (`pg_difftest::walk::too_few_accepted`). About a third of
@@ -902,8 +906,12 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   linear. Both parsers are also slow on a `RETURNS TABLE` column whose
   type has nested `SET (a, b) = (…)` in it: with ten columns, each level
   takes ten times the time and memory of the one inside it (D88). CI runs
-  the target for a minute. The second and third bullets are prompt 24a's
-  (TODO-PROMPTS.md).
+  the target for a minute.
+- **Done, second and third bullets:** decision D114 (prompt 24a). The
+  `lex` and `parse` targets abort on an input that allocates more than
+  `a·len + b` while their checks run (`pg_difftest::fuzz::AllocationLimit`),
+  with limits that `pg-difftest fuzz-allocations` measures, and every
+  fuzz run in ci.yml and fuzz.yml passes `-max_len` and `-timeout`.
 
 ## Platforms
 
