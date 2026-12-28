@@ -441,7 +441,8 @@ lexer reach its end, or the parser accept it; for `diff` and `cost`, the
 worker must answer, PostgreSQL accept it and the two sides agree, and
 `cost`'s worker must be a release build; `walk` does the same with the
 statement that sixteen zero bytes walk to, `abort and chain ; abort and
-chain ; abort`.
+chain ; abort`; and `deparse` does what `diff` does, then prints the
+statement's tree, parses the text back and has PostgreSQL accept it.
 
 The same six targets run for an hour each, for PostgreSQL 18 and 19,
 once a day at 03:17 UTC, in `.github/workflows/fuzz.yml` (TODO.md items
@@ -1016,7 +1017,12 @@ added for each infix operator written as `OPERATOR(op)`, with an `op`
 of `+ - * / % ^ < > = <= >= <>` and no schema, on the path down its
 tree that has the most of them. The default sets have eight such
 statements, the list `known_too_deep`, and any other one fails, in a
-script, `--corpus-file`, `--corpus-set` or `--collected` too. The
+script, `--corpus-file`, `--corpus-set` or `--collected` too. A
+statement that the oracle has no answer for when it first parses it is
+left out only when a `crash` entry of the known differences explains
+it, as `check` allows it (the `--depth` set's `exprLocation`
+statement); any other fails the run, and so does a run with no
+statement (TODO.md item 28, decision D113). The
 `deparse` fuzz target runs the same round trip on fuzzed text, without
 the list (decision D118), and `cargo test` runs the steps that need no
 oracle on the statements of `rules`. In CI it takes 21 to 42 s on

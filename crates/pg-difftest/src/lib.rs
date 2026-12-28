@@ -34,16 +34,17 @@
 //! reported as "not comparable" for that statement instead of ending the
 //! run (decision D22). The run then fails unless its input sets allow
 //! that crash, so that a worker that died on every input cannot let it
-//! pass having compared nothing: `check` and `server-check` allow the
-//! crashes that a `crash` entry of the known differences explains, and
-//! `check` the trees too deep for the oracle to print; every other
-//! command allows none, and each report says how many inputs were not
-//! comparable, and why (TODO.md item 28, decision D113). Each worker is
-//! this same binary, started with the hidden command `oracle-worker`. `baseline`, `recognizer-check`,
-//! `lexcheck`, `sentences --check`, `check`, `coverage`, `reduce` and
-//! `server-check` run on the pool. So does `deparse`, which leaves out a
-//! statement that kills the worker, and fails when the text that it
-//! printed does. `stack` runs its own workers, this
+//! pass having compared nothing: `check`, `server-check` and `deparse`
+//! allow the crashes that a `crash` entry of the known differences
+//! explains, and `check` the trees too deep for the oracle to print;
+//! every other command allows none, and each report says how many inputs
+//! were not comparable, and why (TODO.md item 28, decision D113). Each
+//! worker is this same binary, started with the hidden command
+//! `oracle-worker`. `baseline`, `recognizer-check`, `lexcheck`,
+//! `sentences --check`, `check`, `coverage`, `reduce` and `server-check`
+//! run on the pool. So does `deparse`, which leaves out a statement that
+//! kills the worker only when a `crash` entry explains it, and fails when
+//! the text that it printed does. `stack` runs its own workers, this
 //! binary with the hidden command `stack-worker`: a worker that
 //! overflows its thread's stack aborts, which tells the size it needed
 //! (`src/stack.rs`). `server-check` also starts a throwaway
