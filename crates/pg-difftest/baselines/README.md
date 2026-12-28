@@ -10,7 +10,9 @@ the corpora of contrib's, the procedural languages' and `src/test/modules`'
 scripts, and `pg18-isolation.tsv` and `pg18-docs.tsv` (and 19's) for those of
 the SQL blocks of the isolation tests' specs and of the documentation's
 examples (`corpus --set`, `baseline --set`; TODO.md item 1, decisions D104
-and D115).
+and D115), and `pg18-ext-NAME.tsv` (and 19's) for those of the sources of SQL
+from outside PostgreSQL that `crates/pg-difftest/corpus/external.tsv` lists,
+such as `pg18-ext-pgvector.tsv` (TODO.md item 4, decision D119).
 
 The outcomes themselves, one JSON line per statement (about 9 MB for the
 regression corpus), go to `target/pg-difftest/baselines/<name>.jsonl`, like
@@ -25,8 +27,8 @@ cargo run --release -p pg-difftest --features oracle -- baseline
 
 fails if a fresh run differs from the summary, and prints the lines that
 changed; `--write` replaces it. `--set contrib`, `--set pl`, `--set
-modules`, `--set isolation` and `--set docs` do the same for the other
-corpora. Any change must be explained in the commit: a new pin, a corpus
+modules`, `--set isolation`, `--set docs` and `--set ext-NAME` do the same
+for the other corpora. Any change must be explained in the commit: a new pin, a corpus
 bump, or a change to the oracle.
 
 ## The outcomes

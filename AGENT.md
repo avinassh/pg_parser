@@ -821,7 +821,16 @@ cuts them, 2,522 statements from 132 specs (2,695 from 141), and the
 dropped and XML's entities decoded, 5,526 statements from 275 files
 (5,653 from 298), in under 0.1 s and 0.2 s. A block of the documentation
 with another entity or a `<replaceable>` tag is left out, and the
-manifest counts it:
+manifest counts it. `--set ext-NAME` builds the corpus of a source of
+SQL from outside PostgreSQL that `crates/pg-difftest/corpus/external.tsv`
+pins at a commit (TODO.md item 4, decision D119), read in the format the
+list names: psql scripts, for now. The first time, it runs
+`crates/pg-difftest/scripts/fetch-external.sh`, which fetches the source
+into the cache as build-pg.sh fetches PostgreSQL, by commit, and checks
+that the list's tag names it. The manifest names the source and its
+commit, and lists each file that the list leaves out, with the reason.
+`ext-pgvector` is pgvector 1.0.0's `test/sql/*.sql`, 983 statements from
+14 scripts for both majors:
 
 ```bash
 cargo run --release -p pg-difftest -- corpus
@@ -829,6 +838,17 @@ cargo run --release -p pg-difftest -- corpus
 
 ```bash
 cargo run --release -p pg-difftest -- corpus --set contrib
+```
+
+```bash
+cargo run --release -p pg-difftest -- corpus --set ext-pgvector
+```
+
+The script alone fetches every source of the list, or those it names,
+in about a second each:
+
+```bash
+bash crates/pg-difftest/scripts/fetch-external.sh
 ```
 
 Record the oracle's outcome (levels L0-L3) for every corpus statement in
@@ -998,10 +1018,16 @@ item 1, decisions D104 and D115), as sets `corpus-contrib`,
 `corpus-pl`, `corpus-modules`, `corpus-isolation` and `corpus-docs`,
 each held to its baseline as the regression corpus is: the five take
 23,600 statements (25,545 for PostgreSQL 19) in under a second once
-they are read:
+they are read. `--corpus-set ext-NAME` checks an external source's
+corpus in the same way, as set `corpus-ext-NAME` (decision D119):
+pgvector's 983 statements, in under a second:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- check --corpus-set contrib --corpus-set pl --corpus-set modules --corpus-set isolation --corpus-set docs
+```
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- check --corpus-set ext-pgvector
 ```
 
 `check --reuse` parses each set with one `Parser` per thread instead of
@@ -1067,10 +1093,15 @@ cargo run --release -p pg-difftest --features oracle -- deparse
 ```
 
 CI runs it on the five corpora of `check --corpus-set` too, in about a
-second:
+second, and on the external sources' (decision D119), where all 983 of
+pgvector's statements pass:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse --corpus-set contrib --corpus-set pl --corpus-set modules --corpus-set isolation --corpus-set docs
+```
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- deparse --corpus-set ext-pgvector
 ```
 
 Count what `Parser::parse` covers on the golden inputs,
@@ -1119,7 +1150,8 @@ it takes `check`'s set flags (not `--multi`) and scripts, `--multibyte`, `--coun
 `--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
 `--corpus-set NAME` sends one of the other corpora whole, whatever
 `--count` says: the five take 23,600 inputs (25,545 for PostgreSQL 19)
-in about three seconds once the server runs.
+in about three seconds once the server runs, and pgvector's 983 under a
+second.
 A difference prints the input as an `INPUT` line, then both outcomes.
 An input that is not comparable fails the run too, but the oracle's
 crash that a `crash` entry of the known differences explains, as in
@@ -1829,7 +1861,9 @@ when more inputs go uncompared than their sets allow (decision D113).
 Parts of others are done: the first bullet of item 23, item 12's
 coverage of PostgreSQL's C (`cargo xtask c-coverage`, decision D99),
 item 4's queries of ORMs, collected from the test suites of client
-drivers and ORMs (`clients-pg.sh`, decision D100), and item 13's
+drivers and ORMs (`clients-pg.sh`, decision D100), item 4's machinery
+for SQL from outside PostgreSQL, with pgvector's tests as its first
+source (`corpus --set ext-NAME`, decision D119), and item 13's
 measurements, the numbers to plan a run of cargo-mutants
 (`docs/research/mutation_testing.md`). Item 12's report of our crates is
 made (`scripts/coverage-rust.sh`, decision D108) and waits for an input
@@ -2173,7 +2207,10 @@ crates/
                             pg19.tsv), and inputs/ the statements every major shares: the
                             chosen ones (recognizer.txt), those in the other parse modes
                             (modes.txt) and those written by hand for the deparser's round
-                            trip (accepted.txt, D101); paths.rs names each major's files (D69)
+                            trip (accepted.txt, D101); paths.rs names each major's files (D69);
+                            corpus/external.tsv lists the sources of SQL from outside
+                            PostgreSQL, which scripts/fetch-external.sh fetches and
+                            corpus/external.rs reads (D119)
   alloc-count/              counting global allocator: allocation tests, pg-difftest's
                             `count-allocations` builds of `bench` and `scale` (D83, D107),
                             and the fuzz targets' limits on allocations (D114)
@@ -2288,8 +2325,12 @@ sources were copied to `spike/bisonrust2/`.
 - **Network:** vendoring fetches from `raw.githubusercontent.com`, and the
   oracle's first build fetches PostgreSQL from GitHub. `clients-pg.sh`
   fetches the suites from GitHub and their dependencies from PyPI, Go's
-  module proxy, npm's registry and RubyGems. Nothing else needs the
-  network.
+  module proxy, npm's registry and RubyGems. `fetch-external.sh` fetches
+  the sources of `crates/pg-difftest/corpus/external.tsv` from their
+  repositories (pgvector's from GitHub), the first time a corpus, a
+  baseline or a check of an `ext-NAME` set needs one; so do pg-difftest's
+  oracle tests, which check each one's corpus and baseline. Nothing else
+  needs the network.
 - **Fuzzing:** nightly Rust, the nightly that CI pins (`rustup
   toolchain install nightly-2026-12-20 --profile minimal`; decision
   D109), and `cargo-fuzz` (`cargo install cargo-fuzz`). `fuzz/` is
