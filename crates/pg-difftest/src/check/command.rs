@@ -69,6 +69,7 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             depth: true,
             corpus: true,
             multi: true,
+            comments: true,
             sentences: inputs::SENTENCES.to_vec(),
             ..Selection::default()
         };
@@ -80,8 +81,8 @@ pub fn run(args: &[String]) -> crate::CmdResult {
     if let Some(collection) = &read.collection {
         println!("{}", collection.summary());
     }
-    if let Some(multi) = &read.multi {
-        println!("{multi}");
+    for line in &read.made {
+        println!("{line}");
     }
     let inputs = &read.list;
     let (outcomes, times, oracle_lines) = check_sets(&pool, &read, reuse);
