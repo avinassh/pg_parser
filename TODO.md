@@ -61,7 +61,7 @@ part, to agent sessions, with a prompt for each session.
 | 4 | SQL from outside PostgreSQL | S/M | small | open; the queries of ORMs done (D100) |
 | 5 | Nightly fuzzing in CI | S | – | open; the workflow is built (D105) and waits for its first scheduled run |
 | 6 | A fuzz target that writes valid SQL | M | – | open; the target is in the nightly workflow (D105), waiting for its first scheduled run |
-| 7 | A reused parser after a different statement | S | small | open |
+| 7 | A reused parser after a different statement | S | – | done (D110) |
 | 8 | Every tree read through the view | S | small | open |
 | 9 | A limit on native stack use | M | – | done |
 | 10 | Panic paths | M/L | – | done |
