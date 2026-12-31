@@ -1,10 +1,10 @@
 //! SplitMix64 (Steele, Lea and Flood, "Fast splittable pseudorandom
 //! number generators", OOPSLA 2014), for every draw that a seed has to
 //! repeat: `sentences --set mutations`, `--set splices` and `--set walks`,
-//! `check`'s `multi`, `comments` and `multibyte-text` sets, the tokens
-//! that a walk's swarm leaves out ([`crate::walk`]), the sample of
-//! `server-check --count`, and the splices of the `diff`, `cost` and
-//! `deparse` fuzz targets.
+//! `check`'s `multi`, `comments`, `multibyte-text` and `edits` sets,
+//! the tokens that a walk's swarm leaves out ([`crate::walk`]), the
+//! sample of `server-check --count`, and the splices of the `diff`,
+//! `cost` and `deparse` fuzz targets.
 //! It is small, and gives the same numbers on every platform and build.
 
 /// SplitMix64.
