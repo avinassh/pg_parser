@@ -600,7 +600,7 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   pg-deparse, which came later, denies the lints too, and the probe
   calls its functions: only allocation and formatting can fail in it.
   With it, the scan finds 6,530 calls in 209 places for 18, and 6,675
-  in 208 for 19.
+  in 208 for 19, with Rust 1.100.1 (D88).
 
 ### 11. Citation check (S)
 
