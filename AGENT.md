@@ -209,8 +209,8 @@ The deep-tree tests check the 256 KiB native stack (decision D21) on
 a thread of that size; where there are no threads (wasm), they run on the
 test's own thread, and `.cargo/config.toml` sets that stack to 256 KiB for
 wasm at link time. To run the wasm row here as CI runs it, the five
-crates, on past a test binary that fails (`rustup target add
-wasm32-wasip1`, and wasmtime on `PATH`; CI pins 36.0.2):
+crates' tests, going on past a test binary that fails (`rustup target
+add wasm32-wasip1`, and wasmtime on `PATH`; CI pins 36.0.2):
 
 ```bash
 CARGO_TARGET_WASM32_WASIP1_RUNNER="wasmtime run --dir $PWD --" cargo test -p pg-grammar-tables -p pg-lexer -p pg-ast -p pg-parser -p pg-node-text --target wasm32-wasip1 --no-fail-fast
