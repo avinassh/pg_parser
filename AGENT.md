@@ -2271,6 +2271,7 @@ docs/                       design.md, decisions.md, research/, reviews/
 | How did the prototype do it? | `spike/`; `spike/README.md` maps prototype files to their destinations |
 | What does PostgreSQL do? | the C source in `vendor/postgres/pg18/` (or `pg19/`), then the oracle built for that major |
 | What is left in a crate? | the crate's `lib.rs` docs, and `grep -rn "TODO(M"` |
+| Which benchmarks exist, and how do I run them? | `docs/benchmarks.md` |
 | What verification is still to build? | `TODO.md` |
 | What other work is planned? | `TODO-TASKS.md` |
 | Which TODO.md items can a session take alone, and with what prompt? | `TODO-PROMPTS.md` |
