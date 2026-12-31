@@ -8753,3 +8753,85 @@ rises enough that the queue no longer sets the time of a run.
 
 **Revisit if** the jobs' logs show few cache hits, or the oracle job's
 PostgreSQL caches start to miss.
+
+## D125. PostGIS's regression tests: the second external source, every file kept, with its runner's psql variables unset
+
+**Decision.**
+
+- The second source of `corpus/external.tsv` (D119) is PostGIS's
+  regression SQL: `regress/**/*.sql` of
+  https://github.com/postgis/postgis at 3.7.1, its newest release tag
+  (`a70c5523ced8`), in the `psql` format (TODO.md item 4, prompt 4b of
+  TODO-PROMPTS.md). Its set is `ext-postgis`: 228 scripts, 7,678
+  statements, the same for both majors. The oracle accepts 7,668 and
+  rejects 10, each with 42601.
+- No file is left out. None is a template: no file has an `@NAME@`
+  placeholder or a cpp directive, and PostGIS's templates are `.in`
+  files, which the glob does not match. Each is a script that
+  `regress/run_test.pl` gives psql: a test of `core`, a `-pre` or
+  `-post` script, a loader test's `.select.sql`, a hook, or a file that
+  another script reads with `\i`.
+- `run_test.pl`, not pg_regress, runs these scripts, and it gives psql
+  variables that pg_regress does not: `regdir`, `top_builddir`,
+  `scriptdir`, `schema` (the schema of PostGIS's objects and a dot,
+  `public.` by default), `tmpfile`, and for the hooks `scripts_dir` and
+  others. The corpus sets none of them. The format stays D119's
+  `psql`, with pg_regress's environment under `/postgis/regress`. So:
+  - 10 statements of 7 scripts keep `:schema` or `:tmpfile` as written,
+    with an `unset_variable` note in their records, and both sides
+    reject them with 42601, as psql would send them without the
+    variables;
+  - the manifest counts 17 `\i` in 15 scripts, which the splitter does
+    not follow (`include`). Eight distinct files are read that way, and
+    each is in the set as a script of its own: the files of points,
+    geographies and nulls that the index tests load,
+    `regress_big_polygon.sql`, `regress_biginsert.sql`,
+    `hooks/drop-deprecated-functions.sql` and `utils/timecheck.sql`.
+    The other two, `legacy.sql` and `uninstall_legacy.sql`, are written
+    by PostGIS's build from templates, and are in no set;
+  - an `\if` on a runner's variable, in 3 scripts, takes the branch that
+    psql takes for the text as written (`condition`), as D104's scripts
+    do.
+- `check` reads the whole set, with no sample: well under a second.
+  CI's `oracle` job adds `--corpus-set ext-postgis` to its steps for
+  the external sources: `check`, `check --reuse`, `deparse` and
+  `server-check`. Its fetch step fetches every source of the list
+  already, and its cache's key hashes the list.
+
+**Why.**
+
+- Results, all with no difference, for both majors (release build, 4
+  CPUs): `check --corpus-set ext-postgis` on 7,678 statements in 0.37 s
+  for PostgreSQL 18 and 0.48 s for 19, `--reuse` the same, `deparse`
+  passes the 7,668 that the oracle accepts in 0.5-0.7 s, and
+  `server-check` compares all 7,678 in about 2 s. Building the corpus
+  takes about 0.1 s. Fetching PostGIS takes about 3 s, into a tree of
+  75 MB and a bare repository of 13 MB.
+- The prompt asks for a sample only above a few minutes, and the set
+  takes under a second.
+- The runner's variables would need a field of its own per source in
+  the list, or a format of PostGIS's own, for 10 statements that are
+  ordinary SQL with a schema prefix or a file name. Kept as written,
+  they are still fair inputs: both parsers get the same text, as with
+  a `\gset` reference (D36).
+
+**Alternatives.**
+
+- Variables per source in `external.tsv`, set as `run_test.pl` sets
+  them: more machinery for 10 statements. A source whose scripts lean
+  on such variables more could add it.
+- PostGIS's other regression directories, `raster/test/regress` (89
+  `.sql`, 36 more under its `loader`), `topology/test/regress` (88) and
+  `sfcgal/regress` (18), which the same runner runs: the prompt names
+  `regress/**/*.sql`. More paths on the same line would add them, as a
+  corpus bump of `ext-postgis`.
+- A seeded sample in CI: not needed at this size.
+
+**Consequences.**
+
+- Moving PostGIS to another release is a corpus bump of `ext-postgis`,
+  as D119 says for any source: the tag and commit in the list, then
+  `--write` for both majors' manifests and baselines.
+- `tests/corpus.rs`, `tests/baseline.rs` and `tests/check.rs` check the
+  set for the build's major, so pg-difftest's oracle tests fetch
+  PostGIS the first time on a machine.

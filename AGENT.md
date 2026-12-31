@@ -873,7 +873,11 @@ into the cache as build-pg.sh fetches PostgreSQL, by commit, and checks
 that the list's tag names it. The manifest names the source and its
 commit, and lists each file that the list leaves out, with the reason.
 `ext-pgvector` is pgvector 1.0.0's `test/sql/*.sql`, 983 statements from
-14 scripts for both majors:
+14 scripts for both majors, and `ext-postgis` PostGIS 3.7.1's
+`regress/**/*.sql`, 7,678 statements from 228 scripts for both, in
+about 0.1 s (decision D125). PostGIS's runner gives psql variables that
+the corpus does not set, so 10 statements keep `:schema` or `:tmpfile`
+as written, and both sides reject them:
 
 ```bash
 cargo run --release -p pg-difftest -- corpus
@@ -1071,14 +1075,15 @@ each held to its baseline as the regression corpus is: the five take
 23,600 statements (25,545 for PostgreSQL 19) in under a second once
 they are read. `--corpus-set ext-NAME` checks an external source's
 corpus in the same way, as set `corpus-ext-NAME` (decision D119):
-pgvector's 983 statements, in under a second:
+pgvector's 983 statements and PostGIS's 7,678 (decision D125), in
+under a second:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- check --corpus-set contrib --corpus-set pl --corpus-set modules --corpus-set isolation --corpus-set docs
 ```
 
 ```bash
-cargo run --release -p pg-difftest --features oracle -- check --corpus-set ext-pgvector
+cargo run --release -p pg-difftest --features oracle -- check --corpus-set ext-pgvector --corpus-set ext-postgis
 ```
 
 `check --reuse` parses each set with one `Parser` per thread instead of
@@ -1146,14 +1151,15 @@ cargo run --release -p pg-difftest --features oracle -- deparse
 
 CI runs it on the five corpora of `check --corpus-set` too, in about a
 second, and on the external sources' (decision D119), where all 983 of
-pgvector's statements pass:
+pgvector's statements pass, and the 7,668 of PostGIS's 7,678 that the
+oracle accepts (decision D125):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse --corpus-set contrib --corpus-set pl --corpus-set modules --corpus-set isolation --corpus-set docs
 ```
 
 ```bash
-cargo run --release -p pg-difftest --features oracle -- deparse --corpus-set ext-pgvector
+cargo run --release -p pg-difftest --features oracle -- deparse --corpus-set ext-pgvector --corpus-set ext-postgis
 ```
 
 Count what `Parser::parse` covers on the golden inputs,
@@ -1203,8 +1209,8 @@ it takes `check`'s set flags (not `--multi`) and scripts, `--multibyte`, `--coun
 `--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
 `--corpus-set NAME` sends one of the other corpora whole, whatever
 `--count` says: the five take 23,600 inputs (25,545 for PostgreSQL 19)
-in about three seconds once the server runs, and pgvector's 983 under a
-second.
+in about three seconds once the server runs, pgvector's 983 under a
+second, and PostGIS's 7,678 in about two.
 A difference prints the input as an `INPUT` line, then both outcomes.
 An input that is not comparable fails the run too, but the oracle's
 crash that a `crash` entry of the known differences explains, as in
@@ -1918,8 +1924,9 @@ Parts of others are done: the first bullet of item 23, item 12's
 coverage of PostgreSQL's C (`cargo xtask c-coverage`, decision D99),
 item 4's queries of ORMs, collected from the test suites of client
 drivers and ORMs (`clients-pg.sh`, decision D100), item 4's machinery
-for SQL from outside PostgreSQL, with pgvector's tests as its first
-source (`corpus --set ext-NAME`, decision D119), and item 13's
+for SQL from outside PostgreSQL, with pgvector's tests and PostGIS's
+regression tests as its sources (`corpus --set ext-NAME`, decisions
+D119 and D125), and item 13's
 measurements, the numbers to plan a run of cargo-mutants
 (`docs/research/mutation_testing.md`). Item 12's report of our crates is
 made (`scripts/coverage-rust.sh`, decision D108) and waits for an input
@@ -2386,10 +2393,10 @@ sources were copied to `spike/bisonrust2/`.
   fetches the suites from GitHub and their dependencies from PyPI, Go's
   module proxy, npm's registry and RubyGems. `fetch-external.sh` fetches
   the sources of `crates/pg-difftest/corpus/external.tsv` from their
-  repositories (pgvector's from GitHub), the first time a corpus, a
-  baseline or a check of an `ext-NAME` set needs one; so do pg-difftest's
-  oracle tests, which check each one's corpus and baseline. Nothing else
-  needs the network.
+  repositories (pgvector's and PostGIS's from GitHub), the first time a
+  corpus, a baseline or a check of an `ext-NAME` set needs one; so do
+  pg-difftest's oracle tests, which check each one's corpus and
+  baseline. Nothing else needs the network.
 - **Fuzzing:** nightly Rust, the nightly that CI pins (`rustup
   toolchain install nightly-2026-12-20 --profile minimal`; decision
   D109), and `cargo-fuzz` (`cargo install cargo-fuzz`). `fuzz/` is
