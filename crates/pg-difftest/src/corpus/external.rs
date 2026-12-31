@@ -319,6 +319,11 @@ mod tests {
         assert_eq!(pgvector.format, Format::Psql);
         assert_eq!(pgvector.paths, ["test/sql/*.sql"]);
         assert!(pgvector.tag.is_some());
+        let postgis = list.iter().find(|e| e.name == "postgis").expect("postgis");
+        assert_eq!(postgis.set, "ext-postgis");
+        assert_eq!(postgis.format, Format::Psql);
+        assert_eq!(postgis.paths, ["regress/**/*.sql"]);
+        assert_eq!(postgis.tag.as_deref(), Some("3.7.1"));
     }
 
     #[test]
