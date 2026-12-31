@@ -8691,3 +8691,64 @@ into ci.yml's matrix.
 **Revisit if** a failure that only main runs lands often enough to cost
 more than the minutes it saves, or the account's limit of jobs at once
 rises enough that the queue no longer sets the time of a run.
+
+## D123. CI caches what rustc compiles with sccache, not the target directory
+
+**Decision.**
+
+- Nine jobs of ci.yml run `mozilla-actions/sccache-action@v0.0.11`
+  after their checkout, with `SCCACHE_GHA_ENABLED=true`,
+  `RUSTC_WRAPPER=sccache`, `SCCACHE_IGNORE_SERVER_IO_ERROR=1` and
+  `CARGO_INCREMENTAL=0` in their `env`: those that build in release
+  (`oracle`, `stack`, `instructions`, `panics`, `collected`, `clients`,
+  `c-coverage` and `fuzz`) and `test`.
+- sccache keeps each rustc output in GitHub's Actions cache, keyed by
+  the compiler, its arguments, its environment and the contents of the
+  sources it reads. A job reads what any earlier run of the same
+  compilation wrote that its branch can see: its own branch's and
+  main's.
+- `fmt`, `clippy`, `doc`, `msrv`, `check-fresh` and `platforms` do not
+  use it. Each compiles for under 20 seconds, `clippy` runs its own
+  driver through `RUSTC_WORKSPACE_WRAPPER`, and s390x compiles inside
+  `cross`'s container, which sccache does not reach.
+- `SCCACHE_IGNORE_SERVER_IO_ERROR` makes rustc compile without the
+  cache when sccache cannot reach it, so that an outage of GitHub's
+  cache slows a job and does not fail it.
+
+**Why.**
+
+- The workspace has no dependencies outside it (rule 8), so a cache of
+  dependencies, such as `Swatinem/rust-cache`'s default, holds nothing.
+  Caching `target/` whole does not help either: a checkout gives each
+  source file a new modification time, and cargo rebuilds a path
+  crate whose files are newer than its last build. sccache keys on
+  contents instead.
+- In the PR run 53013263253 and the run 52982859134 on 2026-12-31,
+  compiling took about 2 minutes of the 10 to 11 of each `oracle` row,
+  1.4 to 1.6 of `stack`'s 8 to 13, 2.3 of `fuzz`'s 9.3, and 0.4 to 1.1
+  in the other jobs that build in release. The rest is the checks
+  themselves.
+- On a 4-CPU machine, with sccache's local cache: a release build of
+  `pg-difftest` took 58 s without sccache, 61 s with an empty cache and
+  28 s from a full one (9 compilations, all hits; fat LTO's link is not
+  cached). `cargo test --workspace --no-run` took 23 s, 28 s and 17 s:
+  only the 10 library crates are cached, of 77 rustc calls; build
+  scripts, test binaries and links run each time.
+
+**Consequences.**
+
+- A job saves most where its pull request leaves the crates that it
+  builds unchanged. A change to a crate rebuilds that crate and those
+  that depend on it; `pg-grammar-tables`, `pg-ast` and `pg-lexer`,
+  at the bottom, change least.
+- A cold job, after a change to the toolchain, the flags or a crate,
+  takes a few seconds more than without sccache.
+- The cache shares GitHub's 10 GB per repository with the PostgreSQL
+  builds and collections that the oracle jobs cache, and GitHub evicts
+  the least recently used entries past it. If those start to miss,
+  sccache's entries are the first thing to cut.
+- `instructions`' counts are unchanged: sccache gives back the bytes
+  that rustc wrote, and the binary still names the Rust that built it.
+
+**Revisit if** the jobs' logs show few cache hits, or the oracle job's
+PostgreSQL caches start to miss.

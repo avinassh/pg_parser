@@ -24,6 +24,12 @@
 # report-main-failure opens an issue that names the run, the commit, the
 # jobs, steps and tests that failed, with the end of each failed step's
 # log (scripts/report-ci-failure.sh).
+#
+# The jobs that build in release, and test, cache what rustc compiles with
+# sccache on GitHub's cache (decision D123): each sets SCCACHE_GHA_ENABLED,
+# RUSTC_WRAPPER, SCCACHE_IGNORE_SERVER_IO_ERROR and CARGO_INCREMENTAL, and
+# runs mozilla-actions/sccache-action after its checkout. The quick jobs
+# (fmt, clippy, doc, msrv, check-fresh, platforms) do not.
 name: CI
 
 on:
@@ -91,8 +97,15 @@ jobs:
             features: ""
           - major: pg19
             features: "--no-default-features --features pg19"
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+      # sccache, on GitHub's cache (decision D123).
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --workspace ${{ matrix.features }}
 
@@ -177,8 +190,14 @@ jobs:
         major: ${{ fromJSON(github.event_name == 'pull_request' && '["pg18"]' || '["pg18", "pg19"]') }}
     env:
       PG: ${{ matrix.major == 'pg18' && '18' || '19' }}
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+      # sccache, on GitHub's cache (decision D123).
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y llvm
       - run: cargo xtask panics --pg $PG
@@ -219,8 +238,14 @@ jobs:
     env:
       THRESHOLD: "1"
       BUILD: ${{ matrix.major == 'pg18' && '--features oracle' || '--no-default-features --features pg19,oracle' }}
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+      # sccache, on GitHub's cache (decision D123).
+      - uses: mozilla-actions/sccache-action@v0.0.11
       # The script's own tests, with stand-ins for valgrind and rustc: each
       # way the gate must fail fails (scripts/test-instructions.sh).
       - run: bash scripts/test-instructions.sh
@@ -333,8 +358,14 @@ jobs:
             count: "--no-default-features --features pg19,count-allocations"
     env:
       TURSO_PG_PARSER_REQUIRE_ORACLE: "1"
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+      # sccache, on GitHub's cache (decision D123).
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y bison flex
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
@@ -584,8 +615,14 @@ jobs:
             oracle: "--no-default-features --features pg19,oracle"
     env:
       TURSO_PG_PARSER_COLLECT_CONFIGURE: "--with-perl --with-python --enable-tap-tests"
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+      # sccache, on GitHub's cache (decision D123).
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y bison flex libperl-dev python3-dev libipc-run-perl
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
@@ -644,8 +681,15 @@ jobs:
             oracle: "--features oracle"
           - major: pg19
             oracle: "--no-default-features --features pg19,oracle"
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+      # sccache, on GitHub's cache (decision D123).
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y bison flex
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
@@ -716,8 +760,15 @@ jobs:
             pg: "18"
           - major: pg19
             pg: "19"
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+      # sccache, on GitHub's cache (decision D123).
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y bison flex lcov
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
@@ -755,8 +806,14 @@ jobs:
       TURSO_PG_PARSER_REQUIRE_ORACLE: "1"
       PG: ${{ matrix.major == 'pg18' && '18' || '19' }}
       ORACLE: ${{ matrix.major == 'pg18' && '--features oracle' || '--no-default-features --features pg19,oracle' }}
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+      # sccache, on GitHub's cache (decision D123).
+      - uses: mozilla-actions/sccache-action@v0.0.11
       # The nightly first: each install becomes the default toolchain.
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -809,8 +866,15 @@ jobs:
     # hours a day find more than a minute a target on each pull request.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v7
+      # sccache, on GitHub's cache (decision D123).
+      - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: nightly-2026-12-20
