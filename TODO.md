@@ -84,7 +84,7 @@ part, to agent sessions, with a prompt for each session.
 | 27 | Our tree code on every tree | S | – | done (D112) |
 | 28 | Guards against a run that checks nothing | S | – | done (D98, D113) |
 | 29 | Coverage of rules in context | M | – | done |
-| 30 | Comments and multibyte text | S | small | open |
+| 30 | Comments and multibyte text | S | – | done (D120) |
 | 31 | Fragments of statements spliced together | M | – | done |
 | 32 | A safety check of the tables | S/M | – | done |
 | 33 | A reducer for findings | S/M | – | open; the reducer is built (D91) and waits for a finding |
