@@ -8545,7 +8545,13 @@ as the `walk` target does.
   both sides, and 627,349 for 19 (31,319), in 29-34 s, with no
   difference. `server-check` sends 598,119 inputs for 18 and 610,430
   for 19, in about a minute, with no difference; `deparse` passes on
-  1,177,506 and 1,200,135 statements; and `stack` finds no input of the
-  two sets that needs more stack than the corpus's do, in any engine.
-  CI's steps that run these commands without flags run both sets.
+  1,177,506 and 1,200,135 statements; and `stack` stays within its
+  budget for both majors. Its inputs of the two sets need no more stack
+  than the corpus's do, in every engine and both builds, but for 19's
+  `scan` in a release build: 1,728 bytes, 64 more than the 1,664 of the
+  corpus and the golden inputs, for a `multibyte-text` input whose long
+  name the scanner cuts with its NOTICE (`case.sql:81 ... (#69)`), which
+  makes it 19's most in that engine, against a budget of 8,192 (Rust
+  1.100.1, as D89's numbers are). CI's steps that run these commands
+  without flags run both sets.
 - TODO.md item 30 is done.
