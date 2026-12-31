@@ -548,17 +548,18 @@ jobs:
       # The corpora of the sources of SQL from outside PostgreSQL that
       # crates/pg-difftest/corpus/external.tsv lists, each held to its
       # baseline in the same way (TODO.md item 4, decision D119): pgvector's
-      # tests, 983 statements, in under a second; then with a reused
+      # tests, 983 statements, and PostGIS's regression tests, 7,678
+      # (decision D125), whole, in about a second; then with a reused
       # Parser, and the deparser's round trip on them.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
-          --corpus-set ext-pgvector
+          --corpus-set ext-pgvector --corpus-set ext-postgis
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
-          --corpus-set ext-pgvector --reuse
+          --corpus-set ext-pgvector --corpus-set ext-postgis --reuse
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
-          --corpus-set ext-pgvector
+          --corpus-set ext-pgvector --corpus-set ext-postgis
       # The rules of gram.y that Parser::parse reduces, the error sites of
       # the parser's C that it hits with PostgreSQL's message and site, the
       # keywords it sees in each position of their category, and the
@@ -590,10 +591,10 @@ jobs:
           --corpus-set contrib --corpus-set pl --corpus-set modules
           --corpus-set isolation --corpus-set docs
       # The external sources' corpora against the server: pgvector's 983
-      # inputs, in about a second.
+      # inputs and PostGIS's 7,678, in a few seconds.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
-          --corpus-set ext-pgvector
+          --corpus-set ext-pgvector --corpus-set ext-postgis
       # What sccache found in the cache and what it compiled (decision D123).
       - if: always()
         run: sccache --show-stats
