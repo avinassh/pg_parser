@@ -60,7 +60,7 @@ merge conflicts there: keep both sides.
 | [4c](#prompt-4c-duckdbs-tests-tpc-h-and-tpc-ds) | 1 | 4, DuckDB, TPC-H and TPC-DS | `todo-4c-duckdb` | 4a | open |
 | [4d](#prompt-4d-tursos-own-postgresql-tests) | 1 | 4, turso's own SQL | `todo-4d-turso-sql` | 4a | open |
 | [3](#prompt-3-several-statements-in-one-string) | 2 | 3 | `todo-3-multi-statement` | | merged |
-| [30](#prompt-30-comments-and-multibyte-text) | 2 | 30 | `todo-30-comments-multibyte` | 3 | open |
+| [30](#prompt-30-comments-and-multibyte-text) | 2 | 30 | `todo-30-comments-multibyte` | 3 | merged |
 | [23a](#prompt-23a-statements-cut-short-and-one-token-edits) | 2 | 23, second bullet | `todo-23a-cuts-and-edits` | 30 | open |
 | [5](#prompt-5-nightly-fuzzing-in-ci) | 3 | 5 | `todo-5-nightly-fuzz` | | merged |
 | [25](#prompt-25-fuzzing-from-a-kept-corpus) | 3 | 25 | `todo-25-kept-corpus` | 5 | merged |

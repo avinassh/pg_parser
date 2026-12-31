@@ -1847,8 +1847,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 1, 2, 3, 5, 6, 7, 8, 9,
-10, 11, 14, 15, 16, 21, 22, 24, 25, 27, 28, 29, 31, 32 and 34 are done.
-Among them, item 1's corpora are contrib's, the procedural languages'
+10, 11, 14, 15, 16, 21, 22, 24, 25, 27, 28, 29, 30, 31, 32 and 34 are
+done. Among them, item 1's corpora are contrib's, the procedural languages'
 and `src/test/modules`' scripts, and the SQL blocks of the isolation
 tests and of the documentation (`corpus --set`, decisions D104 and
 D115). Item 5's nightly workflow (`fuzz.yml`, decision D105) runs each
