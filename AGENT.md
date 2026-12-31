@@ -162,8 +162,17 @@ cargo run --release -p pg-difftest --no-default-features --features pg19,oracle 
 CI's `platforms` job runs the parser crates' tests (`pg-grammar-tables`,
 `pg-lexer`, `pg-ast`, `pg-parser` and `pg-node-text`, without the oracle), in
 PostgreSQL 18 only, on 32-bit x86 (i686), WebAssembly (wasm32-wasip1, under
-wasmtime), big-endian s390x (under a pinned `cross`, in QEMU), macOS and
-Windows. The deep-tree tests check the 256 KiB native stack (decision D21) on
+wasmtime), big-endian s390x (under a pinned `cross`, in QEMU) and Windows.
+The same tests run on macOS only by hand, in `.github/workflows/macos.yml`,
+since GitHub often found no macOS runner for them (decision D121): no push,
+pull request or schedule runs them, so run them before a change that could
+break macOS merges, from the Actions tab or with
+
+```bash
+gh workflow run macos.yml --ref BRANCH
+```
+
+The deep-tree tests check the 256 KiB native stack (decision D21) on
 a thread of that size; where there are no threads (wasm), they run on the
 test's own thread, and `.cargo/config.toml` sets that stack to 256 KiB for
 wasm at link time. To run the wasm row here (`rustup target add
