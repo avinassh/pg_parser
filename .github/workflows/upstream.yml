@@ -8,7 +8,7 @@ on:
     - cron: "23 6 * * *"
   workflow_dispatch:
   # The script's own tests, offline, when it or this workflow changes, and
-  # when ci.yml does: they check that its report-scheduled-failure job needs
+  # when ci.yml does: they check that its report-main-failure job needs
   # every other job of ci.yml.
   push:
     paths:
