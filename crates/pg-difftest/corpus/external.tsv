@@ -14,3 +14,4 @@
 #   a file that PATHS match and the set leaves out, and why. The manifest
 #   lists it with its reason, and a line that matches no file is an error.
 source	pgvector	https://github.com/pgvector/pgvector	v1.0.0	5ffa949c3f286ec8fe3b37ec4c17dd24d2522afc	psql	test/sql/*.sql
+source	postgis	https://github.com/postgis/postgis	3.7.1	a70c5523ced869f20ac83677cd7c19c6b1f75c09	psql	regress/**/*.sql
