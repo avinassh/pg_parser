@@ -58,7 +58,7 @@ part, to agent sessions, with a prompt for each session.
 | 1 | PostgreSQL's other test SQL | S | – | done (D104, D115) |
 | 2 | Everything PostgreSQL parses during its own tests | M | – | done |
 | 3 | Several statements in one string | S | – | done (D103) |
-| 4 | SQL from outside PostgreSQL | S/M | small | open; the queries of ORMs done (D100) |
+| 4 | SQL from outside PostgreSQL | S/M | small | open; the queries of ORMs (D100) and the machinery with pgvector's tests (D119) done |
 | 5 | Nightly fuzzing in CI | S | – | done (D105) |
 | 6 | A fuzz target that writes valid SQL | M | – | done (D93, D105) |
 | 7 | A reused parser after a different statement | S | – | done (D110) |
