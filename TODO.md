@@ -944,6 +944,9 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   tests as cargo's runner. On the targets where libFuzzer does not run,
   such as Windows, item 25's replay runs the fuzz findings.
 - **Done when:** the rows pass.
+- **Since decision D121,** the macOS row is a workflow of its own,
+  `.github/workflows/macos.yml`, which runs only by hand: GitHub often
+  found no macOS runner for it.
 
 ## On the turso branch
 

@@ -1,0 +1,35 @@
+# The parser crates' tests, without the oracle, on macOS: the row of ci.yml's
+# `platforms` job (TODO.md item 16) that runs only by hand (decision D121).
+# The five crates are the four parser crates and pg-node-text, whose depth
+# test checks the same stack bound. Tests that need Bison, cc or the oracle
+# print a note and pass here, as on any machine without them
+# (TURSO_PG_PARSER_REQUIRE_BISON and _ORACLE are not set).
+#
+# It runs on no push, pull request or schedule. GitHub often found no macOS
+# runner for the job: it waited, then was cancelled with "The job was not
+# acquired by Runner of type hosted even after multiple attempts", and the
+# change it ran for showed as failed. Run it from the Actions tab, or with
+# `gh workflow run macos.yml` (add `--ref BRANCH` for a branch). Once a
+# runner took it, the job took one to two minutes in ci.yml.
+name: macOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos:
+    name: platform (macos)
+    runs-on: macos-latest
+    env:
+      CRATES: -p pg-grammar-tables -p pg-lexer -p pg-ast -p pg-parser -p pg-node-text
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - shell: bash
+        run: cargo test ${{ env.CRATES }} --no-fail-fast

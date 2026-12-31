@@ -8555,3 +8555,50 @@ as the `walk` target does.
   1.100.1, as D89's numbers are). CI's steps that run these commands
   without flags run both sets.
 - TODO.md item 30 is done.
+
+## D121. CI's macOS row runs only by hand, in a workflow of its own
+
+**Decision.**
+
+- The macOS row of ci.yml's `platforms` job (TODO.md item 16) moves to
+  `.github/workflows/macos.yml`, whose only trigger is
+  `workflow_dispatch`. Its job, `platform (macos)`, runs what the row
+  ran: the tests of pg-grammar-tables, pg-lexer, pg-ast, pg-parser and
+  pg-node-text on `macos-latest`, without the oracle.
+- No push, pull request or schedule runs it, on main or any branch. It
+  runs from the Actions tab, or with `gh workflow run macos.yml --ref
+  BRANCH`.
+- The other rows of `platforms`, i686, wasm32-wasip1, s390x and
+  Windows, and every other job of ci.yml are unchanged.
+
+**Why.**
+
+- GitHub often found no macOS runner for the row. The job queued, then
+  was cancelled with "The job was not acquired by Runner of type hosted
+  even after multiple attempts", beside the notice "Due to capacity
+  constraints, jobs targeting macOS arm64 runners may experience longer
+  queue times" (run 52345791154, on a pull request, on 2026-12-28). A
+  cancelled job turns the run red, so a change was shown as failing for
+  no fault of its own. In the 40 latest completed runs of ci.yml, from
+  2026-12-27 to 2026-12-29, 15 of the 31 macOS jobs were cancelled and
+  16 passed; the five latest that passed took one to two minutes once a
+  runner took them.
+- A matrix row cannot have triggers of its own, and `workflow_dispatch`
+  on ci.yml would run all of CI by hand, so the row needs a workflow of
+  its own. The job runs on no event, not even the weekly schedule, so
+  ci.yml's `report-scheduled-failure` does not wait for it, and
+  `scripts/test-upstream-check.sh`, which checks that list against
+  ci.yml's jobs, needs no change.
+
+**Consequences.**
+
+- A change that breaks the parser crates on macOS shows up only when
+  someone runs the workflow. x86-64 Linux, the i686, wasm32-wasip1 and
+  s390x rows, and Windows still run on every push and pull request.
+- A `workflow_dispatch` workflow can be dispatched once its file is on
+  the default branch, so the workflow could not be tried before it
+  merged.
+
+**Revisit if** GitHub's macOS runners take jobs reliably again, or the
+repository gets a macOS runner of its own: the row can then go back
+into ci.yml's matrix.

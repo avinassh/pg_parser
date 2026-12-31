@@ -226,12 +226,13 @@ jobs:
   platforms:
     # The parser crates' tests, without the oracle, on platforms that are not
     # x86-64 Linux (TODO.md item 16): 32-bit x86, WebAssembly (run by wasmtime),
-    # big-endian s390x (under a pinned `cross`, which runs the tests in QEMU),
-    # macOS and Windows. The five crates are the four parser crates and
-    # pg-node-text, whose depth test checks the same stack bound. Tests that need
-    # Bison, cc or the oracle print a note and pass here, as on any machine
-    # without them (TURSO_PG_PARSER_REQUIRE_BISON and _ORACLE are not set).
-    # Each row stays under about 15 minutes.
+    # big-endian s390x (under a pinned `cross`, which runs the tests in QEMU)
+    # and Windows. macOS's row is macos.yml, which runs only by hand: GitHub
+    # often found no macOS runner for it (decision D121). The five crates are
+    # the four parser crates and pg-node-text, whose depth test checks the same
+    # stack bound. Tests that need Bison, cc or the oracle print a note and pass
+    # here, as on any machine without them (TURSO_PG_PARSER_REQUIRE_BISON and
+    # _ORACLE are not set). Each row stays under about 15 minutes.
     name: platform (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -247,9 +248,6 @@ jobs:
           - name: s390x
             os: ubuntu-24.04
             target: s390x-unknown-linux-gnu
-          - name: macos
-            os: macos-latest
-            target: ""
           - name: windows
             os: windows-2022
             target: ""
