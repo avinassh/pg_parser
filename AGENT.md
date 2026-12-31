@@ -159,11 +159,44 @@ cargo test --workspace --no-default-features --features pg19
 cargo run --release -p pg-difftest --no-default-features --features pg19,oracle -- check
 ```
 
+A pull request runs part of CI, and main runs all of it (decision D122).
+On a pull request: `fmt`, `check-fresh`, the `oracle` job, and `clippy`,
+`test` and `doc`, for both majors; `msrv`, `panics`, `instructions` and
+the release build's `stack` for PostgreSQL 18 only; and `platforms`
+without s390x. A push to main, the weekly run and a run by hand run every
+job for both majors, and also `c-coverage`, `collected`, `clients`,
+`fuzz`, s390x and the debug build's `stack`. A push to a branch runs CI
+only through its pull request. To run all of it on a branch before a
+risky change merges (a new major, a change to the stack's budget, the
+deparser or a platform's code):
+
+```bash
+gh workflow run ci.yml --ref BRANCH
+```
+
+When a run on main fails, its last job, `report-main-failure`, opens an
+issue: the run, the commit's SHA, subject and author, and for each failed
+job its link, the steps and tests that failed, its error lines and the end
+of the failed step's log (`scripts/report-ci-failure.sh`). Fix main, then
+close the issue. `scripts/test-report-ci-failure.sh` tests the script
+offline, in about a second, and `check-fresh` runs it; run it after
+changing the script:
+
+```bash
+scripts/test-report-ci-failure.sh
+```
+
+The jobs that build in release (`oracle`, `stack`, `instructions`,
+`panics`, `collected`, `clients`, `c-coverage`, `fuzz`) and `test` cache
+what rustc compiles with sccache, on GitHub's cache (decision D123). A
+new job that builds in release gets the same four variables and the
+`mozilla-actions/sccache-action` step as they have.
+
 CI's `platforms` job runs the parser crates' tests (`pg-grammar-tables`,
 `pg-lexer`, `pg-ast`, `pg-parser` and `pg-node-text`, without the oracle), in
 PostgreSQL 18 only, on 32-bit x86 (i686), WebAssembly (wasm32-wasip1, under
-wasmtime), big-endian s390x (under a pinned `cross`, in QEMU) and Windows.
-The same tests run on macOS only by hand, in `.github/workflows/macos.yml`,
+wasmtime), big-endian s390x (under a pinned `cross`, in QEMU; on main
+only) and Windows. The same tests run on macOS only by hand, in `.github/workflows/macos.yml`,
 since GitHub often found no macOS runner for them (decision D121): no push,
 pull request or schedule runs them, so run them before a change that could
 break macOS merges, from the Actions tab or with
@@ -241,7 +274,8 @@ cargo xtask panics --pg 19
 ```
 
 CI also measures the most native stack that the parser and the deparser
-use (the `stack` job, decision D89). `pg-difftest stack` runs
+use (the `stack` job, decision D89; on a pull request, PostgreSQL 18's
+release build only, D122). `pg-difftest stack` runs
 `pg_parser::parse`, a reused `Parser` and `pg_lexer::scan`, with the
 reads of their output, and pg-deparse's functions on each tree, in
 worker processes, on threads of shrinking size, and finds by bisection
@@ -279,8 +313,8 @@ build's frames, and `--top N` how many:
 cargo xtask stack-sizes
 ```
 
-CI also measures which lines and branches of PostgreSQL's parser C
-`check` runs (the `c-coverage` job, decision D99). `cargo xtask
+CI also measures, on main, which lines and branches of PostgreSQL's
+parser C `check` runs (the `c-coverage` job, decision D99). `cargo xtask
 c-coverage` builds a copy of the oracle's tree with gcc's gcov counters
 and call graphs (`crates/pg-oracle/scripts/coverage-pg.sh`, about 40 s
 and 380 MB, once per pin), pg-difftest against it in
@@ -329,8 +363,8 @@ scripts/coverage-rust.sh
 scripts/coverage-rust.sh 19
 ```
 
-CI also fuzzes, for a minute each (the `fuzz` job), in PostgreSQL 18
-only (decision D75): the lexer; the parser; its comparison with
+CI also fuzzes on main, for a minute each (the `fuzz` job), in
+PostgreSQL 18 only (decisions D75 and D122): the lexer; the parser; its comparison with
 PostgreSQL, on fuzzed text and on walks of the tables; the deparser's
 round trip; and the parser's speed against PostgreSQL's. It needs
 `cargo-fuzz` and a nightly Rust: CI runs `nightly-2026-12-20`, the
@@ -1207,7 +1241,7 @@ each distinct input, in its parse mode and under its settings, and
 default mode (102,835 inputs and 101,214 for PostgreSQL 18, 113,265 and
 111,606 for 19, in seconds). `deparse --collected DIR` runs the
 deparser's round trip on what the oracle accepts, in seconds too, and
-CI runs all three commands. A difference's label says where the input
+CI runs all three commands on main (the `collected` and `clients` jobs). A difference's label says where the input
 was first seen and how many times the tests parsed it, as in
 `pg_regress/plpgsql (client backend) (x3)`:
 
@@ -1305,8 +1339,8 @@ for k in $(seq 10); do grep '^summary:' target/bench.cg.$k; done
 ```
 
 CI's `instructions` job counts the same two passes on every push, one row
-per major (`scripts/instructions.sh`, decisions D84 and D116, prompt 14
-of TODO-PROMPTS.md). The script runs the callgrind command above, and
+per major, PostgreSQL 18 alone on a pull request (`scripts/instructions.sh`,
+decisions D84, D116 and D122, prompt 14 of TODO-PROMPTS.md). The script runs the callgrind command above, and
 prints the Rust and Valgrind versions, the statement count and the
 reused parser's and the fresh `parse()`'s instructions per statement.
 The job compares them with
@@ -1615,14 +1649,17 @@ with each:
    those are the ones that need a port or a check. On `master`, the next
    major is in development: start the new major with `add-major` against its
    beta, as "A new major" says, once the beta is tagged.
-3. **`CI failed on main in its weekly run`.** Open the run that the issue
-   links. The failure is ours to fix, or a change upstream of ours (a runner
-   image, a pinned tool, the newest stable Rust's lints) to pin. The scheduled
-   job runs the whole of `ci.yml` weekly, so a failure there was not caused by
-   a push. ci.yml's last job, `report-scheduled-failure`, opens the issue, or
-   comments on it when it is open; close it by hand once the fix is on main.
-   That job's `needs` names every other job of `ci.yml`, so that a failure of
-   any of them is reported: a new job goes in that list too.
+3. **`CI failed on main in its weekly run at <sha>: <jobs>`.** Open the
+   run that the issue links. The failure is ours to fix, or a change
+   upstream of ours (a runner image, a pinned tool, the newest stable Rust's
+   lints) to pin. The scheduled job runs the whole of `ci.yml` weekly, so a
+   failure there was not caused by a push. ci.yml's last job,
+   `report-main-failure`, opens a new issue for each failed run on main, the
+   weekly one or a push's (`CI failed on main at <sha>: <jobs>`; decision
+   D122), with the failed jobs, steps, tests and logs; close it by hand once
+   the fix is on main. That job's `needs` names every other job of `ci.yml`,
+   so that a failure of any of them is reported: a new job goes in that list
+   too.
 
 `scripts/test-upstream-check.sh` tests the script offline, in a few
 seconds, with a stand-in for `gh` that answers from fixture files: the
@@ -1630,7 +1667,7 @@ tags past a release, beta or RC pin, the majors and branches taken from
 `pins.tsv`, the commits listed newest first, once each, and cut at the
 budget, which issues it opens, updates and closes (only its own), and that
 a failed API call fails the run and closes nothing. It also checks that
-ci.yml's `report-scheduled-failure` job needs every other job of ci.yml.
+ci.yml's `report-main-failure` job needs every other job of ci.yml.
 The workflow's `test` job runs it on a push or pull request that changes
 the script, the workflow or ci.yml, and before every check. Run it after
 changing any of them:
@@ -2058,6 +2095,9 @@ scripts/coverage-rust.sh    the code of our crates that `check` runs, with cargo
 scripts/upstream-check.sh   the upstream watch: tags past the pins and commits to the ported
                             files, as issues (TODO.md item 21; test-upstream-check.sh tests it
                             offline)
+scripts/report-ci-failure.sh an issue for each failed run of ci.yml on main: the run, the commit,
+                            the failed jobs, steps, tests and logs (D122;
+                            test-report-ci-failure.sh tests it offline)
 scripts/fuzz-seeds.sh       writes fuzz/seeds/ again from the golden inputs, the corpus,
                             the sentences and a walk run, minimized per target (D109)
 crates/

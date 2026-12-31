@@ -5,7 +5,7 @@
 # releases them, betas and RCs before the .0; a failed API call fails the
 # run and closes nothing; the script closes only the issues it opens; a
 # list of commits stops under GitHub's limit for an issue's body; the majors
-# come from pins.tsv; and ci.yml's report of a failed weekly run waits for
+# come from pins.tsv; and ci.yml's report of a failed run on main waits for
 # every other job of ci.yml. The upstream workflow's test job runs it
 # (.github/workflows/upstream.yml).
 #
@@ -231,12 +231,12 @@ expect_out "--- DRY RUN: upstream: master changed the port's files since REL_19_
 expect_no_call "sha=REL_19_STABLE"
 expect_no_call "compare/"
 
-begin "ci.yml's report of a failed weekly run needs every other job of ci.yml"
+begin "ci.yml's report of a failed run on main needs every other job of ci.yml"
 ci=$here/../.github/workflows/ci.yml
 # Jobs are the keys two spaces in under `jobs:`; the needs list is one line.
 awk '/^jobs:/ { on = 1; next } on && /^  [A-Za-z0-9_-]+:$/ { sub(/^  /, ""); sub(/:$/, ""); print }' "$ci" \
-  | grep -vx report-scheduled-failure | sort > "$work/jobs"
-awk '/^  report-scheduled-failure:$/ { on = 1; next } on && /^  [^ ]/ { on = 0 }
+  | grep -vx report-main-failure | sort > "$work/jobs"
+awk '/^  report-main-failure:$/ { on = 1; next } on && /^  [^ ]/ { on = 0 }
      on && /^    needs:/ { sub(/^    needs: *\[/, ""); sub(/\].*$/, ""); gsub(/ /, ""); gsub(/,/, "\n"); print }' "$ci" \
   | sort > "$work/needs"
 : > "$work/gh/log"
