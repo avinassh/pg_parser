@@ -1480,6 +1480,10 @@ mod tests {
         // and its sets of single statements made from the corpus are.
         assert!(!opts.selection.multi);
         assert!(opts.selection.comments && opts.selection.multibyte_text);
+        // The cuts and the edits go only when named (decision D124).
+        assert!(!opts.selection.prefixes && !opts.selection.edits);
+        let named = Options::parse(&args(&["--prefixes", "--edits"])).expect("two sets");
+        assert!(named.selection.prefixes && named.selection.edits && !named.selection.corpus);
         assert_eq!(opts.count, None);
         let opts = Options::parse(&args(&["--multibyte", "--count", "300", "--user", "u"]))
             .expect("arguments");
