@@ -287,9 +287,9 @@ release build, 128 KiB in a debug one. The numbers belong to the
 compiler, so CI's job pins Rust 1.100.1; another toolchain gives other
 numbers. It takes `check`'s set flags, `--fuzz DIR` adds a fuzz corpus,
 and `--engine parse|reused|scan|deparse` and `--budget BYTES` narrow the
-run. About 40 s in a release build, and four to nine minutes in a debug
-one. Each size too small for an input aborts a worker, thousands in a
-run, so
+run. About 50 s in a release build, and six to eleven minutes in a debug
+one, of which `prefixes` and `edits` take about 10 s and 100 s. Each
+size too small for an input aborts a worker, thousands in a run, so
 where the kernel pipes core dumps to a program that runs for each, such
 as systemd-coredump, it takes ten times as long, and the command says
 so; `sudo sysctl -w kernel.core_pattern=core` and `ulimit -c 0` avoid it,
@@ -1025,9 +1025,13 @@ or string and its `UESCAPE`; `comments`), and 16,384 with their
 identifiers, the contents of their strings and their comments in
 characters of 2, 3 and 4 bytes, some names longer than 63 bytes and cut
 inside a character (`multibyte-text`; TODO.md item 30, decision D120),
-and the eight sets of sentences (D41, D46, D87, D90, D92, D93), 614,988
-statements (627,349 for PostgreSQL 19) in about 30 s (release build, 4
-CPUs). It fails on a difference at
+each corpus statement cut short at each token boundary, a text that an
+earlier one has left out (`prefixes`), and each with one token deleted,
+repeated or swapped with the next, from a seeded generator (`edits`;
+TODO.md item 23, decision D124), and the eight sets of sentences (D41,
+D46, D87, D90, D92, D93), 1,007,423 statements (1,045,513 for
+PostgreSQL 19) in about 50 s (release build, 4 CPUs). It fails on a
+difference at
 any level, L1 included (decision D62), or in the notices, that the major's
 `crates/pg-difftest/known-differences/<major>.tsv` does not explain, on
 a panic in our parser, and on an entry of that file that explains
@@ -1051,7 +1055,7 @@ run, and the first `--limit` are printed (TODO.md item 28, decision
 D113).
 `--golden`, `--inputs`, `--keywords`, `--depth`, `--corpus`,
 `--corpus-file FILE`, `--multi`, `--comments` and `--multibyte-text`
-(each in under a second) and
+(each in under a second), `--prefixes` and `--edits` and
 `--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|accepted|spellings|operands|chains|all`
 pick sets, psql scripts given as arguments are split and checked,
 `--class NAME` checks one class (`check --class X` passing is what
@@ -1061,6 +1065,18 @@ difference prints the input as an `INPUT` line:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- check
+```
+
+`prefixes` holds 343,456 statements for PostgreSQL 18 and 366,235 for
+19, and `edits` 48,979 and 51,929, each made from the corpus in under a
+second. `check --prefixes --edits` takes 12 s for 18 and 10 s for 19,
+the corpus read and the sets made included, of which checking takes 5
+to 10 s for `prefixes` and about 1.5 s for `edits` (release build, 4
+CPUs), so a run checks every statement of both, with no sample
+(decision D124):
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- check --prefixes --edits
 ```
 
 `--corpus-set contrib`, `--corpus-set pl`, `--corpus-set modules`,
@@ -1092,7 +1108,7 @@ before it, in the report and as `"before"` in `--failures`, and with
 `--jobs 1` one thread takes each set's statements in order, so a run
 repeats. `reduce` parses with a new parser, so a difference that only
 `--reuse` shows needs what the parser parsed before. It takes about as long
-as `check`, 29 s for PostgreSQL 18 and 31 s for 19, and CI runs it on
+as `check`, 53 s for PostgreSQL 18 and 59 s for 19, and CI runs it on
 each set that it checks, `--collected` included:
 
 ```bash
@@ -1135,11 +1151,11 @@ statement); any other fails the run, and so does a run with no
 statement (TODO.md item 28, decision D113). The
 `deparse` fuzz target runs the same round trip on fuzzed text, without
 the list (decision D118), and `cargo test` runs the steps that need no
-oracle on the statements of `rules`. In CI it takes 21 to 42 s on
-`check`'s sets, and 35 to 69 s with the other four: 1,177,506
-statements in all, 1,200,135 for PostgreSQL 19, `multi`, `comments`
-and `multibyte-text` included
-(release build, 4 CPUs):
+oracle on the statements of `rules`. In CI it took 21 to 42 s on
+`check`'s sets, and 35 to 69 s with the other four, before `prefixes`
+and `edits`, which add about 10 s: 1,569,941 statements in all,
+1,618,299 for PostgreSQL 19, `multi`, `comments`, `multibyte-text`,
+`prefixes` and `edits` included (release build, 4 CPUs):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse
@@ -1197,9 +1213,12 @@ message, detail, hint, cursor) and so must its notices, in order; where
 the oracle accepts, the server's raw parser must accept with the same
 notices. Without flags it sends `check`'s sets in the default parse mode
 but `multi`, whose inputs are several statements each where a Parse
-message may hold one, and 15 multibyte inputs, 598,119 (610,430 for
-PostgreSQL 19) in about a minute (release build, 4 CPUs). `comments` and
-`multibyte-text` go too, each input one statement of the corpus;
+message may hold one, `prefixes` and `edits` (decision D124), and 15
+multibyte inputs, 598,119 (610,430 for PostgreSQL 19) in about a minute
+(release build, 4 CPUs). `comments` and `multibyte-text` go too, each
+input one statement of the corpus. `--prefixes` and `--edits` send those
+two sets whole, whatever `--count` says: 392,435 inputs (418,164 for
+PostgreSQL 19) in about 33 s;
 it takes `check`'s set flags (not `--multi`) and scripts, `--multibyte`, `--count N` and
 `--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
 `--corpus-set NAME` sends one of the other corpora whole, whatever
@@ -1776,7 +1795,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   rules sentences, the regression corpus and the `parse` run's corpus.
 - **M4 is done** (decisions D62-D67, D79-D81). `pg-difftest check` fails
   on a difference at L1 as at every other level, and finds none: of its
-  614,988 statements, both sides reject 31,073, and every error is
+  1,007,423 statements, both sides reject 363,278, and every error is
   equal, SQLSTATE, message, cursor, detail and hint. The SQLSTATEs are
   generated from errcodes.txt (`cargo xtask gen-errors`), and the one
   error text that is not UTF-8 at the pin is compared decoded, with
@@ -1875,7 +1894,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
   whose actions changed. PostgreSQL 19
   (`REL_19_0`) builds behind `--no-default-features --features pg19`,
   and every check passes against its oracle with no difference: `check`
-  on 627,349 statements, `server-check` on 610,430, `lexcheck` on
+  on 1,045,513 statements, `server-check` on 610,430, `lexcheck` on
   4,107,846 inputs, the sentences of every rule and action, and
   `coverage` (3,475 of 3,476 rules, 131 of 146 sites, every keyword
   pair, and every context of a rule that `Parser::parse` can reach).
@@ -1894,8 +1913,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 1, 2, 3, 5, 6, 7, 8, 9,
-10, 11, 14, 15, 16, 21, 22, 24, 25, 27, 28, 29, 30, 31, 32 and 34 are
-done. Among them, item 1's corpora are contrib's, the procedural languages'
+10, 11, 14, 15, 16, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 32 and 34
+are done. Among them, item 1's corpora are contrib's, the procedural languages'
 and `src/test/modules`' scripts, and the SQL blocks of the isolation
 tests and of the documentation (`corpus --set`, decisions D104 and
 D115). Item 5's nightly workflow (`fuzz.yml`, decision D105) runs each
@@ -1915,7 +1934,9 @@ build (decision D112). Item 28's guards are the `walk` target's checks
 (decision D98), a fixed statement that each fuzz target runs through
 itself before its first input, and commands on the oracle pool that fail
 when more inputs go uncompared than their sets allow (decision D113).
-Parts of others are done: the first bullet of item 23, item 12's
+Item 23's statements that must fail are the `errors` set of sentences
+(decision D87) and `check`'s `prefixes` and `edits` (decision D124).
+Parts of others are done: item 12's
 coverage of PostgreSQL's C (`cargo xtask c-coverage`, decision D99),
 item 4's queries of ORMs, collected from the test suites of client
 drivers and ORMs (`clients-pg.sh`, decision D100), item 4's machinery
