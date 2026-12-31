@@ -494,7 +494,7 @@ jobs:
       # short at each token boundary and with one token deleted, repeated
       # or swapped with the next (TODO.md item 23, decision D124), and the
       # eight sets of sentences: 1,007,423 statements for PostgreSQL 18 and
-      # 1,045,513 for 19, in about 50 s (decisions D47-D49). The cuts and
+      # 1,045,513 for 19, in 30 to 50 s (decisions D47-D49). The cuts and
       # the edits take seconds, so the step runs all of them, with no
       # sample. A difference at any level
       # fails, L1 included (decision D62); the major's

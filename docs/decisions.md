@@ -8864,7 +8864,10 @@ PostgreSQL caches start to miss.
 - `cargo xtask c-coverage` still matches each major's record: the sets
   reach no line or branch of PostgreSQL's parser C that the other
   default sets do not.
-- CI's steps that run these commands without flags run both sets: the
-  `oracle` job takes about 35 s more, and the `stack` job about two
-  minutes more.
+- CI's steps that run these commands without flags run both sets. Run
+  here, the sets add about 35 s to the `oracle` job's steps and about
+  two minutes to the `stack` job's. On CI's runners, whose times vary
+  more than that, the branch's first run took 40 s and 28 s for
+  `check`, against 38 s and 25 s on main's last run, and 56 s and 49 s
+  for `deparse`, against 64 s and 41 s.
 - TODO.md item 23 is done.
