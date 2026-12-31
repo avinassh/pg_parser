@@ -186,6 +186,12 @@ changing the script:
 scripts/test-report-ci-failure.sh
 ```
 
+The jobs that build in release (`oracle`, `stack`, `instructions`,
+`panics`, `collected`, `clients`, `c-coverage`, `fuzz`) and `test` cache
+what rustc compiles with sccache, on GitHub's cache (decision D123). A
+new job that builds in release gets the same four variables and the
+`mozilla-actions/sccache-action` step as they have.
+
 CI's `platforms` job runs the parser crates' tests (`pg-grammar-tables`,
 `pg-lexer`, `pg-ast`, `pg-parser` and `pg-node-text`, without the oracle), in
 PostgreSQL 18 only, on 32-bit x86 (i686), WebAssembly (wasm32-wasip1, under
