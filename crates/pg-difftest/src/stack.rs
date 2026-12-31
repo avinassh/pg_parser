@@ -74,7 +74,8 @@
 //!
 //! Each size too small for an input aborts a worker: on `check`'s sets,
 //! about 7,300 of 22,000 workers in a release build and 21,000 of 37,000
-//! in a debug one. Where the kernel pipes core dumps to a program
+//! in a debug one, before `prefixes` and `edits` (decision D124), which
+//! add more. Where the kernel pipes core dumps to a program
 //! (`/proc/sys/kernel/core_pattern` starts with `|`, as for
 //! systemd-coredump or apport), that program runs for each, which can make
 //! the run ten times longer, and the command says so when it starts. With
