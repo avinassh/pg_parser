@@ -309,8 +309,14 @@ pub fn joints(tokens: &[Token]) -> Vec<(usize, usize)> {
         };
         let kind = KINDS.iter().position(|&k| k == name).unwrap_or(0);
         joints.push((first.end as usize, kind));
-        // UESCAPE and the string after it: the filter's third token.
-        if next.code == tok::UESCAPE && tokens.get(i + 2).is_some() {
+        // UESCAPE and the string after it: the filter's third token, which
+        // it reads only after a Unicode identifier or string (parser.c
+        // L253-L269). After NOT or WITH, `uescape` is a name, and the
+        // filter reads nothing with the token after it.
+        if matches!(first.code, tok::UIDENT | tok::USCONST)
+            && next.code == tok::UESCAPE
+            && tokens.get(i + 2).is_some()
+        {
             joints.push((next.end as usize, kind));
         }
     }
@@ -463,6 +469,12 @@ mod tests {
         let two = source(&list[KINDS.len()]).expect("a source");
         let names: Vec<&str> = two.joints.iter().map(|&(_, k)| KINDS[k]).collect();
         assert_eq!(names, ["NOT IN", "WITH ORDINALITY"]);
+        // After NOT, `uescape` is a name, and the filter reads nothing with
+        // the token after it: one joint, after NOT.
+        let st = statement(104, "SELECT NOT uescape FROM t");
+        let name = source(&st).expect("a source");
+        let names: Vec<&str> = name.joints.iter().map(|&(_, k)| KINDS[k]).collect();
+        assert_eq!(names, ["NOT"]);
         let sources = list.iter().filter_map(source).count();
         assert_eq!(sources, SOURCES.len());
         assert!(generate(&list[SOURCES.len()..], 0, 1).is_err());
