@@ -845,6 +845,8 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   `.github/workflows/codspeed-drift.yml` notes that a change of tools
   "changed every benchmark's value once".
 - **Done when:** the job runs on every push.
+- **Since decision D122,** a pull request counts PostgreSQL 18 only;
+  every push to main counts both majors.
 
 ### 15. Scaling (S/M)
 
@@ -947,6 +949,8 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Since decision D121,** the macOS row is a workflow of its own,
   `.github/workflows/macos.yml`, which runs only by hand: GitHub often
   found no macOS runner for it.
+- **Since decision D122,** the s390x row runs on main only, not on pull
+  requests.
 
 ## On the turso branch
 
@@ -1029,6 +1033,9 @@ The port is the branch `pg-parser-experiment` of
   minor release can change the parser.
 - **Where:** `.github/workflows/upstream.yml`.
 - **Done when:** the job runs and reports what is new since the pins.
+- **Since decision D122,** every failed run of ci.yml on main, a push's
+  or the weekly one, opens an issue of its own with the failed jobs,
+  steps, tests and logs (`scripts/report-ci-failure.sh`).
 
 ### 22. A round trip through the deparser (M)
 
