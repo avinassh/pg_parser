@@ -208,18 +208,19 @@ gh workflow run macos.yml --ref BRANCH
 The deep-tree tests check the 256 KiB native stack (decision D21) on
 a thread of that size; where there are no threads (wasm), they run on the
 test's own thread, and `.cargo/config.toml` sets that stack to 256 KiB for
-wasm at link time. To run the wasm row here (`rustup target add
+wasm at link time. To run the wasm row here as CI runs it, the five
+crates, on past a test binary that fails (`rustup target add
 wasm32-wasip1`, and wasmtime on `PATH`; CI pins 36.0.2):
 
 ```bash
-CARGO_TARGET_WASM32_WASIP1_RUNNER="wasmtime run --dir $PWD --" cargo test -p pg-parser --target wasm32-wasip1
+CARGO_TARGET_WASM32_WASIP1_RUNNER="wasmtime run --dir $PWD --" cargo test -p pg-grammar-tables -p pg-lexer -p pg-ast -p pg-parser -p pg-node-text --target wasm32-wasip1 --no-fail-fast
 ```
 
 and the i686 row (`rustup target add i686-unknown-linux-gnu`, and on Ubuntu
 `sudo apt-get install -y gcc-multilib`):
 
 ```bash
-cargo test -p pg-parser --target i686-unknown-linux-gnu
+cargo test -p pg-grammar-tables -p pg-lexer -p pg-ast -p pg-parser -p pg-node-text --target i686-unknown-linux-gnu --no-fail-fast
 ```
 
 CI also checks that the oldest supported Rust still builds the workspace (the
@@ -2040,7 +2041,12 @@ These come from decision D14 and the code that already exists.
   test there that spawns a thread aborts its whole test binary, so a
   test that needs one goes through a helper with a `#[cfg(target_family
   = "wasm")]` twin that runs on the test's own thread, as
-  `on_small_stack` does, and keeps large arrays off the stack.
+  `on_small_stack` and pg-parser's `coverage.rs` (`with_empty_shadow`)
+  do, and keeps large arrays off the stack. A check of what another
+  thread sees has no twin, since on one thread it would test the
+  opposite: it is gated with `#[cfg(not(target_family = "wasm"))]`, so
+  it runs only where there are threads, as the last check of pg-ast's
+  `a_set_id_that_reads_as_absent_counts` (`view.rs`) is.
 - **Spec tests** (`tests/spec_*.rs`) each pin one PostgreSQL behaviour, with a
   citation, and say `UNVERIFIED` until the oracle confirms them.
 - **Golden files** have a fixed format and fixed rules:
