@@ -8753,3 +8753,118 @@ rises enough that the queue no longer sets the time of a run.
 
 **Revisit if** the jobs' logs show few cache hits, or the oracle job's
 PostgreSQL caches start to miss.
+
+## D124. Statements cut short and edited: two sets of `check` made from the corpus, which `server-check` leaves out
+
+**Decision.**
+
+- `check` has two more input sets made from the regression corpus
+  (TODO.md item 23, second bullet), in
+  `crates/pg-difftest/src/check/inputs/cuts.rs`, behind `--prefixes` and
+  `--edits`. They are in the default runs of `check`, `deparse` and
+  `stack`, as D120's sets are, and so in what `cargo xtask c-coverage`
+  and `scripts/coverage-rust.sh` run. `server-check` sends them when a
+  flag names them, and its run without flags leaves them out, as prompt
+  23a asks. `coverage` takes the flags and leaves them out of the
+  default inputs that its record counts, as it does `multi` (D103) and
+  D120's sets.
+- Each input is one statement, under the settings that psql sent its
+  corpus statement with. A *source* is a corpus statement with no NUL
+  that `pg_lexer::scan` lexes under its settings: 51,887 of PostgreSQL
+  18's 51,936 and 55,087 of 19's 55,130. Its *tokens* are the scan's,
+  without a last `;`.
+- `prefixes`: for a source of `m` tokens, its text up to the end of
+  token `k`, for `k` from 1 to `m - 1`. Nothing is drawn: the set is a
+  function of the corpus, which its manifest pins. A text that an
+  earlier input has under the same settings is left out: 285,607 of
+  18's 629,063 cuts and 304,563 of 19's 670,798, which leaves 343,456
+  and 366,235 inputs.
+- `edits`: one input per source, drawn by the rng module's SplitMix64
+  with seed 0: the edit, deleted, repeated or swapped with the next
+  token, each as likely (a source of one token can only be repeated),
+  then the token. A space goes on each side of what the edit moves, so
+  that the tokens around it stay apart:
+
+  ```text
+  delete  i         text[..start(i)] " " text[end(i)..]
+  repeat  i         text[..end(i)] " " token(i) text[end(i)..]
+  swap    i, i + 1  text[..start(i)] " " token(i + 1) gap token(i) " "
+                    text[end(i + 1)..], gap = " " where the two touch
+  ```
+
+  The edited text is kept only if `pg_lexer::scan` gives it the
+  source's token codes with the edit made, so that its label is true:
+  the `N` of `N'...'` is the keyword `NCHAR` only before a quote
+  (scan.l L519-L543). Otherwise another edit is drawn, eight in all,
+  and a text that an earlier input has is left out, as for `prefixes`.
+  18's set has 48,979 inputs, a token deleted in 15,866, repeated in
+  16,693 and swapped in 16,420; 2,908 sources gave only texts that an
+  earlier one had (statements that the corpus repeats, such as
+  `COMMIT;`), and none gave no edit that held. 19's has 51,929 (16,753,
+  17,795 and 17,381), and 3,158 and none.
+- Nothing is expected of an input: the oracle judges it. Both sides
+  reject 287,114 of 18's prefixes and 45,091 of its edits (306,060 and
+  47,770 for 19).
+- `check` runs all of both sets, with no sample: each takes seconds, in
+  a release build on 4 CPUs. `check --prefixes --edits` took 12.4 s for
+  18 and 10.2 s for 19, the corpus read and the sets made included;
+  making `prefixes` took 0.5-1.0 s and checking it 5.3-9.6 s, making
+  `edits` 0.3 s and checking it 1.3-1.6 s, in runs alone and in full
+  default runs, for both majors.
+
+**Why.**
+
+- Item 23's reason: apart from the golden cases and the `depth` set,
+  the statements that fail came from the corpus's deliberate errors,
+  the error entries of `%nonassoc`, the keyword mutations and fuzzing,
+  and none cut a statement short. 4,134 of 18's 6,502 states have a
+  default reduction, so the parser can reduce between the bad token and
+  the error, gram.y's actions run and can raise their own errors and
+  notices, and the filter reads ahead of the bad token. Where the error
+  is found cannot differ from PostgreSQL, since the tables are Bison's;
+  what runs before it can.
+- Two inputs of the same text, settings and parse mode have the same
+  outcome on both sides, so keeping the cuts that the corpus's
+  statements share (`SELECT`, `CREATE TABLE`, `INSERT INTO t VALUES`)
+  would add 45% to the set and test nothing.
+- One edit per source keeps `edits` at about a statement per corpus
+  statement, each statement once; every deletion alone would be as
+  large as `prefixes`.
+- Prompt 23a asked for the measure first, and a seeded sample only if
+  a set took more than a few minutes. Neither does.
+- `server-check` with the flags sent 392,435 inputs for 18 and 418,164
+  for 19, in 32.5 s and 31.9 s, with no difference: the server agrees.
+  Prompt 23a leaves them out of its default run, which would take half
+  as long again.
+
+**Alternatives.**
+
+- A seeded sample of `prefixes` by default, and a flag for all of it:
+  the prompt's fallback for a set that takes minutes.
+- Cuts at every byte rather than at token boundaries: about 3.9 million
+  inputs, most of them cut inside a token, whose errors are the lexer's,
+  which `lexcheck` compares on every string of up to four of 43
+  symbols.
+- Each kind of edit at every token: three times the size of `prefixes`.
+
+**Consequences.**
+
+- `check` runs 1,007,423 statements for 18, 363,278 of them rejected by
+  both sides, and 1,045,513 for 19 (385,149), in about 50 s, with no
+  difference, no panic and no tree that our tree code gets wrong;
+  `check --reuse` too. `deparse` passes on 1,569,941 and 1,618,299
+  statements, all 56,342 and 3,888 of 18's prefixes and edits that the
+  oracle accepts among them (60,175 and 4,159 for 19). `server-check`'s
+  default run is unchanged: 598,119 and 610,430 inputs.
+- `stack` stays within its budget for both majors: no engine needs more
+  stack for an input of the two sets than for the corpus, in a release
+  build with Rust 1.100.1 (D89), and in a debug build of 18 with Rust
+  1.101.0. They add about 10 s to its release run and 100 s to its
+  debug run (95 s for 18 alone, against 20 s for the corpus).
+- `cargo xtask c-coverage` still matches each major's record: the sets
+  reach no line or branch of PostgreSQL's parser C that the other
+  default sets do not.
+- CI's steps that run these commands without flags run both sets: the
+  `oracle` job takes about 35 s more, and the `stack` job about two
+  minutes more.
+- TODO.md item 23 is done.
