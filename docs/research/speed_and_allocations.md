@@ -669,7 +669,8 @@ side there either.
   it back.
 - **turso's profile.** turso's profile (thin LTO, 4 codegen units) was
   measured at 0.96-0.97 for a reused parser before this work. On
-  2026-12-28, at `9085590`, a reused parser took 1.004 of `raw_parser`'s
-  time in that profile and a new one 1.128, and D59's per-crate
+  2026-12-28, at `9085590`, with `bench` built with those settings (in
+  this repository, not in turso), a reused parser took 1.004 of
+  `raw_parser`'s time and a new one 1.128, and D59's per-crate
   `codegen-units = 1` gave 0.990 and 1.114
   (`docs/reviews/2026-12-28-performance-review.md`, section 6).

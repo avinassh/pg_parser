@@ -8,11 +8,23 @@ against PostgreSQL's `raw_parser`. It had not worked on M5.
 
 - an independent re-run of M5's claims (decisions D57-D59, D82-D85;
   `docs/research/speed_and_allocations.md`);
-- the measurement that M5 left open: our parser built with turso's
-  release profile, with and without D59's per-crate override (TODO-TASKS.md
-  item 2);
+- the measurement that M5 left open: our parser compiled with turso's
+  compiler settings (its Cargo release profile: thin LTO, 4 codegen
+  units), with and without D59's per-crate override (TODO-TASKS.md item
+  2);
 - where each side's time and instructions go, layer by layer, and on
   short statements of the kind an application sends.
+
+**Nothing here ran in turso.** Every number comes from this repository's
+`pg-difftest bench`, one process that links vanilla PostgreSQL's
+`raw_parser` (the oracle, built from PostgreSQL's source at the pin) and
+our parser, and times both on the same statements. Where this review says
+"turso's settings", only the way our crates were compiled changed: the
+bench, the C side and the statements stayed the same. It estimates how our
+parser would run if turso compiled it, as turso's port does when its
+`pg_parser` feature is on (the branch `pg-parser-experiment`, decision
+D76). turso's main branch parses with pg_query.rs, which this review did
+not measure.
 
 The review changes no code. Two experiments ran in a scratch worktree
 outside the repository and were thrown away (section 7). Claims that
@@ -30,12 +42,15 @@ instruction ([README](README.md)).
   the actions with the tree are each slightly slower than PostgreSQL's
   (+8, +26 and +15 ns). Without the lexer's lead we would be at about
   1.04.
-- **In turso's profile (thin LTO, 4 codegen units) the parser is at parity,
-  not ahead.** A reused parser takes 1.004 of `raw_parser`'s time, a new
-  one 1.128, and on short statements 1.032 and 1.219. turso today parses
-  with a new parser in that profile (TODO-TASKS.md item 2), so it pays
-  about 1.13 of PostgreSQL's time on the regression corpus and 1.22 on
-  short statements.
+- **Compiled with turso's settings (thin LTO, 4 codegen units), the
+  parser is at parity with `raw_parser`, not ahead.** A reused parser
+  takes 1.004 of `raw_parser`'s time, a new one 1.128, and on short
+  statements 1.032 and 1.219. turso's port parses with a new parser per
+  statement (TODO-TASKS.md item 2), so with its `pg_parser` feature on it
+  would pay about 1.13 of `raw_parser`'s time on the regression corpus and
+  1.22 on short statements. These are estimates from this repository's
+  bench, against `raw_parser`, not against the pg_query.rs that turso's
+  main branch uses.
 - **D59's per-crate override does not fix it.** `codegen-units = 1` for
   the four parser crates under thin LTO gives 0.990 and 1.114. The loss
   is in the actions and the tree (+119 ns a statement), across crate
@@ -48,7 +63,7 @@ instruction ([README](README.md)).
   hot methods, and table lookups that need no bounds check (section 7).
 
 The recommendations are in section 10. The largest win is the one already
-planned: give turso a reused parser.
+planned: give turso's port a reused parser.
 
 ## 2. Setup
 
@@ -65,7 +80,7 @@ planned: give turso a reused parser.
   | Name | How |
   |---|---|
   | fat | the workspace's `[profile.release]`: `lto = "fat"`, `codegen-units = 1` |
-  | thin | `CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4`, turso's profile as D24 and TODO-TASKS.md item 2 record it |
+  | thin | `CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4`: turso's release settings as D24 and TODO-TASKS.md item 2 record them, applied to this repository's build |
   | thin + override | thin, and `--config 'profile.release.package.<crate>.codegen-units=1'` for `pg-parser`, `pg-lexer`, `pg-ast` and `pg-grammar-tables` (D59's proposal) |
 
 - **Timings.** `taskset -c 1 pg-difftest bench`: 21 rounds after one
@@ -190,15 +205,17 @@ filter's overhead over the lexer is 43 ns here against C's 32.
 Instructions: `raw_parser` 12,290 a statement, a reused parser 13,393,
 a new one 14,877.
 
-## 6. turso's build profile
+## 6. Our crates compiled with turso's settings
 
-PostgreSQL 18, regression corpus; 13 runs for fat, 8 for thin, 4 for the
-override, alternating:
+The same bench, against the same `raw_parser`, with only our crates
+compiled differently (section 2); nothing ran in turso. PostgreSQL 18,
+regression corpus; 13 runs for fat, 8 for thin, 4 for the override,
+alternating:
 
 | Profile | Reused | New | Automaton | Lexer | Filter |
 |---|---|---|---|---|---|
 | fat (workspace) | 0.907 | 1.019 | 0.868 | 0.680 | 0.719 |
-| thin (turso) | **1.004** (0.995-1.056) | **1.128** (1.115-1.173) | 0.877 | 0.690 | 0.713 |
+| thin (turso's settings) | **1.004** (0.995-1.056) | **1.128** (1.115-1.173) | 0.877 | 0.690 | 0.713 |
 | thin + override (D59) | 0.990 (0.986-1.075) | 1.114 | 0.886 | 0.694 | 0.722 |
 
 - **The lexer, the filter and the automaton do not move.** The loss is
@@ -219,9 +236,12 @@ override, alternating:
 - Time grows twice as much as instructions (10% against 5%), as calls do
   where the inlined code kept values in registers.
 
-turso builds the crates this way today, and parses with a new parser
-(`turso_pg_parser::parse`, TODO-TASKS.md item 2), so the 1.128 and the
-1.219 of section 5 are what it pays, not the 0.907 that M5 reports.
+turso's port, with its `pg_parser` feature on, would compile our crates
+with these settings and parse with a new parser per statement
+(`turso_pg_parser::parse`, TODO-TASKS.md item 2). So the 1.128 above and
+the 1.219 of section 5 estimate what the port would pay against
+`raw_parser`, not the 0.907 that M5 reports. They do not say how the port
+compares with pg_query.rs, which turso's main branch uses.
 
 ## 7. Experiments that did not pay
 
@@ -335,17 +355,17 @@ with the context's `MemoryContextMemConsumed` after `raw_parser`, which
 
 In order of value for cost:
 
-1. **turso: reuse a `Parser` (TODO-TASKS.md item 2).** In turso's profile,
-   measured here: 1.128 → 1.004 on the regression corpus, 1.219 → 1.032
-   on short statements. It is the largest gain available and a small
-   change.
-2. **turso's profile: decide between fat LTO and parity.** With fat LTO in
-   turso's release profile the parser takes 0.91-0.92 of `raw_parser`'s
-   time; with thin LTO, 1.00 ± 0.03, at the edge of M5's "no slower".
-   Drop D59's per-crate override from the plan: it is measured here and
-   gives about 1%. Whatever turso chooses, run `bench --max-ratio` in that
-   profile, since CI's instruction gate (D116) and M5's numbers are fat
-   LTO's only. Profile-guided optimisation was not tried.
+1. **turso's port: reuse a `Parser` (TODO-TASKS.md item 2).** Compiled
+   with turso's settings, in this repository's bench: 1.128 → 1.004 on
+   the regression corpus, 1.219 → 1.032 on short statements. It is the
+   largest gain available and a small change.
+2. **turso's settings: decide between fat LTO and parity.** Compiled with
+   fat LTO, the parser takes 0.91-0.92 of `raw_parser`'s time; with
+   turso's thin LTO, 1.00 ± 0.03, at the edge of M5's "no slower". Drop
+   D59's per-crate override from the plan: it is measured here and gives
+   about 1%. Whatever turso chooses, run `bench --max-ratio` built with
+   those settings, since CI's instruction gate (D116) and M5's numbers
+   are fat LTO's only. Profile-guided optimisation was not tried.
 3. **The per-statement setup, as an experiment.** About 1,400 instructions
    a reused parse against PostgreSQL's 680, and the 12 moves of the arena
    by value are 4.4% of a reused parse. An API that leaves the output in
@@ -374,6 +394,14 @@ In order of value for cost:
   TODO-TASKS.md item 2 (thin LTO, 4 codegen units) and did not read
   turso's repository; options such as `panic = "abort"` were not
   applied.
+- How our parser runs inside turso. Linked with turso's own crates, LTO
+  may inline differently than in this bench, and turso reads the tree
+  afterwards, which the bench does not.
+- How our parser compares with pg_query.rs, which turso's main branch
+  uses. pg_query.rs parses with libpg_query's patched copy of
+  PostgreSQL's parser, then writes the tree as protobuf and decodes it
+  in Rust, so it likely costs more than `raw_parser` alone; none of it
+  was measured.
 - Why the actions retire more instructions per nanosecond than
   PostgreSQL's (section 4): no hardware counters here.
 - That held memory is at parity on long lists (section 8).
@@ -417,7 +445,7 @@ SELECT p.id, p.title, c.body FROM posts p LEFT JOIN comments c ON c.post_id = p.
 
 ## Appendix B. Commands
 
-The timing build in turso's profile, and with D59's override:
+The timing build compiled with turso's settings, and with D59's override:
 
 ```bash
 CARGO_TARGET_DIR=target/perf-thin CARGO_PROFILE_RELEASE_LTO=thin CARGO_PROFILE_RELEASE_CODEGEN_UNITS=4 cargo build --release -p pg-difftest --features oracle
