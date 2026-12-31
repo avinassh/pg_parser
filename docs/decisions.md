@@ -8699,7 +8699,8 @@ rises enough that the queue no longer sets the time of a run.
 - Nine jobs of ci.yml run `mozilla-actions/sccache-action@v0.0.11`
   after their checkout, with `SCCACHE_GHA_ENABLED=true`,
   `RUSTC_WRAPPER=sccache`, `SCCACHE_IGNORE_SERVER_IO_ERROR=1` and
-  `CARGO_INCREMENTAL=0` in their `env`: those that build in release
+  `CARGO_INCREMENTAL=0` in their `env`, and end with `sccache
+  --show-stats`, which logs the hits and misses: those that build in release
   (`oracle`, `stack`, `instructions`, `panics`, `collected`, `clients`,
   `c-coverage` and `fuzz`) and `test`.
 - sccache keeps each rustc output in GitHub's Actions cache, keyed by

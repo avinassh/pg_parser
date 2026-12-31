@@ -108,6 +108,9 @@ jobs:
       - uses: mozilla-actions/sccache-action@v0.0.11
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --workspace ${{ matrix.features }}
+      # What sccache found in the cache and what it compiled (decision D123).
+      - if: always()
+        run: sccache --show-stats
 
   doc:
     name: doc (${{ matrix.major }})
@@ -201,6 +204,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y llvm
       - run: cargo xtask panics --pg $PG
+      # What sccache found in the cache and what it compiled (decision D123).
+      - if: always()
+        run: sccache --show-stats
 
   instructions:
     # Instructions per statement of the reused Parser and of the fresh
@@ -271,6 +277,9 @@ jobs:
             cat instructions.tsv 2>/dev/null || echo "(no counts)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      # What sccache found in the cache and what it compiled (decision D123).
+      - if: always()
+        run: sccache --show-stats
 
   platforms:
     # The parser crates' tests, without the oracle, on platforms that are not
@@ -585,6 +594,9 @@ jobs:
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
           --corpus-set ext-pgvector
+      # What sccache found in the cache and what it compiled (decision D123).
+      - if: always()
+        run: sccache --show-stats
 
   collected:
     # Every input that PostgreSQL's own tests give raw_parser, in each
@@ -654,6 +666,9 @@ jobs:
       - name: deparse --collected
         run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse --collected "$COLLECTED"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check --collected "$COLLECTED"
+      # What sccache found in the cache and what it compiled (decision D123).
+      - if: always()
+        run: sccache --show-stats
 
   clients:
     # What client drivers and ORMs send, from their own test suites, one
@@ -734,6 +749,9 @@ jobs:
       - name: deparse --collected
         run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse --collected "$COLLECTED"
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check --collected "$COLLECTED"
+      # What sccache found in the cache and what it compiled (decision D123).
+      - if: always()
+        run: sccache --show-stats
 
   c-coverage:
     # The lines and branches of PostgreSQL's parser C that `check` runs,
@@ -777,6 +795,9 @@ jobs:
           path: ~/.cache/turso-pg-parser/postgres
           key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
       - run: cargo xtask c-coverage --pg ${{ matrix.pg }}
+      # What sccache found in the cache and what it compiled (decision D123).
+      - if: always()
+        run: sccache --show-stats
 
   stack:
     # The most native stack that pg_parser::parse, a reused Parser and
@@ -844,6 +865,9 @@ jobs:
       # The largest frames of the four parser crates and pg-deparse, in a
       # release build.
       - run: cargo +1.100.1 xtask stack-sizes --pg $PG
+      # What sccache found in the cache and what it compiled (decision D123).
+      - if: always()
+        run: sccache --show-stats
 
   fuzz:
     # One minute of each target under AddressSanitizer, from the committed
@@ -959,6 +983,9 @@ jobs:
       - run: cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -timeout=150 -max_total_time=60
         env:
           PG_DIFFTEST_WORKER: ${{ github.workspace }}/target/release/pg-difftest
+      # What sccache found in the cache and what it compiled (decision D123).
+      - if: always()
+        run: sccache --show-stats
 
   report-main-failure:
     # Runs when a run on main fails, from a push, the weekly schedule or a
