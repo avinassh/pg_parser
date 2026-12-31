@@ -8602,3 +8602,92 @@ as the `walk` target does.
 **Revisit if** GitHub's macOS runners take jobs reliably again, or the
 repository gets a macOS runner of its own: the row can then go back
 into ci.yml's matrix.
+
+## D122. A pull request runs part of CI; main runs all of it, and each failure on main opens an issue
+
+**Decision.**
+
+- ci.yml runs on a push to main, on a pull request, on the weekly
+  schedule and by hand (`workflow_dispatch`, on any branch). A push to
+  any other branch no longer runs it: the branch's commits run once, as
+  its pull request.
+- A pull request runs:
+  - `fmt` and `check-fresh`;
+  - `clippy`, `test`, `doc` and `oracle`, for both majors;
+  - `msrv`, `panics`, `instructions` and `stack`, for PostgreSQL 18
+    only, and `stack` without its debug build;
+  - `platforms` without s390x: i686, wasm32-wasip1 and Windows.
+- A push to main, the weekly run and a run by hand run every job and
+  every row: also those rows for PostgreSQL 19, the debug build's
+  `stack`, s390x, `c-coverage`, `collected`, `clients` and `fuzz`.
+- A whole job that runs on main only has `if: github.event_name !=
+  'pull_request'`. A job with rows that run on main only takes its
+  matrix from the event (`fromJSON(github.event_name == 'pull_request'
+  && '["pg18"]' || '["pg18", "pg19"]')`), and each row's flags follow
+  from its major in the job's `env`. A matrix of `include` rows cannot
+  drop a row by event: `exclude` runs before `include`, which would add
+  the row back.
+- A new push to a pull request cancels the pull request's run in
+  progress. Every other run is a concurrency group of its own, so that
+  no commit to main is skipped.
+- When a run on main fails, ci.yml's last job, `report-main-failure`
+  (until now `report-scheduled-failure`, which reported the weekly run
+  only), runs `scripts/report-ci-failure.sh`. It opens a new issue for
+  the run, titled `CI failed on main at <sha>: <jobs>`, or `CI failed on
+  main in its weekly run at <sha>: <jobs>`. The issue names the run and
+  its attempt, the commit's SHA, subject and author, and, for each job
+  that failed, timed out or was cancelled, a link to the job, its failed
+  steps, the tests that cargo reports as `FAILED`, its error lines and
+  the last 60 lines of the failed step's log. The job reads the logs
+  through the API, so it has `actions: read` as well as `issues: write`.
+  A run whose jobs or logs the API cannot give still gets an issue,
+  which says so and links the run.
+- `scripts/test-report-ci-failure.sh` tests the script offline with a
+  stand-in for `gh`, and `check-fresh` runs it.
+
+**Why.**
+
+- PR runs took 20 to 70 minutes while their slowest job took 10 to 14.
+  Every push to a branch with a pull request ran ci.yml twice, once
+  for the push and once for the pull request, about 62 jobs. Under the
+  account's limit of jobs at once, jobs started up to 28 minutes after
+  their run did (runs 52982859134, 52976919344, 52976135889 and
+  52962804050, on 2026-12-31).
+- The jobs that move to main are those that rarely fail when the
+  pull request's jobs pass, or that something else already covers.
+  PostgreSQL 19 shares nearly all of 18's code, and `test`, `clippy`,
+  `doc` and `oracle` still build and check it on every pull request.
+  The debug build's `stack`, 9.6 minutes, measures the same code as the
+  release build against a looser budget. s390x takes four to seven
+  minutes under QEMU. `fuzz.yml` fuzzes each target for an hour a day,
+  for both majors, so a minute a target finds little more. `c-coverage`,
+  `collected` and `clients` check coverage and more inputs, and read
+  the oracle job's cache.
+- `oracle` stays on pull requests for both majors: it is the only
+  comparison with PostgreSQL, the specification (AGENT.md, rule 1),
+  before a change merges.
+- A failure that only main sees has to reach someone, and the issue
+  has to say enough to start on without opening the logs.
+
+**Consequences.**
+
+- A change that breaks only PostgreSQL 19's `msrv`, `panics`,
+  `instructions` or `stack`, the debug build's stack budget, s390x,
+  C coverage, the collected inputs or the clients' inputs, or that a
+  minute of fuzzing finds, is found on main, after it merged, and gets
+  an issue. Run `gh workflow run ci.yml --ref BRANCH` before merging a
+  change likely to break one of them.
+- A branch without a pull request runs no CI unless it is run by hand.
+- A failing main opens an issue on each push until it is fixed; each
+  links its own run.
+- Adding a major means adding it to each event-dependent matrix and to
+  the expressions that derive its flags, as well as to the matrices of
+  `include` rows (AGENT.md, "A new major").
+- This partly supersedes D116, whose PostgreSQL 19 row now runs on
+  main only, and D121's consequence that s390x runs on every push and
+  pull request. TODO.md item 21's weekly report is now one case of the
+  report on main.
+
+**Revisit if** a failure that only main runs lands often enough to cost
+more than the minutes it saves, or the account's limit of jobs at once
+rises enough that the queue no longer sets the time of a run.
