@@ -339,8 +339,9 @@ engine, with the input that needs it.
 
 It fails above the build's budget: 8 KiB in a release build and 128 KiB
 in a debug one (`BUDGET_RELEASE`, `BUDGET_DEBUG`). Frame sizes belong to
-the compiler, so CI pins Rust 1.100.1. It takes about 40 s in a release
-build and four to nine minutes in a debug one:
+the compiler, so CI pins Rust 1.100.1. It takes about 50 s in a release
+build and six to eleven minutes in a debug one, of which `check`'s
+`prefixes` and `edits` sets take about 10 s and 100 s (decision D124):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- stack
