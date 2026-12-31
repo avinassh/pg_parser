@@ -8858,9 +8858,12 @@ PostgreSQL caches start to miss.
   default run is unchanged: 598,119 and 610,430 inputs.
 - `stack` stays within its budget for both majors: no engine needs more
   stack for an input of the two sets than for the corpus, in a release
-  build with Rust 1.100.1 (D89), and in a debug build of 18 with Rust
-  1.101.0. They add about 10 s to its release run and 100 s to its
-  debug run (95 s for 18 alone, against 20 s for the corpus).
+  and in a debug build with Rust 1.100.1 (D89), as CI's `stack` job
+  measured both majors on the branch (run 53020752879; in the debug
+  build, `parse` needs 96,320 bytes for 18 and 97,856 for 19 on the
+  corpus and on both sets, against a budget of 131,072). They add
+  about 10 s to its release run and 100 s to its debug run (95 s for
+  18 alone, against 20 s for the corpus).
 - `cargo xtask c-coverage` still matches each major's record: the sets
   reach no line or branch of PostgreSQL's parser C that the other
   default sets do not.
