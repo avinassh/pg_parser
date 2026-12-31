@@ -71,6 +71,8 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             multi: true,
             comments: true,
             multibyte_text: true,
+            prefixes: true,
+            edits: true,
             sentences: inputs::SENTENCES.to_vec(),
             ..Selection::default()
         };

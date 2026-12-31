@@ -6,6 +6,7 @@
 //!     [--class NAME[,NAME...]] [--limit N] [--failures FILE] [--jobs N]
 //!     [--golden] [--inputs] [--keywords] [--depth] [--corpus]
 //!     [--corpus-file FILE] [--multi] [--comments] [--multibyte-text]
+//!     [--prefixes] [--edits]
 //!     [--corpus-set contrib|pl|modules|isolation|docs|ext-NAME]
 //!     [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
@@ -177,6 +178,8 @@ pub fn run(args: &[String]) -> crate::CmdResult {
             multi: true,
             comments: true,
             multibyte_text: true,
+            prefixes: true,
+            edits: true,
             sentences: inputs::ALL_SENTENCES.to_vec(),
             ..Selection::default()
         };
