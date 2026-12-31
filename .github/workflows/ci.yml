@@ -490,9 +490,13 @@ jobs:
       # (held to its baseline, decision D37), strings of several corpus
       # statements (decision D103), corpus statements with comments between
       # the tokens that parser.c's filter reads together and with text in
-      # characters of 2 to 4 bytes (decision D120), and the eight sets of
-      # sentences: 614,988 statements for PostgreSQL 18 and 627,349 for 19,
-      # in about 30 s (decisions D47-D49). A difference at any level
+      # characters of 2 to 4 bytes (decision D120), corpus statements cut
+      # short at each token boundary and with one token deleted, repeated
+      # or swapped with the next (TODO.md item 23, decision D124), and the
+      # eight sets of sentences: 1,007,423 statements for PostgreSQL 18 and
+      # 1,045,513 for 19, in about 50 s (decisions D47-D49). The cuts and
+      # the edits take seconds, so the step runs all of them, with no
+      # sample. A difference at any level
       # fails, L1 included (decision D62); the major's
       # known-differences/<major>.tsv explains what it lists (decision
       # D69), and an entry that explains nothing fails.
@@ -519,7 +523,7 @@ jobs:
       # parsed again, by Parser::parse and by the oracle, and must give
       # back its tree without the locations, and the same text when printed
       # again. A failure fails the run, a tree that the printer refuses
-      # included. 35 to 70 s.
+      # included. 45 to 90 s.
       - run: cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
       # The corpora of contrib's, the procedural languages' and
       # src/test/modules' scripts, and of the SQL blocks of the isolation
@@ -575,8 +579,9 @@ jobs:
       - run: cargo run --release -p pg-difftest ${{ matrix.coverage }} -- coverage
       # Decision D22's server check (decision D56): a server installed from
       # the oracle's build runs on a Unix socket in a temporary directory,
-      # and every input of `check`'s sets in the default parse mode, and 15
-      # multibyte ones, goes to it as a Parse message, which never
+      # and every input of `check`'s sets in the default parse mode but
+      # `multi`, `prefixes` and `edits` (decision D124), and 15 multibyte
+      # ones, goes to it as a Parse message, which never
       # executes. The oracle's errors, cursors, details, hints and notices
       # must be the server's. 598,119 inputs for PostgreSQL 18 and 610,430
       # for 19, in about a minute on 4 CPUs. The
@@ -853,8 +858,10 @@ jobs:
       # starts a service for each: the job took half an hour. Written as a
       # file instead, a core dump is skipped under `ulimit -c 0`.
       - run: cat /proc/sys/kernel/core_pattern && sudo sysctl -w kernel.core_pattern=core
-      # About 40 s, then four to nine minutes in the debug build, which
+      # About 50 s, then six to eleven minutes in the debug build, which
       # parses and prints the deep inputs again and again, ten times slower.
+      # The prefixes and edits of `check`'s sets add about 10 s and 100 s
+      # (decision D124).
       - run: |
           ulimit -c 0
           cargo +1.100.1 run --release -p pg-difftest $ORACLE -- stack
