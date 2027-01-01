@@ -12,7 +12,9 @@
 
 #![cfg(feature = "oracle")]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use pg_difftest::fuzz::{Comparison, Cost, Diff, GUARD, Judgement, WALK_GUARD, time};
@@ -227,22 +229,55 @@ fn cost_times_in_a_release_worker_and_refuses_a_debug_one() {
 /// `PG_DIFFTEST_WORKER_ABORT_ALL` (a test hook of `src/pool.rs`) by a
 /// script that the targets' `PG_DIFFTEST_WORKER` could name. It still
 /// answers the pin, so the targets start it.
-fn dead_worker() -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt as _;
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fuzz");
-    std::fs::create_dir_all(&dir).expect("a folder for the script");
-    let script = dir.join("dead-worker.sh");
-    std::fs::write(
-        &script,
-        format!(
+///
+/// The tests that use it run at once, on threads of one process, so the
+/// script is written once and never while a test may start it. When each
+/// wrote it, one test started it while another held it open for writing,
+/// which the kernel refuses (ETXTBSY, "Text file busy"), or while another
+/// had emptied it, which the shell runs as nothing.
+fn dead_worker() -> &'static Path {
+    static SCRIPT: OnceLock<PathBuf> = OnceLock::new();
+    SCRIPT.get_or_init(|| {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fuzz");
+        std::fs::create_dir_all(&dir).expect("a folder for the script");
+        let script = dir.join("dead-worker.sh");
+        let text = format!(
             "#!/bin/sh\nPG_DIFFTEST_WORKER_ABORT_ALL=1 exec '{}' \"$@\"\n",
             env!("CARGO_BIN_EXE_pg-difftest")
-        ),
-    )
-    .expect("write the script");
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
-        .expect("make the script executable");
-    script
+        );
+        // Another process of these tests may be running the script: a new
+        // file renamed over it leaves that run's file as it was.
+        if std::fs::read_to_string(&script).ok().as_deref() != Some(text.as_str()) {
+            let new = dir.join(format!("dead-worker.sh.{}", std::process::id()));
+            std::fs::write(&new, &text).expect("write the script");
+            std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755))
+                .expect("make the script executable");
+            std::fs::rename(&new, &script).expect("put the script in place");
+        }
+        // A process that another test started while the script was open
+        // here for writing has the descriptor until its own exec, and the
+        // script cannot run until then. Once it has run, nothing holds it
+        // open for writing again.
+        for _ in 0..100 {
+            match Command::new(&script)
+                .arg("help")
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+            {
+                Ok(status) => {
+                    assert!(status.success(), "{} help: {status}", script.display());
+                    return script;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => panic!("cannot start {}: {e}", script.display()),
+            }
+        }
+        panic!("{} stayed busy for a second", script.display())
+    })
 }
 
 /// What the guards say of a worker that died on their statement.
@@ -259,7 +294,7 @@ fn the_diff_guard_stops_on_a_dead_worker_and_a_rejected_statement() {
         ),
         "{error}"
     );
-    let mut dead = Diff::new(&dead_worker()).expect("the pin, which a dead worker answers");
+    let mut dead = Diff::new(dead_worker()).expect("the pin, which a dead worker answers");
     let error = dead.guard(GUARD).unwrap_err();
     assert_eq!(
         error,
@@ -280,7 +315,7 @@ fn the_deparse_guard_stops_on_a_dead_worker_and_a_statement_that_does_not_print(
          error at end of input), so no tree of it prints"
     );
     // The tree prints without the worker; the printed text is then sent.
-    let mut dead = Diff::new(&dead_worker()).expect("the pin, which a dead worker answers");
+    let mut dead = Diff::new(dead_worker()).expect("the pin, which a dead worker answers");
     let error = dead.guard_round_trip(GUARD).unwrap_err();
     assert_eq!(
         error,
@@ -298,7 +333,7 @@ fn the_walk_guard_stops_on_a_dead_worker() {
         .guard_walk(&walker, WALK_GUARD)
         .expect("the guard's walk goes through");
     assert_eq!(sql, "abort and chain ; abort and chain ; abort");
-    let mut dead = Diff::new(&dead_worker()).expect("the pin, which a dead worker answers");
+    let mut dead = Diff::new(dead_worker()).expect("the pin, which a dead worker answers");
     let error = dead.guard_walk(&walker, WALK_GUARD).unwrap_err();
     assert!(
         error.starts_with(&format!(
@@ -310,7 +345,7 @@ fn the_walk_guard_stops_on_a_dead_worker() {
 
 #[test]
 fn the_cost_guard_stops_on_a_dead_worker_and_a_rejected_statement() {
-    let error = Cost::new(&dead_worker())
+    let error = Cost::new(dead_worker())
         .err()
         .expect("a dead worker is refused");
     assert!(
