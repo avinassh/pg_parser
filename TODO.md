@@ -77,7 +77,7 @@ part, to agent sessions, with a prompt for each session.
 | 20 | The port on this repository's current main | M | small | open |
 | 21 | Watch PostgreSQL upstream | S | – | done |
 | 22 | A round trip through the deparser | M | – | done (D101, D117, D118) |
-| 23 | Statements that must fail | S/M | small | open; first bullet done |
+| 23 | Statements that must fail | S/M | – | done (D87, D124) |
 | 24 | A search for slow inputs | S/M | – | done (D97, D114) |
 | 25 | Fuzzing from a kept corpus | S | – | done (D109) |
 | 26 | Coverage of fields and enum values | S/M | large | open; first part done (D106) |
@@ -264,7 +264,16 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   reject rejects the last token of one. Both majors pass `sentences
   --check` and `check` on them, and `server-check` on those in the
   default parse mode. CI runs all three on the whole set, with no
-  sample. The second bullet is prompt 23a's (TODO-PROMPTS.md).
+  sample.
+- **Done, second bullet:** decision D124 (prompt 23a). `check`'s
+  `prefixes` and `edits` sets (`crates/pg-difftest/src/check/inputs/cuts.rs`)
+  cut each corpus statement short at each token boundary, and delete,
+  repeat or swap one token of each from a seeded generator, leaving out
+  a text that an earlier input has: 343,456 and 48,979 statements for
+  PostgreSQL 18, 366,235 and 51,929 for 19, made in under a second. They
+  are in the default runs of `check`, `deparse` and `stack`, which pass
+  on them for both majors, and `server-check --prefixes --edits` passes
+  too. Each takes seconds, so CI runs both whole, with no sample.
 
 ### 30. Comments and multibyte text (S)
 

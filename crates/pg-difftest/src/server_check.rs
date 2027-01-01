@@ -5,6 +5,7 @@
 //! cargo run --release -p pg-difftest --features oracle -- server-check
 //!     [--user NAME] [--golden] [--inputs] [--keywords] [--depth] [--multibyte]
 //!     [--corpus] [--corpus-file FILE] [--comments] [--multibyte-text]
+//!     [--prefixes] [--edits]
 //!     [--corpus-set contrib|pl|modules|isolation|docs|ext-NAME]
 //!     [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
@@ -120,6 +121,11 @@
 //!   in characters of 2 to 4 bytes, some names cut inside a character
 //!   with a NOTICE (TODO.md item 30, decision D120); each input is one
 //!   statement of the corpus, so all of them go, whatever `--count` says;
+//! * `--prefixes` and `--edits`: statements of the regression corpus cut
+//!   short at each token boundary, and with one token deleted, repeated
+//!   or swapped with the next (TODO.md item 23, decision D124); all of
+//!   them go, whatever `--count` says, but only when named: the run
+//!   without flags leaves them out;
 //! * `--corpus-set contrib|pl|modules|isolation|docs|ext-NAME`: the
 //!   corpus of contrib's, the procedural languages' or
 //!   `src/test/modules`' scripts, of the isolation tests' or the
@@ -1474,6 +1480,10 @@ mod tests {
         // and its sets of single statements made from the corpus are.
         assert!(!opts.selection.multi);
         assert!(opts.selection.comments && opts.selection.multibyte_text);
+        // The cuts and the edits go only when named (decision D124).
+        assert!(!opts.selection.prefixes && !opts.selection.edits);
+        let named = Options::parse(&args(&["--prefixes", "--edits"])).expect("two sets");
+        assert!(named.selection.prefixes && named.selection.edits && !named.selection.corpus);
         assert_eq!(opts.count, None);
         let opts = Options::parse(&args(&["--multibyte", "--count", "300", "--user", "u"]))
             .expect("arguments");

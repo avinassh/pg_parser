@@ -1,5 +1,6 @@
-# The parser crates' tests, without the oracle, on macOS: the row of ci.yml's
-# `platforms` job (TODO.md item 16) that runs only by hand (decision D121).
+# The parser crates' tests, without the oracle, on macOS: the tests of
+# ci.yml's `platforms` job (TODO.md item 16), which ci.yml no longer runs
+# on macOS. Here they run only by hand (decision D121).
 # The five crates are the four parser crates and pg-node-text, whose depth
 # test checks the same stack bound. Tests that need Bison, cc or the oracle
 # print a note and pass here, as on any machine without them

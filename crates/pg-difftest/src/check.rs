@@ -20,7 +20,7 @@
 //!     [--level L0,L1,L2,L3,notices|all] [--class NAME] [--limit N]
 //!     [--failures FILE] [--jobs N] [--reuse] [--golden] [--inputs]
 //!     [--keywords] [--depth] [--corpus] [--corpus-file FILE] [--multi]
-//!     [--comments] [--multibyte-text]
+//!     [--comments] [--multibyte-text] [--prefixes] [--edits]
 //!     [--corpus-set contrib|pl|modules|isolation|docs|ext-NAME]
 //!     [--collected DIR]
 //!     [--sentences rules|actions|depth|mutations|splices|errors|contexts|walks|
@@ -48,8 +48,10 @@
 //! several of its statements to a string (`multi`), its statements with
 //! comments between the tokens that parser.c's filter reads together
 //! (`comments`) and with text in characters of 2 to 4 bytes
-//! (`multibyte-text`), and the eight sets of sentences that are not for
-//! the deparser alone ([`inputs::SENTENCES`]).
+//! (`multibyte-text`), cut short at each token boundary (`prefixes`) and
+//! with one token deleted, repeated or swapped with the next (`edits`),
+//! and the eight sets of sentences that are not for the deparser alone
+//! ([`inputs::SENTENCES`]).
 //! The other corpora (`--corpus-set`) and the collected inputs
 //! (`--collected`) run only when named.
 //!

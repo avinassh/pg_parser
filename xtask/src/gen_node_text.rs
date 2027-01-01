@@ -183,14 +183,15 @@ fn check(m: &Model) -> Result<Vec<&NodeModel>, String> {
 
 fn check_field(n: &NodeModel, f: &FieldModel) -> Result<(), String> {
     let at = format!("{}.{}", n.c_name, f.c_name);
+    let write_macro = f.write_macro();
     for a in &f.attrs {
         // gen_node_support.pl L998-L1011: a read_write_ignore field is read
         // as its `read_as` value, or stays zero; the reader supplies zero.
-        if a.starts_with("read_as(") && (a != "read_as(0)" || f.write_macro().is_some()) {
+        if a.starts_with("read_as(") && (a != "read_as(0)" || write_macro.is_some()) {
             return Err(format!("{at}: attribute {a} is not supported"));
         }
     }
-    if let Some(w) = f.write_macro() {
+    if let Some(w) = write_macro {
         if !MACROS.contains(&w) {
             return Err(format!(
                 "{at}: {w} is not supported by pg-node-text's writer"
@@ -328,7 +329,7 @@ fn supertype(
                 n.c_name
             )
         })?;
-    let mut parts = Vec::new();
+    let mut out = format!("{rust} {{\n");
     for mem in &sup.members {
         let j = mem.field.ok_or_else(|| {
             format!(
@@ -342,11 +343,9 @@ fn supertype(
             .iter()
             .position(|f| f.c_name == name)
             .ok_or_else(|| format!("{}: no field {name}", n.c_name))?;
-        parts.push(format!(
-            "{indent}    {}: {},\n",
-            mem.rust_name,
-            make_expr(m, &n.fields[i], i)?
-        ));
+        let value = make_expr(m, &n.fields[i], i)?;
+        let _ = writeln!(out, "{indent}    {}: {value},", mem.rust_name);
     }
-    Ok(format!("{rust} {{\n{}{indent}}}", parts.concat()))
+    let _ = write!(out, "{indent}}}");
+    Ok(out)
 }
