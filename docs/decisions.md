@@ -9009,3 +9009,158 @@ PostgreSQL caches start to miss.
 **Revisit if** a healthy run is cancelled at its timeout, GitHub's
 runners get slower, or an apt-get step times out often enough that its
 download, not the mirror, is the problem.
+
+## D126. DuckDB's tests and TPC queries: a reader of sqllogictest records, every record outside a loop, and a fetch that writes only a source's paths
+
+**Decision.**
+
+- Two sources of `crates/pg-difftest/corpus/external.tsv` (D119) come
+  from https://github.com/duckdb/duckdb at v2.0.1, its newest release
+  tag, a lightweight tag on commit `8d78114e90a5` (prompt 4c of
+  TODO-PROMPTS.md, TODO.md item 4):
+  - `duckdb`: `test/sql/**/*.test`, in the new format `sqllogictest`;
+  - `duckdb-tpc`: `extension/tpch/dbgen/queries/*.sql` and
+    `extension/tpcds/dsdgen/queries/*.sql`, as psql scripts: the 22
+    TPC-H and 99 TPC-DS queries that DuckDB's `tpch` and `tpcds`
+    extensions carry, one per file, each ending in `;`, with no
+    backslash and no `:name` that psql would read as its own.
+- The format `sqllogictest` (`corpus/sqllogictest.rs`) reads a file as
+  DuckDB's test runner does: `SQLLogicParser` in
+  `test/sqlite/sqllogic_parser.cpp` and the loop of
+  `SQLLogicTestRunner::ExecuteScript` in
+  `test/sqlite/sqllogic_test_runner.cpp`, at the tag. A file is lines
+  with every carriage return taken out, and a line is blank when it is
+  empty or starts with `#`. A record starts with `statement ...` or
+  `query ...`, after any `skipif` and `onlyif` lines, and its SQL runs
+  to a blank line or a line `----`. A query's expected result follows
+  its SQL, after the `----` if there is one, and a statement's expected
+  error follows a `----`. Either runs to an empty line, and a line that
+  starts with `#` is part of it. `loop`, `foreach`, `concurrentloop` and
+  `concurrentforeach` open a block that `endloop` closes, and blocks
+  nest. The runner's other commands hold no SQL, and an unknown one
+  fails the build, with the file and the line.
+- Each record outside a loop is a block, as the isolation specs' are
+  (D115), which pg-psql-split splits as a script of its own, with the
+  file's lines. A file's statements are numbered on across its records.
+  A record inside a loop is left out. The manifest counts each file's
+  records taken (the `blocks` column) and those left out (`loop:N`), and
+  their totals (`blocks`, `left_out loop`).
+- A record is taken whatever its conditions, a `mode skip` before it or
+  a `require` in its file say. An `include` is not followed, and
+  `{TEST_DIR}`, `{DATA_DIR}`, `__TEST_DIR__` and the other texts that
+  the runner replaces stay as written.
+- `fetch-external.sh` changes in three ways:
+  - There is one bare repository per repository, not per source
+    (`$CACHE/<host>_<path>.git`, such as `github.com_duckdb_duckdb.git`),
+    so that sources of one repository share a fetch, and one lock per
+    repository.
+  - A source's tree holds only the files of the commit that its paths
+    match. `git archive` writes them, with git's `:(glob)` pathspecs,
+    which read `*` and `**` as the list does, and a path that matches no
+    file fails.
+  - `.done` holds the paths, one per line. The script and
+    `external::tree` write a tree again when its `.done` names other
+    paths, so a source whose paths change at the same commit gets a new
+    tree from the repository already in the cache.
+- CI's `oracle` job adds both sets, whole, to its four steps for the
+  external sources (`check`, `check --reuse`, `deparse` and
+  `server-check`). Its cache of `~/.cache/turso-pg-parser/external`
+  leaves out the `*.git` directories.
+
+**Why.**
+
+- Sizes and times, for both majors unless a major is named (release
+  build, 4 CPUs):
+  - DuckDB's 5,243 files hold 79,719 records. The 5,192 inside a loop
+    are left out, and the other 74,527 give 74,694 statements, with
+    nothing that the splitter does not model.
+  - 342 statements carry notes: 519 `:name` references, unset psql
+    variables kept as written, mostly from DuckDB's struct literals and
+    slices (`{a:1}`, `{'x':0.0}`, `[1:2]`), and the 3 statements of
+    `invalid_utf8_parser_location.test`, whose bytes are not UTF-8.
+  - PostgreSQL 18 accepts 54,687 of the 74,694 and rejects 20,007: 42601
+    19,998 times, 22023 4, 22021 3 and 42P20 2. 19 accepts 54,787: 66
+    COPY and 36 SET statements that 18 rejects, less 2 SELECT
+    statements that 18 accepts. Both accept all 121 TPC queries.
+  - `check` finds no difference on either set. It takes 1.8 s on
+    DuckDB's for 18 and 1.9 s for 19, and 0.03-0.04 s on the TPC
+    queries.
+  - On both sets together, `check --reuse` takes 3.3 s for 18 and 1.8 s
+    for 19. `deparse` passes the 54,808 statements that the oracle
+    accepts (54,908 for 19) in about 4 s, and `server-check` finds no
+    difference on the 74,815 inputs in 7.0 s (7.7 s for 19).
+  - Building DuckDB's corpus takes 0.9 s. The prompt asks for a sample
+    only above a few minutes, so CI runs every statement.
+- The fetch, measured:
+  - DuckDB's commit is 117 MB of git objects and 292 MB of files, of
+    which the tests take 26 MB and the queries 0.5 MB. The old script,
+    a repository and the whole commit per source, would have put
+    818 MB in the cache for the two sources, and in CI's cache.
+  - With the new script there are 117 MB of git objects and 26.5 MB of
+    trees, and CI's cache holds only the trees. Nothing in a run reads
+    the git directories: a run whose cache key misses restores nothing
+    and fetches every source again. Fetching both sources takes about
+    10 s.
+  - A blobless fetch (`--filter=blob:none`) would bring only the blobs
+    that the paths need. But git 2.43 fetches a partial clone's missing
+    blobs one at a time, in `git archive` and in a checkout of
+    pathspecs alike: 12 s for the 121 query files, and the tests were
+    not done after five minutes.
+- The reader follows DuckDB's runner where the prompt's outline of the
+  format is shorter. The runner ends a record's SQL at a comment line
+  too. It reads a query's result up to an empty line, comments
+  included: `copy/csv/csv_null_padding.test` has the result line `#
+  this file has a bunch of gunk at the top`. A reader that skipped it as
+  a comment would take the next result line as a command.
+- A loop's SQL holds the loop's variables (`${i}`, `${type}`). Writing
+  it once for each value would guess at the runner's expansion, and
+  loops nest, so the prompt leaves those records out and the manifest
+  counts them.
+- The records that the runner may skip are still SQL that DuckDB's
+  tests hold:
+  - The conditions in DuckDB's own tests are on loop variables
+    (`onlyif threadid=0`), decided as the test runs.
+  - `mode skip` marks a test as flaky, unstable or unsupported in the
+    runner.
+  - `require` names an extension or a setting of the run.
+  A parser comparison wants every one of those records, and the
+  outcome of each comes from the oracle, not from DuckDB.
+- The runner sends a record's SQL as one string, and DuckDB splits it at
+  its semicolons. Splitting each record on its own with psql's splitter
+  gives the same statements, and keeps a quote that an error test
+  leaves open inside its record.
+- The TPC queries have their parameters filled in, as DuckDB's
+  extensions carry them, so the set is named after DuckDB: they are not
+  the TPC's templates.
+
+**Alternatives.**
+
+- Reading the records of a loop with each placeholder replaced by the
+  loop's first value: that guesses, and the prompt asks for them to be
+  left out and counted.
+- Leaving out the records that a `mode skip` covers (26 such lines), or
+  whose condition names another system: as above, they are SQL all the
+  same, and neither is decided before the test runs.
+- A sample in CI: not needed at under 10 s for all four steps.
+- DuckDB's other test files, `*.test_slow` (776 under `test/sql`) and
+  `test/sqlite/`'s SQLite tests: the prompt names `test/sql/**/*.test`.
+  Another path on the line would add them, as a corpus bump.
+- Following `include`: its 15 uses name `.test_template` files of
+  setup SQL that are outside the paths. The psql format leaves `\i`
+  unfollowed too.
+
+**Consequences.**
+
+- The reader knows DuckDB's commands. Another project's sqllogictest
+  files, or a later DuckDB with a new command, fail with the command's
+  line until the reader learns it.
+- A tree written by the old fetch has an empty `.done`, so it is
+  written again once. That needs the network, since the repository's
+  git directory has a new name; a `<name>.git` of an older cache is no
+  longer read and can be deleted.
+- Moving DuckDB to a newer tag moves both lines together, as one corpus
+  bump for both sets.
+- The manifest and the baseline of `ext-duckdb` list each of its 5,243
+  files, as every corpus's summaries list theirs (D37, D104): about
+  530 KB each, 2.1 MB for the two majors, the largest summaries in git.
+  A bump shows which files changed, at that cost.

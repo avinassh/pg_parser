@@ -878,13 +878,22 @@ with another entity or a `<replaceable>` tag is left out, and the
 manifest counts it. `--set ext-NAME` builds the corpus of a source of
 SQL from outside PostgreSQL that `crates/pg-difftest/corpus/external.tsv`
 pins at a commit (TODO.md item 4, decision D119), read in the format the
-list names: psql scripts, for now. The first time, it runs
+list names: psql scripts, or sqllogictest files, whose records are read
+as DuckDB's test runner reads them, each record's SQL split as a script
+of its own (decision D126). The first time, it runs
 `crates/pg-difftest/scripts/fetch-external.sh`, which fetches the source
-into the cache as build-pg.sh fetches PostgreSQL, by commit, and checks
-that the list's tag names it. The manifest names the source and its
-commit, and lists each file that the list leaves out, with the reason.
+into the cache as build-pg.sh fetches PostgreSQL, by commit, checks
+that the list's tag names it, and writes the files that the source's
+paths match. The manifest names the source and its commit, and lists
+each file that the list leaves out, with the reason.
 `ext-pgvector` is pgvector 1.0.0's `test/sql/*.sql`, 983 statements from
-14 scripts for both majors:
+14 scripts for both majors. `ext-duckdb` is DuckDB v2.0.1's
+`test/sql/**/*.test`, 74,694 statements from the 74,527 records outside a
+loop of 5,243 files, in about a second, and `ext-duckdb-tpc` the TPC-H and
+TPC-DS queries of its `tpch` and `tpcds` extensions, 121 from 121 files,
+for both majors (decision D126). The 5,192 records inside a `loop` or
+`foreach` block, whose SQL holds the loop's placeholders, are left out,
+and the manifest counts them:
 
 ```bash
 cargo run --release -p pg-difftest -- corpus
@@ -898,8 +907,13 @@ cargo run --release -p pg-difftest -- corpus --set contrib
 cargo run --release -p pg-difftest -- corpus --set ext-pgvector
 ```
 
-The script alone fetches every source of the list, or those it names,
-in about a second each:
+```bash
+cargo run --release -p pg-difftest -- corpus --set ext-duckdb
+```
+
+The script alone fetches every source of the list, or those it names:
+pgvector's in about a second, and DuckDB's two in about ten seconds,
+from one fetch of 117 MB that the two share, into 26 MB of files:
 
 ```bash
 bash crates/pg-difftest/scripts/fetch-external.sh
@@ -1098,14 +1112,17 @@ each held to its baseline as the regression corpus is: the five take
 23,600 statements (25,545 for PostgreSQL 19) in under a second once
 they are read. `--corpus-set ext-NAME` checks an external source's
 corpus in the same way, as set `corpus-ext-NAME` (decision D119):
-pgvector's 983 statements, in under a second:
+pgvector's 983 statements, in under a second, and DuckDB's 74,694 and
+its 121 TPC queries, in about two seconds (decision D126). Both majors
+reject much of DuckDB's dialect, 20,007 of its statements for
+PostgreSQL 18 and 19,907 for 19, and those errors are compared too:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- check --corpus-set contrib --corpus-set pl --corpus-set modules --corpus-set isolation --corpus-set docs
 ```
 
 ```bash
-cargo run --release -p pg-difftest --features oracle -- check --corpus-set ext-pgvector
+cargo run --release -p pg-difftest --features oracle -- check --corpus-set ext-pgvector --corpus-set ext-duckdb --corpus-set ext-duckdb-tpc
 ```
 
 `check --reuse` parses each set with one `Parser` per thread instead of
@@ -1173,14 +1190,16 @@ cargo run --release -p pg-difftest --features oracle -- deparse
 
 CI runs it on the five corpora of `check --corpus-set` too, in about a
 second, and on the external sources' (decision D119), where all 983 of
-pgvector's statements pass:
+pgvector's statements pass, and the 54,808 of DuckDB's two sets that the
+oracle accepts (54,908 for PostgreSQL 19), in about four seconds
+(decision D126):
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- deparse --corpus-set contrib --corpus-set pl --corpus-set modules --corpus-set isolation --corpus-set docs
 ```
 
 ```bash
-cargo run --release -p pg-difftest --features oracle -- deparse --corpus-set ext-pgvector
+cargo run --release -p pg-difftest --features oracle -- deparse --corpus-set ext-pgvector --corpus-set ext-duckdb --corpus-set ext-duckdb-tpc
 ```
 
 Count what `Parser::parse` covers on the golden inputs,
@@ -1233,8 +1252,8 @@ it takes `check`'s set flags (not `--multi`) and scripts, `--multibyte`, `--coun
 `--seed N` (a sample of the corpus), `--timeout SECONDS` and `--jobs N`.
 `--corpus-set NAME` sends one of the other corpora whole, whatever
 `--count` says: the five take 23,600 inputs (25,545 for PostgreSQL 19)
-in about three seconds once the server runs, and pgvector's 983 under a
-second.
+in about three seconds once the server runs, pgvector's 983 under a
+second, and DuckDB's two sets, 74,815, in about seven.
 A difference prints the input as an `INPUT` line, then both outcomes.
 An input that is not comparable fails the run too, but the oracle's
 crash that a `crash` entry of the known differences explains, as in
@@ -1953,8 +1972,9 @@ Parts of others are done: item 12's
 coverage of PostgreSQL's C (`cargo xtask c-coverage`, decision D99),
 item 4's queries of ORMs, collected from the test suites of client
 drivers and ORMs (`clients-pg.sh`, decision D100), item 4's machinery
-for SQL from outside PostgreSQL, with pgvector's tests as its first
-source (`corpus --set ext-NAME`, decision D119), and item 13's
+for SQL from outside PostgreSQL, with pgvector's tests, DuckDB's tests
+and the TPC-H and TPC-DS queries of DuckDB's extensions as its sources
+(`corpus --set ext-NAME`, decisions D119 and D126), and item 13's
 measurements, the numbers to plan a run of cargo-mutants
 (`docs/research/mutation_testing.md`). Item 12's report of our crates is
 made (`scripts/coverage-rust.sh`, decision D108) and waits for an input
@@ -2309,7 +2329,9 @@ crates/
                             trip (accepted.txt, D101); paths.rs names each major's files (D69);
                             corpus/external.tsv lists the sources of SQL from outside
                             PostgreSQL, which scripts/fetch-external.sh fetches and
-                            corpus/external.rs reads (D119)
+                            corpus/external.rs reads (D119), with
+                            corpus/sqllogictest.rs, the records of sqllogictest files
+                            (D126)
   alloc-count/              counting global allocator: allocation tests, pg-difftest's
                             `count-allocations` builds of `bench` and `scale` (D83, D107),
                             and the fuzz targets' limits on allocations (D114)
@@ -2427,10 +2449,10 @@ sources were copied to `spike/bisonrust2/`.
   fetches the suites from GitHub and their dependencies from PyPI, Go's
   module proxy, npm's registry and RubyGems. `fetch-external.sh` fetches
   the sources of `crates/pg-difftest/corpus/external.tsv` from their
-  repositories (pgvector's from GitHub), the first time a corpus, a
-  baseline or a check of an `ext-NAME` set needs one; so do pg-difftest's
-  oracle tests, which check each one's corpus and baseline. Nothing else
-  needs the network.
+  repositories (pgvector's and DuckDB's from GitHub), the first time a
+  corpus, a baseline or a check of an `ext-NAME` set needs one; so do
+  pg-difftest's oracle tests, which check each one's corpus and baseline.
+  Nothing else needs the network.
 - **Fuzzing:** nightly Rust, the nightly that CI pins (`rustup
   toolchain install nightly-2026-12-20 --profile minimal`; decision
   D109), and `cargo-fuzz` (`cargo install cargo-fuzz`). `fuzz/` is
