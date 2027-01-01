@@ -329,7 +329,7 @@ fn supertype(
                 n.c_name
             )
         })?;
-    let mut parts = Vec::new();
+    let mut out = format!("{rust} {{\n");
     for mem in &sup.members {
         let j = mem.field.ok_or_else(|| {
             format!(
@@ -343,11 +343,9 @@ fn supertype(
             .iter()
             .position(|f| f.c_name == name)
             .ok_or_else(|| format!("{}: no field {name}", n.c_name))?;
-        parts.push(format!(
-            "{indent}    {}: {},\n",
-            mem.rust_name,
-            make_expr(m, &n.fields[i], i)?
-        ));
+        let value = make_expr(m, &n.fields[i], i)?;
+        let _ = writeln!(out, "{indent}    {}: {value},", mem.rust_name);
     }
-    Ok(format!("{rust} {{\n{}{indent}}}", parts.concat()))
+    let _ = write!(out, "{indent}}}");
+    Ok(out)
 }
