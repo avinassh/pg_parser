@@ -142,10 +142,7 @@ pub fn describe(site: Site) -> String {
         return String::new();
     };
     let message = info.message.unwrap_or("(a variable)");
-    let text = format!("{}: {message}", info.context);
-    text.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect()
+    format!("{}: {message}", info.context).replace(char::is_control, " ")
 }
 
 #[cfg(test)]

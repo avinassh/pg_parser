@@ -803,10 +803,7 @@ impl TokenSource for Replay<'_> {
 /// The oracle's error as a [`PgError`] whose cursor is the same: the
 /// cursor counts characters from 1, the position is a byte offset.
 fn pg_error(m: &Message, source: &str) -> PgError {
-    let mut sqlstate = *b"XX000";
-    if let Ok(code) = <[u8; 5]>::try_from(m.sqlstate.as_bytes()) {
-        sqlstate = code;
-    }
+    let sqlstate = <[u8; 5]>::try_from(m.sqlstate.as_bytes()).unwrap_or(*b"XX000");
     let position = usize::try_from(m.cursor)
         .ok()
         .and_then(|c| c.checked_sub(1))

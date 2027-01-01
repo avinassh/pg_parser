@@ -881,12 +881,6 @@ fn compare_keyed(
     change
 }
 
-/// The sites hit, as [`compare_sites`] takes them.
-#[cfg(test)]
-fn hits(hit: &[Site]) -> Vec<bool> {
-    Site::all().map(|site| hit.contains(&site)).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -919,8 +913,8 @@ mod tests {
 
     #[test]
     fn the_record_reads_back() {
-        let mut hit = hits(&[]);
-        hit.iter_mut().skip(1).for_each(|h| *h = true);
+        let first = Site::all().next().expect("a site");
+        let hit: Vec<bool> = Site::all().map(|site| site != first).collect();
         let abort = rule("unreserved_keyword: ABORT_P");
         let pairs = [
             (abort, rule("ColId: unreserved_keyword")),
@@ -954,7 +948,6 @@ mod tests {
                 contexts: &contexts,
             },
         );
-        let first = Site::all().next().expect("a site");
         assert!(
             text.ends_with(&format!(
                 "\npin\tREL_18_7\tf5c41f66\nrules\t3\nreduced\t2\nnot_reduced\ta: %empty\n\
@@ -1026,11 +1019,11 @@ mod tests {
     #[test]
     fn only_sites_neither_hit_nor_listed_fail() {
         use pg_lexer::site::{gram_y, scan_l};
-        let mut hit = hits(&[scan_l::L742]);
-        hit.iter_mut().for_each(|h| *h = !*h);
         // Everything but L742 and L1236 is hit; L742 is listed, so is a
         // site that is not one, and a site that is hit.
-        hit[Site::all().position(|site| site == scan_l::L1236).unwrap()] = false;
+        let hit: Vec<bool> = Site::all()
+            .map(|site| site != scan_l::L742 && site != scan_l::L1236)
+            .collect();
         // The record names a site by its file and its line in the build's
         // major, which a constant's name gives in PostgreSQL 18 only
         // (decision D74): in 19, scan_l::L742 is on line 717.
