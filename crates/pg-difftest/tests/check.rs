@@ -149,7 +149,7 @@ fn the_corpus_agrees_and_is_the_baselines() {
 /// The statements and accepted of each corpus of `--corpus-set`, as its
 /// baseline counts them (TODO.md items 1 and 4).
 #[cfg(feature = "pg18")]
-const CORPUS_SETS: [(&str, [&str; 2]); 8] = [
+const CORPUS_SETS: [(&str, [&str; 2]); 9] = [
     ("contrib", ["10497", "10431"]),
     ("pl", ["2476", "2476"]),
     ("modules", ["2579", "2531"]),
@@ -158,9 +158,10 @@ const CORPUS_SETS: [(&str, [&str; 2]); 8] = [
     ("ext-pgvector", ["983", "983"]),
     ("ext-duckdb", ["74694", "54687"]),
     ("ext-duckdb-tpc", ["121", "121"]),
+    ("ext-turso", ["56774", "56739"]),
 ];
 #[cfg(all(feature = "pg19", not(feature = "pg18")))]
-const CORPUS_SETS: [(&str, [&str; 2]); 8] = [
+const CORPUS_SETS: [(&str, [&str; 2]); 9] = [
     ("contrib", ["11756", "11679"]),
     ("pl", ["2503", "2503"]),
     ("modules", ["2938", "2881"]),
@@ -169,6 +170,7 @@ const CORPUS_SETS: [(&str, [&str; 2]); 8] = [
     ("ext-pgvector", ["983", "983"]),
     ("ext-duckdb", ["74694", "54787"]),
     ("ext-duckdb-tpc", ["121", "121"]),
+    ("ext-turso", ["56774", "56739"]),
 ];
 
 #[test]

@@ -27,6 +27,7 @@ fn each_corpus_matches_its_manifest() {
         "ext-pgvector",
         "ext-duckdb",
         "ext-duckdb-tpc",
+        "ext-turso",
     ] {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_pg-difftest"))
             .args(["corpus", "--set", set])

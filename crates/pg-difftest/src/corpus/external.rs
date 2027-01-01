@@ -347,6 +347,14 @@ mod tests {
             (&tpc.repository, &tpc.commit, &tpc.tag),
             (&duckdb.repository, &duckdb.commit, &duckdb.tag)
         );
+        // turso's tests, at a commit of its main, which no tag names.
+        let turso = list.iter().find(|e| e.name == "turso").expect("turso");
+        assert_eq!(turso.format, Format::Sqltest);
+        assert_eq!(
+            turso.paths,
+            ["postgres/conformance/pg-sqltests/**/*.sqltest"]
+        );
+        assert_eq!(turso.tag, None);
     }
 
     #[test]

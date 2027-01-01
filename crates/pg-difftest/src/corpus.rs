@@ -1341,6 +1341,9 @@ mod tests {
         assert!(duckdb.has_blocks());
         assert_eq!(duckdb.left_out_reasons(), [IN_LOOP]);
         assert!(!arg("ext-duckdb-tpc").expect("an external set").has_blocks());
+        let turso = arg("ext-turso").expect("an external set");
+        assert!(turso.has_blocks());
+        assert_eq!(turso.left_out_reasons(), [MATRIX, DEPTH_LIMIT]);
         assert_eq!(arg("pl"), Ok(Source::Pl));
         assert_eq!(arg("docs"), Ok(Source::Docs));
         let pgvector = arg("ext-pgvector").expect("an external set");

@@ -23,6 +23,7 @@ fn each_baseline_matches_its_summary() {
         "ext-pgvector",
         "ext-duckdb",
         "ext-duckdb-tpc",
+        "ext-turso",
     ] {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_pg-difftest"))
             .args(["baseline", "--set", set])
