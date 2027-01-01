@@ -7,10 +7,12 @@
 # source	NAME	REPOSITORY	TAG	COMMIT	FORMAT	PATHS
 #   NAME: [a-z0-9_-]+, and the set is ext-NAME. TAG names COMMIT upstream,
 #   which the fetch checks (`-`: no tag to check). FORMAT: `psql`, psql
-#   scripts, split as pg_regress runs them. PATHS: the files to read, as
-#   globs relative to the repository's root, separated by spaces: `*`
-#   matches within one name, and a whole `**` any number of directories.
-#   The fetch writes only the files that they match.
+#   scripts, split as pg_regress runs them, or `sqllogictest`, files of
+#   records as DuckDB's test runner reads them, each record's SQL split as
+#   a script of its own (corpus/sqllogictest.rs). PATHS: the files to
+#   read, as globs relative to the repository's root, separated by
+#   spaces: `*` matches within one name, and a whole `**` any number of
+#   directories. The fetch writes only the files that they match.
 # leave-out	NAME	PATH	REASON
 #   a file that PATHS match and the set leaves out, and why. The manifest
 #   lists it with its reason, and a line that matches no file is an error.
