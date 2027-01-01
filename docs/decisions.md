@@ -8874,3 +8874,119 @@ PostgreSQL caches start to miss.
   `check`, against 38 s and 25 s on main's last run, and 56 s and 49 s
   for `deparse`, against 64 s and 41 s.
 - TODO.md item 23 is done.
+
+## D125. Every job of ci.yml has a timeout, and so does each step that only installs packages
+
+**Decision.**
+
+- Each job of ci.yml has a `timeout-minutes`: three times its slowest
+  successful run, rounded up to a multiple of five minutes, and at least
+  10. A job with an apt-get step gets at least 15, so that the step's
+  own timeout, not the job's, ends a mirror that hangs. Each job's line
+  names its slowest run as a comment.
+- Each step that only installs packages or tools has `timeout-minutes:
+  10`: the apt-get steps, the Rust toolchains (`dtolnay/rust-toolchain`),
+  sccache's action, `cargo install cross` and `cargo install
+  cargo-fuzz`, `actions/setup-python`, `-go` and `-node`, wasmtime's
+  setup and `fetch-external.sh`.
+- The slowest run is measured over every run of ci.yml that GitHub's
+  API lists, 540 from 2026-12-20 to 2026-12-31 (373 pushes, to main
+  and, before D122, to branches; 166 pull requests; one weekly run):
+  `completed_at - started_at` of each job whose conclusion is
+  `success`, from `gh api
+  "repos/avinassh/pg_parser/actions/workflows/ci.yml/runs?per_page=100&page=N"`
+  and each run's `jobs?per_page=100&filter=all`. A job takes its
+  slowest row. Three adjustments:
+  - an apt-get step counts as at most 10 minutes, its own timeout, in
+    the job's time: only `platforms`' i686 row spent longer;
+  - `stack` leaves out run 51091191146 (2026-12-22, 33.0 minutes), its
+    one successful run before it set `kernel.core_pattern`, when
+    systemd-coredump made each aborted worker slow (D89);
+  - `clients` gets 120, not three times its 32.6 minutes:
+    clients-pg.sh lets each suite run for an hour, and a cold run with
+    one suite at that limit takes about 94 minutes.
+
+  | Job | Slowest successful run | Run, row | In apt-get | `timeout-minutes` |
+  |---|---|---|---|---|
+  | `fmt` | 0.5 min | 52113442635 | none | 10 |
+  | `clippy` | 0.6 | 52120689264, pg19 | none | 10 |
+  | `test` | 5.2 | 52368611818, pg19 | none | 20 |
+  | `doc` | 0.8 | 52127853756, pg19 | none | 10 |
+  | `msrv` | 2.5, 2.2 of it to set up the job | 52133184891, pg18 | none | 10 |
+  | `check-fresh` | 3.7 | 52139820008 | 2.7 | 15 |
+  | `panics` | 3.0 | 52964466882, pg19 | 2.2 | 15 |
+  | `instructions` | 12.0 | 52345791154, pg19 | 9.8 | 40 |
+  | `platforms` | 11.2 (38.6 with apt-get's 37.4) | 52964459270, i686 | 10, as counted | 35 |
+  | | 6.9 | 52347165851, s390x | none | |
+  | `oracle` | 17.9 | 52963260200, pg19 | 3.0 | 55 |
+  | `collected` | 9.7 | 52372766762, pg18 | 7.9 | 30 |
+  | `clients` | 32.6, the suites run (a cold cache) | 51343716056, pg19 | 0.5 | 120 |
+  | `c-coverage` | 6.8 | 52982851388, pg18 | 3.5 | 25 |
+  | `stack` | 14.8, the debug build's on main | 53020752879, pg18 | 0.2 | 45 |
+  | `fuzz` | 11.8 | 52203394488 | 1.9 | 40 |
+  | `report-main-failure` | has not run: skipped or cancelled in every run | | | 10 |
+
+- `report-main-failure` runs when a job that it needs ends `failure` or
+  `cancelled` (`always()` and `contains(needs.*.result, ...)`), in
+  place of `failure()`, which a job cancelled at its timeout does not
+  count.
+- A new job gets a `timeout-minutes` by the same rule. A job that grows
+  for good, by an input set, a major or a slower runner, gets a larger
+  one, measured the same way, and this table its new row. A timeout is
+  never raised to let a job that hangs pass.
+  `scripts/test-upstream-check.sh` fails on a job of ci.yml, or an
+  apt-get step, without one.
+
+**Why.**
+
+- ci.yml set none, so GitHub's default of six hours was the only limit.
+  Run 53039699661, on main at d1d2b3af, held `instructions (pg18)` in
+  its apt-get step from 21:17 UTC on 2026-12-31 to 03:17 on
+  2027-01-01, when GitHub cancelled it: `apt-get update` fell back from
+  azure.archive.ubuntu.com to archive.ubuntu.com, as the runner image's
+  mirror list (`/etc/apt/apt-mirrors.txt`) has it, fetched its release
+  files and then nothing more. Run 51447984432's `oracle (pg18)` did
+  the same on 2026-12-23, on main too. The first opened no issue,
+  though `report-main-failure` reports a failed run on main (D122): the
+  job ended `cancelled`, and `failure()` was false.
+- The cause is the mirror, not ours: nothing failed, so apt's retries
+  (`-o Acquire::Retries`), which repeat a download that fails, would not
+  have run.
+- The slowest run, not the typical one: a job is slower with a cold
+  cache, of sccache (D123), of the PostgreSQL build or of a collection.
+  The slowest `clients` and `collected` runs made their collections,
+  and the runs before D123 compiled everything, which D123 found takes
+  a few seconds less than a cold sccache. Three times leaves room for a
+  cold cache and a slow runner at once, and for a job that grows by a
+  third.
+- apt-get: of the 7,019 successful apt-get steps, half took 12 s or
+  less and 99% 61 s or less. The 12 that took over five minutes were a
+  slow mirror, in each of the ten whose logs were read:
+  azure.archive.ubuntu.com at 26 to 300 kB/s in place of megabytes a
+  second, for 11 MB (`collected`), 40 MB (`instructions`) or 177 MB
+  (i686's gcc-multilib, which upgrades 47 packages of GCC 13 and 14 and
+  installs 21). A 10-minute timeout would have failed 5 of them, all
+  i686's, which took 11.5 to 48 minutes; a 5-minute one, 12. Either
+  ends a hang in minutes, and 10 fails fewer steps that would have
+  finished: the sessions that work on this repository cannot re-run a
+  job, so a pull request whose step timed out needs a new push.
+- The other steps that install took at most 48 s, a Rust toolchain in
+  `collected`.
+
+**Consequences.**
+
+- A mirror that hangs fails its step within 10 minutes; re-running the
+  job is the fix. On main, `report-main-failure` opens an issue for it,
+  and for a job that runs out of time, whose conclusion is `cancelled`.
+- `report-main-failure` also opens an issue when a person cancels a run
+  on main, since its jobs end `cancelled`. Close it.
+- 5 of the 85 successful i686 rows measured had a mirror slow enough to
+  fail their apt-get step at 10 minutes; a re-run, or a new push to a
+  pull request, fixes it.
+- A pull request's run shows only the jobs and rows that it runs
+  (D122): the timeouts of the jobs that run on main only, and the
+  report's condition, are first exercised on main.
+
+**Revisit if** a healthy run is cancelled at its timeout, GitHub's
+runners get slower, or an apt-get step times out often enough that its
+download, not the mirror, is the problem.

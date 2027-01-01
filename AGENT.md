@@ -174,8 +174,8 @@ deparser or a platform's code):
 gh workflow run ci.yml --ref BRANCH
 ```
 
-When a run on main fails, its last job, `report-main-failure`, opens an
-issue: the run, the commit's SHA, subject and author, and for each failed
+When a run on main fails, or a job of it times out, its last job,
+`report-main-failure`, opens an issue: the run, the commit's SHA, subject and author, and for each failed
 job its link, the steps and tests that failed, its error lines and the end
 of the failed step's log (`scripts/report-ci-failure.sh`). Fix main, then
 close the issue. `scripts/test-report-ci-failure.sh` tests the script
@@ -185,6 +185,15 @@ changing the script:
 ```bash
 scripts/test-report-ci-failure.sh
 ```
+
+Every job of ci.yml has a `timeout-minutes`, about three times its
+slowest successful run, and each step that only installs packages or
+tools (apt-get, a Rust toolchain, sccache, `cargo install`) has one of
+10 minutes, so that a mirror that hangs fails its step in minutes, not
+GitHub's six hours (decision D125, with the measurements). A new job
+gets one by the same rule, and a job that grows for good gets a larger
+one, measured the same way; `scripts/test-upstream-check.sh` fails on a
+job or an apt-get step without one.
 
 The jobs that build in release (`oracle`, `stack`, `instructions`,
 `panics`, `collected`, `clients`, `c-coverage`, `fuzz`) and `test` cache
@@ -1679,7 +1688,7 @@ with each:
    D122), with the failed jobs, steps, tests and logs; close it by hand once
    the fix is on main. That job's `needs` names every other job of `ci.yml`,
    so that a failure of any of them is reported: a new job goes in that list
-   too.
+   too, and gets a `timeout-minutes` (decision D125).
 
 `scripts/test-upstream-check.sh` tests the script offline, in a few
 seconds, with a stand-in for `gh` that answers from fixture files: the
@@ -1687,7 +1696,9 @@ tags past a release, beta or RC pin, the majors and branches taken from
 `pins.tsv`, the commits listed newest first, once each, and cut at the
 budget, which issues it opens, updates and closes (only its own), and that
 a failed API call fails the run and closes nothing. It also checks that
-ci.yml's `report-main-failure` job needs every other job of ci.yml.
+ci.yml's `report-main-failure` job needs every other job of ci.yml, and
+that every job of ci.yml, and each of its apt-get steps, has a
+`timeout-minutes` (decision D125).
 The workflow's `test` job runs it on a push or pull request that changes
 the script, the workflow or ci.yml, and before every check. Run it after
 changing any of them:
