@@ -60,20 +60,14 @@ pub fn cast<T: NodeKind>(cx: &Cx, p: Option<NodeId>) -> PgResult<Id<T>> {
 /// reads as NULL, as the runtime helpers read it.
 #[inline]
 pub fn cast_opt<T: NodeKind>(cx: &Cx, p: Option<NodeId>) -> PgResult<Option<Id<T>>> {
-    match p {
-        None => Ok(None),
-        Some(n) => match cx.ast.cast::<T>(n) {
-            Some(id) => Ok(Some(id)),
-            None => {
-                debug_assert!(
-                    false,
-                    "a {:?} where gram.y expects another type",
-                    cx.ast.tag(n)
-                );
-                Ok(None)
-            }
-        },
-    }
+    let Some(n) = p else { return Ok(None) };
+    let id = cx.ast.cast::<T>(n);
+    debug_assert!(
+        id.is_some(),
+        "a {:?} where gram.y expects another type",
+        cx.ast.tag(n)
+    );
+    Ok(id)
 }
 
 /// `IsA(p, T)`: C reads `p`'s tag, so `p` must not be NULL.
