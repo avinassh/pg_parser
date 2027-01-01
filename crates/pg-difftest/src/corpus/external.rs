@@ -32,15 +32,20 @@ pub const LIST_PATH: &str = "crates/pg-difftest/corpus/external.tsv";
 pub enum Format {
     /// psql scripts, split as pg_regress runs them.
     Psql,
+    /// sqllogictest files, as DuckDB's runner reads them: each record's
+    /// SQL is a block, split as a script of its own
+    /// ([`super::sqllogictest`]).
+    Sqllogictest,
 }
 
 impl Format {
-    pub const ALL: [Format; 1] = [Format::Psql];
+    pub const ALL: [Format; 2] = [Format::Psql, Format::Sqllogictest];
 
     /// The format's name in the list.
     pub fn name(self) -> &'static str {
         match self {
             Format::Psql => "psql",
+            Format::Sqllogictest => "sqllogictest",
         }
     }
 
@@ -355,7 +360,7 @@ mod tests {
         let error = |text: &str| parse(text).expect_err(text);
         assert!(error(&source("A", commit, "psql")).contains("line 1: a source name"));
         assert!(error(&source("a", "abc", "psql")).contains("40-character"));
-        assert!(error(&source("a", commit, "sqllogictest")).contains("unknown format"));
+        assert!(error(&source("a", commit, "csv")).contains("unknown format"));
         let twice = source("a", commit, "psql").repeat(2);
         assert!(error(&twice).contains("line 2: a second source"));
         assert!(error("leave-out\ta\tx.sql\twhy\n").contains("no source line above"));
