@@ -195,11 +195,7 @@ impl CStr<'_> {
 /// `unsigned char`; only the sign is meaningful, as in C.
 pub fn strcmp(cx: &Cx, a: CStr<'_>, b: CStr<'_>) -> PgResult<i32> {
     let (a, b) = (a.bytes(cx)?, b.bytes(cx)?);
-    Ok(match a.cmp(b) {
-        std::cmp::Ordering::Less => -1,
-        std::cmp::Ordering::Equal => 0,
-        std::cmp::Ordering::Greater => 1,
-    })
+    Ok(a.cmp(b) as i32)
 }
 
 /// `pg_strcasecmp(a, b)` (src/port/pgstrcasecmp.c): ASCII letters compare
@@ -211,11 +207,7 @@ pub fn pg_strcasecmp(cx: &Cx, a: CStr<'_>, b: CStr<'_>) -> PgResult<i32> {
     let (a, b) = (a.bytes(cx)?, b.bytes(cx)?);
     let la = a.iter().map(u8::to_ascii_lowercase);
     let lb = b.iter().map(u8::to_ascii_lowercase);
-    Ok(match la.cmp(lb) {
-        std::cmp::Ordering::Less => -1,
-        std::cmp::Ordering::Equal => 0,
-        std::cmp::Ordering::Greater => 1,
-    })
+    Ok(la.cmp(lb) as i32)
 }
 
 /// `s[i]` of a `char *`; the terminating NUL reads as 0, as in C.
@@ -361,6 +353,7 @@ mod tests {
         let s = Some(cx.ast.strs_mut().span(0, 3));
         assert_eq!(strcmp(&cx, CStr::Heap(s), CStr::Lit("Abc")).unwrap(), 0);
         assert_eq!(strcmp(&cx, CStr::Heap(s), CStr::Lit("abc")).unwrap(), -1);
+        assert_eq!(strcmp(&cx, CStr::Lit("abc"), CStr::Heap(s)).unwrap(), 1);
         assert_eq!(
             pg_strcasecmp(&cx, CStr::Heap(s), CStr::Lit("aBC")).unwrap(),
             0
@@ -368,6 +361,10 @@ mod tests {
         assert_eq!(
             pg_strcasecmp(&cx, CStr::Lit("ab"), CStr::Lit("abc")).unwrap(),
             -1
+        );
+        assert_eq!(
+            pg_strcasecmp(&cx, CStr::Lit("abd"), CStr::Heap(s)).unwrap(),
+            1
         );
         assert_eq!(str_byte(&cx, s, 1).unwrap(), b'b');
         assert_eq!(str_byte(&cx, s, 3).unwrap(), 0);
