@@ -603,22 +603,23 @@ jobs:
       # The corpora of the sources of SQL from outside PostgreSQL that
       # crates/pg-difftest/corpus/external.tsv lists, each held to its
       # baseline in the same way (TODO.md item 4, decision D119): pgvector's
-      # tests, 983 statements, DuckDB's, 74,694, and the TPC-H and TPC-DS
-      # queries of DuckDB's extensions, 121 (decision D126), all of them,
-      # in about two seconds; then with a reused Parser, and the
-      # deparser's round trip on them, in about four each.
+      # tests, 983 statements, DuckDB's, 74,694, the TPC-H and TPC-DS
+      # queries of DuckDB's extensions, 121 (decision D126), and turso's
+      # .sqltest files, 56,774 (decision D127), all of them, in about three
+      # seconds; then with a reused Parser, in about three, and the
+      # deparser's round trip on them, in about two to six.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
           --corpus-set ext-pgvector --corpus-set ext-duckdb
-          --corpus-set ext-duckdb-tpc
+          --corpus-set ext-duckdb-tpc --corpus-set ext-turso
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
           --corpus-set ext-pgvector --corpus-set ext-duckdb
-          --corpus-set ext-duckdb-tpc --reuse
+          --corpus-set ext-duckdb-tpc --corpus-set ext-turso --reuse
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
           --corpus-set ext-pgvector --corpus-set ext-duckdb
-          --corpus-set ext-duckdb-tpc
+          --corpus-set ext-duckdb-tpc --corpus-set ext-turso
       # The rules of gram.y that Parser::parse reduces, the error sites of
       # the parser's C that it hits with PostgreSQL's message and site, the
       # keywords it sees in each position of their category, and the
@@ -651,12 +652,12 @@ jobs:
           --corpus-set contrib --corpus-set pl --corpus-set modules
           --corpus-set isolation --corpus-set docs
       # The external sources' corpora against the server: pgvector's 983
-      # inputs, DuckDB's 74,694 and the TPC queries' 121, in about eight
-      # seconds.
+      # inputs, DuckDB's 74,694, the TPC queries' 121 and turso's 56,774,
+      # in about twelve seconds.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
           --corpus-set ext-pgvector --corpus-set ext-duckdb
-          --corpus-set ext-duckdb-tpc
+          --corpus-set ext-duckdb-tpc --corpus-set ext-turso
       # What sccache found in the cache and what it compiled (decision D123).
       - if: always()
         run: sccache --show-stats
