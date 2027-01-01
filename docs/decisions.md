@@ -9164,3 +9164,118 @@ download, not the mirror, is the problem.
   files, as every corpus's summaries list theirs (D37, D104): about
   530 KB each, 2.1 MB for the two majors, the largest summaries in git.
   A bump shows which files changed, at that cost.
+
+## D127. turso's PostgreSQL tests: a reader of `.sqltest` files, with turso's escapes and macros
+
+**Decision.**
+
+- A source of `crates/pg-difftest/corpus/external.tsv` (D119), `turso`,
+  reads `postgres/conformance/pg-sqltests/**/*.sqltest` of
+  https://github.com/tursodatabase/turso at `3dd9816fdf94`, the commit of
+  its main when it was pinned. No tag names it, so the list's tag is `-`
+  (prompt 4d of TODO-PROMPTS.md, TODO.md item 4). Nothing is pushed to or
+  opened in that repository: the fetch only reads it.
+- The new format `sqltest` (`corpus/sqltest.rs`) reads a file as turso's
+  sqltest runner does, as `testing/sqltest/docs/dsl-spec.md` specifies
+  it and `testing/sqltest/src/parser/` implements it, at the pin:
+  - Outside a block, the lexer reads tokens: newlines, `#` comments,
+    strings in double quotes with backslash escapes, words (directives,
+    keywords, names, SQLSTATEs, paths, database types) and blocks, and it
+    skips spaces, tabs and carriage returns (`Token` in `lexer.rs`). A
+    file with anything else fails the build, with its line, as it fails
+    the runner.
+  - A block runs from `{` to the matching `}`. The lexer counts the
+    braces inside, looks at no quote, and reads `\{`, `\}` and `\\` as
+    the character after the backslash, which counts as no brace
+    (`extract_block_content`). A newline right after the `{` and one right
+    before the `}` are not part of it.
+  - The parser expands each block's macros (`expand_block_macros` in
+    `mod.rs`): `{{repeat:N:text}}` is the text N times, and `{{N}}` is N.
+    Then it trims the block of white space at both ends.
+  - The words before a block on its line say what it holds. `test NAME`,
+    `setup NAME`, `snapshot NAME` and `snapshot-eqp NAME` hold SQL.
+    `expect` (with a backend and a modifier if it has them) holds an
+    answer, and `@var NAME` a matrix's values.
+- Each test, setup and snapshot block is a block, as a sqllogictest
+  record is (D126), which pg-psql-split splits as a script of its own,
+  with the file's lines. A character that a macro writes has the line of
+  the macro.
+- Two kinds are left out, and the manifest counts each:
+  - `matrix`: a matrix's template, whose `$name`s the runner fills for
+    each combination of the `@var` values;
+  - `depth-limit`: a block whose macro names `expr_depth_limit`, a
+    constant of turso's parser (`MAX_EXPR_DEPTH`) that this repository
+    does not know.
+  Neither occurs at the pin, so both counts are 0.
+- A block is taken whatever its decorators and its file's directives say
+  (`@skip`, `@skip-if postgres`, `@backend`, `@requires`, `@skip-file-if`,
+  `@compat-gap`). A setup is taken once, where the file defines it, not
+  once for each test that names it.
+- `postgres/conformance/upstream`, a copy of PostgreSQL's regression
+  scripts that the regress corpus already has, is outside the paths, and
+  so are the Python generators under `pg-sqltests`.
+- CI's `oracle` job adds the set, whole, to its four steps for the
+  external sources (`check`, `check --reuse`, `deparse` and
+  `server-check`).
+
+**Why.**
+
+- Sizes and times (release build, 4 CPUs), for both majors alike unless a
+  major is named:
+  - The 363 files hold 17,599 test blocks and 302 setup blocks, and
+    17,901 blocks give 56,774 statements, with nothing that the splitter
+    does not model. 14 statements carry notes: 21 unset psql variables,
+    all from array slices such as `a[1:2]`, which psql sends as written.
+  - Fetching the source takes about 5 s: 27 MB of git objects, and a
+    tree of 6.8 MB that holds only the files the paths match (D126).
+    Building the corpus takes 0.4 s.
+  - PostgreSQL 18 and 19 accept 56,739 statements and reject the same 35:
+    42601 30 times, 42939 3 and 42P20 2. They are turso's own tests of
+    errors, such as `SELEC 1;`, `CREATE ROLE public;`, `NOTIFY ch, $1;`
+    and `create table t (a int(3))`. turso runs these files against
+    PostgreSQL 18, so little of its SQL fails.
+  - No command finds a difference. On turso's set, `check` takes about
+    1 s, as does `check --reuse`, `deparse` passes the 56,739 in 1-3 s,
+    and `server-check` compares the 56,774 in about 8 s.
+  - On the four external sets together (132,572 statements), `check`
+    takes 2.5-3.9 s, `check --reuse` 2.5-3.7 s, `deparse` 2-6.5 s (112,530
+    passed for 18) and `server-check` 10-12 s. So CI runs every statement.
+- The prompt's count, 190 files, was the count of `pg-sqltests`' top
+  level when it was written. At the pin there are 189 there and 174 more
+  in eight subdirectories (`types`, `ports`, `gaps`, `privileges` and
+  others). The prompt asks for the `.sqltest` files under
+  `pg-sqltests`, and `**` takes them all.
+- The escapes and macros are turso's, not a guess at them. Some blocks
+  depend on them. For example, a literal `{` right after another needs
+  `{{repeat:1:{}}` (408 uses), because any `{{` starts a macro. And
+  `'a\\\\b'` in a file is `'a\\b'` in the SQL: 3,110 `\\`, 2,133 `\{`
+  and 2,129 `\}` at the pin. Every macro at the pin has a literal count,
+  so every block expands, as turso expands it.
+- The runner itself splits each block with `pg_query::split_with_parser`
+  and sends the statements one at a time. pg-psql-split, as the prompt
+  asks, gives the statements that psql would send.
+- Leaving out a block whose macros name `expr_depth_limit`, rather than
+  writing in turso's constant, keeps the corpus from depending on a value
+  outside the files. Such a block tests turso's limit, which PostgreSQL
+  does not have.
+
+**Alternatives.**
+
+- Taking only the test and setup blocks, as the prompt's outline names:
+  a snapshot block holds a statement as a test's does, and the format
+  says so. Snapshots only run on turso's SQLite backend, and
+  `pg-sqltests` has none.
+- Failing on a matrix, as on an unknown token: a matrix is valid
+  sqltest, like a loop of a sqllogictest file, so it is counted, as D126
+  counts loops.
+- Writing each setup into each test that names it: the statements would
+  repeat, 5,641 times at the pin, and the outcome of a statement does not
+  depend on what ran before it in `raw_parser`.
+
+**Consequences.**
+
+- Moving the source to a newer commit of turso's main is a corpus bump
+  for the set, as for any source. turso's tests change often, so a bump
+  is worth doing from time to time, not on every commit.
+- A new token of turso's lexer, a new kind of block or a new macro fails
+  the build with its line until the reader learns it.
