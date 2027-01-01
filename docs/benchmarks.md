@@ -21,16 +21,22 @@ pg19,oracle`, and `--features count-allocations` as
 
 ## Summary
 
+`ci.yml` runs part of its jobs on a pull request and all of them on
+main, that is, on a push to main, on the weekly run and on a run by hand
+(`gh workflow run ci.yml --ref BRANCH`, on any branch); a push to another
+branch runs it only through its pull request (decision D122). The last
+column says which runs each benchmark.
+
 | Benchmark | Measures | Fails when | Runs in CI |
 |---|---|---|---|
 | [`pg-difftest bench`](#1-pg-difftest-bench-time-against-postgresql) | time of the parser, automaton, lexer and filter against PostgreSQL's | `--max-ratio R` is given and the reused parser's median ratio is above R | by hand only, `bench.yml` |
 | [`bench` with `count-allocations`](#2-allocation-counts) | allocations per statement, ours and PostgreSQL's | never | by hand only, `bench.yml` |
-| [Instruction counts](#3-instruction-counts-callgrind) | instructions per statement, with callgrind | a count is more than 1% above its baseline | every push, pull request and weekly run, `ci.yml` job `instructions` |
+| [Instruction counts](#3-instruction-counts-callgrind) | instructions per statement, with callgrind | a count is more than 1% above its baseline | `ci.yml` job `instructions`: PostgreSQL 18 on a pull request, both majors on main |
 | [`pg-difftest scale`](#4-pg-difftest-scale-growth-with-input-size) | how time, allocations or instructions grow with input size | ours grows faster than PostgreSQL's at a shape's last size | no |
-| [`cost` fuzz target](#5-the-cost-fuzz-target) | inputs on which ours is slow against PostgreSQL's | ours takes 4 times as long or more, once it takes 1 ms | a minute per push (`ci.yml` job `fuzz`), an hour a day (`fuzz.yml`) |
-| [`pg-difftest stack`](#6-pg-difftest-stack-native-stack-use) | the most native stack the parser and deparser use | above 8 KiB (release) or 128 KiB (debug) | every push, `ci.yml` job `stack` |
-| [`cargo xtask stack-sizes`](#7-cargo-xtask-stack-sizes-frame-sizes) | the largest stack frames, as compiled | never | every push, `ci.yml` job `stack` |
-| [Allocation tests](#8-allocation-tests) | that a reused parser and arena allocate nothing | they allocate | every push, in `cargo test` |
+| [`cost` fuzz target](#5-the-cost-fuzz-target) | inputs on which ours is slow against PostgreSQL's | ours takes 4 times as long or more, once it takes 1 ms | a minute on main, PostgreSQL 18 only (`ci.yml` job `fuzz`, not on a pull request); an hour a day for both majors (`fuzz.yml`) |
+| [`pg-difftest stack`](#6-pg-difftest-stack-native-stack-use) | the most native stack the parser and deparser use | above 8 KiB (release) or 128 KiB (debug) | `ci.yml` job `stack`: PostgreSQL 18's release build on a pull request, both majors and both builds on main |
+| [`cargo xtask stack-sizes`](#7-cargo-xtask-stack-sizes-frame-sizes) | the largest stack frames, as compiled | never | `ci.yml` job `stack`: PostgreSQL 18 on a pull request, both majors on main |
+| [Allocation tests](#8-allocation-tests) | that a reused parser and arena allocate nothing | they allocate | in `cargo test`, on every pull request and on main: `ci.yml` job `test`, both majors, and job `platforms`, PostgreSQL 18 (s390x on main only) |
 
 ## 1. `pg-difftest bench`: time against PostgreSQL
 
@@ -197,11 +203,14 @@ for k in $(seq 10); do grep '^summary:' target/bench.cg.$k; done
 ```
 
 **In CI.** The `instructions` job of `.github/workflows/ci.yml`, one row
-per major, runs on every push, every pull request and the weekly run. To
-update a baseline, measure again in the commit that changes the parser,
-Rust or Valgrind, and say in its message why the counts moved. A count
-that moved when nobody meant it to is a finding, not a baseline to
-update.
+per major, runs PostgreSQL 18's row on a pull request, and both rows on
+main: a push to main, the weekly run and a run by hand (decision D122).
+A change that moves only PostgreSQL 19's counts is found on main, after
+it merged, unless `gh workflow run ci.yml --ref BRANCH` runs the job
+first. To update a baseline, measure again in the commit that changes
+the parser, Rust or Valgrind, and say in its message why the counts
+moved. A count that moved when nobody meant it to is a finding, not a
+baseline to update.
 
 **Results.** `docs/research/speed_and_allocations.md`, section 4.3, has
 every engine's count.
@@ -319,8 +328,10 @@ mkdir -p fuzz/corpus/cost
 PG_DIFFTEST_WORKER=$PWD/target/release/pg-difftest cargo +nightly-2026-12-20 fuzz run cost fuzz/corpus/cost fuzz/seeds/diff -- -dict=fuzz/dict/sql.dict -max_len=65536 -timeout=150 -max_total_time=60
 ```
 
-**In CI.** A minute in the `fuzz` job of `ci.yml`, for PostgreSQL 18, and
-an hour a day for both majors in `.github/workflows/fuzz.yml`.
+**In CI.** A minute in the `fuzz` job of `ci.yml`, for PostgreSQL 18,
+on main (a push to main, the weekly run and a run by hand) and not on a
+pull request (decision D122), and an hour a day for both majors in
+`.github/workflows/fuzz.yml`.
 
 **Results.** What it found, and the fixes, are decision D96: a search
 for the input's NUL a byte at a time, the whole source checked as UTF-8
@@ -360,7 +371,10 @@ run. Where the kernel pipes core dumps to a program, such as
 systemd-coredump, the run takes ten times as long. CI's job avoids that
 with `sudo sysctl -w kernel.core_pattern=core` and `ulimit -c 0`.
 
-**In CI.** The `stack` job of `ci.yml`, for both majors, on every push.
+**In CI.** The `stack` job of `ci.yml`. A pull request measures
+PostgreSQL 18's release build only; main (a push to main, the weekly run
+and a run by hand) measures both majors, in the release build and in the
+debug one (decision D122).
 
 ## 7. `cargo xtask stack-sizes`: frame sizes
 
@@ -377,7 +391,9 @@ reports and never fails. `--dev` reports a debug build's frames, and
 cargo xtask stack-sizes
 ```
 
-**In CI.** The last step of the `stack` job of `ci.yml`.
+**In CI.** The last step of the `stack` job of `ci.yml`, in each of its
+rows: PostgreSQL 18 on a pull request, and both majors on main (decision
+D122).
 
 ## 8. Allocation tests
 
@@ -409,5 +425,5 @@ limits on the fuzzers, not measures of speed: AGENT.md's
 | Times, allocations and instructions of `bench`, and the growth of `scale` | `docs/research/speed_and_allocations.md` |
 | The early prototype's numbers | `docs/research/prototype_select_benchmark.md` |
 | What M4's allocation limits cost in `bench` | `docs/research/allocation_limits.md` |
-| Why each benchmark is built this way | `docs/decisions.md`: D57-D59 (the bench and its fairness), D82 (groups), D83 (allocations), D84 (instructions), D85 (a cheaper new parser), D89 (stack), D96 and D97 (`cost` and its findings), D107 (`scale`), D116 (the instruction gate) |
+| Why each benchmark is built this way | `docs/decisions.md`: D57-D59 (the bench and its fairness), D82 (groups), D83 (allocations), D84 (instructions), D85 (a cheaper new parser), D89 (stack), D96 and D97 (`cost` and its findings), D107 (`scale`), D116 (the instruction gate), D122 (what a pull request runs in CI, and what main runs) |
 | The instruction baselines | `crates/pg-difftest/baselines/<major>-instructions.tsv` |
