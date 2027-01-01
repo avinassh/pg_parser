@@ -558,6 +558,13 @@ jobs:
           cargo run --release -p pg-difftest ${{ matrix.oracle }} --
           check --sentences accepted --sentences spellings
           --sentences operands --sentences chains
+      # The same four sets with one Parser per thread, as `check --reuse`
+      # runs the other sets (TODO.md item 7, decision D110), in about as
+      # long.
+      - run: >-
+          cargo run --release -p pg-difftest ${{ matrix.oracle }} --
+          check --sentences accepted --sentences spellings
+          --sentences operands --sentences chains --reuse
       # The deparser's round trip (TODO.md item 22, decisions D101 and
       # D117): each statement of the sets of the first `check` step and of
       # the step above that the oracle accepts is printed by pg_deparse and

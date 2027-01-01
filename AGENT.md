@@ -1128,10 +1128,14 @@ CI also runs `check` on the four sets of sentences made for the deparser,
 which it reads only when a flag names them (decision D101): `deparse`
 below takes `check`'s word that our tree of each statement it prints is
 PostgreSQL's. 562,518 statements, 572,786 for PostgreSQL 19, in about
-30 s:
+30 s, and the same again with `--reuse`:
 
 ```bash
 cargo run --release -p pg-difftest --features oracle -- check --sentences accepted --sentences spellings --sentences operands --sentences chains
+```
+
+```bash
+cargo run --release -p pg-difftest --features oracle -- check --sentences accepted --sentences spellings --sentences operands --sentences chains --reuse
 ```
 
 Print each statement of `check`'s sets, and of the four sets of sentences
