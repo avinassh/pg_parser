@@ -165,10 +165,9 @@ mod tests {
 
     #[test]
     fn sites_are_unique_and_known() {
-        let mut seen: Vec<(&str, u32)> = Site::all().map(|s| (s.file(), s.line())).collect();
-        seen.dedup();
-        assert_eq!(seen.len(), SITES.len());
         assert_eq!(Site::all().count(), SITES.len());
+        // `find` gives the first site at a file and line, so a site that
+        // shared both with an earlier one would not be found.
         for site in Site::all() {
             assert_eq!(Site::find(site.file(), site.line()), Some(site));
         }
@@ -205,27 +204,25 @@ mod tests {
     /// `ereport`s, whose formats [`Site::via`] tells apart.
     #[test]
     fn yyerror_sites_report_through_scanner_yyerror() {
-        for at in [scan_l::L1228, scan_l::L1236] {
+        for (at, format) in [
+            (scan_l::L1228, "%s at end of input"),
+            (scan_l::L1236, "%s at or near \"%s\""),
+        ] {
             let info = at.info().expect("in the table");
             assert_eq!(
-                (info.kind, info.context),
-                (Kind::Ereport, "scanner_yyerror")
+                (info.kind, info.context, info.message),
+                (Kind::Ereport, "scanner_yyerror", Some(format))
             );
         }
         assert_eq!(
-            scan_l::L1228.info().unwrap().message,
-            Some("%s at end of input")
-        );
-        let via = |site: Site, message| site.via(message);
-        assert_eq!(
-            via(scan_l::L742, "unterminated quoted string at end of input"),
+            scan_l::L742.via("unterminated quoted string at end of input"),
             scan_l::L1228
         );
         assert_eq!(
-            via(gram_y::L18694, "syntax error at or near \"x\""),
+            gram_y::L18694.via("syntax error at or near \"x\""),
             scan_l::L1236
         );
-        assert_eq!(via(scan_l::L700, "invalid Unicode escape"), scan_l::L700);
-        assert_eq!(via(Site::PORT, "x at end of input"), Site::PORT);
+        assert_eq!(scan_l::L700.via("invalid Unicode escape"), scan_l::L700);
+        assert_eq!(Site::PORT.via("x at end of input"), Site::PORT);
     }
 }
