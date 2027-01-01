@@ -15,12 +15,16 @@
 # A source is fetched as crates/pg-oracle/scripts/build-pg.sh fetches
 # PostgreSQL:
 #   1. By its commit id, never by a branch name: a shallow fetch into a bare
-#      repository in the cache, $CACHE/<name>.git, and git verifies the id.
-#      Where the list names a tag, the tag must point at the same commit
-#      upstream.
-#   2. The commit's files are written to $CACHE/<name>-<commit> with `git
-#      archive`, and `.done` last. A tree without it was interrupted and is
-#      written again.
+#      repository in the cache, one per repository, so that the sources of
+#      one repository share it ($CACHE/<host>_<path>.git, such as
+#      github.com_duckdb_duckdb.git), and git verifies the id. Where the list
+#      names a tag, the tag must point at the same commit upstream.
+#   2. The files of the commit that the source's paths match are written to
+#      $CACHE/<name>-<commit> with `git archive`, and `.done` last, which
+#      holds the paths, one per line (decision D127). A tree without it was
+#      interrupted, and one whose `.done` names other paths was written for
+#      another version of the list: either is written again. A path that
+#      matches no file fails.
 
 set -euo pipefail
 
@@ -47,14 +51,16 @@ retry() {
 	done
 }
 
-# The sources: name, repository, tag and commit, in the list's order.
-names=() repositories=() tags=() commits=()
-while IFS=$'\t' read -r kind name repository tag commit _; do
+# The sources: name, repository, tag, commit and paths, in the list's order.
+names=() repositories=() tags=() commits=() pathlists=()
+while IFS=$'\t' read -r kind name repository tag commit _ paths; do
 	[[ "$kind" == source ]] || continue
 	[[ "$name" =~ ^[a-z0-9_-]+$ ]] || die "$list: bad source name '$name'"
 	[[ "$commit" =~ ^[0-9a-f]{40}$ ]] ||
 		die "$list: $name: the commit must be a full 40-character id, got '$commit'"
+	[[ -n "${paths// /}" ]] || die "$list: $name: no paths"
 	names+=("$name") repositories+=("$repository") tags+=("$tag") commits+=("$commit")
+	pathlists+=("$paths")
 done < "$list"
 [[ ${#names[@]} -gt 0 ]] || die "$list lists no source"
 
@@ -65,17 +71,29 @@ fi
 
 mkdir -p "$root"
 
+# The name of a repository's directory in the cache: its URL without the
+# scheme, with each character but [A-Za-z0-9._-] as `_`.
+repository_dir() {
+	local url="${1#*://}"
+	url="${url%.git}"
+	echo "${url//[^A-Za-z0-9._-]/_}"
+}
+
 fetch() {
-	local name="$1" repository="$2" tag="$3" commit="$4"
-	local dest="$root/$name-$commit" git_dir="$root/$name.git" upstream lock
-	if [[ -e "$dest/.done" ]]; then
+	local name="$1" repository="$2" tag="$3" commit="$4" paths=() spec=()
+	read -r -a paths <<< "$5"
+	local dest="$root/$name-$commit" repo_dir upstream lock done_text path
+	repo_dir="$(repository_dir "$repository")"
+	local git_dir="$root/$repo_dir.git"
+	done_text="$(printf '%s\n' "${paths[@]}")"
+	if [[ -e "$dest/.done" && "$(cat "$dest/.done")" == "$done_text" ]]; then
 		echo "$dest"
 		return
 	fi
-	# One fetch per source at a time; another of the same cache waits here.
-	# flock(1) is util-linux; elsewhere a lock directory that names its
+	# One fetch per repository at a time; another of the same cache waits
+	# here. flock(1) is util-linux; elsewhere a lock directory that names its
 	# owner, so a lock left by a killed fetch can be taken over.
-	lock="$root/.lock-$name"
+	lock="$root/.lock-$repo_dir"
 	if command -v flock > /dev/null; then
 		exec 9> "$lock"
 		flock 9
@@ -90,7 +108,7 @@ fetch() {
 		done
 		echo $$ > "$lock.d/pid"
 	fi
-	if [[ ! -e "$dest/.done" ]]; then
+	if [[ ! -e "$dest/.done" || "$(cat "$dest/.done")" != "$done_text" ]]; then
 		[[ -d "$git_dir" ]] || git init -q --bare "$git_dir"
 		if ! git --git-dir="$git_dir" cat-file -e "$commit^{commit}" 2> /dev/null; then
 			if [[ "$tag" != - ]]; then
@@ -115,8 +133,13 @@ fetch() {
 			die "$name: the fetched object is not $commit"
 		rm -rf "$dest"
 		mkdir -p "$dest"
-		git --git-dir="$git_dir" archive --format=tar "$commit" | tar -x -C "$dest"
-		touch "$dest/.done"
+		# git's glob magic reads `*` and `**` as the list does.
+		for path in "${paths[@]}"; do
+			spec+=(":(glob)$path")
+		done
+		git --git-dir="$git_dir" archive --format=tar "$commit" -- "${spec[@]}" | tar -x -C "$dest" ||
+			die "$name: a path of the list matches no file at $commit"
+		echo "$done_text" > "$dest/.done"
 		log "$name: $dest"
 	fi
 	if command -v flock > /dev/null; then
@@ -131,7 +154,7 @@ for name in "${chosen[@]}"; do
 	found=
 	for i in "${!names[@]}"; do
 		if [[ "${names[$i]}" == "$name" ]]; then
-			fetch "$name" "${repositories[$i]}" "${tags[$i]}" "${commits[$i]}"
+			fetch "$name" "${repositories[$i]}" "${tags[$i]}" "${commits[$i]}" "${pathlists[$i]}"
 			found=1
 		fi
 	done
