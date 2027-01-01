@@ -20,16 +20,25 @@
 # platforms without s390x. A push to main, the weekly run and a run by hand
 # run every job and every row. Each such job says so where it is defined:
 # `if: github.event_name != 'pull_request'` for a whole job, and a matrix
-# whose rows depend on the event for a row. When a run on main fails,
-# report-main-failure opens an issue that names the run, the commit, the
-# jobs, steps and tests that failed, with the end of each failed step's
-# log (scripts/report-ci-failure.sh).
+# whose rows depend on the event for a row. When a run on main fails, or
+# a job of it times out, report-main-failure opens an issue that names the
+# run, the commit, the jobs, steps and tests that failed, with the end of
+# each failed step's log (scripts/report-ci-failure.sh).
 #
 # The jobs that build in release, and test, cache what rustc compiles with
 # sccache on GitHub's cache (decision D123): each sets SCCACHE_GHA_ENABLED,
 # RUSTC_WRAPPER, SCCACHE_IGNORE_SERVER_IO_ERROR and CARGO_INCREMENTAL, and
 # runs mozilla-actions/sccache-action after its checkout. The quick jobs
 # (fmt, clippy, doc, msrv, check-fresh, platforms) do not.
+#
+# Every job has a timeout-minutes, about three times its slowest successful
+# run, and each step that only installs packages or tools (apt-get, a Rust
+# toolchain, sccache, cargo install, setup-python, -go and -node, wasmtime,
+# fetch-external.sh) has one of 10 minutes, so that a hung mirror fails the
+# step instead of holding the job for GitHub's six hours (decision D125,
+# which gives the measurements). A new job gets one too, and a job that
+# grows gets a larger one, measured: scripts/test-upstream-check.sh fails on
+# a job or an apt-get step without one.
 name: CI
 
 on:
@@ -61,9 +70,11 @@ env:
 jobs:
   fmt:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10 # D125: slowest 0.5 min
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: rustfmt
       - run: cargo fmt --all --check
@@ -71,6 +82,7 @@ jobs:
   clippy:
     name: clippy (${{ matrix.major }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 10 # D125: slowest 0.6 min
     strategy:
       fail-fast: false
       matrix:
@@ -82,6 +94,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           components: clippy
       - run: cargo clippy --workspace --all-targets ${{ matrix.features }} -- -D warnings
@@ -89,6 +102,7 @@ jobs:
   test:
     name: test (${{ matrix.major }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 20 # D125: slowest 5.2 min
     strategy:
       fail-fast: false
       matrix:
@@ -106,7 +120,9 @@ jobs:
       - uses: actions/checkout@v7
       # sccache, on GitHub's cache (decision D123).
       - uses: mozilla-actions/sccache-action@v0.0.11
+        timeout-minutes: 10
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - run: cargo test --workspace ${{ matrix.features }}
       # What sccache found in the cache and what it compiled (decision D123).
       - if: always()
@@ -115,6 +131,7 @@ jobs:
   doc:
     name: doc (${{ matrix.major }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 10 # D125: slowest 0.8 min
     strategy:
       fail-fast: false
       matrix:
@@ -128,6 +145,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - run: cargo doc --workspace --no-deps ${{ matrix.features }}
 
   msrv:
@@ -135,6 +153,7 @@ jobs:
     # 19's row runs on main only (decision D122).
     name: msrv (${{ matrix.major }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 10 # D125: slowest 2.5 min
     strategy:
       fail-fast: false
       matrix:
@@ -144,6 +163,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
+        timeout-minutes: 10
         with:
           toolchain: "1.85"
       - run: cargo check --workspace --all-targets $FEATURES
@@ -157,12 +177,15 @@ jobs:
     # check-fresh regenerates every major of pins.tsv; the two comparisons
     # with Bison's C output run once per major.
     runs-on: ubuntu-24.04
+    timeout-minutes: 15 # D125: slowest 3.7 min; at least 15 with an apt step
     env:
       TURSO_PG_PARSER_REQUIRE_BISON: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - run: sudo apt-get update && sudo apt-get install -y bison
+        timeout-minutes: 10
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
       - run: cargo xtask check-fresh
       - run: cargo xtask check-cites
@@ -187,6 +210,7 @@ jobs:
     # (decision D122).
     name: panics (${{ matrix.major }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 15 # D125: slowest 3.0 min; at least 15 with an apt step
     strategy:
       fail-fast: false
       matrix:
@@ -201,8 +225,11 @@ jobs:
       - uses: actions/checkout@v7
       # sccache, on GitHub's cache (decision D123).
       - uses: mozilla-actions/sccache-action@v0.0.11
+        timeout-minutes: 10
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - run: sudo apt-get update && sudo apt-get install -y llvm
+        timeout-minutes: 10
       - run: cargo xtask panics --pg $PG
       # What sccache found in the cache and what it compiled (decision D123).
       - if: always()
@@ -237,6 +264,7 @@ jobs:
     # D122).
     name: instructions (${{ matrix.major }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 40 # D125: slowest 12.0 min
     strategy:
       fail-fast: false
       matrix:
@@ -252,11 +280,14 @@ jobs:
       - uses: actions/checkout@v7
       # sccache, on GitHub's cache (decision D123).
       - uses: mozilla-actions/sccache-action@v0.0.11
+        timeout-minutes: 10
       # The script's own tests, with stand-ins for valgrind and rustc: each
       # way the gate must fail fails (scripts/test-instructions.sh).
       - run: bash scripts/test-instructions.sh
       - uses: dtolnay/rust-toolchain@1.97.0
+        timeout-minutes: 10
       - run: sudo apt-get update && sudo apt-get install -y bison flex valgrind=1:3.22.0-0ubuntu3
+        timeout-minutes: 10
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
       - run: valgrind --version | grep -qx 'valgrind-3.22.0'
       # The oracle job's cache, so that the two share the PostgreSQL build.
@@ -296,6 +327,7 @@ jobs:
     # its name.
     name: platform (${{ matrix.name }})
     runs-on: ${{ matrix.name == 'windows' && 'windows-2022' || 'ubuntu-24.04' }}
+    timeout-minutes: 35 # D125: slowest 11.2 min, i686 with its apt step at 10
     strategy:
       fail-fast: false
       matrix:
@@ -310,16 +342,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
         with:
           targets: ${{ env.TARGET }}
       # 32-bit libc and its headers, for linking i686 test binaries.
       - if: matrix.name == 'i686'
         run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+        timeout-minutes: 10
       # wasm32-wasip1 has no threads: the tests run on the test's own thread,
       # and wasmtime runs the binaries with the repository mapped at its own path,
       # so the golden files resolve. The version is pinned.
       - if: matrix.name == 'wasm32-wasip1'
         uses: bytecodealliance/actions/wasmtime/setup@v1
+        timeout-minutes: 10
         with:
           version: "36.0.2"
       - if: matrix.name == 'wasm32-wasip1'
@@ -329,6 +364,7 @@ jobs:
       # QEMU; the container needs Docker, which the runner has.
       - if: matrix.name == 's390x'
         run: cargo install cross --version 0.2.5 --locked
+        timeout-minutes: 10
       - if: matrix.name == 's390x'
         run: cross test ${{ env.CRATES }} --target s390x-unknown-linux-gnu --no-fail-fast
       - if: matrix.name != 's390x'
@@ -351,6 +387,7 @@ jobs:
     # `plain` its flags without them.
     name: oracle (${{ matrix.major }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 55 # D125: slowest 17.9 min
     strategy:
       fail-fast: false
       matrix:
@@ -375,8 +412,11 @@ jobs:
       - uses: actions/checkout@v7
       # sccache, on GitHub's cache (decision D123).
       - uses: mozilla-actions/sccache-action@v0.0.11
+        timeout-minutes: 10
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - run: sudo apt-get update && sudo apt-get install -y bison flex
+        timeout-minutes: 10
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
       - uses: actions/cache@v6
         with:
@@ -392,6 +432,7 @@ jobs:
           path: ~/.cache/turso-pg-parser/external
           key: external-${{ runner.os }}-${{ hashFiles('crates/pg-difftest/corpus/external.tsv', 'crates/pg-difftest/scripts/fetch-external.sh') }}
       - run: bash crates/pg-difftest/scripts/fetch-external.sh
+        timeout-minutes: 10
       - run: cargo test -p pg-oracle ${{ matrix.oracle }}
       - run: cargo test -p pg-difftest ${{ matrix.oracle }}
       # The runtime helpers' errors against PostgreSQL's, at every gram.y
@@ -622,6 +663,7 @@ jobs:
     name: collected (${{ matrix.major }})
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 30 # D125: slowest 9.7 min
     strategy:
       fail-fast: false
       matrix:
@@ -640,8 +682,11 @@ jobs:
       - uses: actions/checkout@v7
       # sccache, on GitHub's cache (decision D123).
       - uses: mozilla-actions/sccache-action@v0.0.11
+        timeout-minutes: 10
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - run: sudo apt-get update && sudo apt-get install -y bison flex libperl-dev python3-dev libipc-run-perl
+        timeout-minutes: 10
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
       - uses: actions/cache/restore@v6
         with:
@@ -693,6 +738,7 @@ jobs:
     name: clients (${{ matrix.major }})
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 120 # D125: slowest 32.6 min, and one suite may take an hour
     strategy:
       fail-fast: false
       matrix:
@@ -710,8 +756,11 @@ jobs:
       - uses: actions/checkout@v7
       # sccache, on GitHub's cache (decision D123).
       - uses: mozilla-actions/sccache-action@v0.0.11
+        timeout-minutes: 10
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - run: sudo apt-get update && sudo apt-get install -y bison flex
+        timeout-minutes: 10
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
       - uses: actions/cache/restore@v6
         with:
@@ -727,17 +776,21 @@ jobs:
           key: pg-clients-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh', 'crates/pg-oracle/scripts/clients-pg.sh', 'crates/pg-oracle/scripts/clients.tsv', 'crates/pg-oracle/scripts/clients/*.sh', 'crates/pg-oracle/scripts/collect.patch') }}
       - if: steps.clients.outputs.cache-hit != 'true'
         run: sudo apt-get install -y libicu-dev libssl-dev uuid-dev libxml2-dev pkg-config ruby-dev
+        timeout-minutes: 10
       - if: steps.clients.outputs.cache-hit != 'true'
         uses: actions/setup-python@v7
+        timeout-minutes: 10
         with:
           python-version: "3.13"
       - if: steps.clients.outputs.cache-hit != 'true'
         uses: actions/setup-go@v7
+        timeout-minutes: 10
         with:
           go-version: "1.25"
           cache: false
       - if: steps.clients.outputs.cache-hit != 'true'
         uses: actions/setup-node@v7
+        timeout-minutes: 10
         with:
           node-version: "22"
           package-manager-cache: false
@@ -775,6 +828,7 @@ jobs:
     name: c-coverage (${{ matrix.major }})
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 25 # D125: slowest 6.8 min
     strategy:
       fail-fast: false
       matrix:
@@ -792,8 +846,11 @@ jobs:
       - uses: actions/checkout@v7
       # sccache, on GitHub's cache (decision D123).
       - uses: mozilla-actions/sccache-action@v0.0.11
+        timeout-minutes: 10
       - uses: dtolnay/rust-toolchain@stable
+        timeout-minutes: 10
       - run: sudo apt-get update && sudo apt-get install -y bison flex lcov
+        timeout-minutes: 10
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
       - uses: actions/cache/restore@v6
         with:
@@ -824,6 +881,7 @@ jobs:
     # (decision D122).
     name: stack (${{ matrix.major }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 45 # D125: slowest 14.8 min
     strategy:
       fail-fast: false
       matrix:
@@ -840,14 +898,18 @@ jobs:
       - uses: actions/checkout@v7
       # sccache, on GitHub's cache (decision D123).
       - uses: mozilla-actions/sccache-action@v0.0.11
+        timeout-minutes: 10
       # The nightly first: each install becomes the default toolchain.
       - uses: dtolnay/rust-toolchain@master
+        timeout-minutes: 10
         with:
           toolchain: nightly-2026-12-20
       - uses: dtolnay/rust-toolchain@master
+        timeout-minutes: 10
         with:
           toolchain: "1.100.1"
       - run: sudo apt-get update && sudo apt-get install -y bison flex llvm
+        timeout-minutes: 10
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
       - uses: actions/cache@v6
         with:
@@ -897,6 +959,7 @@ jobs:
     # hours a day find more than a minute a target on each pull request.
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
+    timeout-minutes: 40 # D125: slowest 11.8 min
     env:
       SCCACHE_GHA_ENABLED: "true"
       RUSTC_WRAPPER: sccache
@@ -906,10 +969,13 @@ jobs:
       - uses: actions/checkout@v7
       # sccache, on GitHub's cache (decision D123).
       - uses: mozilla-actions/sccache-action@v0.0.11
+        timeout-minutes: 10
       - uses: dtolnay/rust-toolchain@master
+        timeout-minutes: 10
         with:
           toolchain: nightly-2026-12-20
       - run: cargo install cargo-fuzz --locked
+        timeout-minutes: 10
       # Each run writes what it finds to its corpus directory, the first
       # it names, which must exist, and reads the seeds after it.
       #
@@ -950,6 +1016,7 @@ jobs:
       # fragments of the regression corpus, which it reads from that
       # build's source tree (decision D92).
       - run: sudo apt-get update && sudo apt-get install -y bison flex
+        timeout-minutes: 10
       - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
       - uses: actions/cache@v6
         with:
@@ -1004,9 +1071,18 @@ jobs:
     # to the others. `needs` must name every other job of this file, or a
     # failure of the one it leaves out goes unreported:
     # scripts/test-upstream-check.sh checks it.
+    #
+    # A job that reaches its timeout-minutes ends cancelled, not failed, and
+    # failure() does not count it (decision D125): run 53039699661's
+    # `instructions (pg18)`, cancelled after GitHub's six hours, opened no
+    # issue. So the job reads each needed job's result instead, and runs on
+    # a cancelled one too.
     needs: [fmt, clippy, test, doc, msrv, check-fresh, panics, instructions, platforms, oracle, collected, clients, c-coverage, stack, fuzz]
-    if: failure() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: >-
+      always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
     runs-on: ubuntu-24.04
+    timeout-minutes: 10 # D125: it has not run yet: a checkout and a few API calls
     permissions:
       contents: read
       issues: write

@@ -5,9 +5,10 @@
 # releases them, betas and RCs before the .0; a failed API call fails the
 # run and closes nothing; the script closes only the issues it opens; a
 # list of commits stops under GitHub's limit for an issue's body; the majors
-# come from pins.tsv; and ci.yml's report of a failed run on main waits for
-# every other job of ci.yml. The upstream workflow's test job runs it
-# (.github/workflows/upstream.yml).
+# come from pins.tsv; ci.yml's report of a failed run on main waits for
+# every other job of ci.yml; and every job of ci.yml, and each of its
+# apt-get steps, has a timeout-minutes (decision D125). The upstream
+# workflow's test job runs it (.github/workflows/upstream.yml).
 #
 #   scripts/test-upstream-check.sh
 #
@@ -242,6 +243,30 @@ awk '/^  report-main-failure:$/ { on = 1; next } on && /^  [^ ]/ { on = 0 }
 : > "$work/gh/log"
 diff "$work/jobs" "$work/needs" > "$work/out" || fail "the needs list is not every other job (< a job it lacks, > one ci.yml lacks)"
 [ -s "$work/jobs" ] || fail "no jobs found in $ci"
+
+begin "every job of ci.yml, and each of its apt-get steps, has a timeout-minutes"
+# Decision D125. A job's keys are four spaces in; a step starts at `      - `
+# and its keys are eight spaces in. Comments are left out, so that one
+# that names apt-get marks no step.
+awk '/^ *#/ { next }
+     /^jobs:/ { on = 1; next }
+     on && /^  [A-Za-z0-9_-]+:$/ { if (job != "" && !timed) print job; job = $1; sub(/:$/, "", job); timed = 0; next }
+     on && /^    timeout-minutes: *[^ #]/ { timed = 1 }
+     END { if (job != "" && !timed) print job }' "$ci" > "$work/out"
+: > "$work/gh/log"
+[ ! -s "$work/out" ] || fail "a job without timeout-minutes (listed)"
+awk 'function end_step() { if (apt && !timed) print job ": " first; step = 0; apt = 0; timed = 0 }
+     /^ *#/ { next }
+     /^jobs:/ { on = 1; next }
+     !on { next }
+     /^  [A-Za-z0-9_-]+:$/ { end_step(); job = $1; sub(/:$/, "", job); next }
+     /^    [A-Za-z]/ { end_step(); next }
+     /^      - / { end_step(); step = 1; first = $0; sub(/^ *- /, "", first) }
+     step && /apt-get/ { apt = 1 }
+     step && /^(      - |        )timeout-minutes: *[^ #]/ { timed = 1 }
+     END { end_step() }' "$ci" > "$work/out"
+[ ! -s "$work/out" ] || fail "an apt-get step without timeout-minutes (listed)"
+grep -q 'apt-get' "$ci" || fail "no apt-get step found in $ci"
 
 begin "an open issue is updated, a new case opened"
 setup
