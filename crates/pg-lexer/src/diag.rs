@@ -383,9 +383,8 @@ pub fn scanner_yyerror(
     location: u32,
     match_end: u32,
 ) -> PgError {
-    let bytes = source;
-    let start = usize::try_from(location).map_or(bytes.len(), |l| l.min(bytes.len()));
-    let end = usize::try_from(match_end).map_or(bytes.len(), |e| e.clamp(start, bytes.len()));
+    let start = usize::try_from(location).map_or(source.len(), |l| l.min(source.len()));
+    let end = usize::try_from(match_end).map_or(source.len(), |e| e.clamp(start, source.len()));
     // scan.l L1226: `*loc == YY_END_OF_BUFFER_CHAR`.
     let at_end = start == end;
     let len = if at_end {
@@ -401,18 +400,11 @@ pub fn scanner_yyerror(
     } else {
         format!(
             "{message} at or near \"{}\"",
-            String::from_utf8_lossy(bytes.get(start..end).unwrap_or_default())
+            String::from_utf8_lossy(source.get(start..end).unwrap_or_default())
         )
     };
     match errposition(source, i32::try_from(location).unwrap_or(i32::MAX)) {
-        Ok(position) => PgError {
-            sqlstate: ERRCODE_SYNTAX_ERROR,
-            message,
-            detail: None,
-            hint: None,
-            position,
-            site,
-        },
+        Ok(position) => error_at(site, ERRCODE_SYNTAX_ERROR, message, position),
         Err(replacement) => replacement,
     }
 }

@@ -14,7 +14,7 @@
 use std::fmt::Write as _;
 
 use crate::diag::errcodes::ERRCODE_CHARACTER_NOT_IN_REPERTOIRE;
-use crate::diag::{PgError, PgResult};
+use crate::diag::{PgError, PgResult, error_at};
 
 /// `pg_verifymbstr(literalbuf, literallen, false)` (mbutils.c L1682-L1706)
 /// for a UTF-8 server: check `bytes`, the decoded body of an escape-string
@@ -117,14 +117,12 @@ pub(crate) fn report_invalid_encoding_int(mbstr: &[u8], mblen: usize) -> PgError
         // Writing to a `String` does not fail.
         let _ = write!(listed, "0x{b:02x}");
     }
-    PgError {
-        sqlstate: ERRCODE_CHARACTER_NOT_IN_REPERTOIRE,
-        message: format!("invalid byte sequence for encoding \"UTF8\": {listed}"),
-        detail: None,
-        hint: None,
-        position: None,
-        site: crate::site::mbutils_c::L1849,
-    }
+    error_at(
+        crate::site::mbutils_c::L1849,
+        ERRCODE_CHARACTER_NOT_IN_REPERTOIRE,
+        format!("invalid byte sequence for encoding \"UTF8\": {listed}"),
+        None,
+    )
 }
 
 /// `pg_utf_mblen` (wchar.c L556-L577): byte length of the UTF-8 sequence

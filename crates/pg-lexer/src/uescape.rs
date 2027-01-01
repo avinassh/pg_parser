@@ -8,7 +8,7 @@
 
 use crate::classes::is_space;
 use crate::diag::errcodes::ERRCODE_SYNTAX_ERROR;
-use crate::diag::{PgError, PgResult, errposition};
+use crate::diag::{PgError, PgResult, error_at, errposition};
 use crate::encoding::{
     is_utf16_surrogate_first, is_utf16_surrogate_second, is_valid_codepoint, push_utf8,
     surrogate_pair_to_codepoint,
@@ -139,14 +139,7 @@ fn located(
     location: i32,
 ) -> Result<PgError, Box<PgError>> {
     match errposition(source.as_bytes(), location) {
-        Ok(position) => Ok(PgError {
-            sqlstate: ERRCODE_SYNTAX_ERROR,
-            message: message.into(),
-            detail: None,
-            hint: None,
-            position,
-            site,
-        }),
+        Ok(position) => Ok(error_at(site, ERRCODE_SYNTAX_ERROR, message, position)),
         Err(replacement) => Err(Box::new(replacement)),
     }
 }
