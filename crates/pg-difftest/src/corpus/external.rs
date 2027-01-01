@@ -270,12 +270,16 @@ pub struct Files {
 /// The source's tree in the cache,
 /// `$TURSO_PG_PARSER_CACHE/external/<name>-<commit>`, which
 /// `crates/pg-difftest/scripts/fetch-external.sh` fetches first if it is
-/// not there.
+/// not there. The tree holds the files of the commit that the source's
+/// paths match, and its `.done` the paths, one per line: a tree written
+/// for other paths is written again (decision D126).
 pub fn tree(source: &External) -> Result<PathBuf, String> {
     let dir = paths::cache_dir()?
         .join("external")
         .join(format!("{}-{}", source.name, source.commit));
-    if dir.join(".done").exists() {
+    let done: String = source.paths.iter().map(|p| format!("{p}\n")).collect();
+    let finished = || std::fs::read_to_string(dir.join(".done")).is_ok_and(|d| d == done);
+    if finished() {
         return Ok(dir);
     }
     let script = paths::workspace_root()?.join("crates/pg-difftest/scripts/fetch-external.sh");
@@ -293,9 +297,9 @@ pub fn tree(source: &External) -> Result<PathBuf, String> {
             script.display()
         ));
     }
-    if !dir.join(".done").exists() {
+    if !finished() {
         return Err(format!(
-            "{} left no finished tree at {}",
+            "{} left no finished tree for the list's paths at {}",
             script.display(),
             dir.display()
         ));
