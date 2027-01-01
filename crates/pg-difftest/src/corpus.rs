@@ -1290,6 +1290,10 @@ mod tests {
         let names = "regress, contrib, pl, modules, isolation, docs, ext-pgvector";
         assert!(Source::names().starts_with(names), "{}", Source::names());
         let arg = |name: &str| source_arg(Some(&name.to_owned()));
+        let duckdb = arg("ext-duckdb").expect("an external set");
+        assert!(duckdb.has_blocks());
+        assert_eq!(duckdb.left_out_reasons(), [IN_LOOP]);
+        assert!(!arg("ext-duckdb-tpc").expect("an external set").has_blocks());
         assert_eq!(arg("pl"), Ok(Source::Pl));
         assert_eq!(arg("docs"), Ok(Source::Docs));
         let pgvector = arg("ext-pgvector").expect("an external set");

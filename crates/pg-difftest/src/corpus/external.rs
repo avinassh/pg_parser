@@ -328,6 +328,20 @@ mod tests {
         assert_eq!(pgvector.format, Format::Psql);
         assert_eq!(pgvector.paths, ["test/sql/*.sql"]);
         assert!(pgvector.tag.is_some());
+        // DuckDB's two sources, of one repository at one commit.
+        let duckdb = list.iter().find(|e| e.name == "duckdb").expect("duckdb");
+        let tpc = list
+            .iter()
+            .find(|e| e.name == "duckdb-tpc")
+            .expect("duckdb-tpc");
+        assert_eq!(duckdb.format, Format::Sqllogictest);
+        assert_eq!(duckdb.paths, ["test/sql/**/*.test"]);
+        assert_eq!(tpc.format, Format::Psql);
+        assert_eq!(tpc.set, "ext-duckdb-tpc");
+        assert_eq!(
+            (&tpc.repository, &tpc.commit, &tpc.tag),
+            (&duckdb.repository, &duckdb.commit, &duckdb.tag)
+        );
     }
 
     #[test]
