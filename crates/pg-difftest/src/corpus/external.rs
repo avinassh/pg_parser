@@ -36,16 +36,21 @@ pub enum Format {
     /// SQL is a block, split as a script of its own
     /// ([`super::sqllogictest`]).
     Sqllogictest,
+    /// `.sqltest` files, as turso's sqltest runner reads them: the SQL of
+    /// each test and setup block is a block, split as a script of its own
+    /// ([`super::sqltest`]).
+    Sqltest,
 }
 
 impl Format {
-    pub const ALL: [Format; 2] = [Format::Psql, Format::Sqllogictest];
+    pub const ALL: [Format; 3] = [Format::Psql, Format::Sqllogictest, Format::Sqltest];
 
     /// The format's name in the list.
     pub fn name(self) -> &'static str {
         match self {
             Format::Psql => "psql",
             Format::Sqllogictest => "sqllogictest",
+            Format::Sqltest => "sqltest",
         }
     }
 

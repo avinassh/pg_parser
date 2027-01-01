@@ -28,7 +28,7 @@
 //! | `modules` | the same under `src/test/modules` |
 //! | `isolation` | the `setup`, `teardown` and `step` blocks of `src/test/isolation/specs/*.spec`, cut out as the isolation tester's scanner cuts them ([`isolation`]) |
 //! | `docs` | the `<programlisting>` blocks of `doc/src/sgml/**/*.sgml`, the documentation's examples ([`docs`]) |
-//! | `ext-NAME` | the files of a source that `crates/pg-difftest/corpus/external.tsv` lists, such as pgvector's `test/sql/*.sql`, at the commit it pins, in the format it names ([`external`]): psql scripts, or sqllogictest files, such as DuckDB's `test/sql/**/*.test`, whose records are blocks, each split as a script of its own ([`sqllogictest`]) |
+//! | `ext-NAME` | the files of a source that `crates/pg-difftest/corpus/external.tsv` lists, such as pgvector's `test/sql/*.sql`, at the commit it pins, in the format it names ([`external`]): psql scripts; sqllogictest files, such as DuckDB's `test/sql/**/*.test`, whose records are blocks, each split as a script of its own ([`sqllogictest`]); or `.sqltest` files, such as turso's `postgres/conformance/pg-sqltests/**/*.sqltest`, whose test and setup blocks are split in the same way ([`sqltest`]) |
 //!
 //! A block's statements are the file's, numbered on from the block
 //! before, and each statement's line is the file's line. No guess is
@@ -53,11 +53,12 @@
 //! `pg18-regress.jsonl` (or `--out`), and
 //! `crates/pg-difftest/corpus/<major>-<set>.tsv` is checked in instead:
 //! each script's blob id and counts, and the SHA-256 of the JSON lines.
-//! For `isolation`, `docs` and a sqllogictest source, each file's line
-//! also counts its blocks, and for `docs` and a sqllogictest source the
-//! blocks left out, by reason ([`docs::LeftOut`], and `loop` for a record
-//! inside a loop); a file of the documentation without a block is not
-//! listed.
+//! For `isolation`, `docs`, a sqllogictest source and a sqltest source,
+//! each file's line also counts its blocks, and for all but `isolation`
+//! the blocks left out, by reason ([`docs::LeftOut`]; `loop` for a record
+//! inside a loop; `matrix` for a matrix's template and `depth-limit` for a
+//! block whose macro names turso's depth limit); a file of the
+//! documentation without a block is not listed.
 //! Without `--write` the command fails if a fresh build differs from it;
 //! with `--write` it replaces it. A change to it is a corpus bump, which
 //! the commit has to explain.
@@ -123,6 +124,7 @@ pub mod docs;
 pub mod external;
 pub mod isolation;
 pub mod sqllogictest;
+pub mod sqltest;
 
 use external::External;
 
@@ -132,6 +134,13 @@ pub const REGRESS_SQL: &str = "src/test/regress/sql";
 /// The reason under which a manifest counts the records of a sqllogictest
 /// file that are inside a loop.
 const IN_LOOP: &str = "loop";
+
+/// The reasons under which a manifest counts the blocks of a sqltest file
+/// that it leaves out: a matrix's template ([`sqltest::Blocks::matrices`])
+/// and a block whose macro names turso's limit on an expression's depth
+/// ([`sqltest::Blocks::depth_limits`]).
+const MATRIX: &str = "matrix";
+const DEPTH_LIMIT: &str = "depth-limit";
 
 /// A set of scripts that a corpus is built from (the module docs' table).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,21 +264,30 @@ impl Source {
     fn has_blocks(self) -> bool {
         match self {
             Source::Isolation | Source::Docs => true,
-            Source::External(e) => e.format == external::Format::Sqllogictest,
+            Source::External(e) => matches!(
+                e.format,
+                external::Format::Sqllogictest | external::Format::Sqltest
+            ),
             _ => false,
         }
     }
 
     /// The reasons for which it leaves blocks out, as the manifest counts
-    /// them: [`docs::LeftOut`]'s, and a record inside a loop of a
-    /// sqllogictest file ([`sqllogictest::Records::in_loops`]).
+    /// them: [`docs::LeftOut`]'s, a record inside a loop of a sqllogictest
+    /// file ([`sqllogictest::Records::in_loops`]), and a sqltest file's
+    /// matrices and blocks whose macros name turso's depth limit
+    /// ([`sqltest::Blocks`]).
     fn left_out_reasons(self) -> Vec<&'static str> {
         match self {
             Source::Docs => docs::LeftOut::ALL
                 .into_iter()
                 .map(docs::LeftOut::name)
                 .collect(),
-            Source::External(e) if e.format == external::Format::Sqllogictest => vec![IN_LOOP],
+            Source::External(e) => match e.format {
+                external::Format::Psql => Vec::new(),
+                external::Format::Sqllogictest => vec![IN_LOOP],
+                external::Format::Sqltest => vec![MATRIX, DEPTH_LIMIT],
+            },
             _ => Vec::new(),
         }
     }
@@ -549,6 +567,14 @@ pub fn build(source: Source, tree: &Path) -> Result<Corpus, String> {
                         n => vec![(IN_LOOP, n)],
                     };
                     split_blocks(&file, &bytes, &records.blocks, left_out, &opts)
+                }
+                external::Format::Sqltest => {
+                    let found = sqltest::blocks(&bytes).map_err(|e| format!("{file}: {e}"))?;
+                    let left_out = [(MATRIX, found.matrices), (DEPTH_LIMIT, found.depth_limits)]
+                        .into_iter()
+                        .filter(|&(_, n)| n > 0)
+                        .collect();
+                    split_blocks(&file, &bytes, &found.blocks, left_out, &opts)
                 }
             },
         };
@@ -835,6 +861,27 @@ impl Corpus {
                  # edit. The statements are in target/pg-difftest/corpus/{name}.jsonl,\n\
                  # whose SHA-256 is `jsonl_sha256`. Columns: the script, its git blob id,\n\
                  # its statements, those with notes, and what the splitter did not model.\n",
+            ),
+            Source::External(e) if e.format == external::Format::Sqltest => write!(
+                out,
+                "# The {name} corpus: the statements of the test, setup and snapshot\n\
+                 # blocks of each file of\n\
+                 # {scripts} in\n\
+                 # {}, at the commit that\n\
+                 # {} pins, read as turso's sqltest\n\
+                 # runner reads them, its escapes and macros expanded, and each split\n\
+                 # by pg-psql-split, as crates/pg-difftest/src/corpus.rs builds them.\n\
+                 # Written by {written}; do not edit.\n\
+                 # The statements are in target/pg-difftest/corpus/{name}.jsonl,\n\
+                 # whose SHA-256 is `jsonl_sha256`. Columns: the file, its git blob id,\n\
+                 # the blocks taken, their statements, those with notes, what the\n\
+                 # splitter did not model, and the blocks left out, by reason: a\n\
+                 # matrix's template, whose SQL holds its variables (matrix), and a\n\
+                 # block whose macro names turso's limit on an expression's depth\n\
+                 # (depth-limit); then each file that the list leaves out, its git\n\
+                 # blob id and why.\n",
+                e.repository,
+                external::LIST_PATH,
             ),
             Source::External(e) if e.format == external::Format::Sqllogictest => write!(
                 out,
@@ -1648,6 +1695,80 @@ mod tests {
             .expect("an error");
         assert!(
             error.contains("test/sql/bad.test: line 1: unknown command"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_sqltest_corpus_splits_each_test_and_setup_block_and_counts_those_left_out() {
+        let root = tree_of(
+            "external-sqltest",
+            &[
+                (
+                    "t/a.sqltest",
+                    "@database :memory:\n\nsetup s {\n    CREATE TABLE t (i int);\n}\n\n\
+                     @setup s\ntest two {\n    INSERT INTO t\n    VALUES (1); SELECT\n    \\{1\\};\n}\n\
+                     expect {\n    1\n}\n\n@var x { 1 | 2 }\nmatrix m {\n    SELECT $x;\n}\n",
+                ),
+                ("t/sub/b.sqltest", "@database :memory:\n"),
+                ("t/c.sql", "not read\n"),
+            ],
+        );
+        let mut list = external::parse(&format!(
+            "source\tsqltests\thttps://example.com/sqltests\t-\t{}\tsqltest\tt/**/*.sqltest\n",
+            "c".repeat(40)
+        ))
+        .expect("a list");
+        let sqltests: &'static External = Box::leak(Box::new(list.remove(0)));
+        let corpus = build(Source::External(sqltests), &root).expect("a corpus");
+        let texts: Vec<(&str, u32, u32, &str)> = corpus
+            .statements
+            .iter()
+            .map(|s| (s.file.as_str(), s.n, s.line, s.text.as_str()))
+            .collect();
+        // A block's statements are numbered on from the block before, each
+        // with the file's line; the lexer's escapes are read.
+        let a = "t/a.sqltest";
+        assert_eq!(
+            texts,
+            [
+                (a, 0, 4, "CREATE TABLE t (i int);"),
+                (a, 1, 9, "INSERT INTO t\n    VALUES (1);"),
+                (a, 2, 10, "SELECT\n    {1};"),
+            ]
+        );
+        let manifest = corpus.manifest("sha");
+        let lines: Vec<&str> = manifest
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .skip(2)
+            .collect();
+        let blob = |file: &str| hash::git_blob_id(&std::fs::read(root.join(file)).expect("read"));
+        assert_eq!(
+            lines,
+            [
+                "files\t2".to_owned(),
+                "blocks\t2".to_owned(),
+                "left_out\t0".to_owned(),
+                "statements\t3".to_owned(),
+                "left_out\tmatrix\t1".to_owned(),
+                "left_out\tdepth-limit\t0".to_owned(),
+                "jsonl_sha256\tsha".to_owned(),
+                format!("{a}\t{}\t2\t3\t0\t-\tmatrix:1", blob(a)),
+                format!(
+                    "t/sub/b.sqltest\t{}\t0\t0\t0\t-\t-",
+                    blob("t/sub/b.sqltest")
+                ),
+            ]
+        );
+        // A file that turso's runner would refuse fails the build, with its
+        // name.
+        let bad = tree_of("external-sqltest-bad", &[("t/bad.sqltest", "test {\n}\n")]);
+        let error = build(Source::External(sqltests), &bad)
+            .err()
+            .expect("an error");
+        assert!(
+            error.contains("t/bad.sqltest: line 1: a block after"),
             "{error}"
         );
     }
