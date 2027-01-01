@@ -15,6 +15,7 @@ use std::fmt::Write as _;
 
 use crate::diag::errcodes::ERRCODE_CHARACTER_NOT_IN_REPERTOIRE;
 use crate::diag::{PgError, PgResult, error_at};
+use crate::site::mbutils_c;
 
 /// `pg_verifymbstr(literalbuf, literallen, false)` (mbutils.c L1682-L1706)
 /// for a UTF-8 server: check `bytes`, the decoded body of an escape-string
@@ -118,7 +119,7 @@ pub(crate) fn report_invalid_encoding_int(mbstr: &[u8], mblen: usize) -> PgError
         let _ = write!(listed, "0x{b:02x}");
     }
     error_at(
-        crate::site::mbutils_c::L1849,
+        mbutils_c::L1849,
         ERRCODE_CHARACTER_NOT_IN_REPERTOIRE,
         format!("invalid byte sequence for encoding \"UTF8\": {listed}"),
         None,

@@ -149,9 +149,8 @@ pub fn errposition(source: &[u8], location: i32) -> Result<Option<u32>, PgError>
     let Ok(position) = u32::try_from(location) else {
         return Ok(None);
     };
-    let bytes = source;
-    let limit = usize::try_from(position).map_or(bytes.len(), |p| p.min(bytes.len()));
-    if is_char_boundary(bytes, limit) {
+    let limit = usize::try_from(position).map_or(source.len(), |p| p.min(source.len()));
+    if is_char_boundary(source, limit) {
         return Ok(Some(position));
     }
     // pg_mbstrlen_with_len reaches the character that straddles `limit` with
@@ -159,11 +158,11 @@ pub fn errposition(source: &[u8], location: i32) -> Result<Option<u32>, PgError>
     // bytes that are left (mbutils.c, report_invalid_encoding_db).
     let start = (0..limit)
         .rev()
-        .find(|&i| is_char_boundary(bytes, i))
+        .find(|&i| is_char_boundary(source, i))
         .unwrap_or(0);
-    // `start < limit <= bytes.len()`: `limit` is not a boundary, so it is
+    // `start < limit <= source.len()`: `limit` is not a boundary, so it is
     // neither 0 nor the end.
-    let straddling = bytes.get(start..limit).unwrap_or_default();
+    let straddling = source.get(start..limit).unwrap_or_default();
     let lead = straddling.first().copied().unwrap_or(0);
     Err(report_invalid_encoding_int(straddling, utf8_mblen(lead)))
 }
@@ -414,20 +413,21 @@ pub fn scanner_yyerror(
 /// 22025 "invalid Unicode escape" at cursor 3, with a hint).
 ///
 /// A plain constructor, kept here so all error construction is greppable.
-/// `location` must already be a valid position; a computed location that may
-/// fall inside a multibyte character goes through [`errposition`] first.
+/// `position` must already be a valid byte position; a computed location
+/// that may fall inside a multibyte character goes through [`errposition`]
+/// first.
 pub fn error_at(
     site: Site,
     code: SqlState,
     message: impl Into<String>,
-    location: Option<u32>,
+    position: Option<u32>,
 ) -> PgError {
     PgError {
         sqlstate: code,
         message: message.into(),
         detail: None,
         hint: None,
-        position: location,
+        position,
         site,
     }
 }
