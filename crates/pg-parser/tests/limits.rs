@@ -1,8 +1,17 @@
-//! Two of PostgreSQL's allocation limits, from SQL: 2^26 cells per list,
-//! and the length of a text elog.c can build. Each test reaches one
-//! operation on both sides of its limit, the statements that get past it
-//! and those that fail in it, with what the oracle's `raw_parser` gave
-//! for each at both pins, the C call that raised it included.
+//! Three of PostgreSQL's allocation limits, from SQL: the length of the
+//! input, 2^26 cells per list, and the length of a text elog.c can
+//! build. Each test reaches one operation on both sides of its limit,
+//! the statements that get past it and those that fail in it, with what
+//! the oracle's `raw_parser` gave for each at both pins, the C call that
+//! raised it included.
+//!
+//! ## The input's length (decision D25)
+//!
+//! `scanner_init` copies the input into a buffer of its length plus two
+//! bytes (scan.l L1272), so an input of 2^30 - 2 bytes or more asks
+//! mcxt.c for more than `MaxAllocSize` and fails with XX000 before its
+//! first token. [`the_longest_input_parses_and_one_byte_more_fails`]
+//! parses `pg_lexer::MAX_INPUT_LEN` bytes, 2^30 - 3, and one more.
 //!
 //! ## 2^26 cells per list (decision D79)
 //!
@@ -44,7 +53,7 @@
 //!
 //! ## Running them
 //!
-//! The statements take 134 MB to 1 GiB, and a test takes this parser 2.8
+//! The statements take 134 MB to 1 GiB, and a test takes this parser 2
 //! to 7.3 GiB and the oracle 2.1 to 7.3 GiB, so the tests are ignored and
 //! run by hand (decision D81), in a release build (add
 //! `--no-default-features --features pg19` for PostgreSQL 19):
@@ -65,7 +74,7 @@ use std::ops::Range;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use pg_lexer::site::{gram_y, mcxt_c, psprintf_c, scan_l, scansup_c, stringinfo_c};
-use pg_lexer::{MAX_MESSAGE_LEN, Site};
+use pg_lexer::{MAX_INPUT_LEN, MAX_MESSAGE_LEN, Site};
 use pg_parser::{ParseOptions, parse};
 
 /// A message's text: `before`, then the statement's bytes in `quoted`,
@@ -544,4 +553,16 @@ fn a_qualified_name_too_long_to_name_fails_in_its_place() {
     };
     check(&sql(MAX_MESSAGE_LEN + 1), &string_buffer_too_long());
     check(&sql(MAX_MESSAGE_LEN + 2), &out_of_memory());
+}
+
+/// The longest input, 2^30 - 3 bytes, parses, and one byte more fails
+/// before its first token, with the size that `scanner_init` asks for,
+/// 2^30 (1 GiB statements).
+#[test]
+#[ignore = "by hand: 1 GiB statements, about 2 GiB each; see the module docs"]
+fn the_longest_input_parses_and_one_byte_more_fails() {
+    let _one = one_at_a_time();
+    let sql = |len: usize| repeat("SELECT 1", " ", len - "SELECT 1".len(), "");
+    check(&sql(MAX_INPUT_LEN), &ACCEPT);
+    check(&sql(MAX_INPUT_LEN + 1), &too_long());
 }

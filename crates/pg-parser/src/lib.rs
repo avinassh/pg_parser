@@ -49,7 +49,8 @@
 //!   allocation limits that only inputs of more than 100 MB reach fail as
 //!   PostgreSQL's do: 2^26 cells per list, and texts too long for elog.c
 //!   to build (decisions D79 and D80); `tests/limits.rs` checks both
-//!   against the oracle, by hand (done).
+//!   against the oracle, by hand, and the input's length too (decision
+//!   D25) (done).
 //! * **M5** performance: no slower than `raw_parser` (done).
 //! * **M6** turso integration: the view and what turso reads besides the
 //!   tree are done, and turso's port is written behind its `pg_parser`

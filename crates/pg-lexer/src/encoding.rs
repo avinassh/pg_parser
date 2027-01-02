@@ -349,11 +349,12 @@ mod tests {
     }
 
     /// pg_utf8_islegal agrees with Rust's validator on every sequence of up
-    /// to four bytes it is asked about (lengths from pg_utf_mblen).
+    /// to four bytes it is asked about (lengths from pg_utf_mblen), an
+    /// ASCII byte alone among them, which pg_utf8_verifystr checks itself.
     #[test]
     fn islegal_agrees_with_std_on_mblen_sized_sequences() {
         let mut seq = [0u8; 4];
-        for lead in 0x80..=0xFFu8 {
+        for lead in 0x00..=0xFFu8 {
             let l = utf8_mblen(lead);
             seq[0] = lead;
             let tails: &[u8] = &[0x00, 0x7F, 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBF, 0xC0, 0xFF];

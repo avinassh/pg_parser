@@ -590,22 +590,44 @@ mod tests {
     fn an_at_or_near_text_too_long_to_build_fails_in_its_place() {
         let message = "unterminated /* comment";
         let longest = crate::MAX_MESSAGE_LEN - message.len() - 14;
-        let source = "a".repeat(longest + 2);
-        let end = |len: usize| u32::try_from(len).unwrap();
-        let err = scanner_yyerror(scan_l::L483, source.as_bytes(), message, 0, end(longest));
+        // The text starts a few bytes in, so that its length, not its end,
+        // is what counts.
+        let at = 3;
+        let source = "a".repeat(at + longest + 2);
+        let end = |len: usize| u32::try_from(at + len).unwrap();
+        let start = u32::try_from(at).unwrap();
+        let err = scanner_yyerror(
+            scan_l::L483,
+            source.as_bytes(),
+            message,
+            start,
+            end(longest),
+        );
         assert_eq!(err.sqlstate, ERRCODE_SYNTAX_ERROR);
         assert_eq!(err.message.len(), crate::MAX_MESSAGE_LEN);
-        assert_eq!(err.cursor(&source), 1);
+        assert_eq!(err.cursor(&source), 4);
         drop(err);
         for (len, too_long) in [
             (longest + 1, "string buffer"),
             (longest + 2, "out of memory"),
         ] {
-            let err = scanner_yyerror(scan_l::L483, source.as_bytes(), message, 0, end(len));
+            let err = scanner_yyerror(scan_l::L483, source.as_bytes(), message, start, end(len));
             assert_eq!(err.sqlstate, ERRCODE_PROGRAM_LIMIT_EXCEEDED);
             assert!(err.message.starts_with(too_long), "{}", err.message);
             assert_eq!(err.cursor(&source), 0);
         }
+    }
+
+    /// An error prints as its SQLSTATE and its message, and a SQLSTATE,
+    /// printed or debugged, as its five characters.
+    #[test]
+    fn an_error_prints_its_sqlstate_and_message() {
+        assert_eq!(
+            literal_too_long().to_string(),
+            "XX000 invalid memory alloc request size 1073741824"
+        );
+        assert_eq!(ERRCODE_SYNTAX_ERROR.to_string(), "42601");
+        assert_eq!(format!("{ERRCODE_SYNTAX_ERROR:?}"), "42601");
     }
 
     #[test]

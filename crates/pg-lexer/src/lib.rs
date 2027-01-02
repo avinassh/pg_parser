@@ -31,8 +31,8 @@
 //! | Golden-file format, with NOTICEs and settings: `dump::{dump, write_token, write_error, write_notice, write_message, token_name, write_quoted, read_quoted, read_golden, read_input, read_input_in_major, write_input}` | M2 | done, tested against the golden files |
 //! | [`LexConfig`] defaults | M2 | done |
 //! | [`scan()`], [`Scan`], [`ScanFailure`], [`Token::keyword`], [`Token::keyword_category`]: a whole input's tokens with their text and keyword category, for turso's `scan` sites (libpg_query's `pg_query_scan`) | M6 | done, unit-tested; pg-parser's `tests/turso_scan.rs` ports turso's ten sites and, with the `oracle` feature, compares each scan with `core_yylex` |
-//! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25), `memory_context_size_failure` (mcxt.c's error for a request over `MaxAllocSize`, which lists reach too; decision D79) | M2, M4 | done, unit-tested |
-//! | The literal limit: a value of 2^29 bytes fails as `literalbuf`'s growth does ([`MAX_LITERAL_LEN`], `diag::literal_too_long`) | M4 | done, unit-tested; the oracle's thresholds checked by hand (too big for the suite) |
+//! | Diagnostics ([`diag`]): [`PgError::cursor`], `errposition`, `scanner_yyerror`, `error_at`, `input_too_long` (decision D25; the longest input and one byte more in a test run by hand), `memory_context_size_failure` (mcxt.c's error for a request over `MaxAllocSize`, which lists reach too; decision D79) | M2, M4 | done, unit-tested |
+//! | The literal limit: a value of 2^29 bytes fails as `literalbuf`'s growth does ([`MAX_LITERAL_LEN`], `diag::literal_too_long`) | M4 | done, unit-tested; the oracle's thresholds checked by hand (too big for the suite), and a dollar-quoted body at the limit and one byte past it in a test run by hand |
 //! | A message too long for elog.c to build: the error of psprintf.c or stringinfo.c in its place, from an input within about 100 bytes of [`MAX_INPUT_LEN`] ([`MAX_MESSAGE_LEN`], `diag::evaluate_message`; decision D80) | M4 | done, unit-tested; the oracle's thresholds checked by hand for scan.l's "at or near" text, scansup.c's NOTICE and gram.y's "improper qualified name" (too big for the suite) |
 //! | Encoding ([`encoding`]): `utf8_mblen`, `char_count`, `invalid_byte_sequence`, `verify_literal`, `mbcliplen`, `is_valid_codepoint`, `push_utf8` | M2 | done, unit-tested |
 //! | [`diag::errcodes`]: every SQLSTATE of errcodes.txt, as `ERRCODE_*` constants that `cargo xtask gen-errors` generates | M4 | done; equal to the `errcodes.h` of the oracle's build |
@@ -195,4 +195,27 @@ pub trait TokenSource {
     fn next_token(&mut self, sink: &mut Sink<'_>) -> PgResult<Token>;
     /// The (NUL-truncated) source text that token spans refer to.
     fn source(&self) -> &str;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The limits as PostgreSQL derives them from `MaxAllocSize`, 1 GiB - 1
+    /// (`utils/memutils.h` L40), the most that `palloc` and `repalloc`
+    /// take. `scanner_init` copies the input with `palloc(slen + 2)`
+    /// (scan.l L1254-L1272). `addlit` and `addlitchar` keep `literalbuf` at
+    /// the smallest power of two larger than the value (scan.l
+    /// L1310-L1338). A message and its NUL stay below `MaxAllocSize`.
+    #[test]
+    fn the_limits_follow_from_max_alloc_size() {
+        assert_eq!(MAX_ALLOC_SIZE, (1 << 30) - 1);
+        // The longest input whose copy fits: one byte more does not.
+        assert_eq!(MAX_INPUT_LEN + 2, MAX_ALLOC_SIZE);
+        let literalbuf = |len: usize| (len + 1).next_power_of_two();
+        assert!(literalbuf(MAX_LITERAL_LEN) <= MAX_ALLOC_SIZE);
+        assert!(literalbuf(MAX_LITERAL_LEN + 1) > MAX_ALLOC_SIZE);
+        // The longest message whose NUL stays below the limit.
+        assert_eq!(MAX_MESSAGE_LEN + 2, MAX_ALLOC_SIZE);
+    }
 }

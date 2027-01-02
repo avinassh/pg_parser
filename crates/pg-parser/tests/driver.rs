@@ -283,6 +283,32 @@ fn stacks_stay_within_yymaxdepth() {
     assert_eq!(stacks.locs.len(), YYMAXDEPTH);
 }
 
+/// A statement that the first 64 entries hold leaves the vectors alone
+/// (decision D85). A deeper one moves to them, with room for 128, and
+/// they double from there, as yacc.c's do from its local arrays
+/// (`YYSTACK_RELOCATE`). Code outside may leave the three of different
+/// lengths, as their fields are public, and the next parse evens them.
+#[test]
+fn stacks_grow_by_doubling_from_the_first_entries() {
+    let parse = |stacks: &mut Stacks, n: usize| {
+        driver::parse::<Active, _, _>(stacks, &mut parens(n), &mut Recognizer::default())
+    };
+    let lengths = |stacks: &Stacks| (stacks.states.len(), stacks.values.len(), stacks.locs.len());
+    let mut stacks = Stacks::default();
+    assert!(parse(&mut stacks, 20).is_ok());
+    assert_eq!(lengths(&stacks), (0, 0, 0));
+    assert!(parse(&mut stacks, 100).is_ok());
+    assert_eq!(lengths(&stacks), (128, 128, 128));
+    assert!(parse(&mut stacks, 300).is_ok());
+    assert_eq!(lengths(&stacks), (512, 512, 512));
+    stacks.values.truncate(10);
+    assert!(parse(&mut stacks, 300).is_ok());
+    assert_eq!(lengths(&stacks), (512, 512, 512));
+    stacks.locs.truncate(10);
+    assert!(parse(&mut stacks, 300).is_ok());
+    assert_eq!(lengths(&stacks), (512, 512, 512));
+}
+
 /// The driver asks for a token only in states that need one, so it never
 /// reads past the token it fails at, and never asks again after end of
 /// input.

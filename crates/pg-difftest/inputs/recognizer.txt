@@ -523,3 +523,36 @@ INPUT "SELECT 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 INPUT "SELECT E'\\x41'"
 INPUT "SELECT a FROM t ORDER BY a FETCH FIRST 1 ROW WITH TIES FOR UPDATE"
 INPUT "SELECT ca, overl"
+
+# What a mutant of our code changes and no input above shows (TODO.md item
+# 13, decision D131). UESCAPE followed by a token that is not a string
+# constant, though its value is text: an identifier, a bit string and a
+# Unicode string (parser.c L266-L274)
+INPUT "SELECT U&'x' UESCAPE z"
+INPUT "SELECT U&'x' UESCAPE b'1'"
+INPUT "SELECT U&'x' UESCAPE U&'!'"
+# A string continued across a newline after a comment, and a `-` that
+# is no comment where one could be, on either side of the newline
+# (scan.l L224-L230)
+INPUT "SELECT 'a'\n--c\n'b'"
+INPUT "SELECT 'a\n'--c\n'b'"
+INPUT "SELECT 'a' -x\n'b'"
+INPUT "SELECT 'a'\n-x\n'b'"
+# Escapes that the ones above do not try: \x without a hexadecimal
+# digit, with one, and after a byte that is not one; and an octal
+# escape followed by a fourth digit (scan.l L706-L736)
+INPUT "SELECT E'\\xz'"
+INPUT "SELECT E'\\x7z'"
+INPUT "SELECT E'z\\x41'"
+INPUT "SELECT E'\\1234'"
+# Numbers: `..` after an integer that does not start the input
+# (scan.l L1043-L1048), a hexadecimal integer with junk inside and a
+# prefix with only its underscore (L386-L393), and an integer before `$`,
+# which continues an identifier but cannot start one (L1058-L1061)
+INPUT "SELECT 1..10"
+INPUT "SELECT 0x1g1"
+INPUT "SELECT 0x_"
+INPUT "SELECT 1$"
+# XMLTABLE's column option NULL, whose Boolean is false (gram.y L14272,
+# read at L14216-L14224)
+INPUT "SELECT * FROM XMLTABLE('/r' PASSING '<r/>' COLUMNS a int NULL)"

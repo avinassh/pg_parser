@@ -448,7 +448,72 @@ mod tests {
                 bytes[at] = b'x';
             }
         }
+        // Two NULs in one chunk, and a chunk of NULs alone.
+        let mut bytes = vec![b'x'; 130];
+        bytes[3] = 0;
+        bytes[5] = 0;
+        assert_eq!(find_nul(&bytes), Some(3));
+        let mut bytes = vec![0; 64];
+        bytes.push(b'x');
+        assert_eq!(find_nul(&bytes), Some(0));
         let lexer = Lexer::new("SELECT 1\0; SELECT 2", LexConfig::default());
         assert_eq!(lexer.source(), "SELECT 1");
+        assert_eq!(TokenSource::source(&lexer), "SELECT 1");
+    }
+
+    /// The longest input lexes, and one byte more fails before its first
+    /// token, as `scanner_init`'s `palloc(slen + 2)` does (decision D25).
+    #[test]
+    #[ignore = "by hand: an input of 1 GiB, about 1 GiB; \
+                cargo test --release -p pg-lexer --lib -- --ignored the_longest_input"]
+    fn the_longest_input_lexes_and_one_byte_more_fails() {
+        let text = " ".repeat(MAX_INPUT_LEN + 1);
+        let (mut buf, mut notices) = (Vec::new(), Vec::new());
+        let mut sink = Sink {
+            buf: &mut buf,
+            notices: &mut notices,
+        };
+        let longest = text.get(..MAX_INPUT_LEN).unwrap();
+        let eof = Lexer::new(longest, LexConfig::default())
+            .next_token(&mut sink)
+            .unwrap();
+        assert_eq!((eof.code, eof.start as usize), (0, MAX_INPUT_LEN));
+        let err = Lexer::new(&text, LexConfig::default())
+            .next_token(&mut sink)
+            .unwrap_err();
+        assert_eq!(*err, input_too_long(MAX_INPUT_LEN + 1));
+    }
+
+    /// A dollar-quoted body of `MAX_LITERAL_LEN` bytes lexes, or without its
+    /// closing delimiter is unterminated; one byte more fails as the growth
+    /// of `literalbuf` does, closed or not (decision D25).
+    #[test]
+    #[ignore = "by hand: an input of 512 MiB, about 2 GiB; \
+                cargo test --release -p pg-lexer --lib -- --ignored dollar_quoted_body"]
+    fn a_dollar_quoted_body_holds_at_most_max_literal_len_bytes() {
+        let body = "a".repeat(MAX_LITERAL_LEN + 1);
+        for len in [MAX_LITERAL_LEN, MAX_LITERAL_LEN + 1] {
+            for closed in [true, false] {
+                let text = format!("$${}{}", &body[..len], if closed { "$$" } else { "" });
+                let (mut buf, mut notices) = (Vec::new(), Vec::new());
+                let mut sink = Sink {
+                    buf: &mut buf,
+                    notices: &mut notices,
+                };
+                let got = Lexer::new(&text, LexConfig::default()).next_token(&mut sink);
+                match (len == MAX_LITERAL_LEN, closed) {
+                    (true, true) => {
+                        let token = got.unwrap();
+                        assert_eq!(token.code, tok::SCONST);
+                        assert_eq!(token.end as usize, text.len());
+                    }
+                    (true, false) => {
+                        let err = got.unwrap_err();
+                        assert!(err.message.starts_with("unterminated dollar-quoted string"));
+                    }
+                    (false, _) => assert_eq!(*got.unwrap_err(), literal_too_long()),
+                }
+            }
+        }
     }
 }

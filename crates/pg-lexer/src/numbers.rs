@@ -442,6 +442,34 @@ mod tests {
         }
     }
 
+    /// Each rule of trailing junk reports from its own line of scan.l,
+    /// the site that `pg-difftest coverage` compares with PostgreSQL's:
+    /// {realfail}, {integer_junk}, {numeric_junk} and {real_junk}
+    /// (scan.l L1054-L1069).
+    #[test]
+    fn each_junk_rule_reports_from_its_own_line() {
+        for (text, site) in [
+            ("1e+", scan_l::L1056),
+            ("1a", scan_l::L1060),
+            ("1.5a", scan_l::L1064),
+            ("1e+5a", scan_l::L1068),
+        ] {
+            let (mut buf, mut notices) = (Vec::new(), Vec::new());
+            let mut sink = crate::token::Sink {
+                buf: &mut buf,
+                notices: &mut notices,
+            };
+            let err = Lexer::new(text, crate::config::LexConfig::default())
+                .next_token(&mut sink)
+                .unwrap_err();
+            assert_eq!(
+                err.message,
+                format!("trailing junk after numeric literal at or near \"{text}\""),
+            );
+            assert_eq!(err.site, site, "{text}");
+        }
+    }
+
     /// The overflow check runs before each multiplication, as in the C, so a
     /// value never wraps on the way to INT32_MAX + 1.
     #[test]

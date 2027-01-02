@@ -496,6 +496,34 @@ mod tests {
         let mut out = String::new();
         write_quoted(&mut out, b"at or near \"'a'\n'b'\"");
         assert_eq!(out, r#""at or near \"'a'\n'b'\"""#);
+        // The other control characters and DEL as hex escapes.
+        let mut out = String::new();
+        write_quoted(&mut out, b"\x01\x1f\x7f ~");
+        assert_eq!(out, r#""\x01\x1f\x7f ~""#);
+    }
+
+    /// A setting may name its default, `on` for a boolean and
+    /// `safe_encoding` for `backslash_quote`, in every major; and the
+    /// defaults write as the input alone.
+    #[test]
+    fn read_input_takes_a_setting_at_its_default() {
+        for line in [
+            r#""x" standard_conforming_strings=on"#,
+            r#""x" backslash_quote=safe_encoding"#,
+        ] {
+            assert_eq!(
+                read_input(line),
+                Ok(("x".to_owned(), LexConfig::default())),
+                "{line}"
+            );
+        }
+        assert_eq!(
+            read_input(r#""x" standard_conforming_strings=yes"#),
+            Err("standard_conforming_strings cannot be \"yes\"".to_owned())
+        );
+        let mut line = String::new();
+        write_input(&mut line, "x", LexConfig::default());
+        assert_eq!(line, r#""x""#);
     }
 
     #[test]

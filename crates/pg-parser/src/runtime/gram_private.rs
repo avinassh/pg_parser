@@ -231,6 +231,7 @@ mod tests {
         let raw = a.map(PrivId::to_raw).unwrap();
         assert_eq!(PrivId::<SelectLimit>::from_raw(raw), a);
         assert_eq!(PrivId::<SelectLimit>::from_raw(0), None);
+        assert_eq!(format!("{:?}", a.unwrap()), format!("PrivId({raw})"));
     }
 
     #[test]

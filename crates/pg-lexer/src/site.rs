@@ -191,6 +191,7 @@ mod tests {
         assert_eq!(Site::find("gram.y", base_yyerror), Some(gram_y::L18694));
         assert_eq!(Site::find("gram.y", base_yyerror + 1), None);
         assert_eq!(scan_l::L742.to_string(), format!("scan.l L{unterminated}"));
+        assert_eq!(format!("{:?}", scan_l::L742), scan_l::L742.to_string());
     }
 
     /// A site fits in the padding of an error (decision D26).
