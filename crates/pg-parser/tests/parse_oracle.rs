@@ -16,9 +16,15 @@
 //!
 //! Inputs: the golden files' inputs with their scanner settings, [`EXTRA`]
 //! (statements for the rules the action ports touched; the oracle gives
-//! their expected trees, nothing here is hand-written), and PostgreSQL's
-//! regression scripts at the pin, from the oracle's source tree in the
-//! cache, cut at semicolons by [`split`].
+//! their expected trees, nothing here is hand-written), the statements of
+//! `crates/pg-difftest/inputs/recognizer.txt` and, in the other parse
+//! modes, `inputs/modes.txt`, chosen to reach what no other input reaches
+//! ([`chosen_inputs`], [`mode_inputs`]), and PostgreSQL's regression
+//! scripts at the pin, from the oracle's source tree in the cache, cut at
+//! semicolons by [`split`]. They are this crate's quickest comparison of
+//! the lexer, the driver and the runtime with PostgreSQL, the test that
+//! cargo-mutants runs on each mutant (`scripts/mutants.sh`, decision
+//! D131).
 //!
 //! ```bash
 //! cargo test -p pg-parser --features oracle --test parse_oracle -- --nocapture
@@ -33,10 +39,16 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use pg_lexer::LexConfig;
-use pg_lexer::dump::{read_golden, write_input};
+use pg_lexer::dump::{read_golden, read_input, read_input_in_major, write_input};
 use pg_node_text::{first_difference, list_to_string};
 use pg_oracle::{Gucs, Message, ParseVerdict};
 use pg_parser::{Notice, ParseOptions, ParseOutput, Parser, PgError, RawParseMode};
+
+/// Set by `scripts/mutants.sh` for the tests that it runs on each mutant:
+/// the first failure ends the test, since one is all that cargo-mutants
+/// needs to count the mutant caught, and the other inputs would cost it
+/// most of a run (decision D131).
+const STOP_AT_FIRST_FAILURE: &str = "PG_PARSER_STOP_AT_FIRST_FAILURE";
 
 /// Inputs for the rules whose actions needed more than the first
 /// translator: the six hand ports, and the 29 actions the translator
@@ -201,7 +213,24 @@ impl Tally {
         self.check_mode(parser, origin, sql, RawParseMode::Default, lex);
     }
 
+    /// [`Tally::compare_input`], then, where [`STOP_AT_FIRST_FAILURE`] is
+    /// set, a panic at the first failure.
     fn check_mode(
+        &mut self,
+        parser: &mut Parser,
+        origin: &str,
+        sql: &str,
+        mode: RawParseMode,
+        lex: LexConfig,
+    ) {
+        let before = self.failures.len();
+        self.compare_input(parser, origin, sql, mode, lex);
+        if self.failures.len() > before && std::env::var_os(STOP_AT_FIRST_FAILURE).is_some() {
+            panic!("{}", self.failures.join("\n"));
+        }
+    }
+
+    fn compare_input(
         &mut self,
         parser: &mut Parser,
         origin: &str,
@@ -381,6 +410,62 @@ fn golden_inputs() -> Vec<(String, String, LexConfig)> {
     inputs
 }
 
+/// `crates/pg-difftest/inputs/recognizer.txt`'s statements, as `pg-difftest
+/// check` reads them: `INPUT` lines and `#` comments, every major reading
+/// the file and leaving out a line that sets what its scanner does not
+/// have (decision D70). `(origin, sql, lex)`.
+fn chosen_inputs() -> Vec<(String, String, LexConfig)> {
+    let file = "crates/pg-difftest/inputs/recognizer.txt";
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let text =
+        std::fs::read_to_string(root.join(file)).unwrap_or_else(|e| panic!("reading {file}: {e}"));
+    let mut inputs = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        let quoted = line
+            .strip_prefix("INPUT ")
+            .unwrap_or_else(|| panic!("{file}:{}: expected INPUT", n + 1));
+        let input = read_input_in_major(quoted).unwrap_or_else(|e| panic!("{file}:{}: {e}", n + 1));
+        if let Some((sql, lex)) = input {
+            inputs.push((format!("{file}:{}", n + 1), sql, lex));
+        }
+    }
+    inputs
+}
+
+/// `crates/pg-difftest/inputs/modes.txt`'s statements: a parse mode, named
+/// as pg-difftest's sentences name it, then what follows `INPUT ` on a line
+/// of `recognizer.txt`. `(origin, mode, sql, lex)`.
+fn mode_inputs() -> Vec<(String, RawParseMode, String, LexConfig)> {
+    use RawParseMode::*;
+    let file = "crates/pg-difftest/inputs/modes.txt";
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let text =
+        std::fs::read_to_string(root.join(file)).unwrap_or_else(|e| panic!("reading {file}: {e}"));
+    let mut inputs = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        if line.starts_with('#') || line.trim().is_empty() {
+            continue;
+        }
+        let (name, quoted) = line
+            .split_once(' ')
+            .unwrap_or_else(|| panic!("{file}:{}: expected a mode and an input", n + 1));
+        let mode = match name {
+            "type_name" => TypeName,
+            "plpgsql_expr" => PlpgsqlExpr,
+            "plpgsql_assign1" => PlpgsqlAssign1,
+            "plpgsql_assign2" => PlpgsqlAssign2,
+            "plpgsql_assign3" => PlpgsqlAssign3,
+            _ => panic!("{file}:{}: unknown parse mode {name:?}", n + 1),
+        };
+        let (sql, lex) = read_input(quoted).unwrap_or_else(|e| panic!("{file}:{}: {e}", n + 1));
+        inputs.push((format!("{file}:{}", n + 1), mode, sql, lex));
+    }
+    inputs
+}
+
 /// PostgreSQL's regression scripts at the pin the oracle was built from.
 fn regression_scripts() -> Vec<PathBuf> {
     let pin = pg_oracle::pin();
@@ -415,6 +500,9 @@ fn parse_agrees_with_postgresql() {
             sql,
             LexConfig::default(),
         );
+    }
+    for (origin, sql, lex) in chosen_inputs() {
+        tally.check(&mut parser, &origin, &sql, lex);
     }
     let scripts = regression_scripts();
     assert!(scripts.len() > 200, "{} regression scripts", scripts.len());
@@ -477,6 +565,11 @@ fn other_parse_modes_agree_with_postgresql() {
     for (i, (mode, sql)) in inputs.into_iter().enumerate() {
         let origin = format!("mode input {i}");
         tally.check_mode(&mut parser, &origin, sql, mode, LexConfig::default());
+    }
+    let chosen = mode_inputs();
+    assert!(chosen.len() > 10, "{} inputs in modes.txt", chosen.len());
+    for (origin, mode, sql, lex) in chosen {
+        tally.check_mode(&mut parser, &origin, &sql, mode, lex);
     }
     assert!(tally.failures.is_empty(), "{}", tally.failures.join("\n"));
     assert!(
