@@ -8924,7 +8924,7 @@ PostgreSQL caches start to miss.
   | `instructions` | 12.0 | 52345791154, pg19 | 9.8 | 40 |
   | `platforms` | 11.2 (38.6 with apt-get's 37.4) | 52964459270, i686 | 10, as counted (the step has 25) | 35, over 25 + 3 × 1.2 |
   | | 6.9 | 52347165851, s390x | none | |
-  | `oracle` | 17.9 | 52963260200, pg19 | 3.0 | 55 |
+  | `oracle` | 17.9, and about 2 more with the external sets of D126 and D127 (measured locally) | 52963260200, pg19 | 3.0 | 60 (55 before D126 and D127) |
   | `collected` | 9.7 | 52372766762, pg18 | 7.9 | 30 |
   | `clients` | 32.6, the suites run (a cold cache) | 51343716056, pg19 | 0.5 | 120 |
   | `c-coverage` | 6.8 | 52982851388, pg18 | 3.5 | 25 |
@@ -9279,3 +9279,13 @@ download, not the mirror, is the problem.
   is worth doing from time to time, not on every commit.
 - A new token of turso's lexer, a new kind of block or a new macro fails
   the build with its line until the reader learns it.
+- With this set and D126's two, CI's `oracle` job takes about two
+  minutes longer, so its timeout is 60 minutes, not 55 (D125's rule, and
+  its table's row). Measured locally, for PostgreSQL 18 (release and
+  debug builds, 4 CPUs): the debug `cargo test` step's corpus, baseline
+  and `check` tests take about 80 s more on the three sets, the four
+  release steps about 38 s more (46 s for 19), and a fetch with a cold
+  cache 17 s more, about 2.3 minutes in all. CI's runners are faster:
+  `check`'s default run for PostgreSQL 19 took 60 s on that machine and
+  42 s in main's run 53298051463, so the job grows by about two minutes
+  there.

@@ -392,7 +392,9 @@ jobs:
     # `plain` its flags without them.
     name: oracle (${{ matrix.major }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 55 # D125: slowest 17.9 min
+    # D125: the external sets of D126 and D127 add about two minutes to
+    # the slowest run, measured locally, so 3 x 19.9 = 59.7.
+    timeout-minutes: 60 # D125: slowest 17.9 min, before D126 and D127
     strategy:
       fail-fast: false
       matrix:
