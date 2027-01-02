@@ -861,6 +861,62 @@ jobs:
       - if: always()
         run: sccache --show-stats
 
+  rust-coverage:
+    # The branches of our lexer, driver, actions and runtime that `check`
+    # does not take both ways, one row per major (TODO.md item 12,
+    # decisions D108 and D130). scripts/coverage-rust.sh runs `check`'s
+    # default sets under cargo-llvm-cov's branch coverage, in a release
+    # build of pg-difftest with the oracle and without the profile's fat
+    # LTO, which loses counts, and fails unless those branches are the
+    # ones that the major's record,
+    # crates/pg-difftest/baselines/<major>-rust-coverage.tsv, lists, each
+    # with a reason why no input takes it. The counts belong to the
+    # compiler and to cargo-llvm-cov, so both are pinned, and the record
+    # names them: the nightly that stack-sizes and fuzz pin (decision
+    # D109), with its LLVM tools, and cargo-llvm-cov 0.9.4. The oracle's
+    # build comes from the oracle job's cache, which this job only reads.
+    # It runs on main only (decision D122).
+    name: rust-coverage (${{ matrix.major }})
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45 # D125: it has not run yet: 4 min a major here once built, and a build from nothing and cargo install's compile may take three times that
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - major: pg18
+            pg: "18"
+          - major: pg19
+            pg: "19"
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+      SCCACHE_IGNORE_SERVER_IO_ERROR: "1"
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v7
+      # sccache, on GitHub's cache (decision D123).
+      - uses: mozilla-actions/sccache-action@v0.0.11
+        timeout-minutes: 10
+      - uses: dtolnay/rust-toolchain@master
+        timeout-minutes: 10
+        with:
+          toolchain: nightly-2026-12-20
+          components: llvm-tools-preview
+      - run: cargo install cargo-llvm-cov --version 0.9.4 --locked
+        timeout-minutes: 10
+      - run: sudo apt-get update && sudo apt-get install -y bison flex
+        timeout-minutes: 10
+      - run: bison --version | head -1 | grep -qx 'bison (GNU Bison) 3.8.2'
+      - uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/turso-pg-parser/postgres
+          key: pg-oracle-${{ matrix.major }}-${{ runner.os }}-${{ hashFiles('pins.tsv', 'crates/pg-oracle/scripts/build-pg.sh') }}
+      - run: scripts/coverage-rust.sh ${{ matrix.pg }}
+      # What sccache found in the cache and what it compiled (decision D123).
+      - if: always()
+        run: sccache --show-stats
+
   stack:
     # The most native stack that pg_parser::parse, a reused Parser and
     # pg_lexer::scan, with the reads of their output, and pg-deparse's
@@ -1077,7 +1133,7 @@ jobs:
     # `instructions (pg18)`, cancelled after GitHub's six hours, opened no
     # issue. So the job reads each needed job's result instead, and runs on
     # a cancelled one too.
-    needs: [fmt, clippy, test, doc, msrv, check-fresh, panics, instructions, platforms, oracle, collected, clients, c-coverage, stack, fuzz]
+    needs: [fmt, clippy, test, doc, msrv, check-fresh, panics, instructions, platforms, oracle, collected, clients, c-coverage, rust-coverage, stack, fuzz]
     if: >-
       always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
       && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled'))
