@@ -142,3 +142,35 @@ prints the counts and compares them (AGENT.md says how to build the
 binary for it). The values come from that output, never by hand, and a
 commit that changes them says why: a new Rust or Valgrind, or a change
 to the parser that moves them on purpose.
+
+## Mutants that survive
+
+`pg18-mutants.tsv` and `pg19-mutants.tsv` are not oracle baselines
+either: each lists, for its major, the mutants of our lexer, filter,
+driver, dispatch of actions and runtime that survive a run of
+cargo-mutants on our tests (TODO.md item 13, decision D131). After a
+header of comments, it holds the pin and the version of cargo-mutants,
+whose mutants another version does not share, then a line per mutant:
+its file, its function, cargo-mutants' description of the change, the
+occurrence of that change in that function in the order of the source,
+its outcome (`missed`, or `timeout` at cargo-mutants' limit) and a
+reason written by hand. Each reason starts with its kind: `Equivalent`,
+no input can tell the mutant from our code; `By hand`, a test run by
+hand catches it (decision D81); `Other major` or `Other build`, the code
+is compiled only for the other major or with a feature that the run
+leaves out, or is constant in the run's major. The file names our code by function, not by line, so that
+a change elsewhere in a file leaves it alone; a reason cites
+PostgreSQL's files at the pin.
+
+```bash
+scripts/mutants.sh 18
+```
+
+runs every mutant, in about 80 minutes on 4 CPUs, and fails on a
+mutant that survives and that the file does not list, on a listed one
+that no longer survives or no longer exists, and on an entry without a
+reason; `--write` rewrites the file and keeps each mutant's reason, and
+`--no-run` compares the last run's outcomes. A mutant that some input
+can catch gets one in `inputs/recognizer.txt`, which pg-parser's
+`tests/parse_oracle.rs` reads, or a unit test, instead of a reason.
+`docs/research/mutation_testing.md` has the runs.
