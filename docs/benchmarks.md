@@ -391,9 +391,9 @@ reports and never fails. `--dev` reports a debug build's frames, and
 cargo xtask stack-sizes
 ```
 
-**In CI.** The last step of the `stack` job of `ci.yml`, in each of its
-rows: PostgreSQL 18 on a pull request, and both majors on main (decision
-D122).
+**In CI.** A step of the `stack` job of `ci.yml`, after
+`pg-difftest stack`, in each of its rows: PostgreSQL 18 on a pull
+request, and both majors on main (decision D122).
 
 ## 8. Allocation tests
 

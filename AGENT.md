@@ -175,12 +175,12 @@ gh workflow run ci.yml --ref BRANCH
 ```
 
 When a run on main fails, or a job of it times out, its last job,
-`report-main-failure`, opens an issue: the run, the commit's SHA, subject and author, and for each failed
-job its link, the steps and tests that failed, its error lines and the end
-of the failed step's log (`scripts/report-ci-failure.sh`). Fix main, then
-close the issue. `scripts/test-report-ci-failure.sh` tests the script
-offline, in about a second, and `check-fresh` runs it; run it after
-changing the script:
+`report-main-failure`, opens an issue: the run, the commit's SHA,
+subject and author, and for each failed job its link, the steps and
+tests that failed, its error lines and the end of the failed step's log
+(`scripts/report-ci-failure.sh`). Fix main, then close the issue.
+`scripts/test-report-ci-failure.sh` tests the script offline, in about a
+second, and `check-fresh` runs it; run it after changing the script:
 
 ```bash
 scripts/test-report-ci-failure.sh
