@@ -2,6 +2,8 @@
 """The report of scripts/coverage-rust.sh, from llvm-cov's exports.
 
     python3 scripts/coverage-rust.py REPORT.json SHOW.txt ROOT MAJOR > MAJOR.md
+    python3 scripts/coverage-rust.py REPORT.json SHOW.txt ROOT MAJOR \
+        --record RECORD --toolchain NIGHTLY --llvm-cov VERSION [--write] > MAJOR.md
     python3 scripts/coverage-rust.py --self-test
 
 REPORT.json is `cargo llvm-cov report --json` for one run of `pg-difftest
@@ -15,8 +17,18 @@ PostgreSQL major, 18 or 19. It prints Markdown, in three parts:
    driver.rs, the actions (actions/, with the generated actions as one
    line) and the runtime (runtime/), from the same summaries;
 3. the branches of those files that did not go both ways, by file and by
-   function, with the condition's text and the way it never went. The
-   generated actions are one line, a count.
+   function, with the condition's text and the way it never went.
+
+With --record it also compares those branches with the major's record of
+them, crates/pg-difftest/baselines/<major>-rust-coverage.tsv, which gives
+each a reason why no input takes it (TODO.md item 12, decision D130): it
+fails, on standard error and with exit status 1, on a branch missed that
+the record does not list, on a listed one that no longer is, on a reason
+that is still `-`, and on a record whose pin (pins.tsv's), toolchain or
+cargo-llvm-cov is not this run's. A branch is a line of the record by its
+file, function, condition and way, not by its line, which moves with each
+change above it. With --write it rewrites the record instead, keeping the
+reason of each branch that stays. RECORD_HEADER says how to read it.
 
 A branch is a condition of an `if`, a `while`, a `let ... else` or a lazy
 `&&` or `||`, which rustc's branch coverage counts both ways: true and
@@ -252,7 +264,7 @@ def condition_text(lines, ls, cs, le, ce, width=70):
         parts.append(lines[le - 1][: ce - 1])
         raw = b" ".join(p.strip() for p in parts)
     text = " ".join(raw.decode("utf-8", "replace").split())
-    return text if len(text) <= width else text[: width - 3] + "..."
+    return text if width is None else shorten(text, width)
 
 
 def branches_of(file_entry):
@@ -274,8 +286,51 @@ def branches_of(file_entry):
     return [found[k] for k in sorted(found)]
 
 
+class Row:
+    """A condition of part 3 that did not go both ways, or is folded."""
+
+    def __init__(self, rel, start, function, line, text, how, missed):
+        self.rel = rel
+        self.start = start
+        self.function = function
+        self.line = line
+        self.text = text
+        self.how = how
+        self.missed = missed
+
+
+def shorten(text, width=70):
+    """`text` cut to `width` characters, for the report."""
+    return text if len(text) <= width else text[: width - 3] + "..."
+
+
+def missed_rows(data, marks, root, units, order, read_source):
+    """For each unit of part 2, its conditions that did not go both ways,
+    folded ones included, in the order of the source; and each function's
+    demangled name, by its mangled one."""
+    by_file = spans(data.get("functions", []), root)
+    rows = {}
+    for unit in order:
+        for rel, f in units[unit][2]:
+            source = None
+            for b in branches_of(f):
+                tf, ff = marks.get((rel, b[0], b[1]), (False, False))
+                how, missed = missed_ways(b[4], b[5], tf, ff)
+                if how is None:
+                    continue
+                if source is None:
+                    source = read_source(rel)
+                fn = innermost(by_file.get(rel, []), b[0], b[1])
+                start, name = (fn[0], fn[2]) if fn else ((0, 0), "?")
+                text = condition_text(source, b[0], b[1], b[2], b[3], width=None)
+                rows.setdefault(unit, []).append(Row(rel, start, name, b[0], text, how, missed))
+    names = demangle(sorted({r.function for rs in rows.values() for r in rs if r.function != "?"}))
+    return rows, names
+
+
 def report(export, show_lines, root, major, read_source=None):
-    """The Markdown report, as a list of lines."""
+    """The Markdown report, as a list of lines, and the keys of the
+    branches that the record lists (`record_rows`)."""
     if read_source is None:
 
         def read_source(rel):
@@ -334,25 +389,7 @@ def report(export, show_lines, root, major, read_source=None):
     out.append("")
 
     # 3. The branches that did not go both ways, by file and function.
-    by_file = spans(data.get("functions", []), root)
-    rows = {}
-    for unit in order:
-        for rel, f in units[unit][2]:
-            source = None
-            for b in branches_of(f):
-                tf, ff = marks.get((rel, b[0], b[1]), (False, False))
-                how, missed = missed_ways(b[4], b[5], tf, ff)
-                if how is None:
-                    continue
-                if unit.startswith(GENERATED_ACTIONS):
-                    rows.setdefault(unit, []).append((None, None, missed))
-                    continue
-                if source is None:
-                    source = read_source(rel)
-                fn = innermost(by_file.get(rel, []), b[0], b[1])
-                text = condition_text(source, b[0], b[1], b[2], b[3])
-                rows.setdefault(unit, []).append((fn, (b[0], text, how), missed))
-    names = demangle(sorted({r[0][2] for rs in rows.values() for r in rs if r[0]}))
+    rows, names = missed_rows(data, marks, root, units, order, read_source)
     out += [
         "## Branches that did not go both ways",
         "",
@@ -366,34 +403,187 @@ def report(export, show_lines, root, major, read_source=None):
     for unit in order:
         if unit not in rows:
             continue
-        missed = sum(r[2] for r in rows[unit])
-        folded = sum(1 for r in rows[unit] if r[2] == 0)
+        missed = sum(r.missed for r in rows[unit])
+        folded = sum(1 for r in rows[unit] if r.missed == 0)
         summary_missed = units[unit][1].missed("branches")
         tail = ", and " + plural(folded, "folded condition", "folded conditions") if folded else ""
         if missed != summary_missed:
             tail += f" (llvm-cov's summary counts {summary_missed:,} missed)"
-        if unit.startswith(GENERATED_ACTIONS):
-            count = len(rows[unit])
-            nfiles = len(units[unit][2])
-            what = plural(missed, "branch", "branches")
-            where = plural(count, "condition", "conditions")
-            out += [
-                f"- `{unit}`, {plural(nfiles, 'file', 'files')}: {what} missed{tail}, in {where} (not listed)",
-                "",
-            ]
-            continue
-        out += [f"### `{unit}`: {plural(missed, 'branch', 'branches')} missed{tail}", ""]
+        nfiles = len(units[unit][2])
+        files = f", {plural(nfiles, 'file', 'files')}" if nfiles > 1 else ""
+        out += [f"### `{unit}`{files}: {plural(missed, 'branch', 'branches')} missed{tail}", ""]
         groups = {}
-        for fn, item, _ in rows[unit]:
-            key = (fn[0], fn[2]) if fn else ((0, 0), "?")
-            groups.setdefault(key, []).append(item)
-        for (start, name), items in sorted(groups.items()):
+        for r in rows[unit]:
+            groups.setdefault((r.rel, r.start, r.function), []).append(r)
+        for (rel, start, name), items in sorted(groups.items()):
             shown = names.get(name, name)
-            out.append(f"- `{shown}` (L{start[0]}):")
-            for line, text, how in items:
-                out.append(f"  - L{line} `{text}`: {how}")
+            where = f"`{rel.rsplit('/', 1)[-1]}` L{start[0]}" if rel != unit else f"L{start[0]}"
+            out.append(f"- `{shown}` ({where}):")
+            for r in items:
+                out.append(f"  - L{r.line} `{shorten(r.text)}`: {r.how}")
         out.append("")
-    return out
+    return out, record_rows(rows, order, names)
+
+
+# The record's header: what it is, and how to read and change it.
+RECORD_HEADER = """\
+# The branches of our lexer, driver, actions and runtime that `pg-difftest
+# check` does not take both ways, and why no input takes them (TODO.md item
+# 12, decision D130). Written by `scripts/coverage-rust.sh --write`, which
+# keeps the reason of each branch that stays; the reasons are written by
+# hand. The counts belong to the compiler and to cargo-llvm-cov: `toolchain`
+# and `cargo-llvm-cov` name those that made them, and the script refuses
+# others. Then a line per branch, by file and in the order of the source:
+# the file; the function that holds the condition, demangled, without the
+# crates' hashes and generic arguments; the condition's text; the way it
+# never went: never true, never false, or never ran (both ways); and the
+# reason, `-` for none yet. A condition that a function holds twice has a
+# line for each, in order. A folded condition, which llvm-cov does not
+# count, has none. A reason cites PostgreSQL's files at the pin, as scan.l
+# L620, and names our code by function, not by line: our lines move, and
+# the record does not hold them. Another pin moves PostgreSQL's, so read
+# the reasons again after a `--write` that follows a pin bump.
+"""
+
+
+def record_rows(rows, order, names):
+    """The rows that the record lists: those that missed a branch, folded
+    ones left out, in the order of part 3, each as its key (file,
+    function, condition, way)."""
+    keys = []
+    for unit in order:
+        for r in sorted(rows.get(unit, []), key=lambda r: (r.rel, r.line)):
+            if r.missed:
+                keys.append((r.rel, names.get(r.function, r.function), r.text, r.how))
+    return keys
+
+
+def branch_count(keys):
+    """The branches that `keys` miss: both of a condition that never ran,
+    one of any other."""
+    return sum(2 if way == "never ran" else 1 for *_, way in keys)
+
+
+def pin_of(root, major):
+    """The tag and commit that pins.tsv pins for `major`."""
+    with open(os.path.join(root, "pins.tsv"), encoding="utf-8") as f:
+        for line in f:
+            fields = line.rstrip("\n").split("\t")
+            if fields and fields[0] == f"pg{major}" and len(fields) >= 3:
+                return fields[1], fields[2]
+    raise ValueError(f"pins.tsv has no pg{major} line")
+
+
+def read_record(text):
+    """The record's settings, by name, and its entries, each as (key,
+    reason, line number); or an error for a line it cannot read."""
+    settings, entries = {}, []
+    for n, line in enumerate(text.split("\n"), 1):
+        if not line or line.startswith("#"):
+            continue
+        fields = line.split("\t")
+        if fields[0] in ("pin", "toolchain", "cargo-llvm-cov"):
+            settings[fields[0]] = fields[1:]
+            continue
+        if len(fields) != 5 or not all(fields):
+            raise ValueError(f"line {n}: expected file, function, condition, way and reason")
+        entries.append((tuple(fields[:4]), fields[4], n))
+    return settings, entries
+
+
+def compare_record(keys, entries):
+    """What differs between the branches missed and the record's entries:
+    (new, gone, unexplained), each a list of keys. Keys are matched as a
+    multiset: the nth of a repeated key matches its nth entry."""
+    want = {}
+    for key, reason, _ in entries:
+        want.setdefault(key, []).append(reason)
+    have = {}
+    for key in keys:
+        have[key] = have.get(key, 0) + 1
+    new = [k for k in dict.fromkeys(keys) for _ in range(max(0, have[k] - len(want.get(k, []))))]
+    gone = [k for k in want for _ in range(max(0, len(want[k]) - have.get(k, 0)))]
+    unexplained = []
+    for key in dict.fromkeys(keys):
+        for reason in want.get(key, [])[: have[key]]:
+            if reason == "-":
+                unexplained.append(key)
+    return new, gone, unexplained
+
+
+def write_record(keys, entries, pin, toolchain, llvm_cov):
+    """The record's text for `keys`, with the reason of each entry that
+    stays (the nth of a repeated key keeps its nth reason), and `-` for a
+    new one."""
+    reasons = {}
+    for key, reason, _ in entries:
+        reasons.setdefault(key, []).append(reason)
+    lines = [
+        RECORD_HEADER.rstrip("\n"),
+        f"pin\t{pin[0]}\t{pin[1]}",
+        f"toolchain\t{toolchain}",
+        f"cargo-llvm-cov\t{llvm_cov}",
+    ]
+    used = {}
+    for key in keys:
+        i = used.get(key, 0)
+        used[key] = i + 1
+        kept = reasons.get(key, [])
+        lines.append("\t".join(key + ((kept[i] if i < len(kept) else "-"),)))
+    return "\n".join(lines) + "\n"
+
+
+def check_record(keys, record_path, shown, root, major, toolchain, llvm_cov, write):
+    """Compare the branches missed with the record, or rewrite it with
+    `write`; print what differs to standard error, and return whether
+    the run passes."""
+    pin = pin_of(root, major)
+    try:
+        with open(record_path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        text = ""
+    try:
+        settings, entries = read_record(text)
+    except ValueError as e:
+        print(f"coverage-rust.py: {shown}: {e}", file=sys.stderr)
+        return False
+    if write:
+        written = write_record(keys, entries, pin, toolchain, llvm_cov)
+        with open(record_path, "w", encoding="utf-8") as f:
+            f.write(written)
+        unexplained = compare_record(keys, read_record(written)[1])[2]
+        tail = f", {len(unexplained)} without a reason" if unexplained else ""
+        print(
+            f"coverage-rust.py: wrote {shown}: {plural(len(keys), 'condition', 'conditions')}, "
+            f"{plural(branch_count(keys), 'branch', 'branches')}{tail}",
+            file=sys.stderr,
+        )
+        return True
+    problems = []
+    for name, value in (("pin", list(pin)), ("toolchain", [toolchain]), ("cargo-llvm-cov", [llvm_cov])):
+        if settings.get(name) != value:
+            got = " ".join(settings.get(name, [])) or "none"
+            problems.append(f"its {name} is {got}, not {' '.join(value)}: run with --write, and read each reason again")
+    new, gone, unexplained = compare_record(keys, entries)
+    for label, found in (("NEW", new), ("GONE", gone), ("UNEXPLAINED", unexplained)):
+        for key in found:
+            print(f"{label}\t" + "\t".join(key), file=sys.stderr)
+    print(
+        f"coverage-rust.py: against {shown}: {len(new)} new branch(es) missed, "
+        f"{len(gone)} listed branch(es) taken or gone, {len(unexplained)} without a reason",
+        file=sys.stderr,
+    )
+    for p in problems:
+        print(f"coverage-rust.py: {shown}: {p}", file=sys.stderr)
+    if new or gone or unexplained:
+        print(
+            "coverage-rust.py: give a branch that some input takes that input in "
+            "crates/pg-difftest/inputs/recognizer.txt, and any other the reason that none "
+            "can; --write rewrites the record and keeps the reasons (decision D130)",
+            file=sys.stderr,
+        )
+    return not (problems or new or gone or unexplained)
 
 
 def self_test():
@@ -428,6 +618,11 @@ def self_test():
                         "branches": [branch(1, 1, 1, 5, 0, 0)],
                     },
                     {
+                        "filename": "/r/crates/pg-parser/src/actions/generated/pg18/g02.rs",
+                        "summary": summary(2, 2),
+                        "branches": [],
+                    },
+                    {
                         "filename": "/r/crates/pg-ast/src/list.rs",
                         "summary": summary(6, 6),
                         "branches": [],
@@ -443,6 +638,11 @@ def self_test():
                         "name": "inner",
                         "filenames": ["/r/crates/pg-lexer/src/lexer.rs"],
                         "regions": [[5, 5, 7, 6, 1, 0, 0, 0]],
+                    },
+                    {
+                        "name": "rule_1",
+                        "filenames": ["/r/crates/pg-parser/src/actions/generated/pg18/g01.rs"],
+                        "regions": [[1, 1, 2, 2, 1, 0, 0, 0]],
                     },
                 ],
             }
@@ -470,21 +670,22 @@ def self_test():
             b"    if g == 1 {}",
             b"    if h {}",
             b"}",
-        ]
+        ],
+        "crates/pg-parser/src/actions/generated/pg18/g01.rs": [b"if x.is_some() {", b"}"],
     }
-    lines = report(export, show, root, 18, read_source=lambda rel: source.get(rel, []))
+    lines, keys = report(export, show, root, 18, read_source=lambda rel: source.get(rel, []))
     text = "\n".join(lines)
     expect = [
         "| pg-ast | 6 / 6 (100.0%) |",
         "| pg-lexer | 7 / 10 (70.0%) |",
-        "| all | 15 / 20 (75.0%) |",
+        "| all | 17 / 22 (77.3%) |",
         "| `crates/pg-lexer/src/lexer.rs` | 7 / 10 (70.0%)",
-        "| `crates/pg-parser/src/actions/generated/pg18/ (every file)` | 2 / 4 (50.0%)",
+        "| `crates/pg-parser/src/actions/generated/pg18/ (every file)` | 4 / 6 (66.7%)",
         "### `crates/pg-lexer/src/lexer.rs`: 3 branches missed, and 1 folded condition",
         "- `outer` (L1):\n  - L2 `a == b`: never false\n  - L9 `g == 1`: folded",
         "- `inner` (L5):\n  - L6 `f`: never ran",
-        "- `crates/pg-parser/src/actions/generated/pg18/ (every file)`, 1 file: 2 branches "
-        "missed, in 1 condition (not listed)",
+        "### `crates/pg-parser/src/actions/generated/pg18/ (every file)`, 2 files: 2 branches "
+        "missed\n\n- `rule_1` (`g01.rs` L1):\n  - L1 `if x`: never ran",
     ]
     failed = [e for e in expect if e not in text]
     assert "pg-ast/src/list.rs" not in text.split("## Totals per file")[1], text
@@ -498,6 +699,45 @@ def self_test():
     assert tidy("pg_lexer[1f]::lexer::lex::{closure#0}") == "pg_lexer::lexer::lex::{closure#0}"
     assert condition_text([b"  if x", b"    && y {"], 1, 6, 2, 9) == "x && y"
     assert condition_text(["  if 'é' == c {".encode()], 1, 6, 1, 15) == "'é' == c"
+    assert condition_text([b"  if " + b"x" * 80], 1, 6, 1, 86, width=None) == "x" * 80
+
+    # The record: its keys, in the order of part 3, without the folded
+    # condition; then what a record that differs gives.
+    lexer, gen = "crates/pg-lexer/src/lexer.rs", "crates/pg-parser/src/actions/generated/pg18/g01.rs"
+    assert keys == [
+        (lexer, "outer", "a == b", "never false"),
+        (lexer, "inner", "f", "never ran"),
+        (gen, "rule_1", "if x", "never ran"),
+    ], keys
+    pin, tc, lc = ("REL_18_7", "f5c4"), "nightly-x", "0.9.4"
+    text0 = write_record(keys, [], pin, tc, lc)
+    assert text0.startswith(RECORD_HEADER), text0
+    assert "\npin\tREL_18_7\tf5c4\ntoolchain\tnightly-x\ncargo-llvm-cov\t0.9.4\n" in text0, text0
+    settings, entries = read_record(text0)
+    assert settings == {"pin": ["REL_18_7", "f5c4"], "toolchain": ["nightly-x"], "cargo-llvm-cov": ["0.9.4"]}
+    assert compare_record(keys, entries) == ([], [], keys), entries
+    assert branch_count(keys) == 5
+    explained = [(k, f"reason {i}", 0) for i, k in enumerate(keys)]
+    assert compare_record(keys, explained) == ([], [], [])
+    # A new branch, and a listed one that is gone.
+    moved = keys[:2] + [(gen, "rule_1", "if y", "never ran")]
+    assert compare_record(moved, explained) == ([moved[2]], [keys[2]], [])
+    # A condition twice in a function: the nth matches the nth entry,
+    # and a rewrite keeps each its own reason.
+    twice = keys[:1] * 2
+    assert compare_record(twice, explained[:1]) == ([keys[0]], [], [])
+    two = [(keys[0], "first", 0), (keys[0], "second", 0)]
+    assert compare_record(keys[:1], two) == ([], [keys[0]], [])
+    rewritten = write_record(twice, two + explained[1:], pin, tc, lc)
+    assert rewritten.endswith("\tfirst\n" + "\t".join(keys[0]) + "\tsecond\n"), rewritten
+    assert read_record(rewritten)[1][1][:2] == (keys[0], "second")
+    # A rewrite drops the reason of a branch that is gone.
+    assert "reason 2" not in write_record(keys[:2], explained, pin, tc, lc)
+    try:
+        read_record("a\tb\tc\n")
+        raise AssertionError("a short line reads")
+    except ValueError as e:
+        assert str(e).startswith("line 1:"), e
     if failed:
         print(text)
         for e in failed:
@@ -510,13 +750,49 @@ def main(argv):
     if argv[1:] == ["--self-test"]:
         self_test()
         return
-    if len(argv) != 5 or argv[4] not in ("18", "19"):
-        sys.exit("usage: coverage-rust.py REPORT.json SHOW.txt ROOT 18|19, or --self-test")
-    with open(argv[1], encoding="utf-8") as f:
+    usage = (
+        "usage: coverage-rust.py REPORT.json SHOW.txt ROOT 18|19 "
+        "[--record FILE --toolchain NAME --llvm-cov VERSION [--write]], or --self-test"
+    )
+    args, opts, flags = [], {}, set()
+    rest = argv[1:]
+    while rest:
+        a = rest.pop(0)
+        if a in ("--record", "--toolchain", "--llvm-cov") and rest:
+            opts[a] = rest.pop(0)
+        elif a == "--write":
+            flags.add(a)
+        elif a.startswith("--"):
+            sys.exit(usage)
+        else:
+            args.append(a)
+    if len(args) != 4 or args[3] not in ("18", "19"):
+        sys.exit(usage)
+    if "--record" in opts and not ("--toolchain" in opts and "--llvm-cov" in opts):
+        sys.exit(usage)
+    if "--write" in flags and "--record" not in opts:
+        sys.exit(usage)
+    report_json, show_txt, root, major = args
+    with open(report_json, encoding="utf-8") as f:
         export = json.load(f)
-    with open(argv[2], encoding="utf-8", errors="replace") as f:
+    with open(show_txt, encoding="utf-8", errors="replace") as f:
         show = f.read().split("\n")
-    print("\n".join(report(export, show, argv[3], argv[4])))
+    lines, keys = report(export, show, root, major)
+    print("\n".join(lines))
+    if "--record" in opts:
+        path = opts["--record"]
+        ok = check_record(
+            keys,
+            path,
+            relative(os.path.abspath(path), root),
+            root,
+            major,
+            opts["--toolchain"],
+            opts["--llvm-cov"],
+            "--write" in flags,
+        )
+        if not ok:
+            sys.exit(1)
 
 
 if __name__ == "__main__":

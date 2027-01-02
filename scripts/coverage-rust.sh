@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
 # The code of our crates that `pg-difftest check` runs: lines, regions and
 # branches, from cargo-llvm-cov, for one PostgreSQL major or both (TODO.md
-# item 12, our crates; prompt 12a of TODO-PROMPTS.md). By hand: nothing
-# in CI runs it.
+# item 12, our crates; decisions D108 and D130). CI's `rust-coverage` job
+# runs it on main.
 #
-#   scripts/coverage-rust.sh [18] [19]       (both majors when none is given)
+#   scripts/coverage-rust.sh [--write] [18] [19]   (both majors when none is given)
+#
+# It fails unless the branches of the lexer, the driver, the actions and
+# the runtime that `check` does not take both ways are those that the
+# major's record lists, crates/pg-difftest/baselines/<major>-rust-coverage.tsv,
+# each with a reason, written by hand, why no input takes it: a branch
+# that some input takes gets that input in inputs/recognizer.txt instead.
+# --write rewrites the record and keeps the reasons of the branches that
+# stay (scripts/coverage-rust.py says how it matches them).
 #
 # For each major it writes, in target/coverage-rust/:
 #
@@ -60,7 +68,14 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 out=$root/target/coverage-rust
 
-majors=("$@")
+write=()
+majors=()
+for arg in "$@"; do
+  case $arg in
+    --write) write=(--write) ;;
+    *) majors+=("$arg") ;;
+  esac
+done
 if [ ${#majors[@]} -eq 0 ]; then
   majors=(18 19)
 fi
@@ -124,7 +139,9 @@ for major in "${majors[@]}"; do
   "${llvm_cov[@]}" report --release --branch --text --output-path "$out/$major.show.txt"
   "${llvm_cov[@]}" report --release --branch > "$out/$major.txt"
   python3 "$root/scripts/coverage-rust.py" "$out/$major.json" "$out/$major.show.txt" \
-    "$root" "$major" > "$out/$major.md"
+    "$root" "$major" --record "$root/crates/pg-difftest/baselines/pg$major-rust-coverage.tsv" \
+    --toolchain "$NIGHTLY" --llvm-cov "$LLVM_COV_VERSION" ${write[@]+"${write[@]}"} \
+    > "$out/$major.md" || failed=1
   echo "coverage-rust.sh: PostgreSQL $major in $(( $(date +%s) - start )) s: $out/$major.*" >&2
 done
 exit $failed
