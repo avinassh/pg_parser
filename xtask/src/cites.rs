@@ -749,16 +749,19 @@ fn feature_of<'a>(
 }
 
 /// The major that a citation with no tag names in `text`. A record that
-/// states its pin, as the coverage records do (`pin<TAB>REL_19_0<TAB>…`),
-/// cites that major's files: the major whose pin has the same major
-/// version, so that a record left at an older pin of the major is still
-/// checked against the files that replaced it. Any other file names
-/// PostgreSQL 18's; a record of a major with no pin, none.
+/// states its pin, as the coverage records do (`pin<TAB>REL_19_0<TAB>…`,
+/// or `# pin REL_19_0 …` in the lists of field gaps), cites that major's
+/// files: the major whose pin has the same major version, so that a
+/// record left at an older pin of the major is still checked against the
+/// files that replaced it. Any other file names PostgreSQL 18's; a record
+/// of a major with no pin, none.
 fn untagged_feature<'a>(majors: &'a [Major], text: &str) -> Option<&'a str> {
-    let Some(tag) = text
-        .lines()
-        .find_map(|l| l.strip_prefix("pin\t")?.split('\t').next())
-    else {
+    let Some(tag) = text.lines().find_map(|l| {
+        l.strip_prefix("pin\t")
+            .map(|rest| rest.split('\t'))
+            .or_else(|| l.strip_prefix("# pin ").map(|rest| rest.split(' ')))?
+            .next()
+    }) else {
         return Some(DEFAULT_FEATURE);
     };
     let version = |t: &str| t.split('_').nth(1).map(str::to_owned);
@@ -1193,6 +1196,10 @@ mod tests {
         let old_pin = "pin\tREL_19_BETA1\t0123\n";
         assert_eq!(untagged_feature(&majors, old_pin), Some("pg19"));
         assert_eq!(untagged_feature(&majors, "pin\tREL_20_0\tabc\n"), None);
+        // The lists of field gaps state theirs in a comment.
+        let list = "# header\n# pin REL_19_0 5c839a2a08b9\nA.b\tno rule sets it\n";
+        assert_eq!(untagged_feature(&majors, list), Some("pg19"));
+        assert_eq!(untagged_feature(&majors, "# pinned\n"), Some("pg18"));
         let tagged = feature_of(&majors, Some("REL_18_7"), untagged_feature(&majors, record));
         assert_eq!(tagged, Some("pg18"));
     }
