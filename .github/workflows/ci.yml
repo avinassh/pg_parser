@@ -34,11 +34,12 @@
 # Every job has a timeout-minutes, about three times its slowest successful
 # run, and each step that only installs packages or tools (apt-get, a Rust
 # toolchain, sccache, cargo install, setup-python, -go and -node, wasmtime,
-# fetch-external.sh) has one of 10 minutes, so that a hung mirror fails the
-# step instead of holding the job for GitHub's six hours (decision D125,
-# which gives the measurements). A new job gets one too, and a job that
-# grows gets a larger one, measured: scripts/test-upstream-check.sh fails on
-# a job or an apt-get step without one.
+# fetch-external.sh) has one of 10 minutes, 25 for i686's apt-get, so that a
+# hung mirror fails the step instead of holding the job for GitHub's six
+# hours (decision D125, which gives the measurements). A new job gets one
+# too, and a job that grows gets a larger one, measured:
+# scripts/test-upstream-check.sh fails on a job or an apt-get step without
+# one.
 name: CI
 
 on:
@@ -327,6 +328,8 @@ jobs:
     # its name.
     name: platform (${{ matrix.name }})
     runs-on: ${{ matrix.name == 'windows' && 'windows-2022' || 'ubuntu-24.04' }}
+    # D125: 35 is also over i686's apt-get step, 25, and three times the rest
+    # of that row's slowest run, 1.2 min: 28.6.
     timeout-minutes: 35 # D125: slowest 11.2 min, i686 with its apt step at 10
     strategy:
       fail-fast: false
@@ -345,10 +348,12 @@ jobs:
         timeout-minutes: 10
         with:
           targets: ${{ env.TARGET }}
-      # 32-bit libc and its headers, for linking i686 test binaries.
+      # 32-bit libc and its headers, for linking i686 test binaries. 25
+      # minutes, not 10: a slow mirror held this step for 9 to 48 minutes in
+      # 6 of its 99 successful runs, and for under 2 in the others (D125).
       - if: matrix.name == 'i686'
         run: sudo apt-get update && sudo apt-get install -y gcc-multilib
-        timeout-minutes: 10
+        timeout-minutes: 25
       # wasm32-wasip1 has no threads: the tests run on the test's own thread,
       # and wasmtime runs the binaries with the repository mapped at its own path,
       # so the golden files resolve. The version is pinned.

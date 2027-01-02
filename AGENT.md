@@ -189,7 +189,8 @@ scripts/test-report-ci-failure.sh
 Every job of ci.yml has a `timeout-minutes`, about three times its
 slowest successful run, and each step that only installs packages or
 tools (apt-get, a Rust toolchain, sccache, `cargo install`) has one of
-10 minutes, so that a mirror that hangs fails its step in minutes, not
+10 minutes (25 for i686's apt-get step, which a slow mirror can hold
+for longer), so that a mirror that hangs fails its step in minutes, not
 GitHub's six hours (decision D125, with the measurements). A new job
 gets one by the same rule, and a job that grows for good gets a larger
 one, measured the same way; `scripts/test-upstream-check.sh` fails on a

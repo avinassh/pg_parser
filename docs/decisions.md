@@ -8888,7 +8888,10 @@ PostgreSQL caches start to miss.
   10`: the apt-get steps, the Rust toolchains (`dtolnay/rust-toolchain`),
   sccache's action, `cargo install cross` and `cargo install
   cargo-fuzz`, `actions/setup-python`, `-go` and `-node`, wasmtime's
-  setup and `fetch-external.sh`.
+  setup and `fetch-external.sh`. The one exception is i686's apt-get
+  step in `platforms`, which has 25: a slow mirror held it for 9 to 48
+  minutes in 6 of its 99 successful runs, and it took under 2 in the
+  others (Why).
 - The slowest run is measured over every run of ci.yml that GitHub's
   API lists, 540 from 2026-12-20 to 2026-12-31 (373 pushes, to main
   and, before D122, to branches; 166 pull requests; one weekly run):
@@ -8897,8 +8900,11 @@ PostgreSQL caches start to miss.
   "repos/avinassh/pg_parser/actions/workflows/ci.yml/runs?per_page=100&page=N"`
   and each run's `jobs?per_page=100&filter=all`. A job takes its
   slowest row. Three adjustments:
-  - an apt-get step counts as at most 10 minutes, its own timeout, in
-    the job's time: only `platforms`' i686 row spent longer;
+  - an apt-get step counts as at most 10 minutes in the job's time, the
+    timeout of each but i686's: only `platforms`' i686 row spent longer.
+    That row's step has 25, so `platforms` also needs more than 25 and
+    three times the rest of the row's slowest run, 1.2 minutes: 28.6,
+    under the rule's 35;
   - `stack` leaves out run 51091191146 (2026-12-22, 33.0 minutes), its
     one successful run before it set `kernel.core_pattern`, when
     systemd-coredump made each aborted worker slow (D89);
@@ -8916,7 +8922,7 @@ PostgreSQL caches start to miss.
   | `check-fresh` | 3.7 | 52139820008 | 2.7 | 15 |
   | `panics` | 3.0 | 52964466882, pg19 | 2.2 | 15 |
   | `instructions` | 12.0 | 52345791154, pg19 | 9.8 | 40 |
-  | `platforms` | 11.2 (38.6 with apt-get's 37.4) | 52964459270, i686 | 10, as counted | 35 |
+  | `platforms` | 11.2 (38.6 with apt-get's 37.4) | 52964459270, i686 | 10, as counted (the step has 25) | 35, over 25 + 3 × 1.2 |
   | | 6.9 | 52347165851, s390x | none | |
   | `oracle` | 17.9 | 52963260200, pg19 | 3.0 | 55 |
   | `collected` | 9.7 | 52372766762, pg18 | 7.9 | 30 |
@@ -8970,19 +8976,29 @@ PostgreSQL caches start to miss.
   ends a hang in minutes, and 10 fails fewer steps that would have
   finished: the sessions that work on this repository cannot re-run a
   job, so a pull request whose step timed out needs a new push.
+- i686's apt-get step, 25 minutes: of the 99 successful i686 rows from
+  2026-12-20 to 2027-01-02, 93 spent under 2 minutes in the step (the
+  median, 32 s), and 6 spent 9.0, 11.5, 15.7, 19.9, 37.4 and 48.4
+  minutes (runs 53147162747, 52368611818, 52170065082, 52976131173,
+  52964459270 and 51150950037). The step is fast or held up by a slow
+  mirror, with nothing between. At 10 minutes 5 of the 6 fail, and at
+  25, 2. Each such failure costs a new push on a pull request (above)
+  and an issue on main (D122); 25 still ends a hang within half an
+  hour. The rest of the row took at most 1.2 minutes.
 - The other steps that install took at most 48 s, a Rust toolchain in
   `collected`.
 
 **Consequences.**
 
-- A mirror that hangs fails its step within 10 minutes; re-running the
-  job is the fix. On main, `report-main-failure` opens an issue for it,
-  and for a job that runs out of time, whose conclusion is `cancelled`.
+- A mirror that hangs fails its step within 10 minutes, or 25 in
+  i686's row; re-running the job is the fix. On main,
+  `report-main-failure` opens an issue for it, and for a job that runs
+  out of time, whose conclusion is `cancelled`.
 - `report-main-failure` also opens an issue when a person cancels a run
   on main, since its jobs end `cancelled`. Close it.
-- 5 of the 85 successful i686 rows measured had a mirror slow enough to
-  fail their apt-get step at 10 minutes; a re-run, or a new push to a
-  pull request, fixes it.
+- 2 of the 99 successful i686 rows measured had a mirror slow enough to
+  fail their apt-get step at 25 minutes, and 5 at 10; a re-run, or a
+  new push to a pull request, fixes it.
 - A pull request's run shows only the jobs and rows that it runs
   (D122): the timeouts of the jobs that run on main only, and the
   report's condition, are first exercised on main.
