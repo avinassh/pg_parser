@@ -175,12 +175,12 @@ gh workflow run ci.yml --ref BRANCH
 ```
 
 When a run on main fails, or a job of it times out, its last job,
-`report-main-failure`, opens an issue: the run, the commit's SHA, subject and author, and for each failed
-job its link, the steps and tests that failed, its error lines and the end
-of the failed step's log (`scripts/report-ci-failure.sh`). Fix main, then
-close the issue. `scripts/test-report-ci-failure.sh` tests the script
-offline, in about a second, and `check-fresh` runs it; run it after
-changing the script:
+`report-main-failure`, opens an issue: the run, the commit's SHA,
+subject and author, and for each failed job its link, the steps and
+tests that failed, its error lines and the end of the failed step's log
+(`scripts/report-ci-failure.sh`). Fix main, then close the issue.
+`scripts/test-report-ci-failure.sh` tests the script offline, in about a
+second, and `check-fresh` runs it; run it after changing the script:
 
 ```bash
 scripts/test-report-ci-failure.sh
@@ -189,7 +189,8 @@ scripts/test-report-ci-failure.sh
 Every job of ci.yml has a `timeout-minutes`, about three times its
 slowest successful run, and each step that only installs packages or
 tools (apt-get, a Rust toolchain, sccache, `cargo install`) has one of
-10 minutes, so that a mirror that hangs fails its step in minutes, not
+10 minutes (25 for i686's apt-get step, which a slow mirror can hold
+for longer), so that a mirror that hangs fails its step in minutes, not
 GitHub's six hours (decision D125, with the measurements). A new job
 gets one by the same rule, and a job that grows for good gets a larger
 one, measured the same way; `scripts/test-upstream-check.sh` fails on a
@@ -1698,7 +1699,8 @@ budget, which issues it opens, updates and closes (only its own), and that
 a failed API call fails the run and closes nothing. It also checks that
 ci.yml's `report-main-failure` job needs every other job of ci.yml, and
 that every job of ci.yml, and each of its apt-get steps, has a
-`timeout-minutes` (decision D125).
+`timeout-minutes`, but a job that calls a reusable workflow, on which
+GitHub rejects one (decision D125).
 The workflow's `test` job runs it on a push or pull request that changes
 the script, the workflow or ci.yml, and before every check. Run it after
 changing any of them:

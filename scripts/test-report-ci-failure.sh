@@ -4,8 +4,9 @@
 # (decision D122). They pin what the issue for a failed run on main must
 # hold: the run, the commit's SHA, subject and author, each failed job with
 # its link, failed steps, failed tests, errors and the end of the failed
-# step's log, and no other step's; that the weekly run says so in the title;
-# that a run whose jobs or logs the API cannot give still gets an issue;
+# step's log, and no other step's; that a cancelled job, as a job that
+# reaches its timeout-minutes ends (decision D125), is one of them; that the
+# weekly run says so in the title; that a run whose jobs or logs the API cannot give still gets an issue;
 # that the body stays under GitHub's limit; that a log's backticks cannot
 # end the code block; and that a dry run opens nothing. ci.yml's check-fresh
 # job runs it.
@@ -160,6 +161,48 @@ expect_body "a log line with"
 
 begin "a job whose log the API does not give still gets its section"
 expect_body "**Log:** not available from the API; open the job."
+
+begin "a cancelled job is named with its conclusion and its step"
+# As run 53039699661's instructions (pg18), held in apt-get until GitHub
+# cancelled it at six hours (decision D125): the job and the step that ran
+# end cancelled, the later steps are skipped but those that always run, and
+# the runner's error line ends the step's log.
+setup
+cat > "$work/gh/jobs.json" <<'EOF'
+{"total_count": 3, "jobs": [
+  {"id": 11, "name": "fmt", "conclusion": "success", "html_url": "https://github.com/o/r/actions/runs/7/job/11",
+   "steps": [{"name": "Run cargo fmt --all --check", "conclusion": "success"}]},
+  {"id": 15, "name": "instructions (pg18)", "conclusion": "cancelled", "html_url": "https://github.com/o/r/actions/runs/7/job/15",
+   "steps": [{"name": "Set up job", "conclusion": "success"},
+             {"name": "Run sudo apt-get update && sudo apt-get install -y bison flex valgrind=1:3.22.0-0ubuntu3", "conclusion": "cancelled"},
+             {"name": "Run cargo build --release -p pg-difftest $BUILD", "conclusion": "skipped"},
+             {"name": "Run sccache --show-stats", "conclusion": "success"},
+             {"name": "Complete job", "conclusion": "success"}]},
+  {"id": 14, "name": "report-main-failure", "conclusion": null, "html_url": "https://github.com/o/r/actions/runs/7/job/14", "steps": []}
+]}
+EOF
+cat > "$work/gh/log-15" <<'EOF'
+2026-12-31T21:17:15.3983109Z ##[group]Run sudo apt-get update && sudo apt-get install -y bison flex valgrind=1:3.22.0-0ubuntu3
+2026-12-31T21:17:15.3983771Z sudo apt-get update && sudo apt-get install -y bison flex valgrind=1:3.22.0-0ubuntu3
+2026-12-31T21:17:15.4062755Z ##[endgroup]
+2026-12-31T21:17:32.2374408Z Get:5 https://archive.ubuntu.com/ubuntu noble-security InRelease [126 kB]
+2027-01-01T03:17:12.0125656Z ##[error]The operation was canceled.
+2027-01-01T03:17:12.0384268Z ##[group]Run sccache --show-stats
+2027-01-01T03:17:12.0400000Z Compile requests                      0
+2027-01-01T03:17:12.4471636Z Cleaning up orphan processes
+EOF
+run
+expect_status 0
+expect_title "CI failed on main at 0123456: instructions (pg18)"
+expect_body "**Failed jobs:** 1"
+expect_body "### \`instructions (pg18)\` (cancelled)"
+expect_body "https://github.com/o/r/actions/runs/7/job/15"
+expect_body "**Failed step:** Run sudo apt-get update && sudo apt-get install -y bison flex valgrind=1:3.22.0-0ubuntu3"
+expect_body "The operation was canceled."
+expect_body "Get:5 https://archive.ubuntu.com/ubuntu noble-security InRelease [126 kB]"
+expect_no_body "Run cargo build"
+expect_no_body "Compile requests"
+expect_no_body "### \`fmt\`"
 
 begin "the weekly run says so in its title"
 setup
