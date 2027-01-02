@@ -66,7 +66,7 @@ part, to agent sessions, with a prompt for each session.
 | 9 | A limit on native stack use | M | – | done |
 | 10 | Panic paths | M/L | – | done |
 | 11 | Citation check | S | – | done (D102) |
-| 12 | Code coverage of both parsers | M | large | open; PostgreSQL's C done (D99), our crates' report made (D108) |
+| 12 | Code coverage of both parsers | M | large | done: PostgreSQL's C (D99) and our crates (D108, D130) |
 | 13 | Mutation testing | M | large | open; measurements done (docs/research/mutation_testing.md) |
 | 14 | Instruction counts on every push | S/M | – | done (D116) |
 | 15 | Scaling | S/M | – | done (D107) |
@@ -691,9 +691,19 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   (`baselines/<major>-c-coverage.tsv`); CI runs it for both majors. 99
   new statements in `inputs/recognizer.txt` reach every gap that some
   input can, and found no difference from PostgreSQL; the 70 entries
-  left in each major's record say why no input reaches them. Our crates'
-  report is prompt 12a (TODO-PROMPTS.md), and an input or a reason for
-  each of its gaps is still to do.
+  left in each major's record say why no input reaches them. Done for
+  our crates too (decisions D108 and D130), with cargo-llvm-cov's branch
+  coverage on the pinned nightly: `scripts/coverage-rust.sh` runs
+  `check` under it, and fails unless each branch of the lexer, the
+  driver, the actions and the runtime that `check` does not take both
+  ways is listed, with a reason, in the major's record
+  (`baselines/<major>-rust-coverage.tsv`); CI's `rust-coverage` job runs
+  it for both majors on main. 16 new statements in
+  `inputs/recognizer.txt` take every branch that some input can, and
+  found no difference from PostgreSQL; the 52 conditions left in
+  PostgreSQL 18's record, 65 branches, and 55 in 19's, 68, say why no input
+  takes them (`docs/research/code_coverage.md`). The same reports over
+  the fuzz corpora of item 25 are not made.
 
 ### 13. Mutation testing (M)
 

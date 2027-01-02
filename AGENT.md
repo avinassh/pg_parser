@@ -164,8 +164,8 @@ On a pull request: `fmt`, `check-fresh`, the `oracle` job, and `clippy`,
 `test` and `doc`, for both majors; `msrv`, `panics`, `instructions` and
 the release build's `stack` for PostgreSQL 18 only; and `platforms`
 without s390x. A push to main, the weekly run and a run by hand run every
-job for both majors, and also `c-coverage`, `collected`, `clients`,
-`fuzz`, s390x and the debug build's `stack`. A push to a branch runs CI
+job for both majors, and also `c-coverage`, `rust-coverage`,
+`collected`, `clients`, `fuzz`, s390x and the debug build's `stack`. A push to a branch runs CI
 only through its pull request. To run all of it on a branch before a
 risky change merges (a new major, a change to the stack's budget, the
 deparser or a platform's code):
@@ -196,7 +196,8 @@ one, measured the same way; `scripts/test-upstream-check.sh` fails on a
 job or an apt-get step without one.
 
 The jobs that build in release (`oracle`, `stack`, `instructions`,
-`panics`, `collected`, `clients`, `c-coverage`, `fuzz`) and `test` cache
+`panics`, `collected`, `clients`, `c-coverage`, `rust-coverage`,
+`fuzz`) and `test` cache
 what rustc compiles with sccache, on GitHub's cache (decision D123). A
 new job that builds in release gets the same four variables and the
 `mozilla-actions/sccache-action` step as they have.
@@ -348,22 +349,32 @@ cargo xtask c-coverage
 cargo xtask c-coverage --pg 19
 ```
 
-Our crates' coverage is measured by hand (TODO.md item 12, decision
-D108). `scripts/coverage-rust.sh` runs `check` with its default sets
-under `cargo llvm-cov run --branch`, on the pinned nightly, in a
-release build of pg-difftest with the oracle but without the profile's
-fat LTO, which loses counts, in `target/coverage-rust/build-<major>/`.
-It reads what `check` reads. For each major it writes, in
+CI also measures, on main, which branches of our crates `check` takes
+(the `rust-coverage` job, TODO.md item 12, decisions D108 and D130).
+`scripts/coverage-rust.sh` runs `check` with its default sets under
+`cargo llvm-cov run --branch`, on the pinned nightly, in a release
+build of pg-difftest with the oracle but without the profile's fat LTO,
+which loses counts, in `target/coverage-rust/build-<major>/`. It reads
+what `check` reads. For each major it writes, in
 `target/coverage-rust/`, llvm-cov's lcov and JSON exports, its
 annotated source and its summary, and `<major>.md`,
 `scripts/coverage-rust.py`'s report: the totals per crate, the totals
 per file of the lexer, the driver, the actions and the runtime, and
 the branches of those files that did not go both ways, by file and
-function (`docs/research/code_coverage.md` has both majors'). It needs
-cargo-llvm-cov, LLVM's tools on the pinned nightly, python3 and
-binutils' `c++filt` ([Environment](#environment)), and takes about
-three minutes a major on 4 CPUs; without an argument it does both
-majors:
+function (`docs/research/code_coverage.md` has both majors'). It fails
+unless those branches are the ones that the major's record,
+`crates/pg-difftest/baselines/<major>-rust-coverage.tsv`, lists, each
+by its file, function, condition and the way it never went, with a
+reason, written by hand, why no input takes it. A branch that some
+input can take gets an input in `inputs/recognizer.txt` instead. A
+change that adds a branch that `check` does not take both ways fails
+main's run, which a pull request does not run (decision D122): run the
+script before one that changes the lexer, the driver or the runtime
+merges. `--write` rewrites the records and keeps the reason of each
+branch that stays. It needs cargo-llvm-cov, LLVM's tools on the pinned
+nightly, python3 and binutils' `c++filt` ([Environment](#environment)).
+It takes about four minutes a major on 4 CPUs; without a major it does
+both:
 
 ```bash
 scripts/coverage-rust.sh
@@ -371,6 +382,10 @@ scripts/coverage-rust.sh
 
 ```bash
 scripts/coverage-rust.sh 19
+```
+
+```bash
+scripts/coverage-rust.sh --write
 ```
 
 CI also fuzzes on main, for a minute each (the `fuzz` job), in
@@ -1554,6 +1569,10 @@ network and Bison 3.8.2.
    `coverage --write`. Then `cargo xtask c-coverage --write`: it keeps
    each function's and rule's reason, but the lines a reason cites are
    the old pin's, so read each again against the new one (decision D99).
+   Then `scripts/coverage-rust.sh --write` for the major, whose record
+   names the pin too: it keeps the reason of each branch that stays,
+   but the lines of PostgreSQL's files that a reason cites are the old
+   pin's, so read each again against the new one (decision D130).
 4. `check` fails on a known difference that no longer happens (decision
    D49): if the release fixed it, delete the entry.
 5. Update the files it lists that still name the old tag (this file,
@@ -1630,7 +1649,13 @@ network and Bison 3.8.2.
    for node text); `corpus --write`, `baseline --write` and `coverage
    --write`; `cargo xtask c-coverage --write`, whose new record starts
    with the newest older major's reasons, each read again against the
-   new major's C; and a known-differences file with only the entries
+   new major's C; `scripts/coverage-rust.sh --write`, once it and
+   `coverage-rust.py` know the major, after copying the newest older
+   major's `<major>-rust-coverage.tsv` to the new major's name, so that
+   it keeps the reasons of the branches that the two share, each read
+   again against the new major's C (a generated action's branch is in
+   another folder and function, and needs its reason copied by hand;
+   decision D130); and a known-differences file with only the entries
    whose evidence the new pin confirms, measured again.
 6. Every check with the new flags, then a CI row (the matrices in
    `.github/workflows/ci.yml`).
@@ -1924,7 +1949,7 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 1, 2, 3, 5, 6, 7, 8, 9,
-10, 11, 14, 15, 16, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 32 and 34
+10, 11, 12, 14, 15, 16, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 32 and 34
 are done. Among them, item 1's corpora are contrib's, the procedural languages'
 and `src/test/modules`' scripts, and the SQL blocks of the isolation
 tests and of the documentation (`corpus --set`, decisions D104 and
@@ -1947,16 +1972,16 @@ itself before its first input, and commands on the oracle pool that fail
 when more inputs go uncompared than their sets allow (decision D113).
 Item 23's statements that must fail are the `errors` set of sentences
 (decision D87) and `check`'s `prefixes` and `edits` (decision D124).
-Parts of others are done: item 12's
-coverage of PostgreSQL's C (`cargo xtask c-coverage`, decision D99),
-item 4's queries of ORMs, collected from the test suites of client
+Item 12's coverage records hold an input or a reason for each line and
+branch that `check` does not run: PostgreSQL's C's (`cargo xtask
+c-coverage`, decision D99) and our crates' (`scripts/coverage-rust.sh`,
+decisions D108 and D130), which CI checks on main.
+Parts of others are done: item 4's queries of ORMs, collected from the test suites of client
 drivers and ORMs (`clients-pg.sh`, decision D100), item 4's machinery
 for SQL from outside PostgreSQL, with pgvector's tests as its first
 source (`corpus --set ext-NAME`, decision D119), and item 13's
 measurements, the numbers to plan a run of cargo-mutants
-(`docs/research/mutation_testing.md`). Item 12's report of our crates is
-made (`scripts/coverage-rust.sh`, decision D108) and waits for an input
-or a reason for each branch that it lists. Item 26's list of the fields
+(`docs/research/mutation_testing.md`). Item 26's list of the fields
 and enum values that no input sets is built (`coverage`, decision D106),
 and waits for an input or a reason for each gap. Item 33's reducer is
 built (`pg-difftest reduce`) and waits for a finding to reduce. The
@@ -2128,8 +2153,9 @@ pins.tsv                    the pinned release of each PostgreSQL major, pg18 an
 vendor/postgres/FILES       which PostgreSQL files are vendored; pg18/ and pg19/ hold them, each
                             with SHA256SUMS and PIN
 scripts/vendor-pg.sh        fetches FILES at the pinned commit
-scripts/coverage-rust.sh    the code of our crates that `check` runs, with cargo-llvm-cov, by hand;
-                            coverage-rust.py writes its report (D108)
+scripts/coverage-rust.sh    the code of our crates that `check` runs, with cargo-llvm-cov;
+                            coverage-rust.py writes its report and checks the branches it does
+                            not take against the records of reasons (D108, D130)
 scripts/upstream-check.sh   the upstream watch: tags past the pins and commits to the ported
                             files, as issues (TODO.md item 21; test-upstream-check.sh tests it
                             offline)
@@ -2466,8 +2492,10 @@ sources were copied to `spike/bisonrust2/`.
   nightly-2026-12-20 --profile minimal --component
   llvm-tools-preview`), cargo-llvm-cov 0.9.4 (`cargo install
   cargo-llvm-cov --version 0.9.4 --locked`), python3 and binutils'
-  `c++filt`, besides what the oracle needs. The script refuses another
-  cargo-llvm-cov.
+  `c++filt`, besides what the oracle needs. The counts belong to the
+  compiler and to cargo-llvm-cov, so the records name both (decision
+  D130): the script runs the pinned nightly, refuses another
+  cargo-llvm-cov, and fails on a record that names others.
 - **The scan for panics** (`cargo xtask panics`) needs x86-64 Linux,
   binutils' `objdump` and `readelf`, and LLVM's `llvm-addr2line`
   (`sudo apt-get install -y llvm` on Ubuntu; a versioned

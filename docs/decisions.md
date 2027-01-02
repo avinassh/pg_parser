@@ -8990,3 +8990,117 @@ PostgreSQL caches start to miss.
 **Revisit if** a healthy run is cancelled at its timeout, GitHub's
 runners get slower, or an apt-get step times out often enough that its
 download, not the mirror, is the problem.
+
+## D130. Our crates' branches that `check` does not take both ways: an input for each that some input can take, and a reason for each other, in a record per major that CI checks
+
+**Decision.**
+
+- `scripts/coverage-rust.sh` (D108) compares, for each major, the
+  branches of the lexer, pg-parser's driver, its actions and its
+  runtime that `check` does not take both ways with the major's record,
+  `crates/pg-difftest/baselines/<major>-rust-coverage.tsv`
+  (`scripts/coverage-rust.py --record`). It fails on a branch missed
+  that the record does not list, on a listed one that `check` now takes
+  or that is gone, on a reason that is still `-`, and on a record whose
+  pin (`pins.tsv`'s), nightly or cargo-llvm-cov is not the run's.
+  `--write` rewrites the record and keeps the reason of each branch that
+  stays.
+- The record is TSV: a header of comments; `pin`, `toolchain` and
+  `cargo-llvm-cov` lines; then a line per branch, by file and in the
+  order of the source: the file, the function that holds the condition
+  (demangled, without the crates' hashes and generic arguments), the
+  condition's whole text, the way it never went (`never true`, `never
+  false`, or `never ran`, which is both), and the reason. A line has no
+  line number. A condition that a function holds twice, such as
+  `integer_value`'s leading and trailing `isspace`, has a line for each,
+  and the lines of one key match its branches in order. A folded
+  condition, which llvm-cov does not count, has none.
+- The report lists the conditions of the generated actions one by one,
+  as it lists any other file's, where D108 gave them a count: the
+  record needs each.
+- A reason cites PostgreSQL's files at the record's pin, which
+  `check-cites` reads from its `pin` line as it reads the C records'
+  (D102), and names our code by function, not by line.
+- Each branch that some input can take got one: 16 statements in
+  `inputs/recognizer.txt`, which `check`, `recognizer-check`,
+  `server-check`, `deparse` and `coverage` read: `u&` in lower case
+  before a string and a quoted identifier; `\x` with one hex digit and
+  with none, and an octal escape of one digit; a comment that runs to
+  the end of the input after a string and a newline; a hex integer
+  whose underscore no digit follows; `UESCAPE` followed by a string
+  that is not a simple one; escapes whose bytes are not UTF-8 after a
+  valid prefix (after an ASCII byte, after a three- and a four-byte
+  character, and three- and four-byte sequences that a byte cuts
+  short); a DEL; and a NUL in the input's first 64 bytes. Each branch
+  that they were written for now goes both ways, in both majors, and
+  they found no difference from PostgreSQL in `check`,
+  `recognizer-check`, `server-check` or `deparse`, in either major.
+- CI's `rust-coverage` job runs the script for each major, on main only
+  (D122), on the pinned nightly with its LLVM tools and cargo-llvm-cov
+  0.9.4, with the oracle's build from the oracle job's cache.
+
+**Why.**
+
+- Item 12 asks an input or a reason for each branch that no input
+  reaches, as D99 gives them for PostgreSQL's C. A record that CI
+  checks keeps that true: a change that adds a branch `check` does not
+  take both ways fails main's run until the branch gets an input or a
+  reason, and an input that takes a listed branch fails it until the
+  line goes, so that a reason never outlives its branch.
+- No line numbers, because our lines move with every change above
+  them, and a record keyed by them would change with most edits of a
+  file, reasons and all. File, function, condition and way name a
+  branch well enough: in both majors, only two keys repeat, both in
+  `integer_value`, and their repeats share one reason.
+- The reasons are of four kinds, in PostgreSQL 18's 52 conditions:
+  - 8 are limits that only an input of about 1 GiB, or a literal of
+    2^29 bytes, reaches: the input's length in the lexer and the driver,
+    a literal's in `Literal::grow` and `lex_dollar`, a message's in
+    `evaluate_message` and `scanner_yyerror`. They are confirmed by
+    hand against the oracle (D25, D80, D81).
+  - 13 are code of pg-lexer and pg-parser that `check` runs only on
+    inputs it does not have, or not at all: dump.rs's golden format,
+    which reads `check`'s well-formed INPUT lines and writes one only
+    to report a failure; the site table's lookups, which `coverage`
+    and `recognizer-check` use; and `str_byte`, which no action at
+    either pin calls.
+  - 25 test a value that PostgreSQL's callers never pass, a test that
+    ports one of the C's, which never goes that way either: as in
+    `integer_value` (`pg_strtoint32_safe`), `truncate_identifier`,
+    `mbcliplen`, `def_get_int32`, `name_list_to_string`,
+    `preprocess_pubobj_list` and the joined_table actions' test of
+    `join_qual`, whose C the C record explains in the same way (D99).
+  - 6 are tests that keep a function total where PostgreSQL asserts,
+    or reads a node without a test (AGENT.md rule 6): a `None` for a
+    node C never gets NULL, and the driver's stacks of unequal length.
+  PostgreSQL 19 adds three: `standard_strings`, whose setting 19
+  cannot turn off (D70), and two in `preprocess_pub_all_objtype_list`,
+  one of each of the last two kinds.
+- The counts belong to the compiler and to cargo-llvm-cov, so the
+  record names both, as the C records name gcc's major (D99). Two runs
+  of the same tree give the same record.
+- CI on main only, as `c-coverage`: a run takes about four minutes a
+  major, and a pull request that changes the lexer or the runtime can
+  run the script by hand first.
+
+**Consequences.**
+
+- PostgreSQL 18's record lists 52 conditions, 65 branches, and 19's
+  55, 68, each with a reason. `docs/research/code_coverage.md` gives
+  the totals, the inputs and the reasons by kind.
+- `check` runs 1,007,439 statements for PostgreSQL 18 and 1,045,529
+  for 19, the 16 new inputs among them.
+- A change that adds a branch that `check` does not take both ways
+  fails main's `rust-coverage`, which a pull request does not run: run
+  the script before such a change merges.
+- Another nightly or cargo-llvm-cov, or another pin, needs `--write`
+  and a reading of each reason: the first may count other branches,
+  and the second moves the lines of PostgreSQL's files that a reason
+  cites. A generated action's name holds its rule's number, which a
+  change to gram.y can move: its branch then shows as new and its old
+  line as gone, and its reason is copied by hand.
+- The fuzz corpora of item 25 are not measured.
+
+**Revisit if** the record's lines move often without a change to the
+branches they name, or rustc's coverage starts to count a `match`'s
+arms as branches (D108), which would add many.
