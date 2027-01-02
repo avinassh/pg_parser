@@ -121,6 +121,34 @@ that some input can reach gets one in `inputs/recognizer.txt` instead
 of a reason. `docs/research/c_coverage.md` describes the measure and the
 kinds of reason.
 
+## Coverage of our crates
+
+`pg18-rust-coverage.tsv` and `pg19-rust-coverage.tsv` are not oracle
+baselines either: each records, for its major, the branches of our
+lexer, pg-parser's driver, its actions and its runtime that `pg-difftest
+check` does not take both ways, as cargo-llvm-cov's branch coverage
+counts them, and why (TODO.md item 12, decisions D108 and D130). After a
+header of comments, it holds the pin, the nightly Rust that counted and
+cargo-llvm-cov's version, then a line per branch: its file, the function
+that holds it, the condition's text, the way it never went (`never
+true`, `never false`, or `never ran`, both ways) and a reason written by
+hand, which cites the pin's lines of PostgreSQL's files and names our
+code by function. A branch has no line number in the file, since its
+line moves with every change above it; a condition that a function
+holds twice has a line for each, matched in order.
+
+```bash
+scripts/coverage-rust.sh
+```
+
+runs `check` under cargo-llvm-cov for both majors and fails if the
+branches differ from the file, if an entry has no reason (`-`), or if
+the pin, the nightly or cargo-llvm-cov is not the file's; `--write`
+rewrites the file and keeps each branch's reason. A branch that some
+input can take gets one in `inputs/recognizer.txt` instead of a reason.
+`docs/research/code_coverage.md` describes the measure and the kinds of
+reason.
+
 ## Instructions per statement
 
 `pg18-instructions.tsv` and `pg19-instructions.tsv` are not oracle
