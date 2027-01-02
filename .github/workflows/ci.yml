@@ -392,7 +392,9 @@ jobs:
     # `plain` its flags without them.
     name: oracle (${{ matrix.major }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 55 # D125: slowest 17.9 min
+    # D125: the external sets of D126 and D127 add about two minutes to
+    # the slowest run, measured locally, so 3 x 19.9 = 59.7.
+    timeout-minutes: 60 # D125: slowest 17.9 min, before D126 and D127
     strategy:
       fail-fast: false
       matrix:
@@ -431,10 +433,15 @@ jobs:
       # crates/pg-difftest/corpus/external.tsv pins (TODO.md item 4,
       # decision D119), cached by the list and the script that fetches
       # them. The `cargo test` step below checks each one's corpus and
-      # baseline against their summaries.
+      # baseline against their summaries. The cache keeps the trees, which
+      # hold only the files each source reads, and not the git directories
+      # they are written from, 117 MB for DuckDB's: a new key fetches every
+      # source again, so no run would read them (decision D126).
       - uses: actions/cache@v6
         with:
-          path: ~/.cache/turso-pg-parser/external
+          path: |
+            ~/.cache/turso-pg-parser/external
+            !~/.cache/turso-pg-parser/external/*.git
           key: external-${{ runner.os }}-${{ hashFiles('crates/pg-difftest/corpus/external.tsv', 'crates/pg-difftest/scripts/fetch-external.sh') }}
       - run: bash crates/pg-difftest/scripts/fetch-external.sh
         timeout-minutes: 10
@@ -598,17 +605,23 @@ jobs:
       # The corpora of the sources of SQL from outside PostgreSQL that
       # crates/pg-difftest/corpus/external.tsv lists, each held to its
       # baseline in the same way (TODO.md item 4, decision D119): pgvector's
-      # tests, 983 statements, in under a second; then with a reused
-      # Parser, and the deparser's round trip on them.
+      # tests, 983 statements, DuckDB's, 74,694, the TPC-H and TPC-DS
+      # queries of DuckDB's extensions, 121 (decision D126), and turso's
+      # .sqltest files, 56,774 (decision D127), all of them, in about three
+      # seconds; then with a reused Parser, in about three, and the
+      # deparser's round trip on them, in about two to six.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
-          --corpus-set ext-pgvector
+          --corpus-set ext-pgvector --corpus-set ext-duckdb
+          --corpus-set ext-duckdb-tpc --corpus-set ext-turso
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- check
-          --corpus-set ext-pgvector --reuse
+          --corpus-set ext-pgvector --corpus-set ext-duckdb
+          --corpus-set ext-duckdb-tpc --corpus-set ext-turso --reuse
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- deparse
-          --corpus-set ext-pgvector
+          --corpus-set ext-pgvector --corpus-set ext-duckdb
+          --corpus-set ext-duckdb-tpc --corpus-set ext-turso
       # The rules of gram.y that Parser::parse reduces, the error sites of
       # the parser's C that it hits with PostgreSQL's message and site, the
       # keywords it sees in each position of their category, and the
@@ -641,10 +654,12 @@ jobs:
           --corpus-set contrib --corpus-set pl --corpus-set modules
           --corpus-set isolation --corpus-set docs
       # The external sources' corpora against the server: pgvector's 983
-      # inputs, in about a second.
+      # inputs, DuckDB's 74,694, the TPC queries' 121 and turso's 56,774,
+      # in about twelve seconds.
       - run: >-
           cargo run --release -p pg-difftest ${{ matrix.oracle }} -- server-check
-          --corpus-set ext-pgvector
+          --corpus-set ext-pgvector --corpus-set ext-duckdb
+          --corpus-set ext-duckdb-tpc --corpus-set ext-turso
       # What sccache found in the cache and what it compiled (decision D123).
       - if: always()
         run: sccache --show-stats

@@ -32,15 +32,25 @@ pub const LIST_PATH: &str = "crates/pg-difftest/corpus/external.tsv";
 pub enum Format {
     /// psql scripts, split as pg_regress runs them.
     Psql,
+    /// sqllogictest files, as DuckDB's runner reads them: each record's
+    /// SQL is a block, split as a script of its own
+    /// ([`super::sqllogictest`]).
+    Sqllogictest,
+    /// `.sqltest` files, as turso's sqltest runner reads them: the SQL of
+    /// each test and setup block is a block, split as a script of its own
+    /// ([`super::sqltest`]).
+    Sqltest,
 }
 
 impl Format {
-    pub const ALL: [Format; 1] = [Format::Psql];
+    pub const ALL: [Format; 3] = [Format::Psql, Format::Sqllogictest, Format::Sqltest];
 
     /// The format's name in the list.
     pub fn name(self) -> &'static str {
         match self {
             Format::Psql => "psql",
+            Format::Sqllogictest => "sqllogictest",
+            Format::Sqltest => "sqltest",
         }
     }
 
@@ -270,12 +280,16 @@ pub struct Files {
 /// The source's tree in the cache,
 /// `$TURSO_PG_PARSER_CACHE/external/<name>-<commit>`, which
 /// `crates/pg-difftest/scripts/fetch-external.sh` fetches first if it is
-/// not there.
+/// not there. The tree holds the files of the commit that the source's
+/// paths match, and its `.done` the paths, one per line: a tree written
+/// for other paths is written again (decision D126).
 pub fn tree(source: &External) -> Result<PathBuf, String> {
     let dir = paths::cache_dir()?
         .join("external")
         .join(format!("{}-{}", source.name, source.commit));
-    if dir.join(".done").exists() {
+    let done: String = source.paths.iter().map(|p| format!("{p}\n")).collect();
+    let finished = || std::fs::read_to_string(dir.join(".done")).is_ok_and(|d| d == done);
+    if finished() {
         return Ok(dir);
     }
     let script = paths::workspace_root()?.join("crates/pg-difftest/scripts/fetch-external.sh");
@@ -293,9 +307,9 @@ pub fn tree(source: &External) -> Result<PathBuf, String> {
             script.display()
         ));
     }
-    if !dir.join(".done").exists() {
+    if !finished() {
         return Err(format!(
-            "{} left no finished tree at {}",
+            "{} left no finished tree for the list's paths at {}",
             script.display(),
             dir.display()
         ));
@@ -319,6 +333,28 @@ mod tests {
         assert_eq!(pgvector.format, Format::Psql);
         assert_eq!(pgvector.paths, ["test/sql/*.sql"]);
         assert!(pgvector.tag.is_some());
+        // DuckDB's two sources, of one repository at one commit.
+        let duckdb = list.iter().find(|e| e.name == "duckdb").expect("duckdb");
+        let tpc = list
+            .iter()
+            .find(|e| e.name == "duckdb-tpc")
+            .expect("duckdb-tpc");
+        assert_eq!(duckdb.format, Format::Sqllogictest);
+        assert_eq!(duckdb.paths, ["test/sql/**/*.test"]);
+        assert_eq!(tpc.format, Format::Psql);
+        assert_eq!(tpc.set, "ext-duckdb-tpc");
+        assert_eq!(
+            (&tpc.repository, &tpc.commit, &tpc.tag),
+            (&duckdb.repository, &duckdb.commit, &duckdb.tag)
+        );
+        // turso's tests, at a commit of its main, which no tag names.
+        let turso = list.iter().find(|e| e.name == "turso").expect("turso");
+        assert_eq!(turso.format, Format::Sqltest);
+        assert_eq!(
+            turso.paths,
+            ["postgres/conformance/pg-sqltests/**/*.sqltest"]
+        );
+        assert_eq!(turso.tag, None);
     }
 
     #[test]
@@ -351,7 +387,7 @@ mod tests {
         let error = |text: &str| parse(text).expect_err(text);
         assert!(error(&source("A", commit, "psql")).contains("line 1: a source name"));
         assert!(error(&source("a", "abc", "psql")).contains("40-character"));
-        assert!(error(&source("a", commit, "sqllogictest")).contains("unknown format"));
+        assert!(error(&source("a", commit, "csv")).contains("unknown format"));
         let twice = source("a", commit, "psql").repeat(2);
         assert!(error(&twice).contains("line 2: a second source"));
         assert!(error("leave-out\ta\tx.sql\twhy\n").contains("no source line above"));

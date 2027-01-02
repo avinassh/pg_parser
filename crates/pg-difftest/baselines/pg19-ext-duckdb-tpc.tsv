@@ -1,0 +1,137 @@
+# The oracle's outcome for every statement of the pg19-ext-duckdb-tpc corpus, as
+# crates/pg-difftest/src/check.rs computes it. Written by `cargo run
+# -p pg-difftest --no-default-features --features pg19,oracle -- baseline --set ext-duckdb-tpc --write`; do not edit.
+# The outcomes are in target/pg-difftest/baselines/pg19-ext-duckdb-tpc.jsonl, whose
+# SHA-256 is `jsonl_sha256`. Then the count of each SQLSTATE among the
+# rejected, and per script: its blob id, statements, accepted, rejected
+# and not comparable.
+pin	REL_19_0	5c839a2a08b9b87a349be97371fac6c5a2873b10
+corpus_sha256	0e4d8a913cf29de5c00763f6b46852b179827405866e4facc29f99bad292dedc
+statements	121
+accept	121
+reject	0
+not_comparable	0
+node_text_error	0
+with_notices	0
+jsonl_sha256	343b78668fb5a402108790ba7ecfd80c59771affd85e81e0790ad5c8e3d6344c
+extension/tpcds/dsdgen/queries/01.sql	5140b8b90d23ac0b18727dae19229304f2a6861a	1	1	0	0
+extension/tpcds/dsdgen/queries/02.sql	8663b362910e3bfd1b5125aa8b8b2c1f2a5819f6	1	1	0	0
+extension/tpcds/dsdgen/queries/03.sql	6cf202dc35c19db3feeee1af253fb6e456a6b403	1	1	0	0
+extension/tpcds/dsdgen/queries/04.sql	fadb0a6c418cc6b315a226379ca670ebf0be7017	1	1	0	0
+extension/tpcds/dsdgen/queries/05.sql	7c9342dce4c5d2a3147568e780df9558cdf1af12	1	1	0	0
+extension/tpcds/dsdgen/queries/06.sql	172f8fedb556859398bd61b5308906fe216aa967	1	1	0	0
+extension/tpcds/dsdgen/queries/07.sql	a41a4d41bb75921dfd72fef54f92f667b563afbe	1	1	0	0
+extension/tpcds/dsdgen/queries/08.sql	a9aa99f51365767203f449687687f9d59fed9f22	1	1	0	0
+extension/tpcds/dsdgen/queries/09.sql	f3b4868c5249b32eaa5f3816abce34723a8d35cb	1	1	0	0
+extension/tpcds/dsdgen/queries/10.sql	d2a23c27421e4c0cf9a7504ac8bc4c3925237c5c	1	1	0	0
+extension/tpcds/dsdgen/queries/11.sql	fe5c69a6978567d748903bb9d6973d7fce471d81	1	1	0	0
+extension/tpcds/dsdgen/queries/12.sql	3af87d9c05ce099ff1a36486339d053a66092c17	1	1	0	0
+extension/tpcds/dsdgen/queries/13.sql	eba0f320eb8faf4533446e5f4ad11739e2d0dcd0	1	1	0	0
+extension/tpcds/dsdgen/queries/14.sql	0a4667d9edf14b82ca982721f16208749c3ca92f	1	1	0	0
+extension/tpcds/dsdgen/queries/15.sql	3eb13aed855879edc0446ef71e23ffab3145f9f8	1	1	0	0
+extension/tpcds/dsdgen/queries/16.sql	cfd29a186d1ef0c88562727f6de74cee1277f33d	1	1	0	0
+extension/tpcds/dsdgen/queries/17.sql	afcadfbba508fef89a378ff8fa51a028f2f21e5f	1	1	0	0
+extension/tpcds/dsdgen/queries/18.sql	3ddebadc084f8dfd7f7af0ca6e3bfb1060e5c489	1	1	0	0
+extension/tpcds/dsdgen/queries/19.sql	765d2dd9ba7fea15d403e17a67547db61916bd82	1	1	0	0
+extension/tpcds/dsdgen/queries/20.sql	b262fbf17f065acef3bb8f21a2bdb400279598a4	1	1	0	0
+extension/tpcds/dsdgen/queries/21.sql	f1c2fae1a8ceea5c471ce3146931fc4d91f6e029	1	1	0	0
+extension/tpcds/dsdgen/queries/22.sql	13a26a58b05a97e2f3edeb58a35f83e1712fef1e	1	1	0	0
+extension/tpcds/dsdgen/queries/23.sql	332fdceb69b97d4b6da4b01d89b0fa3a8d44c69f	1	1	0	0
+extension/tpcds/dsdgen/queries/24.sql	d243851048be7200e88dcca2f9377b7fd1aedcf4	1	1	0	0
+extension/tpcds/dsdgen/queries/25.sql	6c1a95b8e7f753f1c50b40dd27bc2fe7dba9c434	1	1	0	0
+extension/tpcds/dsdgen/queries/26.sql	4ca9fdb9bc31819c47bdd3e15907e349f0620372	1	1	0	0
+extension/tpcds/dsdgen/queries/27.sql	2d5884db53daba4d0b001a873984d80be6707005	1	1	0	0
+extension/tpcds/dsdgen/queries/28.sql	c0a0413716e68e282d38d68d2f4e2bfc34c4a754	1	1	0	0
+extension/tpcds/dsdgen/queries/29.sql	73caa1d40ecedec2088fe030dbbb1fb6979cea04	1	1	0	0
+extension/tpcds/dsdgen/queries/30.sql	544e81984d2db94c52318d14521fe3ef2d7ad62f	1	1	0	0
+extension/tpcds/dsdgen/queries/31.sql	1d9f87a57b7da4440b63f2eea001d3b0341010b2	1	1	0	0
+extension/tpcds/dsdgen/queries/32.sql	50e16a34c76f09b4811cb58d84661e1a4b2ee0fe	1	1	0	0
+extension/tpcds/dsdgen/queries/33.sql	76cbd6538824227982017306d5667de6e1897ed4	1	1	0	0
+extension/tpcds/dsdgen/queries/34.sql	d200b15b787bb752b6f2fde299d8491d498f263f	1	1	0	0
+extension/tpcds/dsdgen/queries/35.sql	c8a136aaa449bc43732b333c4c49ad38d49d14e7	1	1	0	0
+extension/tpcds/dsdgen/queries/36.sql	db6107ef112cd94f463219e6ff4dac0fcd72194f	1	1	0	0
+extension/tpcds/dsdgen/queries/37.sql	1ae1df0dd83e8b5ab3ffdf5e1f2ddddc694824aa	1	1	0	0
+extension/tpcds/dsdgen/queries/38.sql	eda90e8344e12eaf9cfc4dc5bb43c118b8f4cf08	1	1	0	0
+extension/tpcds/dsdgen/queries/39.sql	62f3137a1ea27e746bf9356e071b9ea74bfd23ca	1	1	0	0
+extension/tpcds/dsdgen/queries/40.sql	8419ef3e723c9096cc90b0b62906d68539b3fafc	1	1	0	0
+extension/tpcds/dsdgen/queries/41.sql	c503791c339974461c9fa5540707f7896e259198	1	1	0	0
+extension/tpcds/dsdgen/queries/42.sql	f5dba1e2fbfd778da17459db987977c4b21d5ad6	1	1	0	0
+extension/tpcds/dsdgen/queries/43.sql	69cfd5aefb2e4ba3c75d9573aba29370a34ff6cd	1	1	0	0
+extension/tpcds/dsdgen/queries/44.sql	58d93e717413a42f0bd40e2a15ad3b55fd2cc4e4	1	1	0	0
+extension/tpcds/dsdgen/queries/45.sql	a6495a8d12d88500a4c9cb5a20db2f58c55ec2eb	1	1	0	0
+extension/tpcds/dsdgen/queries/46.sql	e5981e7ee9be9dd0cf9e067bb08e3690c4301760	1	1	0	0
+extension/tpcds/dsdgen/queries/47.sql	b5584538580f105283450d06da64408640ed58ad	1	1	0	0
+extension/tpcds/dsdgen/queries/48.sql	607df470f4c2b221f4323e2cd29f43a27036ea11	1	1	0	0
+extension/tpcds/dsdgen/queries/49.sql	dd79e8c640b5adb226f551f584c8534006260c85	1	1	0	0
+extension/tpcds/dsdgen/queries/50.sql	d7a8975f7f0e4c358df650d5fcefa996cbf8ec21	1	1	0	0
+extension/tpcds/dsdgen/queries/51.sql	71d348872bc91028df045a76f73962f07a2b2deb	1	1	0	0
+extension/tpcds/dsdgen/queries/52.sql	4636c8f47c4163501309fdb0ef698ef7a824cd63	1	1	0	0
+extension/tpcds/dsdgen/queries/53.sql	6a80e479de51a51ea21b72c84fdf54336dab5c02	1	1	0	0
+extension/tpcds/dsdgen/queries/54.sql	f045abc62cd97f0693259491fc06a723e745bf57	1	1	0	0
+extension/tpcds/dsdgen/queries/55.sql	159f1e6155a901694c121e36f60632addea8cb82	1	1	0	0
+extension/tpcds/dsdgen/queries/56.sql	830ad222d802d9d47a687898eab431f83f7af5ab	1	1	0	0
+extension/tpcds/dsdgen/queries/57.sql	b966d319ce5ebb0c9d2bf29c1f4e65ed991c8e14	1	1	0	0
+extension/tpcds/dsdgen/queries/58.sql	e1b4be8aac24d0c07cf1dd0facc4c94e82ed7de7	1	1	0	0
+extension/tpcds/dsdgen/queries/59.sql	b04cfe681e845f0c7e3313550c75096f98258eb0	1	1	0	0
+extension/tpcds/dsdgen/queries/60.sql	626129864988266c086e5d155d8bba46079e85af	1	1	0	0
+extension/tpcds/dsdgen/queries/61.sql	5a527f7a287e3a5dcafdf55e5fb4350d2e661ed3	1	1	0	0
+extension/tpcds/dsdgen/queries/62.sql	dc91b58bdb4cadca612b9141424ace1a6461f0c8	1	1	0	0
+extension/tpcds/dsdgen/queries/63.sql	8ab312dcaee352ae9f2439c9545a753c085de82b	1	1	0	0
+extension/tpcds/dsdgen/queries/64.sql	1cc445a2a41f36ee40c319c02540faad7f89b25c	1	1	0	0
+extension/tpcds/dsdgen/queries/65.sql	66f5602e428b5d1340d837939a689b673ed15126	1	1	0	0
+extension/tpcds/dsdgen/queries/66.sql	2ebbd2bbf904f1cdc349009af2a8b9d0eda49264	1	1	0	0
+extension/tpcds/dsdgen/queries/67.sql	d27ba65830b5d4731ea27fca4b3b350de64b8a04	1	1	0	0
+extension/tpcds/dsdgen/queries/68.sql	8af38028e6308e1ebc870d5b5b7c54134641581f	1	1	0	0
+extension/tpcds/dsdgen/queries/69.sql	134bbcb3e742ce1c52cafd69bb6471060950fd22	1	1	0	0
+extension/tpcds/dsdgen/queries/70.sql	94b4d81e9830d6fa5f181ec6498897162c96ec86	1	1	0	0
+extension/tpcds/dsdgen/queries/71.sql	6834d4078e6197b6f45944b8c8ca87b7e9803152	1	1	0	0
+extension/tpcds/dsdgen/queries/72.sql	03242b016e377acb8cff82c721fc88cdc7851c46	1	1	0	0
+extension/tpcds/dsdgen/queries/73.sql	de6fef757ba5cbf791c6b97cad0210cb292495a2	1	1	0	0
+extension/tpcds/dsdgen/queries/74.sql	859daf90f7a39e293688601eef2d1e1e37e89be3	1	1	0	0
+extension/tpcds/dsdgen/queries/75.sql	00f300514d6a519c3e2c788571de82b660130f1a	1	1	0	0
+extension/tpcds/dsdgen/queries/76.sql	a63b6f1d1048f3e30378c37334a6efe8d9b639e4	1	1	0	0
+extension/tpcds/dsdgen/queries/77.sql	733b05858700f4f0126d2e42f9a85df8b4ab4883	1	1	0	0
+extension/tpcds/dsdgen/queries/78.sql	51b51bc3162a936418d5af884cf0a78b3485b099	1	1	0	0
+extension/tpcds/dsdgen/queries/79.sql	55c85b72b6abdab9fa6d3bacda59a33c662799d5	1	1	0	0
+extension/tpcds/dsdgen/queries/80.sql	f06c35b1250a0315eaf81888ef9322e75a6ff3d5	1	1	0	0
+extension/tpcds/dsdgen/queries/81.sql	483a11189bcba29abd3ca6a83fcbe55e0cd5bf02	1	1	0	0
+extension/tpcds/dsdgen/queries/82.sql	99333a2ecaabc205acca8a805172dc6c08dbe25a	1	1	0	0
+extension/tpcds/dsdgen/queries/83.sql	7f45372b7a4d7db42419cf6040e25f03114ebb54	1	1	0	0
+extension/tpcds/dsdgen/queries/84.sql	4dd417e9bab1b3312db5c68a013f6eb921ff31be	1	1	0	0
+extension/tpcds/dsdgen/queries/85.sql	492687da1aa22a6feb6bb02cb73118a8173a6e26	1	1	0	0
+extension/tpcds/dsdgen/queries/86.sql	c54b8b2b4d6b507c37b43d1cbe36747e64cf9191	1	1	0	0
+extension/tpcds/dsdgen/queries/87.sql	d08740b8714e292fca72d7af189c8f503af0a709	1	1	0	0
+extension/tpcds/dsdgen/queries/88.sql	6d1b4701bea7580948fdad40940c7c4f335fc7c3	1	1	0	0
+extension/tpcds/dsdgen/queries/89.sql	88e26898938ed7e09d084a7ee7b14982c960fd6f	1	1	0	0
+extension/tpcds/dsdgen/queries/90.sql	ef1cbe76258ac3e0a7ce14687832f12599a198f1	1	1	0	0
+extension/tpcds/dsdgen/queries/91.sql	8fb6645a89d05239f7173e5a6b05fb50058bc38f	1	1	0	0
+extension/tpcds/dsdgen/queries/92.sql	7e403e44532f0a4ab94ddbbe212eff1b1a41b4e2	1	1	0	0
+extension/tpcds/dsdgen/queries/93.sql	04ef40fd8caf002c927363ffad9d252f68d440e7	1	1	0	0
+extension/tpcds/dsdgen/queries/94.sql	f587092ec1883af1184b48a8d3a36f3b79819b51	1	1	0	0
+extension/tpcds/dsdgen/queries/95.sql	d9f54046ca4d933164b76ca6e68e89719d1b61fc	1	1	0	0
+extension/tpcds/dsdgen/queries/96.sql	5066e61b6f5c9130f5f649af1bf4908947e675d6	1	1	0	0
+extension/tpcds/dsdgen/queries/97.sql	39d5ca0a9050416377ae2b8850861bb061555e03	1	1	0	0
+extension/tpcds/dsdgen/queries/98.sql	b9a57db928eb8c997653bf3bfe50f5b0fc1f5e6d	1	1	0	0
+extension/tpcds/dsdgen/queries/99.sql	43cf38678283e7a1231eb40e27142b9747100094	1	1	0	0
+extension/tpch/dbgen/queries/q01.sql	1513b8c3a40743d3bc3b8271afe231ac131f2c07	1	1	0	0
+extension/tpch/dbgen/queries/q02.sql	206a4727f089343dd631a24bc3fbd2f99ac1aa31	1	1	0	0
+extension/tpch/dbgen/queries/q03.sql	b05a73b475e01981cfa3e2b8ce3380adc02f8a28	1	1	0	0
+extension/tpch/dbgen/queries/q04.sql	4c57789ac3ce4816c9b8ecfab0a607534dd3a39f	1	1	0	0
+extension/tpch/dbgen/queries/q05.sql	411596ed34e21f3157797637a3a5cc61f562b88b	1	1	0	0
+extension/tpch/dbgen/queries/q06.sql	162e516b2df14753351ff90efbaafa8f0c7a2ba3	1	1	0	0
+extension/tpch/dbgen/queries/q07.sql	695b953bcc40dd3a2e19eccfc48602f653ee6c07	1	1	0	0
+extension/tpch/dbgen/queries/q08.sql	6c80028f4686f3ecd3b441e38dfabf6e6555929d	1	1	0	0
+extension/tpch/dbgen/queries/q09.sql	4c166599100fbcb0f2906d12654b5f9ce862f4b8	1	1	0	0
+extension/tpch/dbgen/queries/q10.sql	ae37ab9997f583ff6f7a14938a4acc03c2e5ea5c	1	1	0	0
+extension/tpch/dbgen/queries/q11.sql	527e2d1c873a5386db68ed11e187beb3da05eef4	1	1	0	0
+extension/tpch/dbgen/queries/q12.sql	479cd3edf856830eb371d285cd220d787731e046	1	1	0	0
+extension/tpch/dbgen/queries/q13.sql	e78f21203b231f1fa700edc038f97d3ed0663f86	1	1	0	0
+extension/tpch/dbgen/queries/q14.sql	327d5cd81c38adc4930ba2005987455faa7c2b23	1	1	0	0
+extension/tpch/dbgen/queries/q15.sql	87b3e723c6617085314362ea1e9c2d1a3b7d24ff	1	1	0	0
+extension/tpch/dbgen/queries/q16.sql	bfb8c74b7fd53db18fc7ad47ff0e64c8b5e7c44f	1	1	0	0
+extension/tpch/dbgen/queries/q17.sql	964fea1f1031d85ff4bcfb3cf6e6df4f81744acf	1	1	0	0
+extension/tpch/dbgen/queries/q18.sql	3f6886a48b2470523ceaa34c74513c7a01fe056c	1	1	0	0
+extension/tpch/dbgen/queries/q19.sql	104650135dda9a0c6c6460654ab3b026c85c8596	1	1	0	0
+extension/tpch/dbgen/queries/q20.sql	8760453a1e3def6efa1cecdb5ad14b770ae08730	1	1	0	0
+extension/tpch/dbgen/queries/q21.sql	19d18fd37c0d8f939243a8ae2b3c1bb3b901653f	1	1	0	0
+extension/tpch/dbgen/queries/q22.sql	7ce29a597297c904953ad3e245baaef96552577a	1	1	0	0

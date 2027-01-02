@@ -8924,7 +8924,7 @@ PostgreSQL caches start to miss.
   | `instructions` | 12.0 | 52345791154, pg19 | 9.8 | 40 |
   | `platforms` | 11.2 (38.6 with apt-get's 37.4) | 52964459270, i686 | 10, as counted (the step has 25) | 35, over 25 + 3 × 1.2 |
   | | 6.9 | 52347165851, s390x | none | |
-  | `oracle` | 17.9 | 52963260200, pg19 | 3.0 | 55 |
+  | `oracle` | 17.9, and about 2 more with the external sets of D126 and D127 (measured locally) | 52963260200, pg19 | 3.0 | 60 (55 before D126 and D127) |
   | `collected` | 9.7 | 52372766762, pg18 | 7.9 | 30 |
   | `clients` | 32.6, the suites run (a cold cache) | 51343716056, pg19 | 0.5 | 120 |
   | `c-coverage` | 6.8 | 52982851388, pg18 | 3.5 | 25 |
@@ -9009,3 +9009,283 @@ PostgreSQL caches start to miss.
 **Revisit if** a healthy run is cancelled at its timeout, GitHub's
 runners get slower, or an apt-get step times out often enough that its
 download, not the mirror, is the problem.
+
+## D126. DuckDB's tests and TPC queries: a reader of sqllogictest records, every record outside a loop, and a fetch that writes only a source's paths
+
+**Decision.**
+
+- Two sources of `crates/pg-difftest/corpus/external.tsv` (D119) come
+  from https://github.com/duckdb/duckdb at v2.0.1, its newest release
+  tag, a lightweight tag on commit `8d78114e90a5` (prompt 4c of
+  TODO-PROMPTS.md, TODO.md item 4):
+  - `duckdb`: `test/sql/**/*.test`, in the new format `sqllogictest`;
+  - `duckdb-tpc`: `extension/tpch/dbgen/queries/*.sql` and
+    `extension/tpcds/dsdgen/queries/*.sql`, as psql scripts: the 22
+    TPC-H and 99 TPC-DS queries that DuckDB's `tpch` and `tpcds`
+    extensions carry, one per file, each ending in `;`, with no
+    backslash and no `:name` that psql would read as its own.
+- The format `sqllogictest` (`corpus/sqllogictest.rs`) reads a file as
+  DuckDB's test runner does: `SQLLogicParser` in
+  `test/sqlite/sqllogic_parser.cpp` and the loop of
+  `SQLLogicTestRunner::ExecuteScript` in
+  `test/sqlite/sqllogic_test_runner.cpp`, at the tag. A file is lines
+  with every carriage return taken out, and a line is blank when it is
+  empty or starts with `#`. A record starts with `statement ...` or
+  `query ...`, after any `skipif` and `onlyif` lines, and its SQL runs
+  to a blank line or a line `----`. A query's expected result follows
+  its SQL, after the `----` if there is one, and a statement's expected
+  error follows a `----`. Either runs to an empty line, and a line that
+  starts with `#` is part of it. `loop`, `foreach`, `concurrentloop` and
+  `concurrentforeach` open a block that `endloop` closes, and blocks
+  nest. The runner's other commands hold no SQL, and an unknown one
+  fails the build, with the file and the line.
+- Each record outside a loop is a block, as the isolation specs' are
+  (D115), which pg-psql-split splits as a script of its own, with the
+  file's lines. A file's statements are numbered on across its records.
+  A record inside a loop is left out. The manifest counts each file's
+  records taken (the `blocks` column) and those left out (`loop:N`), and
+  their totals (`blocks`, `left_out loop`).
+- A record is taken whatever its conditions, a `mode skip` before it or
+  a `require` in its file say. An `include` is not followed, and
+  `{TEST_DIR}`, `{DATA_DIR}`, `__TEST_DIR__` and the other texts that
+  the runner replaces stay as written.
+- `fetch-external.sh` changes in three ways:
+  - There is one bare repository per repository, not per source
+    (`$CACHE/<host>_<path>.git`, such as `github.com_duckdb_duckdb.git`),
+    so that sources of one repository share a fetch, and one lock per
+    repository.
+  - A source's tree holds only the files of the commit that its paths
+    match. `git archive` writes them, with git's `:(glob)` pathspecs,
+    which read `*` and `**` as the list does, and a path that matches no
+    file fails.
+  - `.done` holds the paths, one per line. The script and
+    `external::tree` write a tree again when its `.done` names other
+    paths, so a source whose paths change at the same commit gets a new
+    tree from the repository already in the cache.
+- CI's `oracle` job adds both sets, whole, to its four steps for the
+  external sources (`check`, `check --reuse`, `deparse` and
+  `server-check`). Its cache of `~/.cache/turso-pg-parser/external`
+  leaves out the `*.git` directories.
+
+**Why.**
+
+- Sizes and times, for both majors unless a major is named (release
+  build, 4 CPUs):
+  - DuckDB's 5,243 files hold 79,719 records. The 5,192 inside a loop
+    are left out, and the other 74,527 give 74,694 statements, with
+    nothing that the splitter does not model.
+  - 342 statements carry notes: 519 `:name` references, unset psql
+    variables kept as written, mostly from DuckDB's struct literals and
+    slices (`{a:1}`, `{'x':0.0}`, `[1:2]`), and the 3 statements of
+    `invalid_utf8_parser_location.test`, whose bytes are not UTF-8.
+  - PostgreSQL 18 accepts 54,687 of the 74,694 and rejects 20,007: 42601
+    19,998 times, 22023 4, 22021 3 and 42P20 2. 19 accepts 54,787: 66
+    COPY and 36 SET statements that 18 rejects, less 2 SELECT
+    statements that 18 accepts. Both accept all 121 TPC queries.
+  - `check` finds no difference on either set. It takes 1.8 s on
+    DuckDB's for 18 and 1.9 s for 19, and 0.03-0.04 s on the TPC
+    queries.
+  - On both sets together, `check --reuse` takes 3.3 s for 18 and 1.8 s
+    for 19. `deparse` passes the 54,808 statements that the oracle
+    accepts (54,908 for 19) in about 4 s, and `server-check` finds no
+    difference on the 74,815 inputs in 7.0 s (7.7 s for 19).
+  - Building DuckDB's corpus takes 0.9 s. The prompt asks for a sample
+    only above a few minutes, so CI runs every statement.
+- The fetch, measured:
+  - DuckDB's commit is 117 MB of git objects and 292 MB of files, of
+    which the tests take 26 MB and the queries 0.5 MB. The old script,
+    a repository and the whole commit per source, would have put
+    818 MB in the cache for the two sources, and in CI's cache.
+  - With the new script there are 117 MB of git objects and 26.5 MB of
+    trees, and CI's cache holds only the trees. Nothing in a run reads
+    the git directories: a run whose cache key misses restores nothing
+    and fetches every source again. Fetching both sources takes about
+    10 s.
+  - A blobless fetch (`--filter=blob:none`) would bring only the blobs
+    that the paths need. But git 2.43 fetches a partial clone's missing
+    blobs one at a time, in `git archive` and in a checkout of
+    pathspecs alike: 12 s for the 121 query files, and the tests were
+    not done after five minutes.
+- The reader follows DuckDB's runner where the prompt's outline of the
+  format is shorter. The runner ends a record's SQL at a comment line
+  too. It reads a query's result up to an empty line, comments
+  included: `copy/csv/csv_null_padding.test` has the result line `#
+  this file has a bunch of gunk at the top`. A reader that skipped it as
+  a comment would take the next result line as a command.
+- A loop's SQL holds the loop's variables (`${i}`, `${type}`). Writing
+  it once for each value would guess at the runner's expansion, and
+  loops nest, so the prompt leaves those records out and the manifest
+  counts them.
+- The records that the runner may skip are still SQL that DuckDB's
+  tests hold:
+  - The conditions in DuckDB's own tests are on loop variables
+    (`onlyif threadid=0`), decided as the test runs.
+  - `mode skip` marks a test as flaky, unstable or unsupported in the
+    runner.
+  - `require` names an extension or a setting of the run.
+  A parser comparison wants every one of those records, and the
+  outcome of each comes from the oracle, not from DuckDB.
+- The runner sends a record's SQL as one string, and DuckDB splits it at
+  its semicolons. Splitting each record on its own with psql's splitter
+  gives the same statements, and keeps a quote that an error test
+  leaves open inside its record.
+- The TPC queries have their parameters filled in, as DuckDB's
+  extensions carry them, so the set is named after DuckDB: they are not
+  the TPC's templates.
+
+**Alternatives.**
+
+- Reading the records of a loop with each placeholder replaced by the
+  loop's first value: that guesses, and the prompt asks for them to be
+  left out and counted.
+- Leaving out the records that a `mode skip` covers (26 such lines), or
+  whose condition names another system: as above, they are SQL all the
+  same, and neither is decided before the test runs.
+- A sample in CI: not needed at under 10 s for all four steps.
+- DuckDB's other test files, `*.test_slow` (776 under `test/sql`) and
+  `test/sqlite/`'s SQLite tests: the prompt names `test/sql/**/*.test`.
+  Another path on the line would add them, as a corpus bump.
+- Following `include`: its 15 uses name `.test_template` files of
+  setup SQL that are outside the paths. The psql format leaves `\i`
+  unfollowed too.
+
+**Consequences.**
+
+- The reader knows DuckDB's commands. Another project's sqllogictest
+  files, or a later DuckDB with a new command, fail with the command's
+  line until the reader learns it.
+- A tree written by the old fetch has an empty `.done`, so it is
+  written again once. That needs the network, since the repository's
+  git directory has a new name; a `<name>.git` of an older cache is no
+  longer read and can be deleted.
+- Moving DuckDB to a newer tag moves both lines together, as one corpus
+  bump for both sets.
+- The manifest and the baseline of `ext-duckdb` list each of its 5,243
+  files, as every corpus's summaries list theirs (D37, D104): about
+  530 KB each, 2.1 MB for the two majors, the largest summaries in git.
+  A bump shows which files changed, at that cost.
+
+## D127. turso's PostgreSQL tests: a reader of `.sqltest` files, with turso's escapes and macros
+
+**Decision.**
+
+- A source of `crates/pg-difftest/corpus/external.tsv` (D119), `turso`,
+  reads `postgres/conformance/pg-sqltests/**/*.sqltest` of
+  https://github.com/tursodatabase/turso at `3dd9816fdf94`, the commit of
+  its main when it was pinned. No tag names it, so the list's tag is `-`
+  (prompt 4d of TODO-PROMPTS.md, TODO.md item 4). Nothing is pushed to or
+  opened in that repository: the fetch only reads it.
+- The new format `sqltest` (`corpus/sqltest.rs`) reads a file as turso's
+  sqltest runner does, as `testing/sqltest/docs/dsl-spec.md` specifies
+  it and `testing/sqltest/src/parser/` implements it, at the pin:
+  - Outside a block, the lexer reads tokens: newlines, `#` comments,
+    strings in double quotes with backslash escapes, words (directives,
+    keywords, names, SQLSTATEs, paths, database types) and blocks, and it
+    skips spaces, tabs and carriage returns (`Token` in `lexer.rs`). A
+    file with anything else fails the build, with its line, as it fails
+    the runner.
+  - A block runs from `{` to the matching `}`. The lexer counts the
+    braces inside, looks at no quote, and reads `\{`, `\}` and `\\` as
+    the character after the backslash, which counts as no brace
+    (`extract_block_content`). A newline right after the `{` and one right
+    before the `}` are not part of it.
+  - The parser expands each block's macros (`expand_block_macros` in
+    `mod.rs`): `{{repeat:N:text}}` is the text N times, and `{{N}}` is N.
+    Then it trims the block of white space at both ends.
+  - The words before a block on its line say what it holds. `test NAME`,
+    `setup NAME`, `snapshot NAME` and `snapshot-eqp NAME` hold SQL.
+    `expect` (with a backend and a modifier if it has them) holds an
+    answer, and `@var NAME` a matrix's values.
+- Each test, setup and snapshot block is a block, as a sqllogictest
+  record is (D126), which pg-psql-split splits as a script of its own,
+  with the file's lines. A character that a macro writes has the line of
+  the macro.
+- Two kinds are left out, and the manifest counts each:
+  - `matrix`: a matrix's template, whose `$name`s the runner fills for
+    each combination of the `@var` values;
+  - `depth-limit`: a block whose macro names `expr_depth_limit`, a
+    constant of turso's parser (`MAX_EXPR_DEPTH`) that this repository
+    does not know.
+  Neither occurs at the pin, so both counts are 0.
+- A block is taken whatever its decorators and its file's directives say
+  (`@skip`, `@skip-if postgres`, `@backend`, `@requires`, `@skip-file-if`,
+  `@compat-gap`). A setup is taken once, where the file defines it, not
+  once for each test that names it.
+- `postgres/conformance/upstream`, a copy of PostgreSQL's regression
+  scripts that the regress corpus already has, is outside the paths, and
+  so are the Python generators under `pg-sqltests`.
+- CI's `oracle` job adds the set, whole, to its four steps for the
+  external sources (`check`, `check --reuse`, `deparse` and
+  `server-check`).
+
+**Why.**
+
+- Sizes and times (release build, 4 CPUs), for both majors alike unless a
+  major is named:
+  - The 363 files hold 17,599 test blocks and 302 setup blocks, and
+    17,901 blocks give 56,774 statements, with nothing that the splitter
+    does not model. 14 statements carry notes: 21 unset psql variables,
+    all from array slices such as `a[1:2]`, which psql sends as written.
+  - Fetching the source takes about 5 s: 27 MB of git objects, and a
+    tree of 6.8 MB that holds only the files the paths match (D126).
+    Building the corpus takes 0.4 s.
+  - PostgreSQL 18 and 19 accept 56,739 statements and reject the same 35:
+    42601 30 times, 42939 3 and 42P20 2. They are turso's own tests of
+    errors, such as `SELEC 1;`, `CREATE ROLE public;`, `NOTIFY ch, $1;`
+    and `create table t (a int(3))`. turso runs these files against
+    PostgreSQL 18, so little of its SQL fails.
+  - No command finds a difference. On turso's set, `check` takes about
+    1 s, as does `check --reuse`, `deparse` passes the 56,739 in 1-3 s,
+    and `server-check` compares the 56,774 in about 8 s.
+  - On the four external sets together (132,572 statements), `check`
+    takes 2.5-3.9 s, `check --reuse` 2.5-3.7 s, `deparse` 2-6.5 s (112,530
+    passed for 18) and `server-check` 10-12 s. So CI runs every statement.
+- The prompt's count, 190 files, was the count of `pg-sqltests`' top
+  level when it was written. At the pin there are 189 there and 174 more
+  in eight subdirectories (`types`, `ports`, `gaps`, `privileges` and
+  others). The prompt asks for the `.sqltest` files under
+  `pg-sqltests`, and `**` takes them all.
+- The escapes and macros are turso's, not a guess at them. Some blocks
+  depend on them. For example, a literal `{` right after another needs
+  `{{repeat:1:{}}` (408 uses), because any `{{` starts a macro. And
+  `'a\\\\b'` in a file is `'a\\b'` in the SQL: 3,110 `\\`, 2,133 `\{`
+  and 2,129 `\}` at the pin. Every macro at the pin has a literal count,
+  so every block expands, as turso expands it.
+- The runner itself splits each block with `pg_query::split_with_parser`
+  and sends the statements one at a time. pg-psql-split, as the prompt
+  asks, gives the statements that psql would send.
+- Leaving out a block whose macros name `expr_depth_limit`, rather than
+  writing in turso's constant, keeps the corpus from depending on a value
+  outside the files. Such a block tests turso's limit, which PostgreSQL
+  does not have.
+
+**Alternatives.**
+
+- Taking only the test and setup blocks, as the prompt's outline names:
+  a snapshot block holds a statement as a test's does, and the format
+  says so. Snapshots only run on turso's SQLite backend, and
+  `pg-sqltests` has none.
+- Failing on a matrix, as on an unknown token: a matrix is valid
+  sqltest, like a loop of a sqllogictest file, so it is counted, as D126
+  counts loops.
+- Writing each setup into each test that names it: the statements would
+  repeat, 5,641 times at the pin, and the outcome of a statement does not
+  depend on what ran before it in `raw_parser`.
+
+**Consequences.**
+
+- Moving the source to a newer commit of turso's main is a corpus bump
+  for the set, as for any source. turso's tests change often, so a bump
+  is worth doing from time to time, not on every commit.
+- A new token of turso's lexer, a new kind of block or a new macro fails
+  the build with its line until the reader learns it.
+- With this set and D126's two, CI's `oracle` job takes about two
+  minutes longer, so its timeout is 60 minutes, not 55 (D125's rule, and
+  its table's row). Measured locally, for PostgreSQL 18 (release and
+  debug builds, 4 CPUs): the debug `cargo test` step's corpus, baseline
+  and `check` tests take about 80 s more on the three sets, the four
+  release steps about 38 s more (46 s for 19), and a fetch with a cold
+  cache 17 s more, about 2.3 minutes in all. CI's runners are faster:
+  `check`'s default run for PostgreSQL 19 took 60 s on that machine and
+  42 s in main's run 53298051463, so the job grows by about two minutes
+  there.

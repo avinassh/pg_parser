@@ -57,8 +57,8 @@ merge conflicts there: keep both sides.
 | [1b](#prompt-1b-isolation-specs-and-the-documentations-examples) | 1 | 1, second part | `todo-1b-specs-and-docs` | 1a | merged |
 | [4a](#prompt-4a-sql-from-outside-postgresql-and-pgvectors-tests) | 1 | 4, machinery and pgvector | `todo-4a-external-sql` | 1b | merged |
 | [4b](#prompt-4b-postgiss-tests) | 1 | 4, PostGIS | `todo-4b-postgis` | 4a | open |
-| [4c](#prompt-4c-duckdbs-tests-tpc-h-and-tpc-ds) | 1 | 4, DuckDB, TPC-H and TPC-DS | `todo-4c-duckdb` | 4a | open |
-| [4d](#prompt-4d-tursos-own-postgresql-tests) | 1 | 4, turso's own SQL | `todo-4d-turso-sql` | 4a | open |
+| [4c](#prompt-4c-duckdbs-tests-tpc-h-and-tpc-ds) | 1 | 4, DuckDB, TPC-H and TPC-DS | `todo-4c-duckdb` | 4a | merged |
+| [4d](#prompt-4d-tursos-own-postgresql-tests) | 1 | 4, turso's own SQL | `todo-4d-turso-sql` | 4a | merged |
 | [3](#prompt-3-several-statements-in-one-string) | 2 | 3 | `todo-3-multi-statement` | | merged |
 | [30](#prompt-30-comments-and-multibyte-text) | 2 | 30 | `todo-30-comments-multibyte` | 3 | merged |
 | [23a](#prompt-23a-statements-cut-short-and-one-token-edits) | 2 | 23, second bullet | `todo-23a-cuts-and-edits` | 30 | merged |

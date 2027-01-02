@@ -7,10 +7,18 @@
 # source	NAME	REPOSITORY	TAG	COMMIT	FORMAT	PATHS
 #   NAME: [a-z0-9_-]+, and the set is ext-NAME. TAG names COMMIT upstream,
 #   which the fetch checks (`-`: no tag to check). FORMAT: `psql`, psql
-#   scripts, split as pg_regress runs them. PATHS: the files to read, as
-#   globs relative to the repository's root, separated by spaces: `*`
-#   matches within one name, and a whole `**` any number of directories.
+#   scripts, split as pg_regress runs them; `sqllogictest`, files of
+#   records as DuckDB's test runner reads them, each record's SQL split as
+#   a script of its own (corpus/sqllogictest.rs); or `sqltest`, turso's
+#   .sqltest files, each test and setup block's SQL split as a script of
+#   its own (corpus/sqltest.rs). PATHS: the files to
+#   read, as globs relative to the repository's root, separated by
+#   spaces: `*` matches within one name, and a whole `**` any number of
+#   directories. The fetch writes only the files that they match.
 # leave-out	NAME	PATH	REASON
 #   a file that PATHS match and the set leaves out, and why. The manifest
 #   lists it with its reason, and a line that matches no file is an error.
 source	pgvector	https://github.com/pgvector/pgvector	v1.0.0	5ffa949c3f286ec8fe3b37ec4c17dd24d2522afc	psql	test/sql/*.sql
+source	duckdb	https://github.com/duckdb/duckdb	v2.0.1	8d78114e90a53823803660bf821f6073ac87da8c	sqllogictest	test/sql/**/*.test
+source	duckdb-tpc	https://github.com/duckdb/duckdb	v2.0.1	8d78114e90a53823803660bf821f6073ac87da8c	psql	extension/tpch/dbgen/queries/*.sql extension/tpcds/dsdgen/queries/*.sql
+source	turso	https://github.com/tursodatabase/turso	-	3dd9816fdf9474724d5d9d09325e3738c0903b8b	sqltest	postgres/conformance/pg-sqltests/**/*.sqltest
