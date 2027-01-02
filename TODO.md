@@ -80,7 +80,7 @@ part, to agent sessions, with a prompt for each session.
 | 23 | Statements that must fail | S/M | – | done (D87, D124) |
 | 24 | A search for slow inputs | S/M | – | done (D97, D114) |
 | 25 | Fuzzing from a kept corpus | S | – | done (D109) |
-| 26 | Coverage of fields and enum values | S/M | large | open; first part done (D106) |
+| 26 | Coverage of fields and enum values | S/M | – | done (D106, D129) |
 | 27 | Our tree code on every tree | S | – | done (D112) |
 | 28 | Guards against a run that checks nothing | S | – | done (D98, D113) |
 | 29 | Coverage of rules in context | M | – | done |
@@ -745,6 +745,16 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   `crates/pg-difftest/baselines/<major>-coverage.txt`.
 - **Done when:** the list exists for both majors, and `coverage` fails
   on any change to it.
+- **Status:** done (decisions D106 and D129). `pg-difftest coverage`
+  records the fields and enum values of every tree it builds, and
+  `baselines/<major>-field-coverage.txt` lists the gaps, 726 for
+  PostgreSQL 18 and 753 for 19. Nine values that a rule of gram.y gives
+  got an input in `inputs/recognizer.txt`; each other gap has a reason
+  that cites the major's lines of gram.y, makefuncs.c and the node
+  headers: a node type that gram.y never builds, a field that it never
+  sets or sets only to its zero, or an enum value that no rule gives
+  that field. The run fails on a new gap, on a listed gap that an input
+  fills and on a reason left `unexplained`.
 
 ### 28. Guards against a run that checks nothing (S)
 

@@ -254,7 +254,8 @@ and `fuzz/fuzz_targets/` (not the `generated/` folders), and of the docs
 named in `xtask/src/cites.rs`, must name a vendored file and lines that
 exist in it. A citation with `at REL_19_0` names PostgreSQL 19's copy; one
 with no tag names PostgreSQL 18's, except in a record that states its pin
-(the coverage records), where it names that pin's major; another tag is
+(the coverage records and the lists of field gaps), where it names that
+pin's major; another tag is
 not checked. A C function named beside a citation must appear in the
 cited lines when that file defines or calls it; where the lines are the
 function's body, write its name outside the parenthesis (decision D102).
@@ -1203,7 +1204,11 @@ also fails unless the fields and enum values that no tree sets are
 exactly the gaps of `baselines/<major>-field-coverage.txt`, which gives
 each a reason: a gap that the list does not have fails, and so does a
 listed one that an input fills. `--write` rewrites both lists, and keeps
-the reasons of the gaps that stay. It needs the `coverage` feature,
+the reasons of the gaps that stay; a new gap's reason is `unexplained`,
+on which the run fails too. A gap that some input can fill gets that
+input in `inputs/recognizer.txt`; any other gets the reason that none
+can, citing the pin's lines of gram.y, makefuncs.c or the node headers,
+which `cargo xtask check-cites` checks (decision D129). It needs the `coverage` feature,
 which links the oracle too: the oracle parses every input whose parse
 raises an error or a notice:
 
@@ -1554,6 +1559,9 @@ network and Bison 3.8.2.
    `coverage --write`. Then `cargo xtask c-coverage --write`: it keeps
    each function's and rule's reason, but the lines a reason cites are
    the old pin's, so read each again against the new one (decision D99).
+   The same holds for the reasons of the field gaps that `coverage
+   --write` keeps (decision D129), and a gap that the release adds
+   fails the run until it has an input or a reason.
 4. `check` fails on a known difference that no longer happens (decision
    D49): if the release fixed it, delete the entry.
 5. Update the files it lists that still name the old tag (this file,
@@ -1924,8 +1932,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 1, 2, 3, 5, 6, 7, 8, 9,
-10, 11, 14, 15, 16, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 32 and 34
-are done. Among them, item 1's corpora are contrib's, the procedural languages'
+10, 11, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32 and
+34 are done. Among them, item 1's corpora are contrib's, the procedural languages'
 and `src/test/modules`' scripts, and the SQL blocks of the isolation
 tests and of the documentation (`corpus --set`, decisions D104 and
 D115). Item 5's nightly workflow (`fuzz.yml`, decision D105) runs each
@@ -1956,9 +1964,7 @@ source (`corpus --set ext-NAME`, decision D119), and item 13's
 measurements, the numbers to plan a run of cargo-mutants
 (`docs/research/mutation_testing.md`). Item 12's report of our crates is
 made (`scripts/coverage-rust.sh`, decision D108) and waits for an input
-or a reason for each branch that it lists. Item 26's list of the fields
-and enum values that no input sets is built (`coverage`, decision D106),
-and waits for an input or a reason for each gap. Item 33's reducer is
+or a reason for each branch that it lists. Item 33's reducer is
 built (`pg-difftest reduce`) and waits for a finding to reduce. The
 others need nothing that is unbuilt.
 

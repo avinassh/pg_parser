@@ -6801,7 +6801,7 @@ D101 to D104 belong to other branches, so this decision is D105.
   `unexplained`. A line with no tab, an empty reason or a key listed
   twice fails the read.
 - Every reason is `unexplained` for now. The next part of item 26 gives
-  each gap an input or a reason.
+  each gap an input or a reason (done: decision D129).
 
 **Why.**
 
@@ -8990,3 +8990,82 @@ PostgreSQL caches start to miss.
 **Revisit if** a healthy run is cancelled at its timeout, GitHub's
 runners get slower, or an apt-get step times out often enough that its
 download, not the mirror, is the problem.
+
+## D129. Each field gap has an input or a reason, and `coverage` fails on one without
+
+**Decision.**
+
+- The gaps of `baselines/<major>-field-coverage.txt` (decision D106)
+  that some statement can fill got that statement, in
+  `inputs/recognizer.txt`. There were nine, the same in both majors:
+  `CommentStmt.objtype` of `SCHEMA` and `ACCESS_METHOD`,
+  `SecLabelStmt.objtype` of `ACCESS_METHOD`, `EVENT_TRIGGER`, `FDW`,
+  `FOREIGN_SERVER`, `PUBLICATION` and `SCHEMA`, which gram.y's
+  `object_type_name` gives both statements, and
+  `JsonTableColumn.wrapper = JSW_CONDITIONAL`. `check`, `deparse` and
+  `server-check` pass on them for both majors.
+- Each other gap, 726 in PostgreSQL 18's list and 753 in 19's, has a
+  reason on its line: why no statement can fill it, with the lines of
+  the pin's gram.y, makefuncs.c or node headers that show it. There are
+  three kinds:
+  - a node type that gram.y never builds (87 and 98 gaps): `Query`,
+    `FuncExpr`, `FromExpr` and `OnConflictExpr`, which parse analysis
+    makes, and in 19 `PublicationAllObjSpec`, which gram.y builds and
+    `preprocess_pub_all_objtype_list` reads into its statement, so that
+    no tree keeps one;
+  - a field that gram.y never sets, or sets only to its default (96 in
+    each): the lines that set it, and, where a header says so, who sets
+    it later, as `IntoClause.viewQuery`'s "gram.y sets it to NULL
+    (gram.y L4848, L4908 and L13133); parse analysis puts a materialized
+    view's query there (primnodes.h L153-L155)";
+  - an enum value that no rule gives the field (543 and 559), with the
+    rules that do give it. 499 and 514 of them are values of
+    `ObjectType`, which 15 node types hold: each field's reason names
+    the rules that set it and the nonterminals whose values reach it,
+    and none of them gives the value.
+- The reasons cite the major's own files. The list states its pin in a
+  comment, `# pin REL_19_0 …`, and `cargo xtask check-cites` reads it as
+  it reads the coverage record's `pin` line, so an untagged citation in
+  `pg19-field-coverage.txt` names PostgreSQL 19's lines and is checked
+  against them.
+- `coverage` fails on a listed gap whose reason is `unexplained`, the
+  reason that `--write` gives a new one, and names it (`UNEXPLAINED
+  <gap>`); `--write` says how many still need one. So the list is exact
+  in its reasons as in its gaps.
+- A scratch script helped write the reasons. It read the vendored
+  gram.y: each action's assignments by node type (a variable by its
+  declaration, `$$` by its rule's `%type`, `$n` by the symbol it names),
+  each `ObjectType` field's source rules and their values, and the lines
+  of each rule and function. It stopped on a reason that gram.y
+  contradicts: a value that a rule can give, or a field that some line
+  may set. Two lines it could not attribute were read by hand; both set
+  another node type's field (a `PublicationObjSpec`'s `pubtable`, and
+  in 19 a `RepackStmt`'s `VacuumRelation`). The script is not kept: the
+  list owns its reasons, as c-coverage's record owns its own (decision
+  D99), and they are read again when they change.
+
+**Why.**
+
+- D106 made the list and left every reason `unexplained`. A gap with no
+  reason says only that no input sets it; with one, it says why none
+  can, and a reader can check that against gram.y. An input that fills
+  a gap fails the run already (D106), so a wrong reason shows as soon
+  as an input proves it wrong.
+- Without a gate on `unexplained`, a gap that a new major or a change
+  to the inputs adds would join the list with no reason, and the list
+  would drift back to where D106 left it.
+- Citing the pin's lines lets check-cites hold the reasons to the
+  vendored files as it holds the code's citations (decision D102).
+
+**Consequences.**
+
+- A gap that a release adds fails `coverage` until it has an input or
+  a reason. After a bump, the lines that the kept reasons cite are the
+  old pin's, and check-cites checks them against the new files only
+  for existence: read each again against the new pin, as for
+  c-coverage's record.
+- TODO.md item 26 is done.
+
+**Revisit if** a reason is found wrong (an input fills its gap), or a
+later major gives gram.y a rule for a value that the list calls
+unreachable.

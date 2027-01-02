@@ -83,7 +83,8 @@
 //! `baselines/<major>-field-coverage.txt`, gives each gap a reason, and is
 //! exact both ways: the run fails on a gap that the list does not have and
 //! on a listed gap that an input fills. `--write` rewrites it and keeps
-//! the reasons of the lines that stay.
+//! the reasons of the lines that stay; the run fails on a reason left
+//! `unexplained` too (decision D129).
 
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write as _;

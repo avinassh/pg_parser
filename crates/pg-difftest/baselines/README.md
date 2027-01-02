@@ -83,8 +83,8 @@ same run, what the trees that `Parser::parse` builds for those inputs
 never set (TODO.md item 26, decision D106). A comparison with PostgreSQL
 says nothing of a field that no input sets, since both sides print its
 default. After a header of comments, with the pin and the counts, each
-line is a gap, a tab and a reason written by hand (`unexplained` for
-none yet), in `pg_ast::NODES`' order and then the field's, by C names:
+line is a gap, a tab and a reason written by hand, in `pg_ast::NODES`'
+order and then the field's, by C names:
 
 - `Node.field`: a field of the node type that never holds a value other
   than its default, its value in the type's `Default` (`makeNode`'s
@@ -94,7 +94,16 @@ none yet), in `pg_ast::NODES`' order and then the field's, by C names:
 
 The list is exact: `coverage` fails on a gap that it does not have, and
 on a listed gap that an input fills. `--write` rewrites it with the
-coverage record and keeps the reason of each gap that stays.
+coverage record and keeps the reason of each gap that stays; a new gap's
+reason is `unexplained`, and `coverage` fails on that too (decision
+D129). A gap that some input can fill gets that input in
+`inputs/recognizer.txt` instead. Each reason says why no input can: the
+node type is one that gram.y never builds, gram.y never sets the field
+or sets it only to its default, or no rule gives the field that value;
+it cites the lines of the pin's gram.y, makefuncs.c or node headers
+that show it. The list states its pin (`# pin REL_19_0 …`), so
+`cargo xtask check-cites` reads an untagged citation in
+`pg19-field-coverage.txt` as PostgreSQL 19's.
 
 ## Coverage of PostgreSQL's C
 
