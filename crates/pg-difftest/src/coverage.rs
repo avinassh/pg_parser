@@ -414,7 +414,21 @@ pub fn run(args: &[String]) -> crate::CmdResult {
         let old = fields::read(&old).map_err(|e| format!("{}:{e}", fields::PATH))?;
         let text = fields::write(&tag, &commit, &field_report, &old);
         paths::write_file(&fields_path, text.as_bytes())?;
-        println!("wrote {}", fields::PATH);
+        let unexplained = fields::read(&text)
+            .map_err(|e| format!("{}:{e}", fields::PATH))?
+            .iter()
+            .filter(|l| l.reason == fields::UNEXPLAINED)
+            .count();
+        if unexplained == 0 {
+            println!("wrote {}", fields::PATH);
+        } else {
+            println!(
+                "wrote {}: {unexplained} gap(s) need an input that fills each or the reason \
+                 that none can, in place of `{}` (decision D129)",
+                fields::PATH,
+                fields::UNEXPLAINED
+            );
+        }
     } else if default {
         let text =
             std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -472,6 +486,15 @@ pub fn run(args: &[String]) -> crate::CmdResult {
                 change.new,
                 fields::PATH,
                 change.filled
+            ));
+        }
+        if change.unexplained > 0 {
+            problems.push(format!(
+                "{} gap(s) of {} whose reason is `{}`: give each an input that fills it \
+                 (inputs/recognizer.txt) or the reason that none can (decision D129)",
+                change.unexplained,
+                fields::PATH,
+                fields::UNEXPLAINED
             ));
         }
     } else {

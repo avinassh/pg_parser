@@ -28,8 +28,8 @@
 //! in [`pg_ast::NODES`]' order and then the field's:
 //!
 //! ```text
-//! SelectStmt.intoClause<TAB>unexplained
-//! IntoClause.onCommit = OnCommitAction::ONCOMMIT_DROP<TAB>unexplained
+//! IntoClause.viewQuery<TAB>gram.y sets it to NULL (gram.y L4848, L4908 and L13133); …
+//! JoinExpr.jointype = JoinType::JOIN_SEMI<TAB>no rule of gram.y gives it (join_type, …
 //! ```
 //!
 //! `Node.field` is a field that never holds a value other than its
@@ -38,7 +38,12 @@
 //! of rules and sites, the list is exact both ways: `coverage` fails when
 //! a gap appears that the list does not have, and when an input fills a
 //! listed one. `coverage --write` rewrites the list and keeps the reason
-//! of each line that stays; a new line's reason is [`UNEXPLAINED`].
+//! of each line that stays; a new line's reason is [`UNEXPLAINED`], and
+//! `coverage` fails on it too (decision D129). A gap that some input can
+//! fill gets that input in `inputs/recognizer.txt` instead of a reason.
+//! The reasons cite the major's vendored lines: the list states its pin,
+//! so `cargo xtask check-cites` reads an untagged citation as that
+//! major's.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -286,7 +291,10 @@ pub fn write(tag: &str, commit: &str, report: &Report, old: &[Line<'_>]) -> Stri
          # never holds a value other than its default, `Node.field = Enum::VALUE`\n\
          # for an enumerator that it never holds, by their C names; then a tab\n\
          # and the reason. `coverage` fails on a gap that this list does not\n\
-         # have, and on a listed gap that an input fills.\n",
+         # have, on a listed gap that an input fills, and on a gap whose reason\n\
+         # is `{UNEXPLAINED}`: a gap that an input can fill gets that input in\n\
+         # inputs/recognizer.txt, and any other the reason that none can, with\n\
+         # this pin's lines (decision D129).\n",
         super::DEFAULT_SETS
     );
     let _ = writeln!(out, "# pin {tag} {commit}");
@@ -312,6 +320,8 @@ pub struct Change {
     /// Listed gaps that an input filled, or that are no longer a field
     /// or a value of one.
     pub filled: usize,
+    /// Listed gaps that stay and whose reason is [`UNEXPLAINED`].
+    pub unexplained: usize,
 }
 
 /// `listed` against the gaps of `report`.
@@ -320,6 +330,7 @@ pub fn compare(listed: &[Line<'_>], report: &Report) -> Change {
         text: String::new(),
         new: 0,
         filled: 0,
+        unexplained: 0,
     };
     let listed_keys: HashSet<&str> = listed.iter().map(|l| l.key).collect();
     let gaps: HashSet<&str> = report.gaps.iter().map(String::as_str).collect();
@@ -329,14 +340,20 @@ pub fn compare(listed: &[Line<'_>], report: &Report) -> Change {
             let _ = writeln!(change.text, "NEW GAP {gap}");
         }
     }
-    for line in listed.iter().filter(|l| !gaps.contains(l.key)) {
-        change.filled += 1;
-        let _ = writeln!(change.text, "FILLED {}", line.key);
+    for line in listed {
+        if !gaps.contains(line.key) {
+            change.filled += 1;
+            let _ = writeln!(change.text, "FILLED {}", line.key);
+        } else if line.reason == UNEXPLAINED {
+            change.unexplained += 1;
+            let _ = writeln!(change.text, "UNEXPLAINED {}", line.key);
+        }
     }
     let _ = writeln!(
         change.text,
-        "coverage: against {PATH}: {} new gap(s), {} listed gap(s) filled or gone",
-        change.new, change.filled
+        "coverage: against {PATH}: {} new gap(s), {} listed gap(s) filled or gone, {} \
+         without a reason",
+        change.new, change.filled, change.unexplained
     );
     change
 }
@@ -544,15 +561,58 @@ mod tests {
         };
         let line = |key| Line { key, reason: "why" };
         let same = compare(&[line("A.b"), line("A.c")], &report);
-        assert_eq!((same.new, same.filled), (0, 0));
+        assert_eq!((same.new, same.filled, same.unexplained), (0, 0, 0));
         let change = compare(&[line("A.b"), line("A.d")], &report);
-        assert_eq!((change.new, change.filled), (1, 1));
+        assert_eq!((change.new, change.filled, change.unexplained), (1, 1, 0));
         assert_eq!(
             change.text,
             format!(
                 "NEW GAP A.c\nFILLED A.d\n\
-                 coverage: against {PATH}: 1 new gap(s), 1 listed gap(s) filled or gone\n"
+                 coverage: against {PATH}: 1 new gap(s), 1 listed gap(s) filled or gone, 0 \
+                 without a reason\n"
             )
         );
+    }
+
+    #[test]
+    fn a_gap_without_a_reason_is_counted() {
+        // What `coverage --write` gives a new gap fails the gate until a
+        // reason replaces it (decision D129); a filled gap counts as filled
+        // whatever its reason.
+        let report = Report {
+            gaps: vec!["A.b".into(), "A.c".into()],
+            ..Report::default()
+        };
+        let lines = [
+            Line {
+                key: "A.b",
+                reason: UNEXPLAINED,
+            },
+            Line {
+                key: "A.c",
+                reason: "no rule sets it",
+            },
+            Line {
+                key: "A.d",
+                reason: UNEXPLAINED,
+            },
+        ];
+        let change = compare(&lines, &report);
+        assert_eq!((change.new, change.filled, change.unexplained), (0, 1, 1));
+        assert!(
+            change.text.starts_with("UNEXPLAINED A.b\nFILLED A.d\n"),
+            "{}",
+            change.text
+        );
+        // A reason that only contains the word is a reason.
+        let kept = [Line {
+            key: "A.b",
+            reason: "unexplained by gram.y",
+        }];
+        let report = Report {
+            gaps: vec!["A.b".into()],
+            ..Report::default()
+        };
+        assert_eq!(compare(&kept, &report).unexplained, 0);
     }
 }

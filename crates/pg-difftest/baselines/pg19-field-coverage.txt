@@ -14,7 +14,10 @@
 # never holds a value other than its default, `Node.field = Enum::VALUE`
 # for an enumerator that it never holds, by their C names; then a tab
 # and the reason. `coverage` fails on a gap that this list does not
-# have, and on a listed gap that an input fills.
+# have, on a listed gap that an input fills, and on a gap whose reason
+# is `unexplained`: a gap that an input can fill gets that input in
+# inputs/recognizer.txt, and any other the reason that none can, with
+# this pin's lines (decision D129).
 # pin REL_19_0 5c839a2a08b9b87a349be97371fac6c5a2873b10
 # 831 of 992 fields hold a value other than their default; 650 of 1242 values of enum fields held
 IntoClause.viewQuery	gram.y sets it to NULL (gram.y L4928, L4988 and L13398); parse analysis puts a materialized view's query there (primnodes.h L154-L156)
