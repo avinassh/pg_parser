@@ -7,8 +7,9 @@
 # list of commits stops under GitHub's limit for an issue's body; the majors
 # come from pins.tsv; ci.yml's report of a failed run on main waits for
 # every other job of ci.yml; and every job of ci.yml, and each of its
-# apt-get steps, has a timeout-minutes (decision D125). The upstream
-# workflow's test job runs it (.github/workflows/upstream.yml).
+# apt-get steps, has a timeout-minutes, but a job that calls a reusable
+# workflow, which GitHub does not let have one (decision D125). The
+# upstream workflow's test job runs it (.github/workflows/upstream.yml).
 #
 #   scripts/test-upstream-check.sh
 #
@@ -244,29 +245,82 @@ awk '/^  report-main-failure:$/ { on = 1; next } on && /^  [^ ]/ { on = 0 }
 diff "$work/jobs" "$work/needs" > "$work/out" || fail "the needs list is not every other job (< a job it lacks, > one ci.yml lacks)"
 [ -s "$work/jobs" ] || fail "no jobs found in $ci"
 
+# Decision D125. In a workflow's jobs, a job's keys are four spaces in; a
+# step starts at `      - ` and its keys are eight spaces in. Comments are
+# left out, so that one that names apt-get marks no step.
+#
+# untimed_jobs FILE: each job of FILE without a timeout-minutes, but a job
+# that calls a reusable workflow, whose own keys hold a `uses:` (a step's
+# is `      - uses:`, or eight spaces in). GitHub allows only name, uses,
+# with, secrets, strategy, needs, if, concurrency and permissions on such a
+# job, and rejects a timeout-minutes ("Supported keywords for jobs that
+# call a reusable workflow",
+# https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations);
+# the called workflow's jobs take their own.
+untimed_jobs() {
+  awk 'function end_job() { if (job != "" && !timed && !calls) print job; timed = 0; calls = 0 }
+       /^ *#/ { next }
+       /^jobs:/ { on = 1; next }
+       !on { next }
+       /^  [A-Za-z0-9_-]+:$/ { end_job(); job = $1; sub(/:$/, "", job); next }
+       /^    timeout-minutes: *[^ #]/ { timed = 1 }
+       /^    uses: *[^ #]/ { calls = 1 }
+       END { end_job() }' "$1"
+}
+# untimed_apt_steps FILE: each step of FILE that names apt-get and has no
+# timeout-minutes, as `job: its first line`.
+untimed_apt_steps() {
+  awk 'function end_step() { if (apt && !timed) print job ": " first; step = 0; apt = 0; timed = 0 }
+       /^ *#/ { next }
+       /^jobs:/ { on = 1; next }
+       !on { next }
+       /^  [A-Za-z0-9_-]+:$/ { end_step(); job = $1; sub(/:$/, "", job); next }
+       /^    [A-Za-z]/ { end_step(); next }
+       /^      - / { end_step(); step = 1; first = $0; sub(/^ *- /, "", first) }
+       step && /apt-get/ { apt = 1 }
+       step && /^(      - |        )timeout-minutes: *[^ #]/ { timed = 1 }
+       END { end_step() }' "$1"
+}
+
 begin "every job of ci.yml, and each of its apt-get steps, has a timeout-minutes"
-# Decision D125. A job's keys are four spaces in; a step starts at `      - `
-# and its keys are eight spaces in. Comments are left out, so that one
-# that names apt-get marks no step.
-awk '/^ *#/ { next }
-     /^jobs:/ { on = 1; next }
-     on && /^  [A-Za-z0-9_-]+:$/ { if (job != "" && !timed) print job; job = $1; sub(/:$/, "", job); timed = 0; next }
-     on && /^    timeout-minutes: *[^ #]/ { timed = 1 }
-     END { if (job != "" && !timed) print job }' "$ci" > "$work/out"
+untimed_jobs "$ci" > "$work/out"
 : > "$work/gh/log"
 [ ! -s "$work/out" ] || fail "a job without timeout-minutes (listed)"
-awk 'function end_step() { if (apt && !timed) print job ": " first; step = 0; apt = 0; timed = 0 }
-     /^ *#/ { next }
-     /^jobs:/ { on = 1; next }
-     !on { next }
-     /^  [A-Za-z0-9_-]+:$/ { end_step(); job = $1; sub(/:$/, "", job); next }
-     /^    [A-Za-z]/ { end_step(); next }
-     /^      - / { end_step(); step = 1; first = $0; sub(/^ *- /, "", first) }
-     step && /apt-get/ { apt = 1 }
-     step && /^(      - |        )timeout-minutes: *[^ #]/ { timed = 1 }
-     END { end_step() }' "$ci" > "$work/out"
+untimed_apt_steps "$ci" > "$work/out"
 [ ! -s "$work/out" ] || fail "an apt-get step without timeout-minutes (listed)"
 grep -q 'apt-get' "$ci" || fail "no apt-get step found in $ci"
+
+begin "the timeout check leaves out a job that calls a reusable workflow, and only that"
+# Copies of ci.yml with a job more, first among the jobs or last.
+with_job() {
+  local where=$1 job=$2
+  if [ "$where" = first ]; then
+    JOB=$job awk '{ print } /^jobs:$/ { printf "%s", ENVIRON["JOB"] }' "$ci"
+  else
+    cat "$ci"
+    printf '\n%s' "$job"
+  fi
+}
+reusable=$'  called:\n    needs: [fmt]\n    uses: ./.github/workflows/other.yml\n    with:\n      major: pg18\n    secrets: inherit\n'
+for where in first last; do
+  with_job "$where" "$reusable" > "$work/ci.yml"
+  untimed_jobs "$work/ci.yml" > "$work/out"
+  [ ! -s "$work/out" ] || fail "a reusable workflow's caller, $where, counts as a job without timeout-minutes"
+done
+# A step's `uses:`, at either of its places, is not the job's.
+steps_only=$'  untimed:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@v7\n      - name: a step\n        uses: actions/cache@v6\n'
+for where in first last; do
+  with_job "$where" "$steps_only" > "$work/ci.yml"
+  untimed_jobs "$work/ci.yml" > "$work/out"
+  [ "$(cat "$work/out")" = untimed ] || fail "a job without timeout-minutes, $where, is not listed alone"
+done
+apt=$'  apt:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n    steps:\n      - run: sudo apt-get update && sudo apt-get install -y bison\n      - run: bison --version\n'
+with_job first "$apt" > "$work/ci.yml"
+untimed_jobs "$work/ci.yml" > "$work/out"
+[ ! -s "$work/out" ] || fail "a job with timeout-minutes is listed"
+untimed_apt_steps "$work/ci.yml" > "$work/out"
+[ "$(cat "$work/out")" = "apt: run: sudo apt-get update && sudo apt-get install -y bison" ] \
+  || fail "an apt-get step without timeout-minutes is not listed alone"
 
 begin "an open issue is updated, a new case opened"
 setup

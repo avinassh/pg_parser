@@ -1699,7 +1699,8 @@ budget, which issues it opens, updates and closes (only its own), and that
 a failed API call fails the run and closes nothing. It also checks that
 ci.yml's `report-main-failure` job needs every other job of ci.yml, and
 that every job of ci.yml, and each of its apt-get steps, has a
-`timeout-minutes` (decision D125).
+`timeout-minutes`, but a job that calls a reusable workflow, on which
+GitHub rejects one (decision D125).
 The workflow's `test` job runs it on a push or pull request that changes
 the script, the workflow or ci.yml, and before every check. Run it after
 changing any of them:

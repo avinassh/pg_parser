@@ -8941,7 +8941,10 @@ PostgreSQL caches start to miss.
   one, measured the same way, and this table its new row. A timeout is
   never raised to let a job that hangs pass.
   `scripts/test-upstream-check.sh` fails on a job of ci.yml, or an
-  apt-get step, without one.
+  apt-get step, without one. It leaves out a job that calls a reusable
+  workflow (a `uses:` among the job's own keys), on which GitHub
+  rejects a `timeout-minutes`; the called workflow's jobs take their
+  own.
 
 **Why.**
 
