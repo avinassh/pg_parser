@@ -9008,11 +9008,11 @@ download, not the mirror, is the problem.
   reason on its line: why no statement can fill it, with the lines of
   the pin's gram.y, makefuncs.c or node headers that show it. There are
   three kinds:
-  - a node type that gram.y never builds (87 and 98 gaps): `Query`,
-    `FuncExpr`, `FromExpr` and `OnConflictExpr`, which parse analysis
-    makes, and in 19 `PublicationAllObjSpec`, which gram.y builds and
-    `preprocess_pub_all_objtype_list` reads into its statement, so that
-    no tree keeps one;
+  - a node type that no tree holds (87 and 98 gaps): `Query`,
+    `FuncExpr`, `FromExpr` and `OnConflictExpr`, which gram.y never
+    builds and parse analysis makes, and in 19 `PublicationAllObjSpec`,
+    which gram.y builds and `preprocess_pub_all_objtype_list` reads into
+    its statement, so that no tree keeps one;
   - a field that gram.y never sets, or sets only to its default (96 in
     each): the lines that set it, and, where a header says so, who sets
     it later, as `IntoClause.viewQuery`'s "gram.y sets it to NULL
@@ -9033,16 +9033,20 @@ download, not the mirror, is the problem.
   <gap>`); `--write` says how many still need one. So the list is exact
   in its reasons as in its gaps.
 - A scratch script helped write the reasons. It read the vendored
-  gram.y: each action's assignments by node type (a variable by its
-  declaration, `$$` by its rule's `%type`, `$n` by the symbol it names),
-  each `ObjectType` field's source rules and their values, and the lines
-  of each rule and function. It stopped on a reason that gram.y
-  contradicts: a value that a rule can give, or a field that some line
-  may set. Two lines it could not attribute were read by hand; both set
-  another node type's field (a `PublicationObjSpec`'s `pubtable`, and
-  in 19 a `RepackStmt`'s `VacuumRelation`). The script is not kept: the
-  list owns its reasons, as c-coverage's record owns its own (decision
-  D99), and they are read again when they change.
+  gram.y: each assignment to a field in an action or an epilogue
+  function, by node type (a variable by its declaration or its
+  function's parameter, `$$` by its rule's `%type`, `$n` by the symbol
+  it names), each `ObjectType` field's source rules and their values,
+  and the lines of each rule and function. It stopped on a reason that
+  gram.y contradicts: a value that a rule can give, a field that a line
+  sets to another value than the reason says, or a line that assigns a
+  field of the gap's name to a node it could not place. The lines it
+  could not place were read by hand; each sets a field of a node held by
+  another (a `PublicationObjSpec`'s `PublicationTable`, a `KeyActions`'
+  `KeyAction`, a JSON aggregate's `JsonAggConstructor`, and in 19 a
+  `RepackStmt`'s `VacuumRelation`). The script is not kept: the list
+  owns its reasons, as c-coverage's record owns its own (decision D99),
+  and they are read again when they change.
 
 **Why.**
 

@@ -97,9 +97,9 @@ on a listed gap that an input fills. `--write` rewrites it with the
 coverage record and keeps the reason of each gap that stays; a new gap's
 reason is `unexplained`, and `coverage` fails on that too (decision
 D129). A gap that some input can fill gets that input in
-`inputs/recognizer.txt` instead. Each reason says why no input can: the
-node type is one that gram.y never builds, gram.y never sets the field
-or sets it only to its default, or no rule gives the field that value;
+`inputs/recognizer.txt` instead. Each reason says why no input can: no
+tree holds the node type, gram.y never sets the field or sets it only
+to its default, or no rule gives the field that value;
 it cites the lines of the pin's gram.y, makefuncs.c or node headers
 that show it. The list states its pin (`# pin REL_19_0 …`), so
 `cargo xtask check-cites` reads an untagged citation in

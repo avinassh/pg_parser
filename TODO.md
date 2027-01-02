@@ -751,7 +751,7 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
   PostgreSQL 18 and 753 for 19. Nine values that a rule of gram.y gives
   got an input in `inputs/recognizer.txt`; each other gap has a reason
   that cites the major's lines of gram.y, makefuncs.c and the node
-  headers: a node type that gram.y never builds, a field that it never
+  headers: a node type that no tree holds, a field that gram.y never
   sets or sets only to its zero, or an enum value that no rule gives
   that field. The run fails on a new gap, on a listed gap that an input
   fills and on a reason left `unexplained`.
