@@ -67,7 +67,7 @@ part, to agent sessions, with a prompt for each session.
 | 10 | Panic paths | M/L | – | done |
 | 11 | Citation check | S | – | done (D102) |
 | 12 | Code coverage of both parsers | M | large | open; PostgreSQL's C done (D99), our crates' report made (D108) |
-| 13 | Mutation testing | M | large | open; measurements done (docs/research/mutation_testing.md) |
+| 13 | Mutation testing | M | – | done (D131) |
 | 14 | Instruction counts on every push | S/M | – | done (D116) |
 | 15 | Scaling | S/M | – | done (D107) |
 | 16 | Other platforms | S | – | done |
@@ -712,9 +712,19 @@ Items 1-4, 23 and 30 add inputs to `pg-difftest check` and
 - **Done, measurements:** `docs/research/mutation_testing.md` (prompt
   13a) counts the mutants of each area, times cargo-mutants' baseline
   and one mutant under three test commands, estimates a full run, and
-  lists the survivors of one shard of the lexer's. Left: the test
-  command for the full run, the run, and an input or a reason for each
-  mutant that survives.
+  lists the survivors of one shard of the lexer's.
+- **Done:** decision D131 (prompt 13b). `scripts/mutants.sh` runs every
+  mutant of the five areas for one major, by hand, with a test command
+  of five steps (`scripts/mutants-cargo.sh`), and fails unless the
+  survivors are those that the major's record,
+  `crates/pg-difftest/baselines/<major>-mutants.tsv`, lists, each with
+  a reason. PostgreSQL 18's run took 78 minutes on 4 CPUs: of 2,008
+  mutants, 168 survived, of which new unit tests and 16 statements of
+  `inputs/recognizer.txt` catch 48, and 120 have a reason.
+  PostgreSQL 19's took 74 minutes: 125 survived, of which a test
+  catches 2, and 123 have a reason. The runs on a pull request's
+  changes (`--in-diff`) are not built: a partial run (`--file`, `-F`)
+  checks a change's mutants by hand.
 
 ### 26. Coverage of fields and enum values (S/M)
 

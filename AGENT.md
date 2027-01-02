@@ -373,6 +373,39 @@ scripts/coverage-rust.sh
 scripts/coverage-rust.sh 19
 ```
 
+Mutation testing of our crates runs by hand too (TODO.md item 13,
+decision D131). `scripts/mutants.sh` runs cargo-mutants on the mutants
+of the lexer, the filter, the driver, the dispatch of actions and the
+runtime, not on the generated actions: each changes one place of the
+code, and the five steps of `scripts/mutants-cargo.sh` test it, pg-lexer's
+tests, pg-parser's quick tests, `tests/parse_oracle.rs`, pg-parser's unit
+tests and `tests/spec_depth.rs`, in a debug build without debug info,
+each step with a limit of time and memory past which the mutant counts
+as caught, since it hangs. `scripts/mutants.py` then compares the
+mutants that survive with the major's record,
+`crates/pg-difftest/baselines/<major>-mutants.tsv`, which gives each a
+reason, written by hand, that no input catches it, and fails on a new
+survivor, on a listed one that no longer survives or no longer exists,
+and on an entry without a reason. A survivor that some input can catch
+gets the input instead, in `inputs/recognizer.txt` or a unit test.
+`--write` rewrites the record and keeps the reasons, `--no-run` compares
+the last run's outcomes, and `--file FILE` or further arguments for
+cargo-mutants after `--` (`-F REGEX`) make a partial run, which checks
+only the mutants that it ran. It writes `target/mutants/<major>/`,
+cargo-mutants' output and `report.md`, the survivors by file and
+function with the counts by area. It needs cargo-mutants 27.1.0 and
+python3 ([Environment](#environment)); each job builds in a copy of the
+tree under `$TMPDIR`, about 2.3 GB each, and a full run for one major
+takes about 80 minutes on 4 CPUs:
+
+```bash
+scripts/mutants.sh 18
+```
+
+```bash
+scripts/mutants.sh 19
+```
+
 CI also fuzzes on main, for a minute each (the `fuzz` job), in
 PostgreSQL 18 only (decisions D75 and D122): the lexer; the parser; its comparison with
 PostgreSQL, on fuzzed text and on walks of the tables; the deparser's
@@ -791,20 +824,24 @@ cargo test -p pg-parser --features oracle --test turso_scan
 Compare `Parser::parse` with the oracle's `raw_parser` at L0-L3 and in the
 notices: the golden inputs, the regression scripts (split at semicolons
 outside quotes, cruder than the corpus), statements for the rules the
-translator learned late and the other parse modes, about 52,000 inputs
-in 15 s (debug build). A difference prints the input and, for L2, where
-the node texts first differ:
+translator learned late, the chosen statements of
+`inputs/recognizer.txt` and, in the other parse modes, of
+`inputs/modes.txt`, 52,485 inputs in about 19 s (debug build). It is the
+comparison with PostgreSQL that mutation testing runs on each mutant
+(decision D131). A difference prints the input and, for L2, where the
+node texts first differ:
 
 ```bash
 cargo test -p pg-parser --features oracle --test parse_oracle
 ```
 
 Check PostgreSQL's allocation limits that only statements of 134 MB to
-1 GiB reach, from SQL, on both sides of each: 2^26 cells per list, from
+1 GiB reach, from SQL, on both sides of each: the length of the input,
+from scan.l's `palloc(slen + 2)` (decision D25), 2^26 cells per list, from
 `lappend`, `lcons`, `list_concat`, `list_copy_tail` and `copyObject`
 through the three allocators list.c uses (decision D79), and texts too
 long for elog.c to build, from scan.l's "at or near" text, scansup.c's
-NOTICE and gram.y's "improper qualified name" (decision D80). The nine
+NOTICE and gram.y's "improper qualified name" (decision D80). The ten
 tests are run by hand (decision D81), in a release build, one at a time:
 about two and a half minutes, with up to 7.3 GiB of memory. With
 `--features oracle` (`pg19,oracle` for 19), each also checks that the
@@ -815,8 +852,9 @@ C call: about six minutes, up to about 8 GiB:
 cargo test --release -p pg-parser --test limits -- --ignored --test-threads 1
 ```
 
-pg-lexer checks the "at or near" text and the NOTICE without the
-parser, by hand too (2 GiB each, seconds):
+pg-lexer checks the "at or near" text, the NOTICE, the longest input
+and the longest dollar-quoted string without the parser, by hand too
+(up to 2 GiB each, seconds):
 
 ```bash
 cargo test --release -p pg-lexer --lib -- --ignored
@@ -1924,8 +1962,8 @@ M1 oracle, splitter, corpus (no dependencies) ─────┘   M5 performanc
 each with its size, where it goes, what shows that it is done and its
 status. Items 23-34 come from a survey of how other parsers are tested,
 ranked by value for cost, highest first. Items 1, 2, 3, 5, 6, 7, 8, 9,
-10, 11, 14, 15, 16, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 32 and 34
-are done. Among them, item 1's corpora are contrib's, the procedural languages'
+10, 11, 13, 14, 15, 16, 21, 22, 23, 24, 25, 27, 28, 29, 30, 31, 32 and
+34 are done. Among them, item 1's corpora are contrib's, the procedural languages'
 and `src/test/modules`' scripts, and the SQL blocks of the isolation
 tests and of the documentation (`corpus --set`, decisions D104 and
 D115). Item 5's nightly workflow (`fuzz.yml`, decision D105) runs each
@@ -1947,16 +1985,17 @@ itself before its first input, and commands on the oracle pool that fail
 when more inputs go uncompared than their sets allow (decision D113).
 Item 23's statements that must fail are the `errors` set of sentences
 (decision D87) and `check`'s `prefixes` and `edits` (decision D124).
+Item 13's mutation testing is `scripts/mutants.sh`, with a record for
+each major of the mutants that survive and why no input catches them
+(decision D131).
 Parts of others are done: item 12's
 coverage of PostgreSQL's C (`cargo xtask c-coverage`, decision D99),
 item 4's queries of ORMs, collected from the test suites of client
-drivers and ORMs (`clients-pg.sh`, decision D100), item 4's machinery
-for SQL from outside PostgreSQL, with pgvector's tests as its first
-source (`corpus --set ext-NAME`, decision D119), and item 13's
-measurements, the numbers to plan a run of cargo-mutants
-(`docs/research/mutation_testing.md`). Item 12's report of our crates is
-made (`scripts/coverage-rust.sh`, decision D108) and waits for an input
-or a reason for each branch that it lists. Item 26's list of the fields
+drivers and ORMs (`clients-pg.sh`, decision D100), and item 4's
+machinery for SQL from outside PostgreSQL, with pgvector's tests as its
+first source (`corpus --set ext-NAME`, decision D119). Item 12's report
+of our crates is made (`scripts/coverage-rust.sh`, decision D108) and
+waits for an input or a reason for each branch that it lists. Item 26's list of the fields
 and enum values that no input sets is built (`coverage`, decision D106),
 and waits for an input or a reason for each gap. Item 33's reducer is
 built (`pg-difftest reduce`) and waits for a finding to reduce. The
@@ -2130,6 +2169,9 @@ vendor/postgres/FILES       which PostgreSQL files are vendored; pg18/ and pg19/
 scripts/vendor-pg.sh        fetches FILES at the pinned commit
 scripts/coverage-rust.sh    the code of our crates that `check` runs, with cargo-llvm-cov, by hand;
                             coverage-rust.py writes its report (D108)
+scripts/mutants.sh          mutation testing of our crates with cargo-mutants, by hand, against
+                            each major's record of survivors; mutants-cargo.sh is its test
+                            command and mutants.py its comparison and report (D131)
 scripts/upstream-check.sh   the upstream watch: tags past the pins and commits to the ported
                             files, as issues (TODO.md item 21; test-upstream-check.sh tests it
                             offline)
@@ -2192,8 +2234,9 @@ crates/
     tests/turso_scan.rs     turso's ten scan sites ported to pg_lexer::scan, and its
                             split_statements to ParseOutput::statements; with feature `oracle`,
                             each scan against core_yylex (D61)
-    tests/limits.rs         PostgreSQL's allocation limits from SQL, both sides of each: 2^26
-                            cells per list and texts too long for elog.c (by hand; D79-D81)
+    tests/limits.rs         PostgreSQL's allocation limits from SQL, both sides of each: the
+                            input's length, 2^26 cells per list and texts too long for elog.c
+                            (by hand; D25, D79-D81)
     examples/panic_probe.rs calls what turso calls, and pg-deparse's functions, for
                             `cargo xtask panics` and `stack-sizes` to read (D88, D89)
   pg-node-text/             nodeToStringWithLocations writer (write.rs, special.rs, token.rs),
@@ -2468,6 +2511,11 @@ sources were copied to `spike/bisonrust2/`.
   cargo-llvm-cov --version 0.9.4 --locked`), python3 and binutils'
   `c++filt`, besides what the oracle needs. The script refuses another
   cargo-llvm-cov.
+- **Mutation testing** (`scripts/mutants.sh`, decision D131) needs
+  cargo-mutants 27.1.0 (`cargo install cargo-mutants --version 27.1.0
+  --locked`), whose mutants another version does not share, python3 and
+  coreutils' `timeout`, besides what the oracle needs. The script refuses
+  another cargo-mutants.
 - **The scan for panics** (`cargo xtask panics`) needs x86-64 Linux,
   binutils' `objdump` and `readelf`, and LLVM's `llvm-addr2line`
   (`sudo apt-get install -y llvm` on Ubuntu; a versioned

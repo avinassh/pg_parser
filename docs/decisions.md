@@ -8990,3 +8990,142 @@ PostgreSQL caches start to miss.
 **Revisit if** a healthy run is cancelled at its timeout, GitHub's
 runners get slower, or an apt-get step times out often enough that its
 download, not the mirror, is the problem.
+
+
+## D131. Mutation testing runs by hand, against a record of the mutants that survive, each with a reason
+
+**Decision.**
+
+- `scripts/mutants.sh [18|19]` runs cargo-mutants 27.1.0 on the mutants
+  of the five areas of TODO.md item 13: every file directly under
+  `crates/pg-lexer/src/` (the lexer and the filter), and pg-parser's
+  `driver.rs`, `actions/mod.rs`, `actions/support.rs`, `actions/hand/`
+  and `runtime/`. Not the generated actions, nor the generated keywords:
+  a build for one major compiles only its own generated files, and their
+  24,000 or so mutants would take a day a major
+  (`docs/research/mutation_testing.md`, section 5). Nothing in CI runs
+  it.
+- The test command is `scripts/mutants-cargo.sh`, which cargo-mutants
+  calls as `$CARGO` and which runs five steps in place of each `cargo
+  test`, quickest first, stopping at the first that fails: pg-lexer's
+  tests; pg-parser's quick test files (`golden`, `driver`,
+  `runtime_oracle`, `alloc`, `action_hashes`, `turso_scan`,
+  `turso_compat`, `turso_slices`, `driver_vs_yacc`); `tests/parse_oracle.rs`;
+  pg-parser's unit tests; `tests/spec_depth.rs`. The parser's steps build
+  with the `oracle` feature, for the major that the script names.
+- Each step runs under a limit of about five times its time on an
+  unmutated tree (20, 30, 100, 40 and 60 s), and a step ended at its
+  limit counts the mutant as caught, since it made a test hang. Each
+  runs with at most 3 GB of address space, and with
+  `PG_PARSER_STOP_AT_FIRST_FAILURE` set, which makes `parse_oracle` panic
+  at its first difference from PostgreSQL. The build has no debug info.
+  cargo-mutants keeps its own limits, 300 s for the tests and 900 s for
+  a build.
+- `tests/parse_oracle.rs` reads the chosen statements of
+  `inputs/recognizer.txt` and `inputs/modes.txt`, as `check` does, so
+  that a statement added there reaches both.
+- `scripts/mutants.py` compares the mutants that survive, missed or
+  timed out at cargo-mutants' limit, with the major's record,
+  `crates/pg-difftest/baselines/<major>-mutants.tsv`. Each line names a
+  mutant by its file, its function, cargo-mutants' description of the
+  change and the occurrence of that change in that function, not by its
+  line, and gives a reason, written by hand, that starts with its kind:
+  `Equivalent`, `By hand` (a test run by hand catches it, decision D81),
+  `Other major` or `Other build`. The script fails on a survivor that the
+  record does not list, on a listed mutant that was caught, could not
+  build or no longer exists, on an outcome that changed, on an entry
+  without a reason, and on a pin or a cargo-mutants other than the
+  record's. `--write` rewrites the record and keeps the reasons. A run
+  with `--file` or with arguments for cargo-mutants after `--` is
+  partial: it checks only the mutants that it ran, and `--write` keeps
+  the others.
+- A survivor that some input can catch gets the input, in
+  `inputs/recognizer.txt` (its output from the oracle, as every input
+  there) or a unit test, not a reason.
+- The runs, for this commit:
+  - PostgreSQL 18: 2,008 mutants in 78 minutes with four jobs, 1,187
+    caught (63 of them by a step's limit), 168 missed, none timed out,
+    653 unviable. New tests and 16 new statements catch 48 of the 168;
+    the record lists the other 120, 95 of them equivalent, 17 caught by
+    a test run by hand, 6 in code only PostgreSQL 19 compiles and 2 in
+    code only the `coverage` feature compiles.
+  - PostgreSQL 19: 2,008 mutants in 74 minutes, 1,226 caught (70 of
+    them by a step's limit), 125 missed, none timed out, 657 unviable.
+    A new test catches 2 of the 125; the record lists the other 123,
+    96 of them equivalent, 17 caught by a test run by hand, 8 in code
+    that PostgreSQL 19 leaves out or makes constant (the escape
+    WARNINGs of `standard_conforming_strings = off`) and 2 in code
+    only the `coverage` feature compiles.
+  - The two records share 115 mutants. Each `Other major` mutant of one
+    major's record was caught in the other major's run, but one: the
+    arm of `exprLocation` for `IndexElem`, which only 19 compiles and
+    which 19's record calls equivalent, since gram.y asks exprLocation
+    only for a sort clause or a WITH clause (gram.y L19350 and L19406
+    at REL_19_0).
+
+**Why.**
+
+- Item 13 asks for an input or a reason for each survivor. A record
+  checked by the script, like the coverage records (decisions D99, D106
+  and D108), keeps the reasons next to the mutants and fails when they
+  stop being true, in either direction: a new survivor, or a listed one
+  that a test now catches, whose reason was wrong.
+- The five steps cost about what command c of the measurements costs on
+  an unmutated tree, and much less on a mutant: pg-lexer's tests fail
+  most lexer mutants in under a second, and `parse_oracle` stops at its
+  first difference. Section 5 of the note estimated 3.2 to 3.5 hours a
+  major for commands b and c with four jobs; the run took 78 minutes.
+- A step's own limit ends a mutant that hangs after about five times
+  that step's time, where cargo-mutants' limit, five times the whole
+  command's, let one timeout cost minutes. In the measurements' shard,
+  timeouts were more than a third of the run. A test that hangs fails
+  CI too, so a hang is caught, not a survivor.
+- The address-space limit ends a mutant that loops as it allocates
+  before it takes the memory of the other three jobs: four jobs share
+  the machine's memory, and the kernel's OOM killer would end a process
+  of any of them.
+- Names in the record leave out line numbers, so that a change above a
+  mutant does not make the whole record stale. The occurrence tells two
+  identical changes in one function apart.
+- A mutant that only a test run by hand catches stays in the record,
+  with that test's name, since the run does not run such tests: each
+  needs 1 to 2 GiB of input and seconds to minutes in release. Each was
+  caught by its test in release, the mutant patched in by hand.
+
+**Alternatives.**
+
+- **A run in CI, or on each pull request's diff** (`--in-diff`, which
+  item 13 named). A run of both majors takes about two and a half hours on 4 CPUs,
+  longer than any job of ci.yml (decision D125), and the mutants of a
+  diff still need a person to judge each survivor. A later item can add
+  it, with `--in-diff` against the record.
+- **cargo-mutants' own test command** (`--test-package`, `--features`
+  and arguments). It runs one `cargo test`, and its baseline ignores
+  `--test-package` (note, section 1): it cannot run the five steps, nor
+  their limits.
+- **`--timeout` alone.** Lowering cargo-mutants' limit to a few seconds
+  would fail the slow steps on an unmutated tree; one limit for the
+  whole command cannot be tight for each step.
+- **Reasons in a file apart from the list of survivors**, or in
+  comments in the code. The first lets the two drift; the second puts
+  cargo-mutants' names into the code, where a change to cargo-mutants
+  would leave them wrong.
+
+**Consequences.**
+
+- A change to one of the five areas, or to their tests, can make the
+  record wrong, and nothing shows it until the next run by hand. A
+  partial run (`--file FILE`, or `-F` with a mutant's name) checks a
+  change's mutants in minutes.
+- A new version of cargo-mutants makes other mutants: the script refuses
+  one other than the record's, and moving to it means a full run for
+  each major and a reason for each new survivor.
+- `-F` cannot leave out the mutants that delete a field from a struct
+  expression (the note, section 1): a partial run with `-F` runs those
+  too, 38 in each major.
+- Each job builds in a copy of the tree under `$TMPDIR`, about 2.3 GB
+  each, 9 GB for four jobs.
+
+**Revisit if** cargo-mutants learns a test command of its own, or
+`cfg`: the wrapper and the `Other major` reasons would then go; or if a
+run becomes cheap enough for CI.

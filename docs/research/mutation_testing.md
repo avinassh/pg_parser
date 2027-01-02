@@ -10,12 +10,15 @@ crates would cost. It covers:
 - an estimate of a full run per area and per command;
 - the mutants of one shard of the lexer's that survive.
 
-It chooses no test command for the real run, and it gives no input
-and no reason for a survivor: both are the next part of item 13.
+Sections 1-6 choose no test command for the real run, and give no
+input and no reason for a survivor. Section 7, written for prompt 13b
+in January 2027, does: the test command of `scripts/mutants.sh`, a full
+run for each major, and an input or a reason for each mutant that
+survives (decision D131).
 
-The numbers are those of main at `40129ef` (2026-12-23), with
-cargo-mutants 27.1.0, Rust 1.97.0 and PostgreSQL 18, the default
-build, on 4 CPUs. Line numbers are that commit's.
+The numbers of sections 1-6 are those of main at `40129ef`
+(2026-12-23), with cargo-mutants 27.1.0, Rust 1.97.0 and PostgreSQL
+18, the default build, on 4 CPUs. Line numbers are that commit's.
 
 ## 1. The tool
 
@@ -368,7 +371,9 @@ How far to trust these numbers:
 
 ## 6. How to repeat it
 
-The wrapper, given to cargo-mutants as `$CARGO`, runs each step of a
+These are the commands of sections 3 and 4. A run of every mutant, with
+the test command that section 7 chose, is `scripts/mutants.sh`. The
+wrapper, given to cargo-mutants as `$CARGO`, runs each step of a
 command in place of each `cargo test`. Every other cargo command
 goes through to cargo as it was:
 
@@ -417,3 +422,217 @@ wrapper:
 ```bash
 cargo mutants -p pg-lexer -p pg-parser --test-package pg-parser --features oracle --cargo-arg=--test=parse_oracle --file crates/pg-lexer/src/lexer.rs --file crates/pg-parser/src/driver.rs -F 'lexer\.rs:114:33: replace == with !=' -F 'driver\.rs:299:58: replace < with <=' -F 'driver\.rs:304:19: replace \+= with -='
 ```
+
+## 7. The full runs
+
+Written for prompt 13b, on main at `dc40575f` (2027-01-02) with this
+section's tests and inputs, cargo-mutants 27.1.0, Rust 1.97.0 and 4
+CPUs. `scripts/mutants.sh` runs the five areas' mutants for one major
+and compares the survivors with the major's record,
+`crates/pg-difftest/baselines/<major>-mutants.tsv` (decision D131):
+
+```bash
+scripts/mutants.sh 18
+```
+
+### The test command
+
+`scripts/mutants-cargo.sh`, given to cargo-mutants as `$CARGO`, runs
+five steps in place of each `cargo test`, quickest first, and stops at
+the first that fails:
+
+| Step | `cargo test` | Unmutated | Limit |
+|---|---|---|---|
+| 1 | `-p pg-lexer` | 0.5 s | 20 s |
+| 2 | `-p pg-parser --features oracle` with `--test` golden, driver, runtime_oracle, alloc, action_hashes, turso_scan, turso_compat, turso_slices and driver_vs_yacc | 4 s | 30 s |
+| 3 | `-p pg-parser --features oracle --test parse_oracle` | 20 s | 100 s |
+| 4 | `-p pg-parser --features oracle --lib` | 8 s | 40 s |
+| 5 | `-p pg-parser --features oracle --test spec_depth` | 11 s | 60 s |
+
+For PostgreSQL 19, each step takes `--no-default-features --features
+pg19` (`pg19,oracle`). What each part is for:
+
+- **The steps.** Command c of section 3, with the quick tests of a
+  before it and the rest of pg-parser's tests after. pg-lexer's own
+  tests fail most lexer mutants in under a second (section 3), and
+  `parse_oracle` is the only step that compares with PostgreSQL.
+  `spec_depth` reaches the stack's depth limit, which no other input
+  does (`driver.rs:299:58`, section 3). `parse_oracle` now also reads
+  the chosen statements of `inputs/recognizer.txt` and `inputs/modes.txt`,
+  so that a statement added there to catch a mutant reaches the run as
+  it reaches `check`.
+- **The first failure ends `parse_oracle`.** With
+  `PG_PARSER_STOP_AT_FIRST_FAILURE` set, it panics at its first
+  difference from PostgreSQL, where it used to fail only after all of
+  its inputs (section 3): a caught mutant costs the inputs up to the
+  first that it changes.
+- **A limit per step**, about five times the step's time, in place of
+  cargo-mutants' one limit of five times the whole command's. A step
+  that runs past its limit is ended, and the mutant counts as caught:
+  it made a test hang, which no test that passes does. In section 4's
+  shard, timeouts took more than a third of the run's time.
+  cargo-mutants' own limit, `--timeout 300`, stays for the rest, and
+  `--build-timeout 900` for a build that hangs.
+- **At most 3 GB of address space** per step (`ulimit -v`), so that a
+  mutant that allocates as it loops fails within seconds, not after
+  taking the memory of the other jobs. The steps need under 1 GB.
+- **No debug info** (`CARGO_PROFILE_DEV_DEBUG=0`), which builds faster
+  and takes about a third of the disk. Each job builds in a copy of the
+  tree under `$TMPDIR`, about 2.3 GB each.
+
+### PostgreSQL 18
+
+The run took 78 minutes with four jobs, 4,665 s for the script with
+the listing and the baseline, against section 5's estimate of 3.2 to
+3.5 hours under b and c. The mutants' builds and tests took 5.1 hours
+summed over the jobs, 9.1 s a mutant:
+
+| Area | Mutants | Caught | of which a step hung | Missed | Timeout | Unviable |
+|---|---|---|---|---|---|---|
+| the lexer | 1,140 | 873 | 57 | 97 | 0 | 170 |
+| the filter | 31 | 12 | 0 | 1 | 0 | 18 |
+| the driver | 67 | 39 | 5 | 19 | 0 | 9 |
+| the dispatch | 213 | 35 | 0 | 8 | 0 | 170 |
+| the runtime | 557 | 228 | 1 | 43 | 0 | 286 |
+| **all five** | **2,008** | **1,187** | **63** | **168** | **0** | **653** |
+
+63 mutants made a step run past its limit, and none reached
+cargo-mutants' 300 s.
+
+For 48 of the 168 missed, a test or an input now catches them. They
+were tried one at a time first, the mutant patched into the tree and
+the step that should catch it run, and then together, in a partial run
+of the 49 mutants that the new tests were meant to catch (6 minutes),
+which caught 48:
+
+- 16 statements in `inputs/recognizer.txt`, each checked against the
+  oracle by `parse_oracle` and `check`: a `UESCAPE` after a token that
+  is not a string (parser.c L266-L274; the filter, 1 mutant); a string
+  continued after a comment and a newline, or stopped by other text
+  before the newline or after it, and escapes in `E''` strings: `\x`
+  with no hexadecimal digit, with one, and after other text, and an
+  octal escape followed by a fourth digit (scan.l L224-L230,
+  L706-L736; `strings.rs`, 17); `1..10`, `0x1g1`, `0x_` and
+  `1$` (scan.l L386-L393, L1043-L1061; `numbers.rs`, 5); XMLTABLE's
+  column option `NULL` (gram.y L14272; `makefuncs.rs`, 1);
+- unit tests of pg-lexer: the limits that follow from `MaxAllocSize`
+  (`lib.rs`, 2), a SQLSTATE's and an error's text (`diag.rs`, 3), the
+  golden format's quoting and a setting at its default (`dump.rs`, 3),
+  every lead byte in the UTF-8 check (`encoding.rs`, 1), the search for
+  NUL with two NULs in a chunk and a chunk of NULs, and the source that
+  `TokenSource` gives (`lexer.rs`, 4), the
+  site each junk rule of scan.l reports from (`numbers.rs`, 3) and a
+  site's `Debug` (`site.rs`, 1);
+- tests of pg-parser: a `PrivId`'s `Debug` (`gram_private.rs`, 1), and
+  the stacks that grow by doubling from their first 64 entries, as
+  yacc.c's do (`tests/driver.rs`; `driver.rs`, 6).
+
+The 49th, `start += CHUNK` to `*=` in `find_nul`, is equivalent:
+`start` begins at 0 and stays there, and the search after the loop then
+reads from the first byte and finds the same NUL.
+
+The other 120 have a reason each in `baselines/pg18-mutants.tsv`:
+
+| Kind | the lexer | the driver | the dispatch | the runtime | all |
+|---|---|---|---|---|---|
+| Equivalent | 41 | 10 | 8 | 36 | 95 |
+| By hand | 16 | 1 | 0 | 0 | 17 |
+| Other major | 1 | 0 | 0 | 5 | 6 |
+| Other build | 0 | 2 | 0 | 0 | 2 |
+| **all** | **58** | **13** | **8** | **41** | **120** |
+
+- **Equivalent:** no input can tell the mutant from our code. The
+  kinds: `|` to `^` of flags that are distinct bits, and `<<` to `>>`
+  of a shift by 0; a comparison at a value that never reaches it, such
+  as `>` to `>=` where the two sides are never equal; a test that the
+  code after it repeats, such as the driver's check of the input's
+  length, which the lexer makes first; a field deleted from a struct
+  expression whose value is the field's default; a step of
+  `exprLocation` for a node that a raw parse tree never holds, or
+  whose location another field gives first; and an arm that no input
+  reaches, such as the one for an `nchar` that is not a keyword.
+- **By hand:** a test too big for the suite, run by hand (decision
+  D81), catches it. Each was tried with the test in release, patched
+  in and put back: pg-lexer's `the_longest_input_lexes_and_one_byte_more_fails`
+  (an input of 1 GiB, 2 mutants) and
+  `a_dollar_quoted_body_holds_at_most_max_literal_len_bytes` (a body of
+  512 MiB, 8), both new; `an_at_or_near_text_too_long_to_build_fails_in_its_place`
+  (3) and `a_notice_too_long_to_build_fails_in_its_place` (3); and
+  pg-parser's new `the_longest_input_parses_and_one_byte_more_fails` in
+  `tests/limits.rs` (1), which passes against the oracle too. `lexcheck`
+  on the four dollar-quoted inputs of 512 MiB, closed and unclosed at
+  the limit and one byte past it, found no difference from PostgreSQL
+  18.
+- **Other major:** the code is compiled only for PostgreSQL 19, or
+  only for 18 in 19's record, so the build leaves it out (section 1,
+  item 3), or it gives one value in the run's major, which the other
+  major's run checks.
+- **Other build:** `driver.rs`'s line that only the `coverage` feature
+  compiles; `pg-difftest coverage` runs it.
+
+### PostgreSQL 19
+
+The run had this section's tests. It took 74 minutes, 4,465 s for the
+script, and 4.9 hours summed over the jobs, 8.8 s a mutant:
+
+| Area | Mutants | Caught | of which a step hung | Missed | Timeout | Unviable |
+|---|---|---|---|---|---|---|
+| the lexer | 1,140 | 903 | 64 | 67 | 0 | 170 |
+| the filter | 31 | 13 | 0 | 0 | 0 | 18 |
+| the driver | 67 | 45 | 5 | 13 | 0 | 9 |
+| the dispatch | 213 | 35 | 0 | 8 | 0 | 170 |
+| the runtime | 557 | 230 | 1 | 37 | 0 | 290 |
+| **all five** | **2,008** | **1,226** | **70** | **125** | **0** | **657** |
+
+70 mutants made a step run past its limit, and none reached
+cargo-mutants' 300 s. Two of the 125 missed, in `dump.rs`, are caught
+since by a test that runs in both majors: an `INPUT` line that sets
+`backslash_quote=safe_encoding`, its default, and the default settings
+written as the input alone (a partial run of the two caught both). In
+PostgreSQL 18 other tests caught them. The other 123 have a reason each
+in `baselines/pg19-mutants.tsv`:
+
+| Kind | the lexer | the driver | the dispatch | the runtime | all |
+|---|---|---|---|---|---|
+| Equivalent | 41 | 10 | 8 | 37 | 96 |
+| By hand | 16 | 1 | 0 | 0 | 17 |
+| Other major | 8 | 0 | 0 | 0 | 8 |
+| Other build | 0 | 2 | 0 | 0 | 2 |
+| **all** | **65** | **13** | **8** | **37** | **123** |
+
+The two records share 115 mutants, all with the same reason but one.
+The others are in code of one major alone, as section 1, item 3,
+counted:
+
+- 18's record has 5 in code that only 19 compiles: a condition of
+  `dump.rs` that only 19 can make true, which 19's run catches, and
+  the 4 `PgResult` mutants of `preprocess_pub_all_objtype_list` in
+  `runtime/epilogue.rs`, which do not build for 19 (unviable);
+- 19's record has 8 in code that 19 leaves out or makes constant: the
+  7 of `strings.rs` that section 1 named, the escape WARNINGs and the
+  check of `standard_conforming_strings` for a Unicode string, and
+  `LexConfig::standard_strings` replaced by `true`, which is what it
+  always returns in 19. 18's run catches all 8.
+
+The one mutant with a reason for each major is the deletion of
+`exprLocation`'s arm for `IndexElem`, which only 19 compiles, since only
+19's IndexElem has a location (nodeFuncs.c L1740-L1742 at REL_19_0). It
+survives in 19 too: gram.y calls exprLocation only on a sort clause
+and on a WITH clause (gram.y L19350 and L19406 at REL_19_0), and
+neither holds an IndexElem.
+
+### Keeping the records true
+
+Nothing in CI runs `scripts/mutants.sh`: a run for both majors takes
+about two and a half hours on 4 CPUs. A change to one of the five
+areas, or to the tests, can make a listed mutant caught, or a new one
+survive; the next run by hand fails on either. Both records hold for
+this section's tests: a partial run of PostgreSQL 18's 120, with the
+tests as committed, took 31 minutes and found the same 120 missed, and
+the one test changed during 19's run is the one that caught its two
+(`dump.rs`). A partial run checks the mutants of a
+change in minutes: `--file FILE`, or `-F` with a mutant's name, as
+`scripts/mutants.sh 18 -- -F 'find_nul'`. It checks only the mutants
+that it ran, and `--write` keeps the record's others. `-F` does not
+drop the 38 mutants that delete a field from a struct expression
+(section 1, item 5), so a partial run with `-F` also runs those.
