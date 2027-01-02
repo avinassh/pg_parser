@@ -523,3 +523,18 @@ INPUT "SELECT 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 INPUT "SELECT E'\\x41'"
 INPUT "SELECT a FROM t ORDER BY a FETCH FIRST 1 ROW WITH TIES FOR UPDATE"
 INPUT "SELECT ca, overl"
+
+# Values of enum fields that a rule of gram.y gives and no other input
+# holds (TODO.md item 26, decision D129): the object types that
+# object_type_name gives COMMENT ON and SECURITY LABEL ON (gram.y L7169,
+# L7358; drop_type_name, L7081-L7090), and a JSON_TABLE column's
+# conditional wrapper (json_wrapper_behavior, L17009-L17019)
+INPUT "COMMENT ON SCHEMA s IS 'c'"
+INPUT "COMMENT ON ACCESS METHOD a IS 'c'"
+INPUT "SECURITY LABEL ON SCHEMA s IS 'l'"
+INPUT "SECURITY LABEL ON ACCESS METHOD a IS 'l'"
+INPUT "SECURITY LABEL FOR p ON EVENT TRIGGER e IS 'l'"
+INPUT "SECURITY LABEL ON FOREIGN DATA WRAPPER w IS 'l'"
+INPUT "SECURITY LABEL ON SERVER s IS NULL"
+INPUT "SECURITY LABEL ON PUBLICATION p IS 'l'"
+INPUT "SELECT * FROM JSON_TABLE(jsonb '1', '$' COLUMNS (a jsonb PATH '$' WITH CONDITIONAL WRAPPER))"

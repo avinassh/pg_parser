@@ -16,7 +16,7 @@
 # and the reason. `coverage` fails on a gap that this list does not
 # have, and on a listed gap that an input fills.
 # pin REL_18_7 f5c41f6681c910b3f69951bf6fb97c6d74605d25
-# 817 of 975 fields hold a value other than their default; 612 of 1189 values of enum fields held
+# 817 of 975 fields hold a value other than their default; 621 of 1189 values of enum fields held
 IntoClause.viewQuery	unexplained
 GroupingFunc.refs	unexplained
 GroupingFunc.cols	unexplained
@@ -183,7 +183,6 @@ MergeWhenClause.commandType = CmdType::CMD_MERGE	unexplained
 MergeWhenClause.commandType = CmdType::CMD_UTILITY	unexplained
 JsonFuncExpr.op = JsonExprOp::JSON_TABLE_OP	unexplained
 JsonFuncExpr.column_name	unexplained
-JsonTableColumn.wrapper = JsonWrapper::JSW_CONDITIONAL	unexplained
 JsonParseExpr.output	unexplained
 JsonScalarExpr.output	unexplained
 AlterTableStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
@@ -425,7 +424,6 @@ DropStmt.removeType = ObjectType::OBJECT_SUBSCRIPTION	unexplained
 DropStmt.removeType = ObjectType::OBJECT_TABCONSTRAINT	unexplained
 DropStmt.removeType = ObjectType::OBJECT_TABLESPACE	unexplained
 DropStmt.removeType = ObjectType::OBJECT_USER_MAPPING	unexplained
-CommentStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
 CommentStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
 CommentStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
 CommentStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
@@ -434,9 +432,7 @@ CommentStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
 CommentStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
 CommentStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
 CommentStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-CommentStmt.objtype = ObjectType::OBJECT_SCHEMA	unexplained
 CommentStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
@@ -444,19 +440,14 @@ SecLabelStmt.objtype = ObjectType::OBJECT_CAST	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_FDW	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_OPCLASS	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_OPERATOR	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_OPFAMILY	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_PUBLICATION	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_RULE	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_SCHEMA	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_TRANSFORM	unexplained
 SecLabelStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
