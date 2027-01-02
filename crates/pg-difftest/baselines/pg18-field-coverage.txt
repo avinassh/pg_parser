@@ -17,729 +17,729 @@
 # have, and on a listed gap that an input fills.
 # pin REL_18_7 f5c41f6681c910b3f69951bf6fb97c6d74605d25
 # 817 of 975 fields hold a value other than their default; 621 of 1189 values of enum fields held
-IntoClause.viewQuery	unexplained
-GroupingFunc.refs	unexplained
-GroupingFunc.cols	unexplained
-GroupingFunc.agglevelsup	unexplained
-MergeSupportFunc.msfcollid	unexplained
-FuncExpr.funcid	unexplained
-FuncExpr.funcresulttype	unexplained
-FuncExpr.funcretset	unexplained
-FuncExpr.funcvariadic	unexplained
-FuncExpr.funcformat	unexplained
-FuncExpr.funcformat = CoercionForm::COERCE_EXPLICIT_CALL	unexplained
-FuncExpr.funcformat = CoercionForm::COERCE_EXPLICIT_CAST	unexplained
-FuncExpr.funcformat = CoercionForm::COERCE_IMPLICIT_CAST	unexplained
-FuncExpr.funcformat = CoercionForm::COERCE_SQL_SYNTAX	unexplained
-FuncExpr.funccollid	unexplained
-FuncExpr.inputcollid	unexplained
-FuncExpr.args	unexplained
-SubLink.subLinkType = SubLinkType::ROWCOMPARE_SUBLINK	unexplained
-SubLink.subLinkType = SubLinkType::MULTIEXPR_SUBLINK	unexplained
-SubLink.subLinkType = SubLinkType::CTE_SUBLINK	unexplained
-SubLink.subLinkId	unexplained
-CaseExpr.casetype	unexplained
-CaseExpr.casecollid	unexplained
-RowExpr.row_typeid	unexplained
-RowExpr.row_format = CoercionForm::COERCE_EXPLICIT_CAST	unexplained
-RowExpr.row_format = CoercionForm::COERCE_SQL_SYNTAX	unexplained
-RowExpr.colnames	unexplained
-CoalesceExpr.coalescetype	unexplained
-CoalesceExpr.coalescecollid	unexplained
-MinMaxExpr.minmaxtype	unexplained
-MinMaxExpr.minmaxcollid	unexplained
-MinMaxExpr.inputcollid	unexplained
-SQLValueFunction.type	unexplained
-XmlExpr.op = XmlExprOp::IS_XMLSERIALIZE	unexplained
-XmlExpr.arg_names	unexplained
-XmlExpr.indent	unexplained
-XmlExpr.type	unexplained
-XmlExpr.typmod	unexplained
-JsonFormat.format_type = JsonFormatType::JS_FORMAT_JSONB	unexplained
-JsonReturning.typid	unexplained
-JsonReturning.typmod	unexplained
-JsonValueExpr.formatted_expr	unexplained
-JsonBehavior.btype = JsonBehaviorType::JSON_BEHAVIOR_EMPTY	unexplained
-JsonBehavior.coerce	unexplained
-NullTest.argisrow	unexplained
-SetToDefault.typeId	unexplained
-SetToDefault.typeMod	unexplained
-SetToDefault.collation	unexplained
-CurrentOfExpr.cvarno	unexplained
-CurrentOfExpr.cursor_param	unexplained
-JoinExpr.jointype = JoinType::JOIN_SEMI	unexplained
-JoinExpr.jointype = JoinType::JOIN_ANTI	unexplained
-JoinExpr.jointype = JoinType::JOIN_RIGHT_SEMI	unexplained
-JoinExpr.jointype = JoinType::JOIN_RIGHT_ANTI	unexplained
-JoinExpr.jointype = JoinType::JOIN_UNIQUE_OUTER	unexplained
-JoinExpr.jointype = JoinType::JOIN_UNIQUE_INNER	unexplained
-JoinExpr.rtindex	unexplained
-FromExpr.fromlist	unexplained
-FromExpr.quals	unexplained
-OnConflictExpr.action	unexplained
-OnConflictExpr.action = OnConflictAction::ONCONFLICT_NONE	unexplained
-OnConflictExpr.action = OnConflictAction::ONCONFLICT_NOTHING	unexplained
-OnConflictExpr.action = OnConflictAction::ONCONFLICT_UPDATE	unexplained
-OnConflictExpr.arbiterElems	unexplained
-OnConflictExpr.arbiterWhere	unexplained
-OnConflictExpr.constraint	unexplained
-OnConflictExpr.onConflictSet	unexplained
-OnConflictExpr.onConflictWhere	unexplained
-OnConflictExpr.exclRelIndex	unexplained
-OnConflictExpr.exclRelTlist	unexplained
-Query.commandType	unexplained
-Query.commandType = CmdType::CMD_UNKNOWN	unexplained
-Query.commandType = CmdType::CMD_SELECT	unexplained
-Query.commandType = CmdType::CMD_UPDATE	unexplained
-Query.commandType = CmdType::CMD_INSERT	unexplained
-Query.commandType = CmdType::CMD_DELETE	unexplained
-Query.commandType = CmdType::CMD_MERGE	unexplained
-Query.commandType = CmdType::CMD_UTILITY	unexplained
-Query.commandType = CmdType::CMD_NOTHING	unexplained
-Query.querySource	unexplained
-Query.querySource = QuerySource::QSRC_ORIGINAL	unexplained
-Query.querySource = QuerySource::QSRC_PARSER	unexplained
-Query.querySource = QuerySource::QSRC_INSTEAD_RULE	unexplained
-Query.querySource = QuerySource::QSRC_QUAL_INSTEAD_RULE	unexplained
-Query.querySource = QuerySource::QSRC_NON_INSTEAD_RULE	unexplained
-Query.queryId	unexplained
-Query.canSetTag	unexplained
-Query.utilityStmt	unexplained
-Query.resultRelation	unexplained
-Query.hasAggs	unexplained
-Query.hasWindowFuncs	unexplained
-Query.hasTargetSRFs	unexplained
-Query.hasSubLinks	unexplained
-Query.hasDistinctOn	unexplained
-Query.hasRecursive	unexplained
-Query.hasModifyingCTE	unexplained
-Query.hasForUpdate	unexplained
-Query.hasRowSecurity	unexplained
-Query.hasGroupRTE	unexplained
-Query.isReturn	unexplained
-Query.cteList	unexplained
-Query.rtable	unexplained
-Query.rteperminfos	unexplained
-Query.jointree	unexplained
-Query.mergeActionList	unexplained
-Query.mergeTargetRelation	unexplained
-Query.mergeJoinCondition	unexplained
-Query.targetList	unexplained
-Query.override	unexplained
-Query.override = OverridingKind::OVERRIDING_NOT_SET	unexplained
-Query.override = OverridingKind::OVERRIDING_USER_VALUE	unexplained
-Query.override = OverridingKind::OVERRIDING_SYSTEM_VALUE	unexplained
-Query.onConflict	unexplained
-Query.returningOldAlias	unexplained
-Query.returningNewAlias	unexplained
-Query.returningList	unexplained
-Query.groupClause	unexplained
-Query.groupDistinct	unexplained
-Query.groupingSets	unexplained
-Query.havingQual	unexplained
-Query.windowClause	unexplained
-Query.distinctClause	unexplained
-Query.sortClause	unexplained
-Query.limitOffset	unexplained
-Query.limitCount	unexplained
-Query.limitOption	unexplained
-Query.limitOption = LimitOption::LIMIT_OPTION_COUNT	unexplained
-Query.limitOption = LimitOption::LIMIT_OPTION_WITH_TIES	unexplained
-Query.rowMarks	unexplained
-Query.setOperations	unexplained
-Query.constraintDeps	unexplained
-Query.withCheckOptions	unexplained
-TypeName.typeOid	unexplained
-FuncCall.funcformat = CoercionForm::COERCE_EXPLICIT_CAST	unexplained
-FuncCall.funcformat = CoercionForm::COERCE_IMPLICIT_CAST	unexplained
-ColumnDef.inhcount	unexplained
-ColumnDef.is_not_null	unexplained
-ColumnDef.is_from_type	unexplained
-ColumnDef.storage	unexplained
-ColumnDef.cooked_default	unexplained
-ColumnDef.identity	unexplained
-ColumnDef.identitySequence	unexplained
-ColumnDef.generated	unexplained
-ColumnDef.collOid	unexplained
-TableLikeClause.relationOid	unexplained
-IndexElem.indexcolname	unexplained
-IndexElem.ordering = SortByDir::SORTBY_USING	unexplained
-LockingClause.strength = LockClauseStrength::LCS_NONE	unexplained
-GroupingSet.kind = GroupingSetKind::GROUPING_SET_SIMPLE	unexplained
-OnConflictClause.action = OnConflictAction::ONCONFLICT_NONE	unexplained
-CTECycleClause.cycle_mark_type	unexplained
-CTECycleClause.cycle_mark_typmod	unexplained
-CTECycleClause.cycle_mark_collation	unexplained
-CTECycleClause.cycle_mark_neop	unexplained
-CommonTableExpr.cterecursive	unexplained
-CommonTableExpr.cterefcount	unexplained
-CommonTableExpr.ctecolnames	unexplained
-CommonTableExpr.ctecoltypes	unexplained
-CommonTableExpr.ctecoltypmods	unexplained
-CommonTableExpr.ctecolcollations	unexplained
-MergeWhenClause.commandType = CmdType::CMD_UNKNOWN	unexplained
-MergeWhenClause.commandType = CmdType::CMD_SELECT	unexplained
-MergeWhenClause.commandType = CmdType::CMD_MERGE	unexplained
-MergeWhenClause.commandType = CmdType::CMD_UTILITY	unexplained
-JsonFuncExpr.op = JsonExprOp::JSON_TABLE_OP	unexplained
-JsonFuncExpr.column_name	unexplained
-JsonParseExpr.output	unexplained
-JsonScalarExpr.output	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_AGGREGATE	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_CAST	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_COLUMN	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_COLLATION	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_CONVERSION	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_DATABASE	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_DOMAIN	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_EXTENSION	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_FDW	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_FUNCTION	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_LANGUAGE	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_OPCLASS	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_OPERATOR	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_OPFAMILY	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_PROCEDURE	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_PUBLICATION	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_ROLE	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_ROUTINE	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_RULE	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_SCHEMA	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_TABLESPACE	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_TRANSFORM	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_TSPARSER	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	unexplained
-AlterTableStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
-AlterTableCmd.subtype = AlterTableType::AT_AddColumnToView	unexplained
-AlterTableCmd.subtype = AlterTableType::AT_CookedColumnDefault	unexplained
-AlterTableCmd.subtype = AlterTableType::AT_AddIndex	unexplained
-AlterTableCmd.subtype = AlterTableType::AT_ReAddIndex	unexplained
-AlterTableCmd.subtype = AlterTableType::AT_ReAddConstraint	unexplained
-AlterTableCmd.subtype = AlterTableType::AT_ReAddDomainConstraint	unexplained
-AlterTableCmd.subtype = AlterTableType::AT_AddIndexConstraint	unexplained
-AlterTableCmd.subtype = AlterTableType::AT_ReAddComment	unexplained
-AlterTableCmd.subtype = AlterTableType::AT_ReplaceRelOptions	unexplained
-AlterTableCmd.subtype = AlterTableType::AT_ReAddStatistics	unexplained
-AlterTableCmd.recurse	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_AGGREGATE	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_CAST	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_COLUMN	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_COLLATION	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_CONVERSION	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_EXTENSION	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_INDEX	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_MATVIEW	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_OPCLASS	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_OPERATOR	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_OPFAMILY	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_PUBLICATION	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_ROLE	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_RULE	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_TRANSFORM	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_TSPARSER	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
-GrantStmt.objtype = ObjectType::OBJECT_VIEW	unexplained
-CreateStmt.constraints	unexplained
-CreateStmt.nnconstraints	unexplained
-Constraint.cooked_expr	unexplained
-Constraint.reset_default_tblspc	unexplained
-Constraint.old_conpfeqop	unexplained
-Constraint.old_pktable_oid	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_AGGREGATE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_CAST	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_COLUMN	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_COLLATION	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_CONVERSION	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DATABASE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DOMAIN	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_EXTENSION	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_FDW	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_FUNCTION	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_LANGUAGE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_OPCLASS	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_OPERATOR	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_OPFAMILY	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PROCEDURE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PUBLICATION	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_ROLE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_ROUTINE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_RULE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_SCHEMA	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_SEQUENCE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TABLESPACE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TRANSFORM	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TSPARSER	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TYPE	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
-AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_VIEW	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_COLUMN	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_RULE	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
-AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
-CreateForeignTableStmt.base.partspec	unexplained
-CreateForeignTableStmt.base.ofTypename	unexplained
-CreateForeignTableStmt.base.constraints	unexplained
-CreateForeignTableStmt.base.nnconstraints	unexplained
-CreateForeignTableStmt.base.options	unexplained
-CreateForeignTableStmt.base.oncommit	unexplained
-CreateForeignTableStmt.base.oncommit = OnCommitAction::ONCOMMIT_PRESERVE_ROWS	unexplained
-CreateForeignTableStmt.base.oncommit = OnCommitAction::ONCOMMIT_DELETE_ROWS	unexplained
-CreateForeignTableStmt.base.oncommit = OnCommitAction::ONCOMMIT_DROP	unexplained
-CreateForeignTableStmt.base.tablespacename	unexplained
-CreateForeignTableStmt.base.accessMethod	unexplained
-CreateSeqStmt.ownerId	unexplained
-CreateSeqStmt.for_identity	unexplained
-AlterSeqStmt.for_identity	unexplained
-DefineStmt.kind = ObjectType::OBJECT_ACCESS_METHOD	unexplained
-DefineStmt.kind = ObjectType::OBJECT_AMOP	unexplained
-DefineStmt.kind = ObjectType::OBJECT_AMPROC	unexplained
-DefineStmt.kind = ObjectType::OBJECT_ATTRIBUTE	unexplained
-DefineStmt.kind = ObjectType::OBJECT_CAST	unexplained
-DefineStmt.kind = ObjectType::OBJECT_COLUMN	unexplained
-DefineStmt.kind = ObjectType::OBJECT_CONVERSION	unexplained
-DefineStmt.kind = ObjectType::OBJECT_DATABASE	unexplained
-DefineStmt.kind = ObjectType::OBJECT_DEFAULT	unexplained
-DefineStmt.kind = ObjectType::OBJECT_DEFACL	unexplained
-DefineStmt.kind = ObjectType::OBJECT_DOMAIN	unexplained
-DefineStmt.kind = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-DefineStmt.kind = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
-DefineStmt.kind = ObjectType::OBJECT_EXTENSION	unexplained
-DefineStmt.kind = ObjectType::OBJECT_FDW	unexplained
-DefineStmt.kind = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
-DefineStmt.kind = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
-DefineStmt.kind = ObjectType::OBJECT_FUNCTION	unexplained
-DefineStmt.kind = ObjectType::OBJECT_INDEX	unexplained
-DefineStmt.kind = ObjectType::OBJECT_LANGUAGE	unexplained
-DefineStmt.kind = ObjectType::OBJECT_LARGEOBJECT	unexplained
-DefineStmt.kind = ObjectType::OBJECT_MATVIEW	unexplained
-DefineStmt.kind = ObjectType::OBJECT_OPCLASS	unexplained
-DefineStmt.kind = ObjectType::OBJECT_OPFAMILY	unexplained
-DefineStmt.kind = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-DefineStmt.kind = ObjectType::OBJECT_POLICY	unexplained
-DefineStmt.kind = ObjectType::OBJECT_PROCEDURE	unexplained
-DefineStmt.kind = ObjectType::OBJECT_PUBLICATION	unexplained
-DefineStmt.kind = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-DefineStmt.kind = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-DefineStmt.kind = ObjectType::OBJECT_ROLE	unexplained
-DefineStmt.kind = ObjectType::OBJECT_ROUTINE	unexplained
-DefineStmt.kind = ObjectType::OBJECT_RULE	unexplained
-DefineStmt.kind = ObjectType::OBJECT_SCHEMA	unexplained
-DefineStmt.kind = ObjectType::OBJECT_SEQUENCE	unexplained
-DefineStmt.kind = ObjectType::OBJECT_SUBSCRIPTION	unexplained
-DefineStmt.kind = ObjectType::OBJECT_STATISTIC_EXT	unexplained
-DefineStmt.kind = ObjectType::OBJECT_TABCONSTRAINT	unexplained
-DefineStmt.kind = ObjectType::OBJECT_TABLE	unexplained
-DefineStmt.kind = ObjectType::OBJECT_TABLESPACE	unexplained
-DefineStmt.kind = ObjectType::OBJECT_TRANSFORM	unexplained
-DefineStmt.kind = ObjectType::OBJECT_TRIGGER	unexplained
-DefineStmt.kind = ObjectType::OBJECT_USER_MAPPING	unexplained
-DefineStmt.kind = ObjectType::OBJECT_VIEW	unexplained
-DropStmt.removeType = ObjectType::OBJECT_AMOP	unexplained
-DropStmt.removeType = ObjectType::OBJECT_AMPROC	unexplained
-DropStmt.removeType = ObjectType::OBJECT_ATTRIBUTE	unexplained
-DropStmt.removeType = ObjectType::OBJECT_COLUMN	unexplained
-DropStmt.removeType = ObjectType::OBJECT_DATABASE	unexplained
-DropStmt.removeType = ObjectType::OBJECT_DEFAULT	unexplained
-DropStmt.removeType = ObjectType::OBJECT_DEFACL	unexplained
-DropStmt.removeType = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-DropStmt.removeType = ObjectType::OBJECT_LARGEOBJECT	unexplained
-DropStmt.removeType = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-DropStmt.removeType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-DropStmt.removeType = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-DropStmt.removeType = ObjectType::OBJECT_ROLE	unexplained
-DropStmt.removeType = ObjectType::OBJECT_SUBSCRIPTION	unexplained
-DropStmt.removeType = ObjectType::OBJECT_TABCONSTRAINT	unexplained
-DropStmt.removeType = ObjectType::OBJECT_TABLESPACE	unexplained
-DropStmt.removeType = ObjectType::OBJECT_USER_MAPPING	unexplained
-CommentStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
-CommentStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
-CommentStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
-CommentStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
-CommentStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
-CommentStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-CommentStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-CommentStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-CommentStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_CAST	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_OPCLASS	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_OPERATOR	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_OPFAMILY	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_RULE	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_TRANSFORM	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
-SecLabelStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
-IndexStmt.excludeOpNames	unexplained
-IndexStmt.idxcomment	unexplained
-IndexStmt.indexOid	unexplained
-IndexStmt.oldNumber	unexplained
-IndexStmt.oldCreateSubid	unexplained
-IndexStmt.oldFirstRelfilelocatorSubid	unexplained
-IndexStmt.primary	unexplained
-IndexStmt.isconstraint	unexplained
-IndexStmt.iswithoutoverlaps	unexplained
-IndexStmt.deferrable	unexplained
-IndexStmt.initdeferred	unexplained
-IndexStmt.transformed	unexplained
-IndexStmt.reset_default_tblspc	unexplained
-CreateStatsStmt.stxcomment	unexplained
-CreateStatsStmt.transformed	unexplained
-CreateStatsStmt.owner	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_AGGREGATE	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_CAST	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_COLUMN	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_COLLATION	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_CONVERSION	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_DATABASE	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_DOMAIN	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_EXTENSION	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_FDW	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_INDEX	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_LANGUAGE	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_MATVIEW	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_OPCLASS	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_OPERATOR	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_OPFAMILY	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_PUBLICATION	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_ROLE	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_RULE	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_SCHEMA	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_SEQUENCE	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_TABLE	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_TABLESPACE	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_TRANSFORM	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_TSPARSER	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_TYPE	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
-AlterFunctionStmt.objtype = ObjectType::OBJECT_VIEW	unexplained
-CallStmt.funcexpr	unexplained
-CallStmt.outargs	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_ACCESS_METHOD	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_AMOP	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_AMPROC	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_CAST	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_DEFAULT	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_DEFACL	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_EXTENSION	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_LARGEOBJECT	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_OPERATOR	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_TRANSFORM	unexplained
-RenameStmt.renameType = ObjectType::OBJECT_USER_MAPPING	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_AGGREGATE	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_AMOP	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_AMPROC	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_ATTRIBUTE	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_CAST	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_COLUMN	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_COLLATION	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_CONVERSION	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_DATABASE	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_DEFAULT	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_DEFACL	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_DOMAIN	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_EXTENSION	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_FDW	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_FUNCTION	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_INDEX	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_LANGUAGE	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_LARGEOBJECT	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_OPCLASS	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_OPERATOR	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_OPFAMILY	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_POLICY	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_PROCEDURE	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_PUBLICATION	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_ROLE	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_ROUTINE	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_RULE	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_SCHEMA	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_SEQUENCE	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_SUBSCRIPTION	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_STATISTIC_EXT	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_TABCONSTRAINT	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_TABLESPACE	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_TRANSFORM	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_TRIGGER	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_TSCONFIGURATION	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_TSDICTIONARY	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_TSPARSER	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_TSTEMPLATE	unexplained
-RenameStmt.relationType = ObjectType::OBJECT_USER_MAPPING	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_ACCESS_METHOD	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_AGGREGATE	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_AMOP	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_AMPROC	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_ATTRIBUTE	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_CAST	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_COLUMN	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_COLLATION	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_CONVERSION	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DATABASE	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DEFAULT	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DEFACL	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DOMAIN	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_EXTENSION	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_FDW	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_LANGUAGE	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_LARGEOBJECT	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_OPCLASS	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_OPERATOR	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_OPFAMILY	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_POLICY	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_PUBLICATION	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_ROLE	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_RULE	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_SCHEMA	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_SEQUENCE	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_SUBSCRIPTION	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_STATISTIC_EXT	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TABCONSTRAINT	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TABLE	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TABLESPACE	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TRANSFORM	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TSCONFIGURATION	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TSDICTIONARY	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TSPARSER	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TSTEMPLATE	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TYPE	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_USER_MAPPING	unexplained
-AlterObjectDependsStmt.objectType = ObjectType::OBJECT_VIEW	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_ACCESS_METHOD	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_AMOP	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_AMPROC	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_ATTRIBUTE	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_CAST	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_COLUMN	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_DATABASE	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_DEFAULT	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_DEFACL	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_FDW	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_INDEX	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_LANGUAGE	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_LARGEOBJECT	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_POLICY	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_PUBLICATION	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_ROLE	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_RULE	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_SCHEMA	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_SUBSCRIPTION	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_TABCONSTRAINT	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_TABLESPACE	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_TRANSFORM	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_TRIGGER	unexplained
-AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_USER_MAPPING	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_ACCESS_METHOD	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_AMOP	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_AMPROC	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_ATTRIBUTE	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_CAST	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_COLUMN	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_DEFAULT	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_DEFACL	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_EXTENSION	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_INDEX	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_MATVIEW	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_POLICY	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_ROLE	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_RULE	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_SEQUENCE	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_TABCONSTRAINT	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_TABLE	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_TRANSFORM	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_TRIGGER	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_TSPARSER	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_TSTEMPLATE	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_USER_MAPPING	unexplained
-AlterOwnerStmt.objectType = ObjectType::OBJECT_VIEW	unexplained
-AlterOwnerStmt.relation	unexplained
-RuleStmt.event = CmdType::CMD_UNKNOWN	unexplained
-RuleStmt.event = CmdType::CMD_MERGE	unexplained
-RuleStmt.event = CmdType::CMD_UTILITY	unexplained
-RuleStmt.event = CmdType::CMD_NOTHING	unexplained
-VacuumRelation.oid	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_AGGREGATE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_AMOP	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_AMPROC	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_CAST	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_COLUMN	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_COLLATION	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_CONVERSION	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_DATABASE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_DEFAULT	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_DEFACL	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_DOMAIN	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_EXTENSION	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_FDW	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_FOREIGN_TABLE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_FUNCTION	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_INDEX	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_LANGUAGE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_OPCLASS	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_OPERATOR	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_OPFAMILY	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_POLICY	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_PROCEDURE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_PUBLICATION	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_ROLE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_ROUTINE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_RULE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_SCHEMA	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_SEQUENCE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_TABLESPACE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_TRANSFORM	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_TRIGGER	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_TSPARSER	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_TYPE	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_USER_MAPPING	unexplained
-CreateTableAsStmt.objtype = ObjectType::OBJECT_VIEW	unexplained
-CreateTableAsStmt.is_select_into	unexplained
-CreateCastStmt.context = CoercionContext::COERCION_PLPGSQL	unexplained
-PublicationObjSpec.pubobjtype = PublicationObjSpecType::PUBLICATIONOBJ_CONTINUATION	unexplained
-AlterPublicationStmt.for_all_tables	unexplained
+IntoClause.viewQuery	gram.y sets it to NULL (gram.y L4848, L4908 and L13133); parse analysis puts a materialized view's query there (primnodes.h L153-L155)
+GroupingFunc.refs	gram.y sets only args and location (gram.y L15650-L15655); parse analysis fills in refs (primnodes.h L554)
+GroupingFunc.cols	gram.y sets only args and location (gram.y L15650-L15655); the planner fills in cols (primnodes.h L554-L555)
+GroupingFunc.agglevelsup	gram.y sets only args and location (gram.y L15650-L15655); parse analysis sets it, as Aggref.agglevelsup (primnodes.h L573-L574)
+MergeSupportFunc.msfcollid	gram.y sets only msftype and location (gram.y L16210-L16214); parse analysis gives the collation
+FuncExpr.funcid	gram.y makes no FuncExpr: it makes a FuncCall, and parse analysis the FuncExpr, as CallStmt's fields say (parsenodes.h L3608-L3617)
+FuncExpr.funcresulttype	gram.y makes no FuncExpr: it makes a FuncCall, and parse analysis the FuncExpr, as CallStmt's fields say (parsenodes.h L3608-L3617)
+FuncExpr.funcretset	gram.y makes no FuncExpr: it makes a FuncCall, and parse analysis the FuncExpr, as CallStmt's fields say (parsenodes.h L3608-L3617)
+FuncExpr.funcvariadic	gram.y makes no FuncExpr: it makes a FuncCall, and parse analysis the FuncExpr, as CallStmt's fields say (parsenodes.h L3608-L3617)
+FuncExpr.funcformat	gram.y makes no FuncExpr: it makes a FuncCall, and parse analysis the FuncExpr, as CallStmt's fields say (parsenodes.h L3608-L3617)
+FuncExpr.funcformat = CoercionForm::COERCE_EXPLICIT_CALL	gram.y makes no FuncExpr: it makes a FuncCall, and parse analysis the FuncExpr, as CallStmt's fields say (parsenodes.h L3608-L3617)
+FuncExpr.funcformat = CoercionForm::COERCE_EXPLICIT_CAST	gram.y makes no FuncExpr: it makes a FuncCall, and parse analysis the FuncExpr, as CallStmt's fields say (parsenodes.h L3608-L3617)
+FuncExpr.funcformat = CoercionForm::COERCE_IMPLICIT_CAST	gram.y makes no FuncExpr: it makes a FuncCall, and parse analysis the FuncExpr, as CallStmt's fields say (parsenodes.h L3608-L3617)
+FuncExpr.funcformat = CoercionForm::COERCE_SQL_SYNTAX	gram.y makes no FuncExpr: it makes a FuncCall, and parse analysis the FuncExpr, as CallStmt's fields say (parsenodes.h L3608-L3617)
+FuncExpr.funccollid	gram.y makes no FuncExpr: it makes a FuncCall, and parse analysis the FuncExpr, as CallStmt's fields say (parsenodes.h L3608-L3617)
+FuncExpr.inputcollid	gram.y makes no FuncExpr: it makes a FuncCall, and parse analysis the FuncExpr, as CallStmt's fields say (parsenodes.h L3608-L3617)
+FuncExpr.args	gram.y makes no FuncExpr: it makes a FuncCall, and parse analysis the FuncExpr, as CallStmt's fields say (parsenodes.h L3608-L3617)
+SubLink.subLinkType = SubLinkType::ROWCOMPARE_SUBLINK	no rule of gram.y gives it: parse analysis makes one of (a, b) op (SELECT ...), which gram.y gives as an EXPR sublink (primnodes.h L976)
+SubLink.subLinkType = SubLinkType::MULTIEXPR_SUBLINK	no rule of gram.y gives it: parse analysis makes one of UPDATE's SET (a, b) = (SELECT ...) (primnodes.h L978)
+SubLink.subLinkType = SubLinkType::CTE_SUBLINK	no SubLink holds it: only SubPlans use it (primnodes.h L1015-L1016)
+SubLink.subLinkId	gram.y sets it to 0 (gram.y L15280, L15302, L15323, L15562, L15585, L15599 and L15611): only a MULTIEXPR sublink, which parse analysis makes, has an ID (primnodes.h L1035)
+CaseExpr.casetype	gram.y sets it to InvalidOid, not analyzed yet (gram.y L16892)
+CaseExpr.casecollid	gram.y leaves it at makeNode's zero (case_expr, gram.y L16888-L16899); parse analysis sets it
+RowExpr.row_typeid	gram.y sets it to InvalidOid, not analyzed yet (gram.y L15631 and L15642)
+RowExpr.row_format = CoercionForm::COERCE_EXPLICIT_CAST	gram.y gives ROW(...) COERCE_EXPLICIT_CALL and (a, b) COERCE_IMPLICIT_CAST (gram.y L15633 and L15644), and no other value
+RowExpr.row_format = CoercionForm::COERCE_SQL_SYNTAX	gram.y gives ROW(...) COERCE_EXPLICIT_CALL and (a, b) COERCE_IMPLICIT_CAST (gram.y L15633 and L15644), and no other value
+RowExpr.colnames	gram.y sets it to NIL (gram.y L15632 and L15643); parse analysis sets it
+CoalesceExpr.coalescetype	gram.y sets only args and location (gram.y L16016-L16021); parse analysis sets it
+CoalesceExpr.coalescecollid	gram.y sets only args and location (gram.y L16016-L16021); parse analysis sets it
+MinMaxExpr.minmaxtype	gram.y sets only args, op and location (gram.y L16024-L16039); parse analysis sets it
+MinMaxExpr.minmaxcollid	gram.y sets only args, op and location (gram.y L16024-L16039); parse analysis sets it
+MinMaxExpr.inputcollid	gram.y sets only args, op and location (gram.y L16024-L16039); parse analysis sets it
+SQLValueFunction.type	makeSQLValueFunction (gram.y L19242-L19252) leaves it to parse analysis
+XmlExpr.op = XmlExprOp::IS_XMLSERIALIZE	no rule of gram.y gives it: XMLSERIALIZE is an XmlSerialize (gram.y L16098-L16106), which parse analysis turns into an XmlExpr (parsenodes.h L866)
+XmlExpr.arg_names	makeXmlExpr (gram.y L19254-L19275) sets it to NIL, and parse analysis splits named_args into it
+XmlExpr.indent	makeXmlExpr (gram.y L19254-L19275) leaves it false: XMLSERIALIZE's INDENT is an XmlSerialize's, which parse analysis copies here
+XmlExpr.type	makeXmlExpr (gram.y L19254-L19275) sets it to InvalidOid, and parse analysis fills it in
+XmlExpr.typmod	makeXmlExpr (gram.y L19254-L19275) leaves it to parse analysis
+JsonFormat.format_type = JsonFormatType::JS_FORMAT_JSONB	no rule of gram.y gives it (json_format_clause, gram.y L17067-L17090; json_format_clause_opt, gram.y L17092-L17101): it is internal, for RETURNING jsonb (primnodes.h L1655)
+JsonReturning.typid	gram.y sets only its format (json_returning_clause_opt, gram.y L17111-L17122); parse analysis resolves the type
+JsonReturning.typmod	gram.y sets only its format (json_returning_clause_opt, gram.y L17111-L17122); parse analysis resolves the type
+JsonValueExpr.formatted_expr	gram.y gives makeJsonValueExpr NULL for it (gram.y L17062); parse analysis sets it
+JsonBehavior.btype = JsonBehaviorType::JSON_BEHAVIOR_EMPTY	no rule of gram.y gives it (json_behavior_type, gram.y L17028-L17038): a bare EMPTY is JSON_BEHAVIOR_EMPTY_ARRAY
+JsonBehavior.coerce	makeJsonBehavior (makefuncs.c L954-L964) sets only btype, expr and location, and gram.y makes none otherwise; parse analysis sets it
+NullTest.argisrow	gram.y sets only arg, nulltesttype and location (gram.y L15128-L15161); parse analysis sets it
+SetToDefault.typeId	gram.y sets only its location (gram.y L15439-L15442); parse analysis sets its type, typmod and collation
+SetToDefault.typeMod	gram.y sets only its location (gram.y L15439-L15442); parse analysis sets its type, typmod and collation
+SetToDefault.collation	gram.y sets only its location (gram.y L15439-L15442); parse analysis sets its type, typmod and collation
+CurrentOfExpr.cvarno	gram.y sets only cursor_name and cursor_param (gram.y L14084-L14089); parse analysis sets it
+CurrentOfExpr.cursor_param	gram.y sets it to 0 (gram.y L14088): WHERE CURRENT OF takes a cursor's name, and parse analysis gives it a refcursor parameter's number (primnodes.h L2114)
+JoinExpr.jointype = JoinType::JOIN_SEMI	no rule of gram.y gives it (join_type, gram.y L13888-L13892): the planner makes such joins (nodes.h L313-L323)
+JoinExpr.jointype = JoinType::JOIN_ANTI	no rule of gram.y gives it (join_type, gram.y L13888-L13892): the planner makes such joins (nodes.h L313-L323)
+JoinExpr.jointype = JoinType::JOIN_RIGHT_SEMI	no rule of gram.y gives it (join_type, gram.y L13888-L13892): the planner makes such joins (nodes.h L313-L323)
+JoinExpr.jointype = JoinType::JOIN_RIGHT_ANTI	no rule of gram.y gives it (join_type, gram.y L13888-L13892): the planner makes such joins (nodes.h L313-L323)
+JoinExpr.jointype = JoinType::JOIN_UNIQUE_OUTER	no rule of gram.y gives it (join_type, gram.y L13888-L13892): the planner makes such joins (nodes.h L313-L323)
+JoinExpr.jointype = JoinType::JOIN_UNIQUE_INNER	no rule of gram.y gives it (join_type, gram.y L13888-L13892): the planner makes such joins (nodes.h L313-L323)
+JoinExpr.rtindex	gram.y leaves it at makeNode's zero; parse analysis fills it in (primnodes.h L2309-L2310)
+FromExpr.fromlist	gram.y makes no FromExpr: parse analysis makes one for a Query's join tree (parsenodes.h L182)
+FromExpr.quals	gram.y makes no FromExpr: parse analysis makes one for a Query's join tree (parsenodes.h L182)
+OnConflictExpr.action	gram.y makes no OnConflictExpr: an ON CONFLICT clause is an OnConflictClause (opt_on_conflict, gram.y L12327-L12351), which parse analysis turns into one for a Query (parsenodes.h L203)
+OnConflictExpr.action = OnConflictAction::ONCONFLICT_NONE	gram.y makes no OnConflictExpr: an ON CONFLICT clause is an OnConflictClause (opt_on_conflict, gram.y L12327-L12351), which parse analysis turns into one for a Query (parsenodes.h L203)
+OnConflictExpr.action = OnConflictAction::ONCONFLICT_NOTHING	gram.y makes no OnConflictExpr: an ON CONFLICT clause is an OnConflictClause (opt_on_conflict, gram.y L12327-L12351), which parse analysis turns into one for a Query (parsenodes.h L203)
+OnConflictExpr.action = OnConflictAction::ONCONFLICT_UPDATE	gram.y makes no OnConflictExpr: an ON CONFLICT clause is an OnConflictClause (opt_on_conflict, gram.y L12327-L12351), which parse analysis turns into one for a Query (parsenodes.h L203)
+OnConflictExpr.arbiterElems	gram.y makes no OnConflictExpr: an ON CONFLICT clause is an OnConflictClause (opt_on_conflict, gram.y L12327-L12351), which parse analysis turns into one for a Query (parsenodes.h L203)
+OnConflictExpr.arbiterWhere	gram.y makes no OnConflictExpr: an ON CONFLICT clause is an OnConflictClause (opt_on_conflict, gram.y L12327-L12351), which parse analysis turns into one for a Query (parsenodes.h L203)
+OnConflictExpr.constraint	gram.y makes no OnConflictExpr: an ON CONFLICT clause is an OnConflictClause (opt_on_conflict, gram.y L12327-L12351), which parse analysis turns into one for a Query (parsenodes.h L203)
+OnConflictExpr.onConflictSet	gram.y makes no OnConflictExpr: an ON CONFLICT clause is an OnConflictClause (opt_on_conflict, gram.y L12327-L12351), which parse analysis turns into one for a Query (parsenodes.h L203)
+OnConflictExpr.onConflictWhere	gram.y makes no OnConflictExpr: an ON CONFLICT clause is an OnConflictClause (opt_on_conflict, gram.y L12327-L12351), which parse analysis turns into one for a Query (parsenodes.h L203)
+OnConflictExpr.exclRelIndex	gram.y makes no OnConflictExpr: an ON CONFLICT clause is an OnConflictClause (opt_on_conflict, gram.y L12327-L12351), which parse analysis turns into one for a Query (parsenodes.h L203)
+OnConflictExpr.exclRelTlist	gram.y makes no OnConflictExpr: an ON CONFLICT clause is an OnConflictClause (opt_on_conflict, gram.y L12327-L12351), which parse analysis turns into one for a Query (parsenodes.h L203)
+Query.commandType	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.commandType = CmdType::CMD_UNKNOWN	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.commandType = CmdType::CMD_SELECT	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.commandType = CmdType::CMD_UPDATE	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.commandType = CmdType::CMD_INSERT	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.commandType = CmdType::CMD_DELETE	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.commandType = CmdType::CMD_MERGE	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.commandType = CmdType::CMD_UTILITY	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.commandType = CmdType::CMD_NOTHING	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.querySource	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.querySource = QuerySource::QSRC_ORIGINAL	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.querySource = QuerySource::QSRC_PARSER	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.querySource = QuerySource::QSRC_INSTEAD_RULE	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.querySource = QuerySource::QSRC_QUAL_INSTEAD_RULE	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.querySource = QuerySource::QSRC_NON_INSTEAD_RULE	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.queryId	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.canSetTag	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.utilityStmt	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.resultRelation	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.hasAggs	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.hasWindowFuncs	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.hasTargetSRFs	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.hasSubLinks	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.hasDistinctOn	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.hasRecursive	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.hasModifyingCTE	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.hasForUpdate	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.hasRowSecurity	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.hasGroupRTE	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.isReturn	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.cteList	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.rtable	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.rteperminfos	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.jointree	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.mergeActionList	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.mergeTargetRelation	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.mergeJoinCondition	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.targetList	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.override	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.override = OverridingKind::OVERRIDING_NOT_SET	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.override = OverridingKind::OVERRIDING_USER_VALUE	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.override = OverridingKind::OVERRIDING_SYSTEM_VALUE	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.onConflict	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.returningOldAlias	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.returningNewAlias	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.returningList	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.groupClause	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.groupDistinct	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.groupingSets	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.havingQual	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.windowClause	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.distinctClause	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.sortClause	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.limitOffset	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.limitCount	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.limitOption	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.limitOption = LimitOption::LIMIT_OPTION_COUNT	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.limitOption = LimitOption::LIMIT_OPTION_WITH_TIES	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.rowMarks	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.setOperations	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.constraintDeps	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+Query.withCheckOptions	gram.y makes no Query: parse analysis turns each statement into one (parsenodes.h L102-L104)
+TypeName.typeOid	only makeTypeNameFromOid (makefuncs.c L546-L555) sets it, and gram.y calls neither it nor makeColumnDef, which does (makefuncs.c L570)
+FuncCall.funcformat = CoercionForm::COERCE_EXPLICIT_CAST	gram.y gives makeFuncCall only COERCE_EXPLICIT_CALL or COERCE_SQL_SYNTAX (makeFuncCall, makefuncs.c L675-L692); the two casts are for the FuncExprs of parse analysis
+FuncCall.funcformat = CoercionForm::COERCE_IMPLICIT_CAST	gram.y gives makeFuncCall only COERCE_EXPLICIT_CALL or COERCE_SQL_SYNTAX (makeFuncCall, makefuncs.c L675-L692); the two casts are for the FuncExprs of parse analysis
+ColumnDef.inhcount	gram.y sets it to its zero (gram.y L3822, L3844, L3863 and L14117)
+ColumnDef.is_not_null	gram.y sets it to its zero (gram.y L3824, L3846, L3865 and L14119)
+ColumnDef.is_from_type	gram.y sets it to its zero (gram.y L3825, L3847, L3866 and L14120)
+ColumnDef.storage	gram.y sets it to its zero (gram.y L3826, L3848, L3867 and L14121)
+ColumnDef.cooked_default	gram.y sets it to its zero (gram.y L3828, L3850, L3869 and L14123)
+ColumnDef.identity	no rule of gram.y sets it (columnDef, gram.y L3814-L3836): IDENTITY and GENERATED are constraints of the column until parse analysis
+ColumnDef.identitySequence	no rule of gram.y sets it (columnDef, gram.y L3814-L3836): IDENTITY and GENERATED are constraints of the column until parse analysis
+ColumnDef.generated	no rule of gram.y sets it (columnDef, gram.y L3814-L3836): IDENTITY and GENERATED are constraints of the column until parse analysis
+ColumnDef.collOid	gram.y sets it to its zero (gram.y L3829, L3851, L3870 and L14125)
+TableLikeClause.relationOid	gram.y sets it to InvalidOid (gram.y L4161)
+IndexElem.indexcolname	gram.y sets it to NULL (gram.y L8282 and L8294)
+IndexElem.ordering = SortByDir::SORTBY_USING	no rule of gram.y gives it (index_elem, gram.y L8308-L8323; opt_asc_desc, gram.y L8338-L8341): CREATE INDEX takes no USING (parsenodes.h L49)
+LockingClause.strength = LockClauseStrength::LCS_NONE	no rule of gram.y gives it (for_locking_strength, gram.y L13554-L13559): only PlanRowMark uses it (lockoptions.h L23)
+GroupingSet.kind = GroupingSetKind::GROUPING_SET_SIMPLE	no rule of gram.y gives it (empty_grouping_set, gram.y L13488-L13493; rollup_clause, gram.y L13501-L13506; cube_clause, gram.y L13508-L13513; grouping_sets_clause, gram.y L13515-L13520): parse analysis makes such sets
+OnConflictClause.action = OnConflictAction::ONCONFLICT_NONE	no rule of gram.y gives it (opt_on_conflict, gram.y L12327-L12351): it means that there is no ON CONFLICT clause (nodes.h L424)
+CTECycleClause.cycle_mark_type	gram.y sets only the names, values and location (opt_cycle_clause, gram.y L13088-L13117); parse analysis sets it (parsenodes.h L1694)
+CTECycleClause.cycle_mark_typmod	gram.y sets only the names, values and location (opt_cycle_clause, gram.y L13088-L13117); parse analysis sets it (parsenodes.h L1694)
+CTECycleClause.cycle_mark_collation	gram.y sets only the names, values and location (opt_cycle_clause, gram.y L13088-L13117); parse analysis sets it (parsenodes.h L1694)
+CTECycleClause.cycle_mark_neop	gram.y sets only the names, values and location (opt_cycle_clause, gram.y L13088-L13117); parse analysis sets it (parsenodes.h L1694)
+CommonTableExpr.cterecursive	gram.y leaves it at makeNode's zero (common_table_expr, gram.y L13040-L13053; makeRecursiveViewSelect, gram.y L19673-L19719): parse analysis sets it (parsenodes.h L1718)
+CommonTableExpr.cterefcount	gram.y leaves it at makeNode's zero (common_table_expr, gram.y L13040-L13053; makeRecursiveViewSelect, gram.y L19673-L19719): parse analysis sets it (parsenodes.h L1718)
+CommonTableExpr.ctecolnames	gram.y leaves it at makeNode's zero (common_table_expr, gram.y L13040-L13053; makeRecursiveViewSelect, gram.y L19673-L19719): parse analysis sets it (parsenodes.h L1718)
+CommonTableExpr.ctecoltypes	gram.y leaves it at makeNode's zero (common_table_expr, gram.y L13040-L13053; makeRecursiveViewSelect, gram.y L19673-L19719): parse analysis sets it (parsenodes.h L1718)
+CommonTableExpr.ctecoltypmods	gram.y leaves it at makeNode's zero (common_table_expr, gram.y L13040-L13053; makeRecursiveViewSelect, gram.y L19673-L19719): parse analysis sets it (parsenodes.h L1718)
+CommonTableExpr.ctecolcollations	gram.y leaves it at makeNode's zero (common_table_expr, gram.y L13040-L13053; makeRecursiveViewSelect, gram.y L19673-L19719): parse analysis sets it (parsenodes.h L1718)
+MergeWhenClause.commandType = CmdType::CMD_UNKNOWN	no rule of gram.y gives it: merge_when_clause (gram.y L12604-L12646), merge_update (gram.y L12663-L12674), merge_delete (gram.y L12676-L12687) and merge_insert (gram.y L12689-L12735) give UPDATE, INSERT, DELETE or NOTHING
+MergeWhenClause.commandType = CmdType::CMD_SELECT	no rule of gram.y gives it: merge_when_clause (gram.y L12604-L12646), merge_update (gram.y L12663-L12674), merge_delete (gram.y L12676-L12687) and merge_insert (gram.y L12689-L12735) give UPDATE, INSERT, DELETE or NOTHING
+MergeWhenClause.commandType = CmdType::CMD_MERGE	no rule of gram.y gives it: merge_when_clause (gram.y L12604-L12646), merge_update (gram.y L12663-L12674), merge_delete (gram.y L12676-L12687) and merge_insert (gram.y L12689-L12735) give UPDATE, INSERT, DELETE or NOTHING
+MergeWhenClause.commandType = CmdType::CMD_UTILITY	no rule of gram.y gives it: merge_when_clause (gram.y L12604-L12646), merge_update (gram.y L12663-L12674), merge_delete (gram.y L12676-L12687) and merge_insert (gram.y L12689-L12735) give UPDATE, INSERT, DELETE or NOTHING
+JsonFuncExpr.op = JsonExprOp::JSON_TABLE_OP	no rule of gram.y gives it: it makes a JsonFuncExpr for JSON_QUERY, JSON_EXISTS and JSON_VALUE (gram.y L16226, L16245 and L16262), and a JsonTable for JSON_TABLE
+JsonFuncExpr.column_name	no rule of gram.y sets it: it names a JSON_TABLE column, which parse analysis turns into a JsonFuncExpr (parsenodes.h L1857-L1858)
+JsonParseExpr.output	gram.y sets it to NULL (gram.y L16186): JSON() takes no RETURNING clause
+JsonScalarExpr.output	gram.y sets it to NULL (gram.y L16195): JSON_SCALAR() takes no RETURNING clause
+AlterTableStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_AGGREGATE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_AMOP	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_AMPROC	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_CAST	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_COLUMN	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_COLLATION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_CONVERSION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_DATABASE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_DEFAULT	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_DEFACL	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_DOMAIN	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_EXTENSION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_FDW	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_FUNCTION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_LANGUAGE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_OPCLASS	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_OPERATOR	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_OPFAMILY	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_POLICY	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_PROCEDURE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_PUBLICATION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_ROLE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_ROUTINE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_RULE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_SCHEMA	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_TABLESPACE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_TRANSFORM	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_TRIGGER	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_TSPARSER	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableStmt.objtype = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317) and AlterCompositeTypeStmt (gram.y L3265-L3276), and none of their rules gives this value
+AlterTableCmd.subtype = AlterTableType::AT_AddColumnToView	no rule of gram.y gives it (parsenodes.h L2419: "implicitly via CREATE OR REPLACE VIEW")
+AlterTableCmd.subtype = AlterTableType::AT_CookedColumnDefault	no rule of gram.y gives it (parsenodes.h L2421: "add a pre-cooked column default")
+AlterTableCmd.subtype = AlterTableType::AT_AddIndex	no rule of gram.y gives it (parsenodes.h L2432: "add index")
+AlterTableCmd.subtype = AlterTableType::AT_ReAddIndex	no rule of gram.y gives it (parsenodes.h L2433: "internal to commands/tablecmds.c")
+AlterTableCmd.subtype = AlterTableType::AT_ReAddConstraint	no rule of gram.y gives it (parsenodes.h L2435: "internal to commands/tablecmds.c")
+AlterTableCmd.subtype = AlterTableType::AT_ReAddDomainConstraint	no rule of gram.y gives it (parsenodes.h L2436: "internal to commands/tablecmds.c")
+AlterTableCmd.subtype = AlterTableType::AT_AddIndexConstraint	no rule of gram.y gives it (parsenodes.h L2439: "add constraint using existing index")
+AlterTableCmd.subtype = AlterTableType::AT_ReAddComment	no rule of gram.y gives it (parsenodes.h L2441: "internal to commands/tablecmds.c")
+AlterTableCmd.subtype = AlterTableType::AT_ReplaceRelOptions	no rule of gram.y gives it (parsenodes.h L2454: "replace reloption list in its entirety")
+AlterTableCmd.subtype = AlterTableType::AT_ReAddStatistics	no rule of gram.y gives it (parsenodes.h L2483: "internal to commands/tablecmds.c")
+AlterTableCmd.recurse	no rule of gram.y sets it: tablecmds.c recurses at execution (parsenodes.h L2499)
+GrantStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_AGGREGATE	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_AMOP	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_AMPROC	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_CAST	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_COLUMN	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_COLLATION	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_CONVERSION	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_DEFAULT	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_DEFACL	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_EXTENSION	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_FOREIGN_TABLE	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_INDEX	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_MATVIEW	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_OPCLASS	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_OPERATOR	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_OPFAMILY	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_POLICY	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_PUBLICATION	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_ROLE	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_RULE	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_TRANSFORM	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_TRIGGER	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_TSPARSER	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+GrantStmt.objtype = ObjectType::OBJECT_VIEW	gram.y sets it only in GrantStmt (gram.y L7640-L7655), RevokeStmt (gram.y L7657-L7690), DefACLAction (gram.y L8129-L8174), privilege_target (gram.y L7797-L7986) and defacl_privilege_target (gram.y L8176-L8184), and none of their rules gives this value
+CreateStmt.constraints	gram.y sets it to NIL (gram.y L3624, L3644, L3665, L3686, L3707 and L3728): a table's constraints are in tableElts until parse analysis
+CreateStmt.nnconstraints	no rule of gram.y sets it: parse analysis gathers the NOT NULL constraints (parsenodes.h L2756)
+Constraint.cooked_expr	gram.y sets it to NULL (gram.y L3999, L4012, L4032, L4210 and L4383)
+Constraint.reset_default_tblspc	no rule of gram.y sets it: tablecmds.c does, for a constraint it rebuilds (parsenodes.h L2856)
+Constraint.old_conpfeqop	no rule of gram.y sets it: tablecmds.c does, for a constraint it rebuilds (parsenodes.h L2871)
+Constraint.old_pktable_oid	no rule of gram.y sets it: tablecmds.c does, for a constraint it rebuilds (parsenodes.h L2872)
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_AGGREGATE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_AMOP	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_AMPROC	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_CAST	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_COLUMN	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_COLLATION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_CONVERSION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DATABASE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DEFAULT	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DEFACL	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DOMAIN	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_EXTENSION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_FDW	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_FOREIGN_TABLE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_FUNCTION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_LANGUAGE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_OPCLASS	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_OPERATOR	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_OPFAMILY	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_POLICY	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PROCEDURE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PUBLICATION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_ROLE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_ROUTINE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_RULE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_SCHEMA	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_SEQUENCE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TABLESPACE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TRANSFORM	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TRIGGER	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TSPARSER	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_TYPE	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterTableMoveAllStmt.objtype = ObjectType::OBJECT_VIEW	gram.y sets it only in AlterTableStmt (gram.y L2094-L2317), and none of its rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_AMOP	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_AMPROC	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_COLUMN	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_DEFAULT	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_DEFACL	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_POLICY	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_RULE	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_TRIGGER	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+AlterExtensionContentsStmt.objtype = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in AlterExtensionContentsStmt (gram.y L5310-L5441), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+CreateForeignTableStmt.base.partspec	CREATE FOREIGN TABLE's rules do not set it (CreateForeignTableStmt, gram.y L5669-L5756): it takes no PARTITION BY
+CreateForeignTableStmt.base.ofTypename	CREATE FOREIGN TABLE's rules set it to its zero (gram.y L5680, L5701, L5723 and L5745)
+CreateForeignTableStmt.base.constraints	CREATE FOREIGN TABLE's rules set it to its zero (gram.y L5681, L5702, L5724 and L5746)
+CreateForeignTableStmt.base.nnconstraints	CREATE FOREIGN TABLE's rules do not set it (CreateForeignTableStmt, gram.y L5669-L5756): parse analysis gathers the NOT NULL constraints
+CreateForeignTableStmt.base.options	CREATE FOREIGN TABLE's rules set it to its zero (gram.y L5682, L5703, L5725 and L5747)
+CreateForeignTableStmt.base.oncommit	CREATE FOREIGN TABLE's rules set it to its zero (gram.y L5683, L5704, L5726 and L5748)
+CreateForeignTableStmt.base.oncommit = OnCommitAction::ONCOMMIT_PRESERVE_ROWS	CREATE FOREIGN TABLE's rules set it to ONCOMMIT_NOOP, its zero (gram.y L5683, L5704, L5726 and L5748)
+CreateForeignTableStmt.base.oncommit = OnCommitAction::ONCOMMIT_DELETE_ROWS	CREATE FOREIGN TABLE's rules set it to ONCOMMIT_NOOP, its zero (gram.y L5683, L5704, L5726 and L5748)
+CreateForeignTableStmt.base.oncommit = OnCommitAction::ONCOMMIT_DROP	CREATE FOREIGN TABLE's rules set it to ONCOMMIT_NOOP, its zero (gram.y L5683, L5704, L5726 and L5748)
+CreateForeignTableStmt.base.tablespacename	CREATE FOREIGN TABLE's rules set it to its zero (gram.y L5684, L5705, L5727 and L5749)
+CreateForeignTableStmt.base.accessMethod	CREATE FOREIGN TABLE's rules do not set it (CreateForeignTableStmt, gram.y L5669-L5756): it takes no USING
+CreateSeqStmt.ownerId	gram.y sets it to InvalidOid (gram.y L4954 and L4965)
+CreateSeqStmt.for_identity	no rule of gram.y sets it (CreateSeqStmt, gram.y L4946-L4969): parse analysis does, for an identity column's sequence
+AlterSeqStmt.for_identity	no rule of gram.y sets it (AlterSeqStmt, gram.y L4971-L4991): parse analysis does, for an identity column's sequence
+DefineStmt.kind = ObjectType::OBJECT_ACCESS_METHOD	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_AMOP	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_AMPROC	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_CAST	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_COLUMN	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_CONVERSION	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_DATABASE	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_DEFAULT	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_DEFACL	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_DOMAIN	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_DOMCONSTRAINT	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_EVENT_TRIGGER	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_EXTENSION	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_FDW	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_FOREIGN_SERVER	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_FOREIGN_TABLE	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_FUNCTION	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_INDEX	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_LANGUAGE	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_LARGEOBJECT	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_MATVIEW	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_OPCLASS	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_OPFAMILY	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_POLICY	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_PROCEDURE	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_PUBLICATION	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_ROLE	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_ROUTINE	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_RULE	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_SCHEMA	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_SEQUENCE	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_SUBSCRIPTION	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_STATISTIC_EXT	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_TABCONSTRAINT	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_TABLE	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_TABLESPACE	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_TRANSFORM	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_TRIGGER	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DefineStmt.kind = ObjectType::OBJECT_VIEW	gram.y sets it only in DefineStmt (gram.y L6353-L6520), and none of its rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_AMOP	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_AMPROC	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_COLUMN	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_DATABASE	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_DEFAULT	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_DEFACL	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_DOMCONSTRAINT	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_LARGEOBJECT	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_ROLE	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_SUBSCRIPTION	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_TABCONSTRAINT	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_TABLESPACE	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+DropStmt.removeType = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in DropOpClassStmt (gram.y L6826-L6849), DropOpFamilyStmt (gram.y L6851-L6874), DropStmt (gram.y L6916-L7048), RemoveFuncStmt (gram.y L8976-L9043), RemoveAggrStmt (gram.y L9045-L9068), RemoveOperStmt (gram.y L9070-L9093), DropCastStmt (gram.y L9220-L9231), DropTransformStmt (gram.y L9276-L9286), object_type_any_name (gram.y L7051-L7065), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+CommentStmt.objtype = ObjectType::OBJECT_AMOP	gram.y sets it only in CommentStmt (gram.y L7150-L7318), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+CommentStmt.objtype = ObjectType::OBJECT_AMPROC	gram.y sets it only in CommentStmt (gram.y L7150-L7318), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+CommentStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in CommentStmt (gram.y L7150-L7318), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+CommentStmt.objtype = ObjectType::OBJECT_DEFAULT	gram.y sets it only in CommentStmt (gram.y L7150-L7318), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+CommentStmt.objtype = ObjectType::OBJECT_DEFACL	gram.y sets it only in CommentStmt (gram.y L7150-L7318), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+CommentStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in CommentStmt (gram.y L7150-L7318), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+CommentStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in CommentStmt (gram.y L7150-L7318), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+CommentStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in CommentStmt (gram.y L7150-L7318), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+CommentStmt.objtype = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in CommentStmt (gram.y L7150-L7318), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079), drop_type_name (gram.y L7081-L7090) and object_type_name_on_any_name (gram.y L7093-L7097), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_AMOP	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_AMPROC	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_CAST	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_DEFAULT	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_DEFACL	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_OPCLASS	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_OPERATOR	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_OPFAMILY	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_POLICY	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_RULE	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_TRANSFORM	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_TRIGGER	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+SecLabelStmt.objtype = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in SecLabelStmt (gram.y L7335-L7446), object_type_any_name (gram.y L7051-L7065), object_type_name (gram.y L7073-L7079) and drop_type_name (gram.y L7081-L7090), and none of their rules gives this value
+IndexStmt.excludeOpNames	CREATE INDEX sets it to its zero (gram.y L8212 and L8244): it makes no constraint, and parse analysis makes the IndexStmt of a table's constraint (parsenodes.h L3443-L3448)
+IndexStmt.idxcomment	CREATE INDEX sets it to its zero (gram.y L8213 and L8245): it takes no comment (parsenodes.h L3464)
+IndexStmt.indexOid	CREATE INDEX sets it to its zero (gram.y L8214 and L8246): only a UNIQUE or PRIMARY KEY constraint that uses an existing index has one (parsenodes.h L3443-L3448)
+IndexStmt.oldNumber	CREATE INDEX sets it to its zero (gram.y L8215 and L8247): it describes an index's existing storage, which a new one has not (parsenodes.h L3466-L3469)
+IndexStmt.oldCreateSubid	CREATE INDEX sets it to its zero (gram.y L8216 and L8248): it describes an index's existing storage, which a new one has not (parsenodes.h L3466-L3469)
+IndexStmt.oldFirstRelfilelocatorSubid	CREATE INDEX sets it to its zero (gram.y L8217 and L8249): it describes an index's existing storage, which a new one has not (parsenodes.h L3466-L3469)
+IndexStmt.primary	CREATE INDEX sets it to its zero (gram.y L8218 and L8250): it makes no constraint, and parse analysis makes the IndexStmt of a table's constraint (parsenodes.h L3443-L3448)
+IndexStmt.isconstraint	CREATE INDEX sets it to its zero (gram.y L8219 and L8251): it makes no constraint, and parse analysis makes the IndexStmt of a table's constraint (parsenodes.h L3443-L3448)
+IndexStmt.iswithoutoverlaps	IndexStmt (gram.y L8195-L8259) does not set it: it makes no constraint, and parse analysis makes the IndexStmt of a table's constraint (parsenodes.h L3443-L3448)
+IndexStmt.deferrable	CREATE INDEX sets it to its zero (gram.y L8220 and L8252): it makes no constraint, and parse analysis makes the IndexStmt of a table's constraint (parsenodes.h L3443-L3448)
+IndexStmt.initdeferred	CREATE INDEX sets it to its zero (gram.y L8221 and L8253): it makes no constraint, and parse analysis makes the IndexStmt of a table's constraint (parsenodes.h L3443-L3448)
+IndexStmt.transformed	CREATE INDEX sets it to its zero (gram.y L8222 and L8254): transformIndexStmt sets it (parsenodes.h L3477)
+IndexStmt.reset_default_tblspc	CREATE INDEX sets it to its zero (gram.y L8224 and L8256): it has no clause that asks for it (parsenodes.h L3480-L3481)
+CreateStatsStmt.stxcomment	gram.y sets it to NULL (gram.y L4717 and L4730)
+CreateStatsStmt.transformed	CreateStatsStmt (gram.y L4707-L4734) does not set it: transformStatsStmt does (parsenodes.h L3496)
+CreateStatsStmt.owner	CreateStatsStmt (gram.y L4707-L4734) does not set it, so it stays InvalidOid, the default owner (parsenodes.h L3498)
+AlterFunctionStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_AGGREGATE	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_AMOP	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_AMPROC	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_CAST	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_COLUMN	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_COLLATION	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_CONVERSION	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_DATABASE	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_DEFAULT	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_DEFACL	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_DOMAIN	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_EXTENSION	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_FDW	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_FOREIGN_TABLE	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_INDEX	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_LANGUAGE	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_MATVIEW	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_OPCLASS	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_OPERATOR	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_OPFAMILY	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_POLICY	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_PUBLICATION	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_ROLE	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_RULE	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_SCHEMA	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_SEQUENCE	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TABLE	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TABLESPACE	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TRANSFORM	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TRIGGER	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TSPARSER	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_TYPE	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+AlterFunctionStmt.objtype = ObjectType::OBJECT_VIEW	gram.y sets it only in AlterFunctionStmt (gram.y L8921-L8949), and none of its rules gives this value
+CallStmt.funcexpr	gram.y sets only funccall (CallStmt, gram.y L1150-L1157); parse analysis sets it (parsenodes.h L3613-L3614)
+CallStmt.outargs	gram.y sets only funccall (CallStmt, gram.y L1150-L1157); parse analysis sets it (parsenodes.h L3615-L3616)
+RenameStmt.renameType = ObjectType::OBJECT_ACCESS_METHOD	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.renameType = ObjectType::OBJECT_AMOP	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.renameType = ObjectType::OBJECT_AMPROC	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.renameType = ObjectType::OBJECT_CAST	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.renameType = ObjectType::OBJECT_DEFAULT	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.renameType = ObjectType::OBJECT_DEFACL	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.renameType = ObjectType::OBJECT_EXTENSION	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.renameType = ObjectType::OBJECT_LARGEOBJECT	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.renameType = ObjectType::OBJECT_OPERATOR	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.renameType = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.renameType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.renameType = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.renameType = ObjectType::OBJECT_TRANSFORM	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.renameType = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_AGGREGATE	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_AMOP	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_AMPROC	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_CAST	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_COLUMN	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_COLLATION	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_CONVERSION	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_DATABASE	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_DEFAULT	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_DEFACL	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_DOMAIN	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_DOMCONSTRAINT	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_EVENT_TRIGGER	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_EXTENSION	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_FDW	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_FOREIGN_SERVER	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_FUNCTION	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_INDEX	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_LANGUAGE	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_LARGEOBJECT	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_OPCLASS	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_OPERATOR	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_OPFAMILY	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_POLICY	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_PROCEDURE	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_PUBLICATION	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_ROLE	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_ROUTINE	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_RULE	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_SCHEMA	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_SEQUENCE	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_SUBSCRIPTION	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_STATISTIC_EXT	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_TABCONSTRAINT	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_TABLESPACE	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_TRANSFORM	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_TRIGGER	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_TSCONFIGURATION	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_TSDICTIONARY	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_TSPARSER	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_TSTEMPLATE	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+RenameStmt.relationType = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in RenameStmt (gram.y L9386-L9972), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_ACCESS_METHOD	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_AGGREGATE	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_AMOP	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_AMPROC	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_CAST	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_COLUMN	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_COLLATION	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_CONVERSION	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DATABASE	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DEFAULT	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DEFACL	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DOMAIN	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_DOMCONSTRAINT	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_EVENT_TRIGGER	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_EXTENSION	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_FDW	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_FOREIGN_SERVER	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_FOREIGN_TABLE	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_LANGUAGE	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_LARGEOBJECT	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_OPCLASS	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_OPERATOR	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_OPFAMILY	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_POLICY	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_PUBLICATION	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_ROLE	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_RULE	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_SCHEMA	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_SEQUENCE	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_SUBSCRIPTION	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_STATISTIC_EXT	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TABCONSTRAINT	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TABLE	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TABLESPACE	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TRANSFORM	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TSCONFIGURATION	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TSDICTIONARY	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TSPARSER	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TSTEMPLATE	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_TYPE	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectDependsStmt.objectType = ObjectType::OBJECT_VIEW	gram.y sets it only in AlterObjectDependsStmt (gram.y L9988-L10050), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_ACCESS_METHOD	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_AMOP	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_AMPROC	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_CAST	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_COLUMN	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_DATABASE	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_DEFAULT	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_DEFACL	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_DOMCONSTRAINT	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_EVENT_TRIGGER	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_FDW	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_FOREIGN_SERVER	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_INDEX	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_LANGUAGE	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_LARGEOBJECT	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_POLICY	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_PUBLICATION	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_ROLE	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_RULE	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_SCHEMA	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_SUBSCRIPTION	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_TABCONSTRAINT	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_TABLESPACE	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_TRANSFORM	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_TRIGGER	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterObjectSchemaStmt.objectType = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in AlterObjectSchemaStmt (gram.y L10062-L10333), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_ACCESS_METHOD	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_AMOP	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_AMPROC	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_CAST	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_COLUMN	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_DEFAULT	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_DEFACL	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_DOMCONSTRAINT	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_EXTENSION	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_FOREIGN_TABLE	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_INDEX	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_MATVIEW	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_POLICY	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_ROLE	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_RULE	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_SEQUENCE	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_TABCONSTRAINT	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_TABLE	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_TRANSFORM	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_TRIGGER	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_TSPARSER	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_TSTEMPLATE	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.objectType = ObjectType::OBJECT_VIEW	gram.y sets it only in AlterOwnerStmt (gram.y L10398-L10614), and none of its rules gives this value
+AlterOwnerStmt.relation	no rule of gram.y sets it (AlterOwnerStmt, gram.y L10398-L10614): a table's owner is an ALTER TABLE command's
+RuleStmt.event = CmdType::CMD_UNKNOWN	event (gram.y L11024-L11028) gives only SELECT, UPDATE, DELETE and INSERT
+RuleStmt.event = CmdType::CMD_MERGE	event (gram.y L11024-L11028) gives only SELECT, UPDATE, DELETE and INSERT
+RuleStmt.event = CmdType::CMD_UTILITY	event (gram.y L11024-L11028) gives only SELECT, UPDATE, DELETE and INSERT
+RuleStmt.event = CmdType::CMD_NOTHING	event (gram.y L11024-L11028) gives only SELECT, UPDATE, DELETE and INSERT
+VacuumRelation.oid	gram.y gives makeVacuumRelation InvalidOid for it (gram.y L12024)
+CreateTableAsStmt.objtype = ObjectType::OBJECT_ACCESS_METHOD	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_AGGREGATE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_AMOP	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_AMPROC	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_ATTRIBUTE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_CAST	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_COLUMN	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_COLLATION	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_CONVERSION	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_DATABASE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_DEFAULT	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_DEFACL	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_DOMAIN	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_DOMCONSTRAINT	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_EVENT_TRIGGER	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_EXTENSION	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_FDW	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_FOREIGN_SERVER	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_FOREIGN_TABLE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_FUNCTION	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_INDEX	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_LANGUAGE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_LARGEOBJECT	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_OPCLASS	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_OPERATOR	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_OPFAMILY	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_PARAMETER_ACL	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_POLICY	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_PROCEDURE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_PUBLICATION	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_PUBLICATION_NAMESPACE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_PUBLICATION_REL	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_ROLE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_ROUTINE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_RULE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_SCHEMA	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_SEQUENCE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_SUBSCRIPTION	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_STATISTIC_EXT	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TABCONSTRAINT	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TABLESPACE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TRANSFORM	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TRIGGER	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TSCONFIGURATION	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TSDICTIONARY	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TSPARSER	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TSTEMPLATE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_TYPE	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_USER_MAPPING	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.objtype = ObjectType::OBJECT_VIEW	gram.y sets it only in CreateAsStmt (gram.y L4806-L4835), CreateMatViewStmt (gram.y L4867-L4896) and ExecuteStmt (gram.y L12137-L12181), and none of their rules gives this value
+CreateTableAsStmt.is_select_into	gram.y sets it to false (gram.y L4814, L4828, L4875, L4889, L12156 and L12174): parse analysis makes the statement of a SELECT INTO
+CreateCastStmt.context = CoercionContext::COERCION_PLPGSQL	cast_context (gram.y L9214-L9217) gives only IMPLICIT, ASSIGNMENT and EXPLICIT
+PublicationObjSpec.pubobjtype = PublicationObjSpecType::PUBLICATIONOBJ_CONTINUATION	preprocess_pubobj_list (gram.y L19575-L19654) gives each the type before it, or fails
+AlterPublicationStmt.for_all_tables	no rule of gram.y sets it (AlterPublicationStmt, gram.y L10776-L10815): only CREATE PUBLICATION takes FOR ALL TABLES
